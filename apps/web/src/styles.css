@@ -669,6 +669,22 @@ table.fields {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.task-attention.loud {
+  color: #f2efe8;
+  background: #8a6d24;
+  padding: 1px 5px;
+  font-weight: 600;
+}
+.task-attention.needs-human,
+.task-attention.budget-stop {
+  background: #9c3a2c;
+}
+.task-attention.approval-waiting {
+  cursor: pointer;
+}
+.task-attention.rate-limited {
+  background: #5a4a8a;
+}
 .graph-wrap {
   flex: 1;
   min-height: 0;
@@ -704,6 +720,21 @@ table.fields {
 .task-side-attn {
   margin: 0;
   color: var(--accent);
+}
+.task-side-attn.loud {
+  color: #f2efe8;
+  background: #5a4718;
+  border-left: 3px solid var(--accent);
+  padding: 4px 8px;
+}
+.task-side-attn.needs-human,
+.task-side-attn.budget-stop {
+  background: #4a2520;
+  border-left-color: #e0533f;
+}
+.modal-pre.screen-tail {
+  max-height: 260px;
+  font-size: 11px;
 }
 .task-side-note {
   margin: 0;
@@ -754,6 +785,50 @@ table.fields {
 .rt-state.paused {
   border-color: #8a6d24;
   color: var(--accent);
+}
+.budget-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  color: var(--text);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.budget-bar {
+  width: 54px;
+  height: 6px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  display: inline-block;
+}
+.budget-bar > span {
+  display: block;
+  height: 100%;
+  background: #6fd08c;
+}
+.budget-meter.warning {
+  border-color: #8a6d24;
+  color: var(--accent);
+}
+.budget-meter.warning .budget-bar > span {
+  background: var(--accent);
+}
+.budget-meter.stop {
+  border-color: #9c3a2c;
+  color: #ef7a68;
+}
+.budget-meter.stop .budget-bar > span {
+  background: #e0533f;
+}
+.limit-chip {
+  font-size: 12px;
+  padding: 2px 8px;
+  border: 1px solid #5a4a8a;
+  color: #b9a8f0;
+  white-space: nowrap;
 }
 .rt-warn {
   border: 1px solid #8a6d24;
@@ -1420,6 +1495,13 @@ kbd {
   border-left-color: #e0533f;
 }
 .att-card.context {
+  border-left-color: #b8862a;
+}
+.att-card.harness.needs-human,
+.att-card.harness.budget-stop {
+  border-left-color: #e0533f;
+}
+.att-card.harness.stalled {
   border-left-color: #b8862a;
 }
 .att-head {

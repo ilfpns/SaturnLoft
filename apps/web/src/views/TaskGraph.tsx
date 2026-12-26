@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Background, Controls, Handle, Position, ReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import type { Task, TaskStatus } from '@oma/shared';
+import type { HarnessBudget, HarnessLimit, Task, TaskStatus } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { BackBar } from '../components/BackBar.tsx';
 import { cssColor, lookFor } from '../office/palette.ts';
 import { layoutTasks } from './taskLayout.ts';
 import { ApiError, fetchOfficeTasks, postOfficeGoal, setHarnessPaused } from '../api.ts';
-import { ATTENTION_LABEL, STATUS_LABEL, TaskFilesModal, TaskSide } from './TaskSide.tsx';
+import { ATTENTION_LABEL, LOUD_ATTENTIONS, STATUS_LABEL, TaskFilesModal, TaskSide } from './TaskSide.tsx';
+import { useNow } from '../hooks.ts';
 
 export const TASK_COLORS: Record<TaskStatus, number> = {
   pending: 0x8d8a83,
@@ -34,7 +35,11 @@ function TaskNodeView({ data }: NodeProps<TaskNode>) {
           {STATUS_LABEL[task.status]}
         </span>
         {task.role && <span className="task-role">{task.role}</span>}
-        {(task.attempts ?? 0) > 1 && <span className="task-attempts">시도 {task.attempts}</span>}
+        {(task.attempts ?? 0) > 1 && (
+          <span className="task-attempts" title={task.failedOn?.length ? `실패: ${task.failedOn.join(', ')}` : undefined}>
+            재시도 {(task.attempts ?? 1) - 1}
+          </span>
+        )}
       </div>
       {assigneeName && (
         <div className="assignee" title={task.assignee}>
@@ -43,8 +48,9 @@ function TaskNodeView({ data }: NodeProps<TaskNode>) {
         </div>
       )}
       {task.attention && (
-        <div className="task-attention" title={task.reason}>
+        <div className={`task-attention${LOUD_ATTENTIONS.has(task.attention) ? ` loud ${task.attention}` : ''}`} title={task.reason}>
           ! {ATTENTION_LABEL[task.attention]}
+          {task.attention === 'approval-waiting' && task.screenTail ? ' · 화면 보기' : ''}
         </div>
       )}
       {task.detail && <div className="task-detail">{task.detail}</div>}
@@ -54,6 +60,47 @@ function TaskNodeView({ data }: NodeProps<TaskNode>) {
 }
 
 const nodeTypes = { task: TaskNodeView };
+
+const usd = (n: number) => `$${n < 10 ? n.toFixed(2) : n.toFixed(1)}`;
+const KIND_NAME: Record<HarnessLimit['kind'], string> = { claude: 'Claude', codex: 'Codex' };
+
+/** 하네스 머리: 오늘 예산 (상한 없으면 사용액만) */
+export function BudgetMeter({ budget }: { budget: HarnessBudget }) {
+  const ratio = budget.limitUsd ? Math.min(1, budget.todayUsd / budget.limitUsd) : 0;
+  const label = budget.limitUsd === null ? `오늘 ${usd(budget.todayUsd)} · 예산 없음` : `오늘 ${usd(budget.todayUsd)} / ${usd(budget.limitUsd)}`;
+  const tip =
+    budget.state === 'stop'
+      ? '오늘 예산을 넘어 새 배정을 멈췄습니다 (실행 중인 Task는 끝까지). 내일 또는 .oma/config.json의 dailyBudgetUsd를 올리면 재개합니다.'
+      : budget.state === 'warning'
+        ? '오늘 예산의 80%를 넘었습니다'
+        : '이 오피스 에이전트들의 오늘 추정 비용 (공개 단가 기준)';
+  return (
+    <span className={`budget-meter ${budget.state}`} title={tip} aria-label={label}>
+      {budget.limitUsd !== null && (
+        <span className="budget-bar" aria-hidden>
+          <span style={{ width: `${Math.round(ratio * 100)}%` }} />
+        </span>
+      )}
+      {label}
+      {budget.state === 'stop' && ' · 배정 중지'}
+    </span>
+  );
+}
+
+/** 레이트리밋 쿨다운 칩 (남은 분) */
+export function LimitChips({ limits, now }: { limits: HarnessLimit[]; now: number }) {
+  const live = limits.filter((l) => l.until > now);
+  if (!live.length) return null;
+  return (
+    <>
+      {live.map((l) => (
+        <span key={l.kind} className="limit-chip" title={`${l.reason}\n${new Date(l.until).toLocaleTimeString()}까지 새 배정 없음`}>
+          {KIND_NAME[l.kind]} 레이트리밋 · {Math.max(1, Math.ceil((l.until - now) / 60_000))}분
+        </span>
+      ))}
+    </>
+  );
+}
 
 type Toast = { text: string; kind: 'ok' | 'warn' | 'err' };
 /** harness = 이 오피스에 `.oma/` 하네스가 있음, legacy = 외부 하네스(PUT /api/tasks)·noop 전역 목록 */
@@ -65,6 +112,9 @@ export function TaskGraph() {
   const agents = useStore((s) => s.agents);
   const runtime = useStore((s) => (officeId ? s.runtimes[officeId] : undefined));
   const apply = useStore((s) => s.apply);
+  const taskFocus = useStore((s) => s.taskFocus);
+  const clearTaskFocus = useStore((s) => s.clearTaskFocus);
+  const now = useNow(15_000);
   const [mode, setMode] = useState<Mode>('loading');
   const [goal, setGoal] = useState('');
   const [sending, setSending] = useState(false);
@@ -99,6 +149,13 @@ export function TaskGraph() {
       alive = false;
     };
   }, [officeId, apply]);
+
+  // 대시보드 "작업 그래프에서 보기": 목록을 받은 뒤 그 Task를 연다
+  useEffect(() => {
+    if (mode !== 'harness' || !taskFocus || taskFocus.officeId !== officeId) return;
+    if (taskFocus.taskId) setSelectedId(taskFocus.taskId);
+    clearTaskFocus();
+  }, [mode, taskFocus, officeId, clearTaskFocus]);
 
   const tasks = useMemo(() => (mode === 'harness' ? allTasks.filter((t) => t.office === officeId) : allTasks.filter((t) => !t.office)), [allTasks, mode, officeId]);
   const selected = selectedId ? tasks.find((t) => t.id === selectedId) : undefined;
@@ -199,6 +256,8 @@ export function TaskGraph() {
             <span className={`rt-state ${runtime.state}`} title={`접두사 ${runtime.prefix} · 계획 ${runtime.planner}`}>
               {paused ? '일시정지' : '실행 중'} · {runtime.prefix}-*
             </span>
+            {runtime.budget && <BudgetMeter budget={runtime.budget} />}
+            <LimitChips limits={runtime.limits ?? []} now={now} />
             <button className="btn ghost" type="button" onClick={() => void togglePause()}>
               {paused ? '재개' : '일시정지'}
             </button>

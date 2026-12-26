@@ -152,7 +152,13 @@ export async function buildApp(
   registerHarnessRoutes(
     app,
     {
-      status: (id) => oma.status(id),
+      // 런타임이 떠 있으면 오늘 예산·레이트리밋을 붙인다
+      status: async (id) => {
+        const s = await oma.status(id);
+        if (isOmaError(s)) return s;
+        const rt = runtimes.peek(id);
+        return rt ? { ...s, ...(rt.budget ? { budget: rt.budget } : {}), limits: rt.limits ?? [] } : s;
+      },
       prefixCheck: (id, p) => oma.prefixCheck(id, p),
       // 초기화하면 바로 런타임을 띄운다
       init: async (id, body) => {

@@ -1,4 +1,4 @@
-import { costToday, LOUNGE_OFFICE, type AgentOffice, type AgentState } from '@oma/shared';
+import { costToday, HUMAN_ATTENTIONS, LOUNGE_OFFICE, type AgentOffice, type AgentState, type HarnessRuntimeState, type Task, type TaskAttention } from '@oma/shared';
 import { contextRatio } from '../control.ts';
 import { statusRank, WORKING_KINDS } from './dashboardModel.ts';
 
@@ -45,6 +45,55 @@ export function attentionItems(agents: readonly AgentState[]): AttentionItem[] {
     .sort((x, y) => y.r - x.r)
     .map(({ a, r }): AttentionItem => ({ agent: a, kind: 'context', text: `컨텍스트 ${Math.round(r * 100)}% 사용 — 곧 압축되거나 멈출 수 있습니다`, ratio: r, office: officeOf(a) }));
   return [...waiting, ...errors, ...context];
+}
+
+/** 하네스 "주의 필요" (오피스 하네스 Task·예산) */
+export interface HarnessAttentionItem {
+  key: string;
+  kind: Extract<TaskAttention, 'needs-human' | 'approval-waiting' | 'stalled' | 'budget-stop'>;
+  officeId: string;
+  officeName: string;
+  title: string;
+  text: string;
+  taskId?: string;
+  since?: number;
+}
+
+const HARNESS_ORDER: readonly HarnessAttentionItem['kind'][] = ['needs-human', 'approval-waiting', 'stalled', 'budget-stop'];
+
+/**
+ * 하네스 알림: 사람에게 넘어온 실패, 승인 대기, 멈춤 경고는 Task마다, 예산 중지는 오피스마다 하나.
+ * officeIds가 있으면 그 오피스만 (대시보드 오피스 필터).
+ */
+export function harnessAttentionItems(
+  tasks: readonly Task[],
+  runtimes: Readonly<Record<string, HarnessRuntimeState>>,
+  officeName: (id: string) => string,
+  officeIds?: ReadonlySet<string>,
+): HarnessAttentionItem[] {
+  const out: HarnessAttentionItem[] = [];
+  const keep = (id: string) => !officeIds || officeIds.has(id);
+  for (const t of tasks) {
+    if (!t.office || !keep(t.office) || !t.attention || t.attention === 'budget-stop' || !HUMAN_ATTENTIONS.includes(t.attention)) continue;
+    const kind = t.attention as HarnessAttentionItem['kind'];
+    const item: HarnessAttentionItem = { key: `${t.office}:${t.id}`, kind, officeId: t.office, officeName: officeName(t.office), title: t.title, text: t.reason ?? '', taskId: t.id };
+    const since = kind === 'needs-human' ? t.endedAt : t.startedAt;
+    if (since !== undefined) item.since = since;
+    out.push(item);
+  }
+  for (const r of Object.values(runtimes)) {
+    if (!keep(r.officeId) || r.budget?.state !== 'stop') continue;
+    const waiting = tasks.filter((t) => t.office === r.officeId && t.status === 'queued').length;
+    out.push({
+      key: `${r.officeId}:budget`,
+      kind: 'budget-stop',
+      officeId: r.officeId,
+      officeName: officeName(r.officeId),
+      title: '오늘 예산 초과 — 새 배정 중지',
+      text: `$${r.budget.todayUsd.toFixed(2)} / 예산 $${(r.budget.limitUsd ?? 0).toFixed(2)} · 대기 ${waiting}개 (내일 또는 예산을 올리면 재개)`,
+    });
+  }
+  return out.sort((a, b) => HARNESS_ORDER.indexOf(a.kind) - HARNESS_ORDER.indexOf(b.kind) || (a.since ?? 0) - (b.since ?? 0));
 }
 
 export type SortKey = 'status' | 'name' | 'context' | 'tokens' | 'cost' | 'activity';

@@ -146,7 +146,7 @@ describe('TaskFileWatcher', () => {
     vi.useFakeTimers();
     const files = new Map<string, string>();
     const seen: string[] = [];
-    const w = new TaskFileWatcher({ root, noWatch: true, stableMs: 500, onResult: (r) => seen.push(`${r.path}:${r.outcome}`), read: async (p) => files.get(p) ?? '' });
+    const w = new TaskFileWatcher({ root, noWatch: true, stableMs: 500, onResult: (r) => void seen.push(`${r.path}:${r.outcome}`), read: async (p) => files.get(p) ?? '' });
     const rel = '.oma/tasks/hdemo-worker-1-result.md';
     const abs = join(root, rel);
     files.set(abs, '# Summary\npartial');
@@ -289,7 +289,7 @@ describe('HarnessRuntime', () => {
     await rt.stop();
   });
 
-  it('no result file: idle for 60s → reads pane output and fails the task', async () => {
+  it('no result file: idle for 60s → reads pane output and fails the attempt (→ retry on the same agent)', async () => {
     const h = fakeHerdr();
     h.agents.set('hdemo-worker', { status: 'idle', session: 's1' });
     const { rt } = make(h);
@@ -314,9 +314,10 @@ describe('HarnessRuntime', () => {
     clock += 1_000;
     await rt.tick();
     const t = rt.tasks()[0]!;
-    expect(t).toMatchObject({ status: 'failed', attention: 'no-result-file', reason: 'no result file' });
-    expect(t.fallbackOutput!.split('\n')).toHaveLength(80);
-    expect(t.fallbackOutput!.split('\n')[0]).toBe('line 21');
+    // 결과 없음도 실패로 센다 → 같은 담당(idle)에게 바로 1회 재시도
+    expect(t).toMatchObject({ status: 'running', failedOn: ['hdemo-worker'], attempts: 2, assigneeName: 'hdemo-worker', instructionPath: '.oma/tasks/hdemo-worker-2.md' });
+    expect(await readFile(join(root, t.instructionPath!), 'utf8')).toContain('Previous attempt by hdemo-worker failed: no result file');
+    expect(t.fallbackOutput).toBeUndefined(); // 새 시도에서 지움 (지시 파일에 발췌)
     expect(h.calls).toContainEqual(['agent', 'read', 'hdemo-worker', '--source', 'recent-unwrapped', '--lines', '80']);
     await rt.stop();
   });
@@ -336,12 +337,13 @@ describe('HarnessRuntime', () => {
     await writeFile(join(root, '.oma/tasks/hdemo-worker-1-result.md'), 'x\nworker failed\n');
     const b = make(h);
     await b.rt.start();
-    expect(b.rt.tasks()[0]).toMatchObject({ status: 'failed', reason: 'worker failed' });
-    // 다시 대기열로 → 새 번호
-    expect(await b.rt.patch(b.rt.tasks()[0]!.id, { status: 'queued' })).toMatchObject({ status: 'queued' });
+    // 꺼져 있는 동안 온 실패 → 같은 담당 재시도 대기 (새 번호, 실패 사유가 지시에 붙는다)
+    expect(b.rt.tasks()[0]).toMatchObject({ status: 'queued', failedOn: ['hdemo-worker'] });
+    expect(b.rt.tasks()[0]!.reason).toContain('worker failed');
     h.agents.get('hdemo-worker')!.status = 'idle';
     await b.rt.tick();
     expect(b.rt.tasks()[0]).toMatchObject({ status: 'running', attempts: 2, instructionPath: '.oma/tasks/hdemo-worker-2.md' });
+    expect(await readFile(join(root, '.oma/tasks/hdemo-worker-2.md'), 'utf8')).toContain('## Retry');
     await b.rt.stop();
 
     // 깨진 state.json → 빈 상태 + .bad 보관

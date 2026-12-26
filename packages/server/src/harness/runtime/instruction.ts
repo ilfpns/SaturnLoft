@@ -33,10 +33,12 @@ export interface InstructionInput {
   /** 작업 경로 (지금은 저장소 최상위, H4부터 worktree) */
   workdir: string;
   resultPath: string;
+  /** 재시도: 지난 실패 설명 */
+  previousFailure?: string | undefined;
 }
 
 /** 지시 파일 본문. 언어는 역할 lang (en이 아니면 그 언어로 쓰라고 덧붙인다) */
-export function renderInstruction({ task, role, agentName, workdir, resultPath }: InstructionInput): string {
+export function renderInstruction({ task, role, agentName, workdir, resultPath, previousFailure }: InstructionInput): string {
   const lines = [
     `# Task ${task.id} → ${agentName}`,
     '',
@@ -55,6 +57,7 @@ export function renderInstruction({ task, role, agentName, workdir, resultPath }
     `\`${workdir}\``,
   ];
   if (task.branch) lines.push('', '## Branch', `\`${task.branch}\``);
+  if (previousFailure?.trim()) lines.push('', '## Retry', 'This is a retry. Fix what made the previous attempt fail.', '', previousFailure.trim());
   lines.push(
     '',
     '## Result',

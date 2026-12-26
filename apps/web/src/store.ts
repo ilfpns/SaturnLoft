@@ -129,6 +129,11 @@ export interface Store extends Data {
   repoOpen: boolean;
   repoFocus: RepoFocus | null;
   setRepoOpen: (open: boolean, focus?: RepoFocus) => void;
+  /** 작업 그래프에서 열 Task (대시보드 "주의 필요" → 작업 그래프에서 보기) */
+  taskFocus: { officeId: string; taskId?: string } | null;
+  /** 오피스의 작업 그래프로 가서 (있으면) Task를 연다 */
+  openTask: (officeId: string, taskId?: string) => void;
+  clearTaskFocus: () => void;
 }
 
 export const useStore = create<Store>((set) => ({
@@ -178,4 +183,10 @@ export const useStore = create<Store>((set) => ({
   repoOpen: false,
   repoFocus: null,
   setRepoOpen: (repoOpen, focus) => set((s) => ({ repoOpen, repoFocus: focus ?? null, selectedAgentId: repoOpen ? null : s.selectedAgentId })),
+  taskFocus: null,
+  openTask: (officeId, taskId) => {
+    storageSet(LAST_OFFICE_KEY, officeId);
+    set({ officeId, lastOfficeId: officeId, view: 'graph', taskFocus: taskId ? { officeId, taskId } : { officeId } });
+  },
+  clearTaskFocus: () => set({ taskFocus: null }),
 }));
