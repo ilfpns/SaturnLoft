@@ -6,36 +6,47 @@ import { useStore } from '../store.ts';
 import { BackBar } from '../components/BackBar.tsx';
 import { cssColor, lookFor } from '../office/palette.ts';
 import { layoutTasks } from './taskLayout.ts';
+import { ApiError, fetchOfficeTasks, postOfficeGoal, setHarnessPaused } from '../api.ts';
+import { ATTENTION_LABEL, STATUS_LABEL, TaskFilesModal, TaskSide } from './TaskSide.tsx';
 
-const TASK_COLORS: Record<TaskStatus, number> = {
+export const TASK_COLORS: Record<TaskStatus, number> = {
   pending: 0x8d8a83,
+  queued: 0xb9a46a,
   running: 0x5b8def,
   done: 0x6fd08c,
   failed: 0xe0533f,
+  skipped: 0x6b6862,
 };
 
-type TaskNodeData = { task: Task; assigneeName?: string; assigneeColor?: string };
+type TaskNodeData = { task: Task; assigneeName?: string; assigneeColor?: string; selected: boolean };
 type TaskNode = Node<TaskNodeData, 'task'>;
 
 function TaskNodeView({ data }: NodeProps<TaskNode>) {
-  const { task, assigneeName, assigneeColor } = data;
+  const { task, assigneeName, assigneeColor, selected } = data;
   return (
-    <div className={`task-node ${task.status}`}>
+    <div className={`task-node ${task.status}${selected ? ' selected' : ''}`}>
       <Handle type="target" position={Position.Left} />
       <div className="task-title" title={task.title}>
         {task.title}
       </div>
       <div className="task-meta">
         <span className="badge" style={{ background: cssColor(TASK_COLORS[task.status]) }}>
-          {task.status}
+          {STATUS_LABEL[task.status]}
         </span>
-        {assigneeName && (
-          <span className="assignee" title={task.assignee}>
-            <span className="dot" style={{ background: assigneeColor }} />
-            {assigneeName}
-          </span>
-        )}
+        {task.role && <span className="task-role">{task.role}</span>}
+        {(task.attempts ?? 0) > 1 && <span className="task-attempts">시도 {task.attempts}</span>}
       </div>
+      {assigneeName && (
+        <div className="assignee" title={task.assignee}>
+          <span className="dot" style={{ background: assigneeColor }} />
+          {assigneeName}
+        </div>
+      )}
+      {task.attention && (
+        <div className="task-attention" title={task.reason}>
+          ! {ATTENTION_LABEL[task.attention]}
+        </div>
+      )}
       {task.detail && <div className="task-detail">{task.detail}</div>}
       <Handle type="source" position={Position.Right} />
     </div>
@@ -45,13 +56,21 @@ function TaskNodeView({ data }: NodeProps<TaskNode>) {
 const nodeTypes = { task: TaskNodeView };
 
 type Toast = { text: string; kind: 'ok' | 'warn' | 'err' };
+/** harness = 이 오피스에 `.oma/` 하네스가 있음, legacy = 외부 하네스(PUT /api/tasks)·noop 전역 목록 */
+type Mode = 'loading' | 'harness' | 'legacy';
 
 export function TaskGraph() {
-  const tasks = useStore((s) => s.tasks);
+  const officeId = useStore((s) => s.officeId);
+  const allTasks = useStore((s) => s.tasks);
   const agents = useStore((s) => s.agents);
+  const runtime = useStore((s) => (officeId ? s.runtimes[officeId] : undefined));
+  const apply = useStore((s) => s.apply);
+  const [mode, setMode] = useState<Mode>('loading');
   const [goal, setGoal] = useState('');
   const [sending, setSending] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [filesFor, setFilesFor] = useState<string | null>(null);
 
   useEffect(() => {
     if (!toast) return;
@@ -59,17 +78,42 @@ export function TaskGraph() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  // 이 오피스에 하네스 런타임이 있나 (있으면 목록을 받아 store에 채운다)
+  useEffect(() => {
+    setSelectedId(null);
+    if (!officeId) {
+      setMode('legacy');
+      return;
+    }
+    let alive = true;
+    setMode('loading');
+    fetchOfficeTasks(officeId)
+      .then((r) => {
+        if (!alive) return;
+        apply({ type: 'harness-runtime', officeId, runtime: r.runtime });
+        for (const task of r.tasks) apply({ type: 'task', officeId, task });
+        setMode('harness');
+      })
+      .catch(() => alive && setMode('legacy'));
+    return () => {
+      alive = false;
+    };
+  }, [officeId, apply]);
+
+  const tasks = useMemo(() => (mode === 'harness' ? allTasks.filter((t) => t.office === officeId) : allTasks.filter((t) => !t.office)), [allTasks, mode, officeId]);
+  const selected = selectedId ? tasks.find((t) => t.id === selectedId) : undefined;
+
   const { nodes, edges } = useMemo(() => {
     const layout = layoutTasks(tasks);
     const byId = new Map(tasks.map((t) => [t.id, t]));
     const nodes: TaskNode[] = layout.nodes.map((p) => {
       const task = byId.get(p.id)!;
       const a = task.assignee ? agents[task.assignee] : undefined;
-      const data: TaskNodeData = { task };
-      if (task.assignee) {
-        data.assigneeName = a?.name ?? task.assignee;
+      const data: TaskNodeData = { task, selected: task.id === selectedId };
+      if (task.assignee || task.assigneeName) {
+        data.assigneeName = task.assigneeName ?? a?.name ?? task.assignee;
         // 오피스 캐릭터 옷 색과 같은 해시 색
-        data.assigneeColor = cssColor(lookFor(task.assignee, a?.source ?? 'webhook').shirt);
+        if (task.assignee) data.assigneeColor = cssColor(lookFor(task.assignee, a?.source ?? 'webhook').shirt);
       }
       return { id: p.id, type: 'task', position: { x: p.x, y: p.y }, data };
     });
@@ -78,13 +122,19 @@ export function TaskGraph() {
       animated: byId.get(e.target)?.status === 'running',
     }));
     return { nodes, edges };
-  }, [tasks, agents]);
+  }, [tasks, agents, selectedId]);
 
   const send = async () => {
     const text = goal.trim();
     if (!text || sending) return;
     setSending(true);
     try {
+      if (mode === 'harness' && officeId) {
+        const r = await postOfficeGoal(officeId, text);
+        setToast({ text: `하네스(${r.planner})가 작업 ${r.tasks.length}개를 대기열에 넣었습니다`, kind: 'ok' });
+        setGoal('');
+        return;
+      }
       const res = await fetch('/api/goals', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -97,8 +147,8 @@ export function TaskGraph() {
         setToast({ text: `하네스(${json.harness ?? '?'})가 작업 ${json.tasks?.length ?? 0}개로 나눴습니다`, kind: 'ok' });
         setGoal('');
       }
-    } catch {
-      setToast({ text: '서버에 연결할 수 없습니다', kind: 'err' });
+    } catch (e) {
+      setToast({ text: e instanceof ApiError ? `보내지 못했습니다: ${e.message}` : '서버에 연결할 수 없습니다', kind: 'err' });
     } finally {
       setSending(false);
     }
@@ -113,6 +163,17 @@ export function TaskGraph() {
     }
   };
 
+  const togglePause = async () => {
+    if (!officeId || !runtime) return;
+    try {
+      const r = await setHarnessPaused(officeId, runtime.state === 'running');
+      apply({ type: 'harness-runtime', officeId, runtime: r });
+    } catch (e) {
+      setToast({ text: `바꾸지 못했습니다: ${(e as Error).message}`, kind: 'err' });
+    }
+  };
+
+  const paused = runtime?.state === 'paused';
   return (
     <section className="view view-graph">
       <BackBar title="작업 그래프">
@@ -125,45 +186,79 @@ export function TaskGraph() {
         >
           <input
             className="input"
-            placeholder="목표 입력 → 하네스에 보내기"
+            placeholder={mode === 'harness' ? '목표 입력 → 이 오피스 하네스 대기열로' : '목표 입력 → 하네스에 보내기'}
             value={goal}
             onChange={(e) => setGoal(e.target.value)}
           />
-          <button className="btn" type="submit" disabled={!goal.trim() || sending}>
+          <button className="btn" type="submit" disabled={!goal.trim() || sending || mode === 'loading'}>
             {sending ? '보내는 중…' : '보내기'}
           </button>
         </form>
-        <button className="btn ghost" type="button" onClick={() => void clearAll()} disabled={tasks.length === 0}>
-          모두 지우기
-        </button>
-      </BackBar>
-
-      <div className="graph-area">
-        {tasks.length === 0 ? (
-          <div className="empty">
-            <h2>아직 작업이 없습니다</h2>
-            <p>하네스가 일을 나누면 여기에 작업 그래프가 그려집니다.</p>
-            <p>
-              외부 하네스는 <code>PUT /api/tasks</code>로 작업을 보고할 수 있습니다.
-            </p>
-          </div>
+        {mode === 'harness' && runtime ? (
+          <>
+            <span className={`rt-state ${runtime.state}`} title={`접두사 ${runtime.prefix} · 계획 ${runtime.planner}`}>
+              {paused ? '일시정지' : '실행 중'} · {runtime.prefix}-*
+            </span>
+            <button className="btn ghost" type="button" onClick={() => void togglePause()}>
+              {paused ? '재개' : '일시정지'}
+            </button>
+          </>
         ) : (
-          <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={nodeTypes}
-            forceColorMode="dark"
-            fitView
-            nodesDraggable={false}
-            nodesConnectable={false}
-            proOptions={{ hideAttribution: true }}
-          >
-            <Background gap={20} />
-            <Controls showInteractive={false} />
-          </ReactFlow>
+          <button className="btn ghost" type="button" onClick={() => void clearAll()} disabled={tasks.length === 0}>
+            모두 지우기
+          </button>
+        )}
+      </BackBar>
+      {mode === 'harness' && runtime?.herdrMissing && <div className="rt-warn">herdr를 찾을 수 없어 지시를 보낼 수 없습니다. Task는 대기열에 남습니다.</div>}
+
+      <div className="graph-wrap">
+        <div className="graph-area">
+          {tasks.length === 0 ? (
+            <div className="empty">
+              <h2>아직 작업이 없습니다</h2>
+              {mode === 'harness' ? (
+                <p>목표를 입력하면 하네스가 Task로 나눠 역할 담당(herdr {runtime?.prefix}-&lt;역할&gt;)에게 보냅니다.</p>
+              ) : (
+                <>
+                  <p>하네스가 일을 나누면 여기에 작업 그래프가 그려집니다.</p>
+                  <p>
+                    외부 하네스는 <code>PUT /api/tasks</code>로 작업을 보고할 수 있습니다.
+                  </p>
+                </>
+              )}
+            </div>
+          ) : (
+            <ReactFlow
+              nodes={nodes}
+              edges={edges}
+              nodeTypes={nodeTypes}
+              forceColorMode="dark"
+              fitView
+              fitViewOptions={{ maxZoom: 1.1 }}
+              nodesDraggable={false}
+              nodesConnectable={false}
+              onNodeClick={mode === 'harness' ? (_, n) => setSelectedId(n.id) : undefined}
+              onPaneClick={() => setSelectedId(null)}
+              proOptions={{ hideAttribution: true }}
+            >
+              <Background gap={20} />
+              <Controls showInteractive={false} />
+            </ReactFlow>
+          )}
+        </div>
+        {mode === 'harness' && officeId && selected && (
+          <TaskSide
+            officeId={officeId}
+            task={selected}
+            tasks={tasks}
+            onClose={() => setSelectedId(null)}
+            onFiles={() => setFilesFor(selected.id)}
+            onToast={(text, kind) => setToast({ text, kind })}
+          />
         )}
       </div>
 
+      {filesFor && officeId && <TaskFilesModal officeId={officeId} taskId={filesFor} onClose={() => setFilesFor(null)} />}
       {toast && <div className={`toast ${toast.kind}`}>{toast.text}</div>}
     </section>
   );

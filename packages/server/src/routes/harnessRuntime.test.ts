@@ -1,0 +1,124 @@
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import type { OfficeTasks, Task } from '@oma/shared';
+import { buildApp } from '../app.ts';
+import { ConnectionStore } from '../connections.ts';
+import { GitRunner } from '../git/exec.ts';
+import { OmaService } from '../harness/oma/service.ts';
+import { HerdrCallError, type HerdrExec } from '../harness/runtime/dispatcher.ts';
+import type { HarnessRuntimes } from '../harness/runtime/runtimes.ts';
+
+// 임시 git 저장소 + 가짜 herdr. 사용자 저장소·herdr는 건드리지 않는다.
+const sh = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const TOKEN = 'test-token';
+const ORIGIN = 'http://127.0.0.1:5173';
+const OFFICE = 'o-demo';
+const H = { origin: ORIGIN, 'x-oma-session': TOKEN };
+
+let app: FastifyInstance | undefined;
+let runtimes: HarnessRuntimes;
+let dir: string;
+let root: string;
+const prompts: string[][] = [];
+let workerStatus = 'idle';
+
+const herdr: HerdrExec = async (args) => {
+  const [, cmd, name] = args;
+  if (name !== 'hdemo-worker') throw new HerdrCallError('{"error":{"code":"agent_not_found"}}', 'agent_not_found');
+  const agent = { name, pane_id: 'p1', agent: 'claude', agent_status: workerStatus, agent_session: { value: 'sess1' } };
+  if (cmd === 'get') return JSON.stringify({ result: { agent } });
+  if (cmd === 'prompt') {
+    prompts.push(args);
+    workerStatus = 'working';
+    return '{}';
+  }
+  return '';
+};
+
+beforeEach(async () => {
+  prompts.length = 0;
+  workerStatus = 'idle';
+  dir = await realpath(await mkdtemp(join(tmpdir(), 'oma-rt-api-')));
+  root = join(dir, 'demo');
+  await mkdir(root);
+  sh(root, 'init', '-b', 'main');
+  const service = new OmaService({ runner: new GitRunner(), offices: () => [{ id: OFFICE, name: 'demo', path: root }, { id: 'lounge', name: '라운지', path: '' }] });
+  const built = await buildApp({
+    connections: new ConnectionStore(join(dir, 'c.json')),
+    harnessOffices: service,
+    herdr,
+    runtimeOptions: { scanMs: 0, runtime: { tickMs: 0, watch: false } },
+    actionRoutes: { sessionToken: TOKEN, origins: new Set([ORIGIN]) },
+  });
+  app = built.app;
+  runtimes = built.runtimes;
+});
+afterEach(async () => {
+  await app?.close();
+  app = undefined;
+  await rm(dir, { recursive: true, force: true });
+});
+
+const initEmpty = async () => {
+  const res = await app!.inject({
+    method: 'POST',
+    url: `/api/offices/${OFFICE}/harness/init`,
+    headers: H,
+    payload: { prefix: 'hdemo', testCommand: '', dailyBudgetUsd: null, lang: { user: 'ko', worker: 'en' }, roleSet: 'empty', addExclude: false },
+  });
+  expect(res.statusCode).toBe(200);
+  await mkdir(join(root, '.oma', 'roles'), { recursive: true });
+  await writeFile(join(root, '.oma', 'roles', 'worker.md'), '---\nname: worker\nkind: claude\npermissions:\n  write: true\n  git: none\nlang: en\n---\nDo exactly the task file; write the result file.\n');
+};
+
+describe('office harness runtime API', () => {
+  it('409 before init, 404 unknown office, 400 lounge', async () => {
+    expect((await app!.inject(`/api/offices/${OFFICE}/tasks`)).statusCode).toBe(409);
+    expect((await app!.inject('/api/offices/nope/tasks')).statusCode).toBe(404);
+    expect((await app!.inject('/api/offices/lounge/tasks')).statusCode).toBe(400);
+  });
+
+  it('goal → queued → running on hdemo-worker → done; patch, pause/resume, files; CSRF', async () => {
+    await initEmpty();
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/goals`, payload: { goal: 'x' } })).statusCode).toBe(403);
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/goals`, headers: H, payload: {} })).statusCode).toBe(400);
+
+    // 일시정지 상태로 넣으면 queued에 머문다
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/harness/pause`, headers: H })).json()).toMatchObject({ state: 'paused', prefix: 'hdemo', planner: 'noop' });
+    const posted = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/goals`, headers: H, payload: { goal: 'Create hello.txt' } });
+    expect(posted.statusCode).toBe(200);
+    const { tasks } = posted.json() as { planner: string; tasks: Task[] };
+    expect(tasks).toHaveLength(1);
+    const id = tasks[0]!.id;
+    expect(tasks[0]).toMatchObject({ status: 'queued', role: 'worker', office: OFFICE });
+
+    const patched = await app!.inject({ method: 'PATCH', url: `/api/offices/${OFFICE}/tasks/${id}`, headers: H, payload: { doneCriteria: 'hello.txt contains hi' } });
+    expect(patched.json()).toMatchObject({ doneCriteria: 'hello.txt contains hi' });
+    expect((await app!.inject({ method: 'PATCH', url: `/api/offices/${OFFICE}/tasks/${id}`, payload: { title: 'y' } })).statusCode).toBe(403);
+
+    await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/harness/resume`, headers: H });
+    const rt = await runtimes.get(OFFICE);
+    if ('error' in rt) throw new Error(rt.error);
+    await rt.tick();
+    let list = (await app!.inject(`/api/offices/${OFFICE}/tasks`)).json() as OfficeTasks;
+    expect(list.runtime.state).toBe('running');
+    expect(list.tasks[0]).toMatchObject({ status: 'running', assigneeName: 'hdemo-worker', assignee: 'cc:sess1' });
+    expect(prompts).toEqual([['agent', 'prompt', 'hdemo-worker', 'Read and do .oma/tasks/hdemo-worker-1.md']]);
+    expect((await app!.inject({ method: 'PATCH', url: `/api/offices/${OFFICE}/tasks/${id}`, headers: H, payload: { title: 'y' } })).statusCode).toBe(409);
+
+    await writeFile(join(root, '.oma/tasks/hdemo-worker-1-result.md'), '# Summary\nhi\nworker done\n');
+    await rt.checkResult('.oma/tasks/hdemo-worker-1-result.md');
+    list = (await app!.inject(`/api/offices/${OFFICE}/tasks`)).json() as OfficeTasks;
+    expect(list.tasks[0]).toMatchObject({ status: 'done', summary: '# Summary\nhi' });
+
+    const files = (await app!.inject(`/api/offices/${OFFICE}/tasks/${id}/files`)).json();
+    expect(files.instruction.path).toBe('.oma/tasks/hdemo-worker-1.md');
+    expect(files.instruction.text).toContain('hello.txt contains hi');
+    expect(files.result).toEqual({ path: '.oma/tasks/hdemo-worker-1-result.md', text: '# Summary\nhi\nworker done\n' });
+    expect((await app!.inject(`/api/offices/${OFFICE}/tasks/zzz/files`)).statusCode).toBe(404);
+  });
+});

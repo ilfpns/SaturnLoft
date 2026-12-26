@@ -7,6 +7,7 @@ import { compact } from '../../views/dashboardModel.ts';
 import { relTime } from '../../time.ts';
 import { tokenShares } from '../../panelLayout.ts';
 import { COST_TIP } from '../Usage.tsx';
+import { harnessTaskTitle } from '../../meta.ts';
 
 /** 색만으로 구분하지 않도록 상태마다 기호도 붙인다 */
 const STATUS_GLYPH: Record<AgentKind, string> = {
@@ -62,6 +63,17 @@ export function CopyText({ text, label }: { text: string; label: string }) {
   );
 }
 
+/** 오피스 하네스가 맡긴 Task (meta.harnessTask) — "지금 하는 일" 위에 한 줄 */
+export function HarnessTaskLine({ meta }: { meta: Record<string, unknown> | undefined }) {
+  const title = harnessTaskTitle(meta?.harnessTask);
+  if (!title) return null;
+  return (
+    <p className="doing-harness" title={title}>
+      <span className="ph-chip">하네스 Task</span> {title}
+    </p>
+  );
+}
+
 /** "지금 하는 일": 본문 크기로 2줄, 길면 펼치기 */
 export function Doing({ text }: { text: string | undefined }) {
   const [open, setOpen] = useState(false);
@@ -96,6 +108,7 @@ export function PanelHeader({ agent, kicker, onClose, meta }: { agent: AgentStat
       <div className="ph-status">
         <StatusBadge status={agent.status} />
       </div>
+      <HarnessTaskLine meta={agent.meta} />
       <Doing text={agent.detail} />
       <div className="ph-meta">
         <CopyText text={agent.id} label="에이전트 id" />

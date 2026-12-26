@@ -13,9 +13,12 @@ import { registerConnectionRoutes } from './routes/connections.ts';
 import { registerRepoRoutes, type RepoSource } from './routes/repos.ts';
 import { registerActionRoutes, type ActionRouteOptions, type ActionSource } from './routes/actions.ts';
 import { registerHarnessRoutes, type HarnessSource } from './routes/harness.ts';
-import { OmaService } from './harness/oma/service.ts';
+import { isOmaError, OmaService } from './harness/oma/service.ts';
 import type { NamedPane } from './harness/oma/prefix.ts';
 import { GitRunner } from './git/exec.ts';
+import { HarnessRuntimes, type HarnessRuntimesOptions } from './harness/runtime/runtimes.ts';
+import { execHerdr, type HerdrExec } from './harness/runtime/dispatcher.ts';
+import { registerRuntimeRoutes } from './routes/harnessRuntime.ts';
 
 export interface AppOptions {
   bus?: Bus;
@@ -43,6 +46,10 @@ export interface AppOptions {
   harnessOffices?: HarnessSource;
   /** herdr pane 목록 (접두사 중복 검사) */
   herdrPanes?: () => readonly NamedPane[];
+  /** 오피스 하네스 런타임이 부를 herdr CLI (경로 또는 테스트용 함수). 없으면 지시를 보내지 않는다 */
+  herdr?: string | HerdrExec;
+  /** 런타임 옵션 덮어쓰기 (테스트: 타이머·시계) */
+  runtimeOptions?: Pick<HarnessRuntimesOptions, 'runtime' | 'scanMs'>;
 }
 
 const NO_ACTIONS: ActionSource = {
@@ -71,7 +78,7 @@ const WEBHOOK_SOURCE: SourceStatus = { id: 'webhook', detected: true, running: t
 /** Fastify 앱을 만든다. listen은 호출하지 않는다 (테스트에서 inject로 쓴다). */
 export async function buildApp(
   opts: AppOptions = {},
-): Promise<{ app: FastifyInstance; bus: Bus; llm: LlmClient; harness: Harness }> {
+): Promise<{ app: FastifyInstance; bus: Bus; llm: LlmClient; harness: Harness; runtimes: HarnessRuntimes }> {
   const bus = opts.bus ?? new Bus();
   const app = Fastify({ logger: opts.logger ?? false });
   await app.register(websocket);
@@ -115,7 +122,7 @@ export async function buildApp(
     for (const a of bus.snapshot().agents) if (a.office) map.set(a.office.id, a.office);
     return [...map.values()];
   };
-  registerHarnessRoutes(app, opts.harnessOffices ?? new OmaService({ offices, runner: new GitRunner(), ...(opts.herdrPanes ? { panes: opts.herdrPanes } : {}) }), guard);
+  const oma = opts.harnessOffices ?? new OmaService({ offices, runner: new GitRunner(), ...(opts.herdrPanes ? { panes: opts.herdrPanes } : {}) });
 
   const clients = new Set<WebSocket>();
   const send = (ws: WebSocket, msg: ServerMessage) => {
@@ -125,11 +132,45 @@ export async function buildApp(
     for (const ws of clients) send(ws, msg);
   };
 
+  // 오피스 하네스 런타임 (`.oma/config.json`이 있는 오피스마다)
+  const runtimes = new HarnessRuntimes({
+    info: (id) => (oma.runtimeInfo ? oma.runtimeInfo(id) : Promise.resolve({ error: 'harness runtime unavailable', status: 404 })),
+    offices: () => offices().filter((o) => o.path),
+    planner: harness,
+    ctx,
+    herdr: typeof opts.herdr === 'string' ? execHerdr(opts.herdr) : opts.herdr,
+    onTask: (officeId, task) => broadcast({ type: 'task', officeId, task }),
+    onState: (runtime) => broadcast({ type: 'harness-runtime', officeId: runtime.officeId, runtime }),
+    // 오피스 캐릭터 "지금 하는 일": meta.harnessTask (null = 뗌)
+    onAssign: (agentId, a) => {
+      const agent = bus.snapshot().agents.find((x) => x.id === agentId);
+      bus.emit({ agentId, source: agent?.source ?? 'claude-code', kind: 'idle', mode: 'meta', ts: Date.now(), meta: { harnessTask: a } });
+    },
+    log: (msg, extra) => app.log.info(extra ?? {}, msg),
+    ...opts.runtimeOptions,
+  });
+  registerHarnessRoutes(
+    app,
+    {
+      status: (id) => oma.status(id),
+      prefixCheck: (id, p) => oma.prefixCheck(id, p),
+      // 초기화하면 바로 런타임을 띄운다
+      init: async (id, body) => {
+        const r = await oma.init(id, body);
+        if (!isOmaError(r)) void runtimes.get(id);
+        return r;
+      },
+    },
+    guard,
+  );
+  registerRuntimeRoutes(app, runtimes, guard);
+
   app.get('/ws', { websocket: true }, (socket) => {
     clients.add(socket);
     socket.on('close', () => clients.delete(socket));
     const snap = bus.snapshot();
-    send(socket, { type: 'snapshot', agents: snap.agents.map(wireAgent), tasks: snap.tasks, repos: opts.repos?.list() ?? [] });
+    const rt = runtimes.snapshot();
+    send(socket, { type: 'snapshot', agents: snap.agents.map(wireAgent), tasks: [...snap.tasks, ...rt.tasks], repos: opts.repos?.list() ?? [], runtimes: rt.runtimes });
   });
 
   const offs = [
@@ -147,10 +188,11 @@ export async function buildApp(
     }),
   ];
   app.addHook('onClose', async () => {
+    await runtimes.stop();
     for (const off of offs) off();
     for (const ws of clients) ws.close();
     clients.clear();
   });
 
-  return { app, bus, llm, harness };
+  return { app, bus, llm, harness, runtimes };
 }

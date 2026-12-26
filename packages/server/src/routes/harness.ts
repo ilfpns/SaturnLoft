@@ -2,12 +2,15 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { HarnessInitResult, HarnessStatus, PrefixCheck } from '@oma/shared';
 import { isOmaError, type OmaError } from '../harness/oma/service.ts';
 import type { CsrfGuard } from './actions.ts';
+import type { RuntimeInfoSource } from '../harness/runtime/runtimes.ts';
 
 /** 오피스 하네스 (`.oma/`) 서비스 (OmaService) */
 export interface HarnessSource {
   status(officeId: string): Promise<HarnessStatus | OmaError>;
   init(officeId: string, body: unknown): Promise<HarnessInitResult | OmaError>;
   prefixCheck(officeId: string, prefix: string): Promise<PrefixCheck | OmaError>;
+  /** 런타임용 (OmaService). 없으면 오피스 하네스 런타임을 띄우지 않는다 */
+  runtimeInfo?: RuntimeInfoSource;
 }
 
 const send = <T extends object>(reply: FastifyReply, r: T | OmaError) => (isOmaError(r) ? reply.code(r.status).send({ error: r.error }) : r);

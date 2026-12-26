@@ -1,9 +1,9 @@
-import type { ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff } from '@oma/shared';
+import type { HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff } from '@oma/shared';
 
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
   const body = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+  if (!res.ok) throw new ApiError(body.error ?? `HTTP ${res.status}`, res.status);
   return body;
 }
 
@@ -36,13 +36,13 @@ function sessionToken(fresh = false): Promise<string> {
   return session;
 }
 
-async function postJson<T>(url: string, body: unknown, retry = true): Promise<T> {
+async function postJson<T>(url: string, body: unknown, retry = true, method: 'POST' | 'PATCH' = 'POST'): Promise<T> {
   const token = await sessionToken();
-  const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-oma-session': token }, body: JSON.stringify(body ?? {}) });
+  const res = await fetch(url, { method, headers: { 'content-type': 'application/json', 'x-oma-session': token }, body: JSON.stringify(body ?? {}) });
   const json = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (res.status === 403 && retry && json.error === 'bad session token') {
     await sessionToken(true);
-    return postJson(url, body, false);
+    return postJson(url, body, false, method);
   }
   if (!res.ok) throw new ApiError(json.error ?? `HTTP ${res.status}`, res.status);
   return json;
@@ -84,4 +84,28 @@ export function checkHarnessPrefix(officeId: string, prefix: string): Promise<Pr
 
 export function initHarness(officeId: string, req: HarnessInitRequest): Promise<HarnessInitResult> {
   return postJson(harnessUrl(officeId, '/init'), req);
+}
+
+// ─── 오피스 하네스 런타임 (Task 대기열) ──────────────────────
+
+const officeUrl = (officeId: string, rest: string) => `/api/offices/${encodeURIComponent(officeId)}${rest}`;
+
+export function fetchOfficeTasks(officeId: string): Promise<OfficeTasks> {
+  return getJson(officeUrl(officeId, '/tasks'));
+}
+
+export function postOfficeGoal(officeId: string, goal: string): Promise<{ planner: string; tasks: Task[] }> {
+  return postJson(officeUrl(officeId, '/goals'), { goal });
+}
+
+export function patchOfficeTask(officeId: string, taskId: string, patch: TaskPatch): Promise<Task> {
+  return postJson(officeUrl(officeId, `/tasks/${encodeURIComponent(taskId)}`), patch, true, 'PATCH');
+}
+
+export function fetchTaskFiles(officeId: string, taskId: string): Promise<TaskFiles> {
+  return getJson(officeUrl(officeId, `/tasks/${encodeURIComponent(taskId)}/files`));
+}
+
+export function setHarnessPaused(officeId: string, paused: boolean): Promise<HarnessRuntimeState> {
+  return postJson(officeUrl(officeId, `/harness/${paused ? 'pause' : 'resume'}`), {});
 }
