@@ -8,7 +8,7 @@
 command -v jq >/dev/null || exit 0
 role=$(herdr agent get "$HERDR_PANE_ID" 2>/dev/null | jq -r '.result.agent.name // empty')
 role="${role#oma-}"
-case "$role" in master|dev|git|harness|design|biz|qa) ;; *) exit 0 ;; esac
+case "$role" in master|dev|git|harness|design|biz|qa|manager) ;; *) exit 0 ;; esac
 
 input=$(cat)
 tool=$(jq -r '.tool_name // empty' <<<"$input")
@@ -22,7 +22,7 @@ case "$tool" in
     rel="${file#"$root"/}"
     case "$role" in
       master)
-        case "$rel" in *.md|.claude/*|.herdr/*) exit 0 ;; esac
+        case "$rel" in *.md|.claude/*|.herdr/*|docs/*) exit 0 ;; esac
         echo "Blocked: master는 코드를 직접 고치지 않는다 — dev에게 작업 파일로 넘겨라 ($rel)" >&2; exit 2 ;;
       harness)
         case "$rel" in .herdr/harness/*|docs/harness/*) exit 0 ;; esac
@@ -33,6 +33,9 @@ case "$tool" in
       biz)
         case "$rel" in .herdr/business/*|docs/business/*) exit 0 ;; esac
         echo "Blocked: 비즈니스 담당은 .herdr/business/ 문서만 쓴다 — 제품 반영은 master에게 넘겨라 ($rel)" >&2; exit 2 ;;
+      manager)
+        case "$rel" in .herdr/manager/*) exit 0 ;; esac
+        echo "Blocked: 매니저는 .herdr/manager/ 메모만 쓴다 ($rel)" >&2; exit 2 ;;
       qa)
         case "$rel" in .herdr/qa/*|.herdr/tasks/qa-*) exit 0 ;; esac
         echo "Blocked: QA는 코드를 고치지 않는다 — 버그는 보고서로 master에게 ($rel)" >&2; exit 2 ;;
