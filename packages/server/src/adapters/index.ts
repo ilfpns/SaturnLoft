@@ -28,6 +28,9 @@ export function createDefaultAdapters(opts: { onWork?: (agentId: string, activit
       if (agent === 'claude') void claude.ensureSession(sessionId);
       else if (agent === 'codex') void codex.ensureSession(sessionId);
     },
+    onSessionEnd: (agent, sessionId) => {
+      if (agent === 'claude') claude.endSession(sessionId);
+    },
   });
   const ollama = new OllamaAdapter();
   return { claude, codex, herdr, ollama, list: [claude, codex, herdr, ollama] };
