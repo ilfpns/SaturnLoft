@@ -24,7 +24,7 @@ When a message starting with `[harness]` or `[design]` arrives, the master reads
 
 **Schedules (all agents):** never handle calendar/scheduling yourself. Send it to the manager: `herdr agent prompt oma-manager "[schedule] <who is asking> — <request>"` (wait if it's working). The manager confirms with the user and replies with `[schedule-reply]`.
 
-**Language:** dev/git work, task files, and reports are in **English** (token savings). The master, harness, and design agents talk to the user in Korean.
+**Language:** everything the user doesn't manage directly is in **English** (token savings): dev/git/qa work, task files, reports, internal docs (`.herdr/harness/impl-plan.md`, backlog), and agent-to-agent messages (including master → harness/design/biz/manager). Only conversations with the user (master, harness, design, business, manager tabs), user-facing docs they read (plans/briefs written for them, README Korean note), and app UI strings are Korean.
 
 ### Task files
 Instructions and results go through `.herdr/tasks/` (git-ignored).
