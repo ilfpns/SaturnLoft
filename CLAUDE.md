@@ -15,6 +15,7 @@ Three Claude Code sessions split the work inside one herdr tab. Roles are identi
 | `oma-harness` | tab "Harness" | `.claude/agents/harness-architect.md` | Designs the harness with the user (Korean), writes `.herdr/harness/plan-<N>.md`, notifies master. No code. |
 | `oma-design` | tab "Design" | `.claude/agents/designer.md` | Discusses design with the user (Korean), writes `.herdr/design/brief-<N>.md` (+ static mockups), notifies master. No code. |
 
+| `oma-qa` | Developer tab, right column (middle) | `.claude/agents/qa.md` | Isolated app instance (server 4417, web 5373), e2e + suites, bug reports `.herdr/tasks/qa-<N>-result.md`. No code edits, no git writes. |
 | `oma-biz` | tab "Business" | `.claude/agents/business.md` | Monetization planning with the user (Korean), writes `.herdr/business/plan-<N>.md`, notifies master. No code. |
 
 herdr tabs: **Developer** (master/dev/git), **Harness**, **Design**, **Business**. Messages prefixed `[business]` are handled like `[harness]`/`[design]`. Harness/design agents never task dev/git directly — they hand plans/briefs to the master, who turns them into dev tasks.
@@ -33,6 +34,7 @@ Instructions and results go through `.herdr/tasks/` (git-ignored).
 2. Master reviews dev's result (reads the diff/screenshots, re-runs tests).
 3. If it passes, master hands `git` a branch name and commit message to commit and merge.
 4. Master briefly reports to the user and checks direction before the next task.
+5. **QA cadence (master-owned, user delegated it):** after each user-visible feature merge (or a batch of small ones), send `oma-qa` a scoped regression task. QA runs in parallel with dev (isolated ports, fixture repos only). Blocker/major bugs become the next dev task (`fix:`); minor/cosmetic are batched. Periodically run a full regression (like qa-1).
 
 Rebuild a pane: in an empty shell pane, `herdr agent start oma-dev --kind claude --pane <id> -- --agent developer --permission-mode auto` (same for git).
 
