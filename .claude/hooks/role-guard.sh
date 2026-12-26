@@ -8,7 +8,7 @@
 command -v jq >/dev/null || exit 0
 role=$(herdr agent get "$HERDR_PANE_ID" 2>/dev/null | jq -r '.result.agent.name // empty')
 role="${role#oma-}"
-case "$role" in master|dev|git) ;; *) exit 0 ;; esac
+case "$role" in master|dev|git|harness|design) ;; *) exit 0 ;; esac
 
 input=$(cat)
 tool=$(jq -r '.tool_name // empty' <<<"$input")
@@ -24,6 +24,12 @@ case "$tool" in
       master)
         case "$rel" in *.md|.claude/*|.herdr/*) exit 0 ;; esac
         echo "Blocked: master는 코드를 직접 고치지 않는다 — dev에게 작업 파일로 넘겨라 ($rel)" >&2; exit 2 ;;
+      harness)
+        case "$rel" in .herdr/harness/*|docs/harness/*) exit 0 ;; esac
+        echo "Blocked: harness 설계자는 .herdr/harness/ 계획서만 쓴다 — 구현은 master에게 넘겨라 ($rel)" >&2; exit 2 ;;
+      design)
+        case "$rel" in .herdr/design/*|docs/design/*) exit 0 ;; esac
+        echo "Blocked: 디자이너는 .herdr/design/ 브리프·시안만 쓴다 — 구현은 master에게 넘겨라 ($rel)" >&2; exit 2 ;;
       git)
         case "$rel" in .gitignore|.gitattributes|.herdr/*) exit 0 ;; esac
         echo "Blocked: git 담당은 코드 파일을 수정하지 않는다 — master에게 보고해라 ($rel)" >&2; exit 2 ;;

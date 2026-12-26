@@ -13,7 +13,13 @@ Three Claude Code sessions split the work inside one herdr tab. Roles are identi
 | `oma-dev` | top right | `.claude/agents/developer.md` (`claude --agent developer`) | Implements and verifies one task. No git writes. |
 | `oma-git` | bottom right | `.claude/agents/git-keeper.md` (`claude --agent git-keeper`) | Repo, branches, local commits, merges. No code edits. Push only when the user asks. |
 
-**Language:** dev/git work, task files, and reports are in **English** (token savings). The master talks to the user in Korean.
+| `oma-harness` | tab "Harness" | `.claude/agents/harness-architect.md` | Designs the harness with the user (Korean), writes `.herdr/harness/plan-<N>.md`, notifies master. No code. |
+| `oma-design` | tab "Design" | `.claude/agents/designer.md` | Discusses design with the user (Korean), writes `.herdr/design/brief-<N>.md` (+ static mockups), notifies master. No code. |
+
+herdr tabs: **Developer** (master/dev/git), **Harness**, **Design**. Harness/design agents never task dev/git directly — they hand plans/briefs to the master, who turns them into dev tasks.
+When a message starting with `[harness]` or `[design]` arrives, the master reads the referenced file, asks the user to confirm scope if needed, and schedules dev work.
+
+**Language:** dev/git work, task files, and reports are in **English** (token savings). The master, harness, and design agents talk to the user in Korean.
 
 ### Task files
 Instructions and results go through `.herdr/tasks/` (git-ignored).
