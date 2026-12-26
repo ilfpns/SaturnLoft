@@ -61,4 +61,6 @@ export type ServerMessage =
   | { type: 'snapshot'; agents: AgentState[]; tasks: Task[] }
   | { type: 'agent'; agent: AgentState }
   | { type: 'event'; event: AgentEvent }
-  | { type: 'tasks'; tasks: Task[] };
+  | { type: 'tasks'; tasks: Task[] }
+  /** offline으로 오래 지나 목록에서 지워짐 */
+  | { type: 'agent-removed'; id: string };

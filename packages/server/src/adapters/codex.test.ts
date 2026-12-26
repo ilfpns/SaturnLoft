@@ -12,7 +12,8 @@ const line = (type: string, payload: Record<string, unknown>) => ({ timestamp: T
 describe('parseCodexLine', () => {
   it.each<[string, unknown, Partial<AgentEvent> | null]>([
     ['event_msg/task_started → thinking', line('event_msg', { type: 'task_started' }), { kind: 'thinking' }],
-    ['event_msg/task_complete → waiting-user', line('event_msg', { type: 'task_complete' }), { kind: 'waiting-user' }],
+    ['event_msg/task_complete → done', line('event_msg', { type: 'task_complete' }), { kind: 'done' }],
+    ['task_complete detail = last_agent_message (plain)', line('event_msg', { type: 'task_complete', last_agent_message: '**완료!**\n- 파일 2개 수정' }), { kind: 'done', detail: '완료! 파일 2개 수정' }],
     ['event_msg/turn_aborted → idle', line('event_msg', { type: 'turn_aborted' }), { kind: 'idle' }],
     ['response_item/reasoning → thinking', line('response_item', { type: 'reasoning' }), { kind: 'thinking' }],
     ['response_item/function_call → tool', line('response_item', { type: 'function_call', name: 'shell' }), { kind: 'tool', detail: 'shell' }],
@@ -91,7 +92,7 @@ describe('CodexAdapter (fixture dir)', () => {
     expect(events[2]).toMatchObject({ name: 'new-chat', source: 'codex', tokens: { in: 10, out: 2 } });
 
     await appendFile(file, jl(line('event_msg', { type: 'task_complete' })));
-    await vi.waitFor(() => expect(events.at(-1)?.kind).toBe('waiting-user'));
+    await vi.waitFor(() => expect(events.at(-1)?.kind).toBe('done'));
   });
 
   it('falls back to the uuid in the file name without session_meta', async () => {

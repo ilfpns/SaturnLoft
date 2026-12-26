@@ -1,18 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useStore } from '../store.ts';
 import { cssColor, STATUS_COLORS, STATUS_LABELS } from '../office/palette.ts';
 import { clock, relTime } from '../time.ts';
+import { useNow } from '../hooks.ts';
 
 const LOG_SHOWN = 20;
-
-function useNow(ms = 1000): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), ms);
-    return () => clearInterval(t);
-  }, [ms]);
-  return now;
-}
 
 export function SidePanel({ agentId }: { agentId: string }) {
   const agent = useStore((s) => s.agents[agentId]);
@@ -21,7 +13,7 @@ export function SidePanel({ agentId }: { agentId: string }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') select(null);
+      if (e.key === 'Escape' && useStore.getState().view === 'office') select(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

@@ -45,6 +45,7 @@ export async function buildApp(opts: AppOptions = {}): Promise<{ app: FastifyIns
     bus.on('agent', (agent) => broadcast({ type: 'agent', agent })),
     bus.on('event', (event) => broadcast({ type: 'event', event })),
     bus.on('tasks', (tasks) => broadcast({ type: 'tasks', tasks })),
+    bus.on('removed', (id) => broadcast({ type: 'agent-removed', id })),
   ];
   app.addHook('onClose', async () => {
     for (const off of offs) off();

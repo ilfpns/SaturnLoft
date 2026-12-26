@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import type { AgentKind } from '@oma/shared';
+import type { AgentKind, ServerMessage } from '@oma/shared';
+import { Bus } from '../bus.ts';
 import { buildApp } from '../app.ts';
 import { mapClaudeHook } from './webhook.ts';
 
@@ -13,7 +14,7 @@ describe('mapClaudeHook', () => {
     ['PreToolUse', 'tool'],
     ['PostToolUse', 'thinking'],
     ['Notification', 'waiting-user'],
-    ['Stop', 'waiting-user'],
+    ['Stop', 'done'],
     ['SubagentStop', 'thinking'],
     ['SessionEnd', 'offline'],
   ];
@@ -37,8 +38,14 @@ describe('mapClaudeHook', () => {
   });
 
   it('Notification detail = message', () => {
-    const e = mapClaudeHook({ ...base, hook_event_name: 'Notification', message: 'Claude needs your permission' });
-    expect(e?.detail).toBe('Claude needs your permission');
+    const e = mapClaudeHook({ ...base, hook_event_name: 'Notification', message: 'Claude needs your permission to use `Bash`' });
+    expect(e?.detail).toBe('Claude needs your permission to use Bash');
+  });
+
+  it('Stop → done, detail from last_assistant_message when present', () => {
+    expect(mapClaudeHook({ ...base, hook_event_name: 'Stop' })?.detail).toBeUndefined();
+    const e = mapClaudeHook({ ...base, hook_event_name: 'Stop', last_assistant_message: '**끝났습니다.** 확인해 주세요' });
+    expect(e).toMatchObject({ kind: 'done', detail: '끝났습니다. 확인해 주세요' });
   });
 
   it('returns null for unknown events or bad payloads', () => {
@@ -124,6 +131,24 @@ describe('HTTP routes', () => {
       { id: 'codex', detected: false, running: false },
       { id: 'webhook', detected: true, running: true },
     ]);
+  });
+
+  it("broadcasts 'agent-removed' over /ws when an offline agent is pruned", async () => {
+    let t = 0;
+    const bus = new Bus({ now: () => t, pruneAfterMs: 1000 });
+    const built = await buildApp({ bus });
+    app = built.app;
+    await app.ready();
+    bus.emit({ agentId: 'x', source: 'webhook', kind: 'offline', ts: 0 });
+    const msgs: ServerMessage[] = [];
+    const ws = await app.injectWS('/ws', {}, {
+      onInit: (s) => s.on('message', (d: Buffer) => msgs.push(JSON.parse(d.toString()) as ServerMessage)),
+    });
+    await vi.waitFor(() => expect(msgs[0]?.type).toBe('snapshot'));
+    t = 1000;
+    bus.sweep();
+    await vi.waitFor(() => expect(msgs.at(-1)).toEqual({ type: 'agent-removed', id: 'x' }));
+    ws.terminate();
   });
 
   it('hook and transcript events for the same session merge into one agent', async () => {

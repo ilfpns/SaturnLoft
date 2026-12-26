@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { basename, join, relative, sep } from 'node:path';
 import type { AgentEvent } from '@oma/shared';
 import type { Adapter } from './types.ts';
-import { isRecord, oneLine, toolDetail } from './summary.ts';
+import { isRecord, oneLine, plainLine, toolDetail } from './summary.ts';
 import { lineTs, num, parseJsonLine } from './transcript.ts';
 import { parseFirstLine, readHead, Tailer } from './tailer.ts';
 
@@ -59,7 +59,7 @@ export function parseClaudeLine(obj: unknown, now: number = Date.now()): Parsed 
     if (texts.length > 0) {
       if (msg.stop_reason === 'end_turn') {
         const text = texts.map((b) => (typeof b.text === 'string' ? b.text : '')).join(' ');
-        return withTokens({ kind: 'waiting-user', ts, detail: oneLine(text, DETAIL_MAX) });
+        return withTokens({ kind: 'done', ts, detail: plainLine(text, DETAIL_MAX) });
       }
       return withTokens({ kind: 'writing', ts });
     }
@@ -176,7 +176,7 @@ export class ClaudeCodeAdapter implements Adapter {
     if (where.subagentId) {
       // 이름은 첫 user 메시지. 끝 64KB만 읽으므로 파일 앞을 따로 본다.
       const text = userText(parseFirstLine(await readHead(file)));
-      if (text) info.subagentName = oneLine(text, SUBAGENT_NAME_MAX);
+      if (text) info.subagentName = plainLine(text, SUBAGENT_NAME_MAX);
     }
     this.files.set(file, info);
     return info;

@@ -132,6 +132,68 @@ describe('Bus.sweep', () => {
   });
 });
 
+describe('Bus prune', () => {
+  const H = 60 * 60_000;
+
+  it("removes agents that stayed offline for 2h and fires 'removed'", () => {
+    const { bus, set } = clockBus();
+    bus.emit(ev({ agentId: 'gone', kind: 'offline', ts: 0 })); // SessionEnd 같은 이벤트로 offline
+    bus.emit(ev({ agentId: 'quiet', kind: 'idle', ts: 0 })); // 스위퍼가 30분 뒤 offline으로
+    const removed: string[] = [];
+    bus.on('removed', (id) => removed.push(id));
+
+    set(30 * 60_000);
+    bus.sweep(); // quiet → offline (지금부터 2시간)
+    expect(bus.snapshot().agents.find((a) => a.id === 'quiet')?.status).toBe('offline');
+
+    set(2 * H - 1);
+    bus.sweep();
+    expect(removed).toEqual([]);
+
+    set(2 * H);
+    bus.sweep();
+    expect(removed).toEqual(['gone']);
+
+    set(30 * 60_000 + 2 * H);
+    bus.sweep();
+    expect(removed).toEqual(['gone', 'quiet']);
+    expect(bus.snapshot().agents).toEqual([]);
+  });
+
+  it('an event before the deadline revives the agent and resets the clock', () => {
+    const { bus, set } = clockBus();
+    bus.emit(ev({ kind: 'offline', ts: 0 }));
+    set(H);
+    bus.emit(ev({ kind: 'thinking', ts: H }));
+    bus.emit(ev({ kind: 'offline', ts: H + 1 }));
+    set(2 * H + 10);
+    bus.sweep();
+    expect(bus.snapshot().agents).toHaveLength(1);
+    set(3 * H + 1);
+    bus.sweep();
+    expect(bus.snapshot().agents).toHaveLength(0);
+  });
+
+  it('pruneAfterMs is configurable', () => {
+    let t = 0;
+    const bus = new Bus({ now: () => t, pruneAfterMs: 1000 });
+    bus.emit(ev({ kind: 'offline', ts: 0 }));
+    t = 1000;
+    bus.sweep();
+    expect(bus.snapshot().agents).toHaveLength(0);
+  });
+
+  it('done / waiting-user / error are not demoted to idle', () => {
+    const { bus, set } = clockBus();
+    bus.emit(ev({ agentId: 'd', kind: 'done', ts: 0 }));
+    bus.emit(ev({ agentId: 'w', kind: 'waiting-user', ts: 0 }));
+    bus.emit(ev({ agentId: 'e', kind: 'error', ts: 0 }));
+    set(10 * 60_000);
+    bus.sweep();
+    expect(bus.snapshot().agents.map((a) => a.status)).toEqual(['done', 'waiting-user', 'error']);
+  });
+});
+
 describe('Bus tasks', () => {
   it("setTasks / upsertTask fire 'tasks' and appear in snapshot", () => {
     const bus = new Bus();
