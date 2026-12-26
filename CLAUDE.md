@@ -15,7 +15,9 @@ Three Claude Code sessions split the work inside one herdr tab. Roles are identi
 | `oma-harness` | tab "Harness" | `.claude/agents/harness-architect.md` | Designs the harness with the user (Korean), writes `.herdr/harness/plan-<N>.md`, notifies master. No code. |
 | `oma-design` | tab "Design" | `.claude/agents/designer.md` | Discusses design with the user (Korean), writes `.herdr/design/brief-<N>.md` (+ static mockups), notifies master. No code. |
 
-herdr tabs: **Developer** (master/dev/git), **Harness**, **Design**. Harness/design agents never task dev/git directly — they hand plans/briefs to the master, who turns them into dev tasks.
+| `oma-biz` | tab "Business" | `.claude/agents/business.md` | Monetization planning with the user (Korean), writes `.herdr/business/plan-<N>.md`, notifies master. No code. |
+
+herdr tabs: **Developer** (master/dev/git), **Harness**, **Design**, **Business**. Messages prefixed `[business]` are handled like `[harness]`/`[design]`. Harness/design agents never task dev/git directly — they hand plans/briefs to the master, who turns them into dev tasks.
 When a message starting with `[harness]` or `[design]` arrives, the master reads the referenced file, asks the user to confirm scope if needed, and schedules dev work.
 
 **Language:** dev/git work, task files, and reports are in **English** (token savings). The master, harness, and design agents talk to the user in Korean.
