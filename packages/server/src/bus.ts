@@ -17,6 +17,13 @@ export interface BusOptions {
   offlineAfterMs?: number;
 }
 
+/** ts 오름차순을 유지하며 끼워 넣는다. 같은 ts는 들어온 순서대로. */
+function insertByTs(log: AgentEvent[], e: AgentEvent): void {
+  let i = log.length;
+  while (i > 0 && log[i - 1]!.ts > e.ts) i--;
+  log.splice(i, 0, e);
+}
+
 interface BusEvents {
   agent: [agent: AgentState];
   event: [event: AgentEvent];
@@ -65,16 +72,19 @@ export class Bus {
       this.agents.set(e.agentId, agent);
     }
     if (e.name) agent.name = e.name;
-    agent.source = e.source;
-    agent.status = e.kind;
-    agent.detail = e.detail;
-    agent.lastTs = Math.max(agent.lastTs, e.ts);
+    // 이미 본 것보다 오래된 이벤트(예: 훅 이후 트랜스크립트 재생)는 현재 상태를 덮지 않는다.
+    if (e.ts >= agent.lastTs) {
+      agent.source = e.source;
+      agent.status = e.kind;
+      agent.detail = e.detail;
+      agent.lastTs = e.ts;
+    }
     if (e.tokens) {
       agent.tokens.in += e.tokens.in;
       agent.tokens.out += e.tokens.out;
     }
     if (e.meta) agent.meta = { ...agent.meta, ...e.meta };
-    agent.log.push(e);
+    insertByTs(agent.log, e);
     if (agent.log.length > LOG_LIMIT) agent.log.splice(0, agent.log.length - LOG_LIMIT);
 
     this.emitter.emit('event', e);

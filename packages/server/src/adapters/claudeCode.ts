@@ -1,0 +1,229 @@
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, join, relative, sep } from 'node:path';
+import type { AgentEvent } from '@oma/shared';
+import type { Adapter } from './types.ts';
+import { isRecord, oneLine, toolDetail } from './summary.ts';
+import { lineTs, num, parseJsonLine } from './transcript.ts';
+import { parseFirstLine, readHead, Tailer } from './tailer.ts';
+
+type Emit = (e: AgentEvent) => void;
+type Parsed = Pick<AgentEvent, 'kind' | 'ts'> & Partial<Pick<AgentEvent, 'detail' | 'tokens'>>;
+
+const DETAIL_MAX = 80;
+const SUBAGENT_NAME_MAX = 30;
+
+function contentBlocks(message: unknown): unknown[] | string | undefined {
+  if (!isRecord(message)) return undefined;
+  const c = message.content;
+  return typeof c === 'string' || Array.isArray(c) ? c : undefined;
+}
+
+function blocksOfType(blocks: unknown[], type: string): Record<string, unknown>[] {
+  return blocks.filter((b): b is Record<string, unknown> => isRecord(b) && b.type === type);
+}
+
+/** usage → tokens. in = input + cache_read + cache_creation */
+export function claudeUsage(message: unknown): { in: number; out: number } | undefined {
+  if (!isRecord(message) || !isRecord(message.usage)) return undefined;
+  const u = message.usage;
+  return {
+    in: num(u.input_tokens) + num(u.cache_read_input_tokens) + num(u.cache_creation_input_tokens),
+    out: num(u.output_tokens),
+  };
+}
+
+/**
+ * Claude Code 트랜스크립트(jsonl) 한 줄을 이벤트 조각으로 바꾼다.
+ * 상태와 관계없는 줄(ai-title, mode, attachment, api-request-blob 등)은 null.
+ */
+export function parseClaudeLine(obj: unknown, now: number = Date.now()): Parsed | null {
+  if (!isRecord(obj)) return null;
+  const ts = lineTs(obj, now);
+  const content = contentBlocks(obj.message);
+  if (content === undefined) return null;
+
+  if (obj.type === 'assistant') {
+    if (!Array.isArray(content)) return null;
+    const msg = obj.message as Record<string, unknown>;
+    const tokens = claudeUsage(msg);
+    const withTokens = (p: Parsed): Parsed => (tokens ? { ...p, tokens } : p);
+
+    const tools = blocksOfType(content, 'tool_use');
+    if (tools.length > 0) {
+      const t = tools[tools.length - 1]!;
+      const name = typeof t.name === 'string' ? t.name : 'tool';
+      return withTokens({ kind: 'tool', ts, detail: toolDetail(name, t.input) });
+    }
+    const texts = blocksOfType(content, 'text');
+    if (texts.length > 0) {
+      if (msg.stop_reason === 'end_turn') {
+        const text = texts.map((b) => (typeof b.text === 'string' ? b.text : '')).join(' ');
+        return withTokens({ kind: 'waiting-user', ts, detail: oneLine(text, DETAIL_MAX) });
+      }
+      return withTokens({ kind: 'writing', ts });
+    }
+    if (blocksOfType(content, 'thinking').length > 0) return withTokens({ kind: 'thinking', ts });
+    return null;
+  }
+
+  if (obj.type === 'user') {
+    if (typeof content === 'string') return { kind: 'thinking', ts, detail: '사용자 요청 처리 중' };
+    const results = blocksOfType(content, 'tool_result');
+    if (results.length > 0) {
+      if (results.some((r) => r.is_error === true)) return { kind: 'error', ts, detail: '도구 오류' };
+      return { kind: 'thinking', ts };
+    }
+    if (blocksOfType(content, 'text').length > 0) return { kind: 'thinking', ts, detail: '사용자 요청 처리 중' };
+    return null;
+  }
+  return null;
+}
+
+/** 사용자 메시지 첫 텍스트 (서브에이전트 이름용) */
+function userText(obj: unknown): string | undefined {
+  if (!isRecord(obj) || obj.type !== 'user') return undefined;
+  const content = contentBlocks(obj.message);
+  if (typeof content === 'string') return content;
+  const text = content && blocksOfType(content, 'text')[0]?.text;
+  return typeof text === 'string' ? text : undefined;
+}
+
+const MAIN_RE = /^[^/]+\/([^/]+)\.jsonl$/;
+const SUB_RE = /^[^/]+\/([^/]+)\/subagents\/agent-([^/]+)\.jsonl$/;
+
+/** root 기준 상대 경로 → 세션 정보. 대상이 아니면 null. */
+export function classifyClaudePath(rel: string): { sessionId: string; subagentId?: string } | null {
+  const sub = SUB_RE.exec(rel);
+  if (sub) return { sessionId: sub[1]!, subagentId: sub[2]! };
+  const main = MAIN_RE.exec(rel);
+  if (main) return { sessionId: main[1]! };
+  return null;
+}
+
+interface FileInfo {
+  agentId: string;
+  parent?: string;
+  title?: string;
+  cwd?: string;
+  subagentName?: string;
+  /** message.id별로 이미 센 토큰 (같은 응답이 블록마다 여러 줄로 나뉘어 usage가 반복된다) */
+  counted: Map<string, { in: number; out: number }>;
+}
+
+const COUNTED_KEEP = 200;
+
+export interface ClaudeCodeOptions {
+  /** 기본 ~/.claude/projects */
+  root?: string;
+  now?: () => number;
+  maxAgeMs?: number;
+  initialBytes?: number;
+  usePolling?: boolean;
+}
+
+/** ~/.claude/projects 의 트랜스크립트를 tail 해서 세션마다 에이전트 하나로 보여준다. */
+export class ClaudeCodeAdapter implements Adapter {
+  readonly id = 'claude-code';
+  private readonly root: string;
+  private readonly now: () => number;
+  private readonly files = new Map<string, FileInfo>();
+  private tailer: Tailer | undefined;
+
+  constructor(private readonly opts: ClaudeCodeOptions = {}) {
+    this.root = opts.root ?? join(homedir(), '.claude', 'projects');
+    this.now = opts.now ?? Date.now;
+  }
+
+  async detect(): Promise<boolean> {
+    return existsSync(this.root);
+  }
+
+  async start(emit: Emit): Promise<void> {
+    if (this.tailer) return;
+    this.tailer = new Tailer({
+      root: this.root,
+      depth: 3,
+      match: (rel) => classifyClaudePath(rel) !== null,
+      // 세션 폴더 안에서는 subagents만 본다 (tool-results 등 제외)
+      skipDir: (rel) => rel.split('/').length === 3 && !rel.endsWith('/subagents'),
+      onLines: (file, lines) => this.handle(file, lines, emit),
+      now: this.now,
+      ...(this.opts.maxAgeMs !== undefined ? { maxAgeMs: this.opts.maxAgeMs } : {}),
+      ...(this.opts.initialBytes !== undefined ? { initialBytes: this.opts.initialBytes } : {}),
+      ...(this.opts.usePolling !== undefined ? { usePolling: this.opts.usePolling } : {}),
+    });
+    await this.tailer.start();
+  }
+
+  async stop(): Promise<void> {
+    const t = this.tailer;
+    this.tailer = undefined;
+    this.files.clear();
+    await t?.stop();
+  }
+
+  private async info(file: string): Promise<FileInfo | undefined> {
+    const known = this.files.get(file);
+    if (known) return known;
+    const rel = relative(this.root, file).split(sep).join('/');
+    const where = classifyClaudePath(rel);
+    if (!where) return undefined;
+    const main = `cc:${where.sessionId}`;
+    const info: FileInfo = where.subagentId
+      ? { agentId: `${main}:${where.subagentId}`, parent: main, counted: new Map() }
+      : { agentId: main, counted: new Map() };
+    if (where.subagentId) {
+      // 이름은 첫 user 메시지. 끝 64KB만 읽으므로 파일 앞을 따로 본다.
+      const text = userText(parseFirstLine(await readHead(file)));
+      if (text) info.subagentName = oneLine(text, SUBAGENT_NAME_MAX);
+    }
+    this.files.set(file, info);
+    return info;
+  }
+
+  private async handle(file: string, lines: string[], emit: Emit): Promise<void> {
+    const info = await this.info(file);
+    if (!info) return;
+    for (const line of lines) {
+      const obj = parseJsonLine(line);
+      if (!obj) continue;
+      if (obj.type === 'ai-title' && typeof obj.aiTitle === 'string' && obj.aiTitle) info.title = obj.aiTitle;
+      if (typeof obj.cwd === 'string' && obj.cwd) info.cwd = obj.cwd;
+      if (!info.parent && obj.isSidechain === true) continue; // 메인 파일에 섞인 옛 형식 서브에이전트 줄
+      if (info.parent && typeof obj.agentId === 'string' && obj.agentId && !info.agentId.endsWith(`:${obj.agentId}`)) {
+        info.agentId = `${info.parent}:${obj.agentId}`;
+      }
+
+      const parsed = parseClaudeLine(obj, this.now());
+      if (!parsed) continue;
+      if (parsed.tokens) {
+        const delta = this.tokenDelta(info, obj, parsed.tokens);
+        if (delta.in || delta.out) parsed.tokens = delta;
+        else delete parsed.tokens;
+      }
+
+      const e: AgentEvent = { agentId: info.agentId, source: 'claude-code', ...parsed };
+      const name = info.parent ? info.subagentName : (info.title ?? (info.cwd ? basename(info.cwd) : undefined));
+      if (name) e.name = name;
+      const meta: Record<string, unknown> = { transcript: file };
+      if (info.cwd) meta.cwd = info.cwd;
+      if (info.parent) meta.parent = info.parent;
+      e.meta = meta;
+      emit(e);
+    }
+  }
+
+  /** 같은 message.id의 usage는 한 번만 (늘어난 만큼만) 센다. */
+  private tokenDelta(info: FileInfo, obj: Record<string, unknown>, usage: { in: number; out: number }) {
+    const msg = obj.message;
+    const id = isRecord(msg) && typeof msg.id === 'string' ? msg.id : undefined;
+    if (!id) return usage;
+    const prev = info.counted.get(id) ?? { in: 0, out: 0 };
+    const delta = { in: Math.max(0, usage.in - prev.in), out: Math.max(0, usage.out - prev.out) };
+    info.counted.delete(id);
+    info.counted.set(id, { in: Math.max(prev.in, usage.in), out: Math.max(prev.out, usage.out) });
+    if (info.counted.size > COUNTED_KEEP) info.counted.delete(info.counted.keys().next().value!);
+    return delta;
+  }
+}

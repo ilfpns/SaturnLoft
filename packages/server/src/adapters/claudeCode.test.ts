@@ -1,0 +1,132 @@
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AgentEvent } from '@oma/shared';
+import { ClaudeCodeAdapter, classifyClaudePath, parseClaudeLine } from './claudeCode.ts';
+
+const TS = '2026-12-26T19:39:22.279Z';
+const T = Date.parse(TS);
+const usage = { input_tokens: 2, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 50 };
+
+function assistant(content: unknown[], extra: Record<string, unknown> = {}) {
+  return { type: 'assistant', timestamp: TS, message: { id: 'msg_1', content, stop_reason: 'tool_use', usage, ...extra } };
+}
+function user(content: unknown) {
+  return { type: 'user', timestamp: TS, message: { role: 'user', content } };
+}
+
+describe('parseClaudeLine', () => {
+  it.each<[string, unknown, Partial<AgentEvent> | null]>([
+    ['assistant tool_use Bash → tool, command', assistant([{ type: 'tool_use', name: 'Bash', input: { command: 'pnpm   test\n--run' } }]), { kind: 'tool', detail: 'Bash: pnpm test --run' }],
+    ['assistant tool_use Read → file name', assistant([{ type: 'tool_use', name: 'Read', input: { file_path: '/a/b/bus.ts' } }]), { kind: 'tool', detail: 'Read: bus.ts' }],
+    ['assistant tool_use Edit → file name', assistant([{ type: 'tool_use', name: 'Edit', input: { file_path: '/x/y.md', old_string: 'a' } }]), { kind: 'tool', detail: 'Edit: y.md' }],
+    ['assistant tool_use Write → file name', assistant([{ type: 'tool_use', name: 'Write', input: { file_path: '/x/z.json', content: '{}' } }]), { kind: 'tool', detail: 'Write: z.json' }],
+    ['assistant tool_use other → first string field', assistant([{ type: 'tool_use', name: 'Grep', input: { pattern: 'foo.*bar', path: '/src' } }]), { kind: 'tool', detail: 'Grep: foo.*bar' }],
+    ['assistant tool_use without string input → name only', assistant([{ type: 'tool_use', name: 'TodoWrite', input: { todos: [] } }]), { kind: 'tool', detail: 'TodoWrite' }],
+    ['assistant thinking → thinking', assistant([{ type: 'thinking', thinking: '...' }]), { kind: 'thinking' }],
+    ['assistant text + end_turn → waiting-user', assistant([{ type: 'text', text: '다 했습니다.\n확인해 주세요.' }], { stop_reason: 'end_turn' }), { kind: 'waiting-user', detail: '다 했습니다. 확인해 주세요.' }],
+    ['assistant text otherwise → writing', assistant([{ type: 'text', text: '보겠습니다' }]), { kind: 'writing' }],
+    ['assistant text + tool_use → tool', assistant([{ type: 'text', text: 'x' }, { type: 'tool_use', name: 'Bash', input: { command: 'ls' } }]), { kind: 'tool', detail: 'Bash: ls' }],
+    ['user string → thinking', user('이거 해줘'), { kind: 'thinking', detail: '사용자 요청 처리 중' }],
+    ['user text block → thinking', user([{ type: 'text', text: '이거 해줘' }]), { kind: 'thinking', detail: '사용자 요청 처리 중' }],
+    ['user tool_result → thinking', user([{ type: 'tool_result', tool_use_id: 't', content: 'ok' }]), { kind: 'thinking' }],
+    ['user tool_result is_error → error', user([{ type: 'tool_result', tool_use_id: 't', content: 'boom', is_error: true }]), { kind: 'error', detail: '도구 오류' }],
+    ['ai-title → null', { type: 'ai-title', aiTitle: 'x' }, null],
+    ['mode → null', { type: 'mode', mode: 'auto' }, null],
+    ['attachment → null', { type: 'attachment', attachment: {}, timestamp: TS }, null],
+    ['api-request-blob → null', { type: 'api-request-blob', message: { content: [{ type: 'thinking' }] } }, null],
+    ['last-prompt → null', { type: 'last-prompt', lastPrompt: 'x' }, null],
+    ['not an object → null', 'hello', null],
+  ])('%s', (_label, line, expected) => {
+    const got = parseClaudeLine(line, 1);
+    if (expected === null) expect(got).toBeNull();
+    else expect(got).toMatchObject({ ts: T, ...expected });
+  });
+
+  it('long end_turn text is cut to 80 chars', () => {
+    const got = parseClaudeLine(assistant([{ type: 'text', text: 'a'.repeat(200) }], { stop_reason: 'end_turn' }));
+    expect(got?.detail).toHaveLength(80);
+  });
+
+  it('usage → tokens (input + cache_read + cache_creation, output)', () => {
+    expect(parseClaudeLine(assistant([{ type: 'thinking' }]))?.tokens).toEqual({ in: 1102, out: 50 });
+    expect(parseClaudeLine(user('hi'))?.tokens).toBeUndefined();
+  });
+
+  it('timestamp missing → now', () => {
+    expect(parseClaudeLine({ type: 'user', message: { content: 'x' } }, 42)?.ts).toBe(42);
+  });
+});
+
+describe('classifyClaudePath', () => {
+  it.each([
+    ['proj/abc.jsonl', { sessionId: 'abc' }],
+    ['proj/abc/subagents/agent-a1.jsonl', { sessionId: 'abc', subagentId: 'a1' }],
+    ['proj/abc/subagents/agent-a1.meta.json', null],
+    ['proj/abc/tool-results/x.jsonl', null],
+    ['abc.jsonl', null],
+  ])('%s', (rel, expected) => expect(classifyClaudePath(rel)).toEqual(expected));
+});
+
+describe('ClaudeCodeAdapter (fixture dir)', () => {
+  let root: string | undefined;
+  let adapter: ClaudeCodeAdapter | undefined;
+  afterEach(async () => {
+    await adapter?.stop();
+    if (root) await rm(root, { recursive: true, force: true });
+    adapter = undefined;
+    root = undefined;
+  });
+
+  const jl = (...objs: unknown[]) => objs.map((o) => JSON.stringify(o)).join('\n') + '\n';
+
+  it('maps main sessions and subagents to agents', async () => {
+    root = await mkdtemp(join(tmpdir(), 'oma-cc-'));
+    const proj = join(root, '-Users-me-Oh-my-Agents');
+    await mkdir(join(proj, 'sess1', 'subagents'), { recursive: true });
+    await mkdir(join(proj, 'sess1', 'tool-results'), { recursive: true });
+    const cwd = '/Users/me/Oh-my-Agents';
+    await writeFile(
+      join(proj, 'sess1.jsonl'),
+      jl(
+        { ...user('시작'), cwd, sessionId: 'sess1' },
+        { ...assistant([{ type: 'thinking' }]), cwd },
+        { ...assistant([{ type: 'tool_use', name: 'Bash', input: { command: 'ls' } }]), cwd }, // 같은 msg_1: 토큰 중복 X
+      ),
+    );
+    await writeFile(
+      join(proj, 'sess1', 'subagents', 'agent-ab12.jsonl'),
+      jl({ ...user('폴더 구조를 조사하고 요약해 줘. 파일마다 역할을 자세하게 부탁해'), agentId: 'ab12', isSidechain: true, cwd }),
+    );
+    await writeFile(join(proj, 'sess1', 'tool-results', 'x.jsonl'), jl(user('무시')));
+
+    const events: AgentEvent[] = [];
+    adapter = new ClaudeCodeAdapter({ root, usePolling: true });
+    expect(await adapter.detect()).toBe(true);
+    await adapter.start((e) => events.push(e));
+
+    const main = events.filter((e) => e.agentId === 'cc:sess1');
+    expect(main.map((e) => e.kind)).toEqual(['thinking', 'thinking', 'tool']);
+    expect(main.every((e) => e.name === 'Oh-my-Agents' && e.source === 'claude-code')).toBe(true);
+    expect(main.reduce((s, e) => s + (e.tokens?.out ?? 0), 0)).toBe(50);
+
+    const sub = events.filter((e) => e.agentId === 'cc:sess1:ab12');
+    expect(sub).toHaveLength(1);
+    expect(sub[0]).toMatchObject({ name: '폴더 구조를 조사하고 요약해 줘. 파일마다 역할을 자…', meta: { parent: 'cc:sess1' } });
+    expect(sub[0]!.name).toHaveLength(30);
+    expect(events).toHaveLength(4); // tool-results 아래는 무시
+
+    // ai-title이 나오면 이후 이름은 제목
+    await appendFile(
+      join(proj, 'sess1.jsonl'),
+      jl({ type: 'ai-title', aiTitle: '버스 구현', sessionId: 'sess1' }, { ...assistant([{ type: 'text', text: '끝' }], { id: 'msg_2', stop_reason: 'end_turn' }), cwd }),
+    );
+    await vi.waitFor(() => expect(events).toHaveLength(5));
+    expect(events[4]).toMatchObject({ agentId: 'cc:sess1', kind: 'waiting-user', name: '버스 구현', tokens: { in: 1102, out: 50 } });
+  });
+
+  it('detect() is false when the directory is missing', async () => {
+    expect(await new ClaudeCodeAdapter({ root: join(tmpdir(), 'oma-nope-' + Date.now()) }).detect()).toBe(false);
+  });
+});

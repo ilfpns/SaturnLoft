@@ -47,6 +47,30 @@ describe('Bus.emit', () => {
     expect(agent!.log.at(-1)!.ts).toBe(LOG_LIMIT + 19);
   });
 
+  it('older events update tokens/log/name but not status/detail', () => {
+    const bus = new Bus();
+    bus.emit(ev({ kind: 'tool', ts: 100, detail: 'Bash: ls', tokens: { in: 1, out: 1 } }));
+    const agent = bus.emit(ev({ kind: 'thinking', ts: 50, detail: 'old', name: 'Titled', tokens: { in: 2, out: 3 }, meta: { a: 1 } }));
+    expect(agent).toMatchObject({ status: 'tool', detail: 'Bash: ls', lastTs: 100, name: 'Titled', meta: { a: 1 } });
+    expect(agent.tokens).toEqual({ in: 3, out: 4 });
+    // log는 ts 순서로 끼워 넣는다
+    expect(agent.log.map((e) => e.ts)).toEqual([50, 100]);
+    // 같은 ts는 반영한다
+    expect(bus.emit(ev({ kind: 'writing', ts: 100 })).status).toBe('writing');
+  });
+
+  it('keeps log ordered by ts when trimming', () => {
+    const bus = new Bus();
+    let agent: AgentState | undefined;
+    for (let i = 0; i < LOG_LIMIT; i++) agent = bus.emit(ev({ kind: 'thinking', ts: 1000 + i }));
+    agent = bus.emit(ev({ kind: 'thinking', ts: 1 })); // 가장 오래돼서 바로 잘려 나간다
+    expect(agent.log).toHaveLength(LOG_LIMIT);
+    expect(agent.log[0]!.ts).toBe(1000);
+    agent = bus.emit(ev({ kind: 'thinking', ts: 1010.5 }));
+    const ts = agent.log.map((e) => e.ts);
+    expect(ts).toEqual([...ts].sort((a, b) => a - b));
+  });
+
   it("fires 'event' and 'agent'", () => {
     const bus = new Bus();
     const seen: string[] = [];
