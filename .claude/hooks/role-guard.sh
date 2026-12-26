@@ -30,7 +30,22 @@ case "$tool" in
     esac ;;
   Bash)
     cmd=$(jq -r '.tool_input.command // empty' <<<"$input")
-    if [ "$role" != git ] && grep -Eq "$git_write" <<<"$cmd"; then
+    # heredoc 본문과 따옴표 안의 글자는 명령이 아니므로 지우고 검사한다
+    code=$(printf '%s' "$cmd" | python3 -c '
+import re, sys
+s = sys.stdin.read()
+out, lines, i = [], s.split("\n"), 0
+while i < len(lines):
+    line = lines[i]; out.append(line)
+    for m in re.finditer(r"<<-?\s*([\x27\"]?)(\w+)\1", line):
+        end = m.group(2); i += 1
+        while i < len(lines) and lines[i].strip() != end: i += 1
+    i += 1
+s = "\n".join(out)
+s = re.sub(r"\x27[^\x27]*\x27", "\x27\x27", s)
+s = re.sub(r"\"(?:\\.|[^\"\\])*\"", "\"\"", s)
+print(s)' 2>/dev/null || printf '%s' "$cmd")
+    if [ "$role" != git ] && grep -Eq "$git_write" <<<"$code"; then
       echo "Blocked: git 쓰기 명령은 git 담당만 한다 — master를 통해 git pane에 맡겨라" >&2; exit 2
     fi ;;
 esac
