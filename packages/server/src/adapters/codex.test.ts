@@ -1,0 +1,107 @@
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AgentEvent } from '@oma/shared';
+import { CodexAdapter, parseCodexLine } from './codex.ts';
+
+const TS = '2026-12-24T02:08:43.879Z';
+const T = Date.parse(TS);
+const line = (type: string, payload: Record<string, unknown>) => ({ timestamp: TS, type, payload });
+
+describe('parseCodexLine', () => {
+  it.each<[string, unknown, Partial<AgentEvent> | null]>([
+    ['event_msg/task_started → thinking', line('event_msg', { type: 'task_started' }), { kind: 'thinking' }],
+    ['event_msg/task_complete → waiting-user', line('event_msg', { type: 'task_complete' }), { kind: 'waiting-user' }],
+    ['event_msg/turn_aborted → idle', line('event_msg', { type: 'turn_aborted' }), { kind: 'idle' }],
+    ['response_item/reasoning → thinking', line('response_item', { type: 'reasoning' }), { kind: 'thinking' }],
+    ['response_item/function_call → tool', line('response_item', { type: 'function_call', name: 'shell' }), { kind: 'tool', detail: 'shell' }],
+    ['response_item/custom_tool_call → tool', line('response_item', { type: 'custom_tool_call', name: 'apply_patch' }), { kind: 'tool', detail: 'apply_patch' }],
+    ['response_item/local_shell_call → tool', line('response_item', { type: 'local_shell_call' }), { kind: 'tool', detail: 'local_shell_call' }],
+    ['message assistant → writing', line('response_item', { type: 'message', role: 'assistant' }), { kind: 'writing' }],
+    ['message user → thinking', line('response_item', { type: 'message', role: 'user' }), { kind: 'thinking' }],
+    ['message developer → null', line('response_item', { type: 'message', role: 'developer' }), null],
+    ['session_meta → null', line('session_meta', { id: 'x' }), null],
+    ['turn_context → null', line('turn_context', { cwd: '/x' }), null],
+    ['other event_msg → null', line('event_msg', { type: 'item_completed' }), null],
+    ['no payload → null', { type: 'event_msg' }, null],
+  ])('%s', (_label, obj, expected) => {
+    const got = parseCodexLine(obj, 1);
+    if (expected === null) expect(got).toBeNull();
+    else expect(got).toMatchObject({ ts: T, ...expected });
+  });
+
+  it('token_count → tokens from last_token_usage (not the cumulative total)', () => {
+    const got = parseCodexLine(
+      line('event_msg', {
+        type: 'token_count',
+        info: {
+          total_token_usage: { input_tokens: 99999, output_tokens: 99999 },
+          last_token_usage: { input_tokens: 13898, cached_input_tokens: 10624, output_tokens: 247 },
+        },
+      }),
+    );
+    expect(got).toEqual({ ts: T, tokens: { in: 13898, out: 247 } });
+    expect(got?.kind).toBeUndefined();
+  });
+
+  it('token_count with unknown shape → null or flat fields', () => {
+    expect(parseCodexLine(line('event_msg', { type: 'token_count', info: null }))).toBeNull();
+    expect(parseCodexLine(line('event_msg', { type: 'token_count', input_tokens: 3, output_tokens: 4 }))?.tokens).toEqual({ in: 3, out: 4 });
+  });
+});
+
+describe('CodexAdapter (fixture dir)', () => {
+  let root: string | undefined;
+  let adapter: CodexAdapter | undefined;
+  afterEach(async () => {
+    await adapter?.stop();
+    if (root) await rm(root, { recursive: true, force: true });
+    adapter = undefined;
+    root = undefined;
+  });
+
+  it('reads rollout files as codex agents, carrying status through token_count lines', async () => {
+    root = await mkdtemp(join(tmpdir(), 'oma-codex-'));
+    const day = join(root, '2026', '12', '24');
+    await mkdir(day, { recursive: true });
+    const uuid = '01a2a5ce-589e-71e0-84c7-7f60717623d6';
+    const file = join(day, `rollout-2026-12-24T11-08-13-${uuid}.jsonl`);
+    const jl = (...objs: unknown[]) => objs.map((o) => JSON.stringify(o)).join('\n') + '\n';
+    await writeFile(
+      file,
+      jl(
+        line('session_meta', { id: 'sess-from-meta', cwd: '/Users/me/new-chat' }),
+        line('event_msg', { type: 'task_started' }),
+        line('response_item', { type: 'message', role: 'assistant' }),
+        line('event_msg', { type: 'token_count', info: { last_token_usage: { input_tokens: 10, output_tokens: 2 } } }),
+      ),
+    );
+
+    const events: AgentEvent[] = [];
+    adapter = new CodexAdapter({ root, usePolling: true });
+    expect(await adapter.detect()).toBe(true);
+    await adapter.start((e) => events.push(e));
+
+    expect(events.map((e) => `${e.agentId}:${e.kind}`)).toEqual([
+      'codex:sess-from-meta:thinking',
+      'codex:sess-from-meta:writing',
+      'codex:sess-from-meta:writing', // token_count는 상태 유지
+    ]);
+    expect(events[2]).toMatchObject({ name: 'new-chat', source: 'codex', tokens: { in: 10, out: 2 } });
+
+    await appendFile(file, jl(line('event_msg', { type: 'task_complete' })));
+    await vi.waitFor(() => expect(events.at(-1)?.kind).toBe('waiting-user'));
+  });
+
+  it('falls back to the uuid in the file name without session_meta', async () => {
+    root = await mkdtemp(join(tmpdir(), 'oma-codex-'));
+    const uuid = '11111111-2222-3333-4444-555555555555';
+    await mkdir(join(root, '2026', '12', '27'), { recursive: true });
+    await writeFile(join(root, '2026', '12', '27', `rollout-x-${uuid}.jsonl`), JSON.stringify(line('event_msg', { type: 'task_started' })) + '\n');
+    const events: AgentEvent[] = [];
+    adapter = new CodexAdapter({ root, usePolling: true });
+    await adapter.start((e) => events.push(e));
+    expect(events.map((e) => e.agentId)).toEqual([`codex:${uuid}`]);
+  });
+});

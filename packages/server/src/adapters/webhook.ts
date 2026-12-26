@@ -1,20 +1,9 @@
 import { basename } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { AGENT_KINDS, AGENT_SOURCES, type AgentEvent, type AgentKind, type AgentSource } from '@oma/shared';
+import { isRecord, toolDetail } from './summary.ts';
 
 type Emit = (e: AgentEvent) => void;
-
-const SUMMARY_MAX = 60;
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
-
-/** 한 줄로 접고 길면 자른다. */
-function oneLine(s: string, max = SUMMARY_MAX): string {
-  const flat = s.replace(/\s+/g, ' ').trim();
-  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
-}
 
 /**
  * 외부에서 받은 값을 AgentEvent로 검증·정규화한다.
@@ -52,17 +41,6 @@ export function parseAgentEvent(raw: unknown, now: number): AgentEvent | string 
   return e;
 }
 
-/** 도구 입력에서 사람이 알아볼 만한 한 줄을 뽑는다. */
-function summarizeToolInput(input: unknown): string | undefined {
-  if (!isRecord(input)) return undefined;
-  for (const key of ['command', 'file_path', 'path', 'pattern', 'url', 'query', 'description', 'prompt']) {
-    const v = input[key];
-    if (typeof v === 'string' && v.trim()) return oneLine(v);
-  }
-  const first = Object.values(input).find((v): v is string => typeof v === 'string' && v.trim() !== '');
-  return first ? oneLine(first) : undefined;
-}
-
 const CLAUDE_HOOK_KINDS: Record<string, AgentKind> = {
   SessionStart: 'online',
   UserPromptSubmit: 'thinking',
@@ -87,14 +65,14 @@ export function mapClaudeHook(payload: unknown, now: number = Date.now()): Agent
 
   const e: AgentEvent = { agentId: `cc:${sessionId}`, source: 'claude-code', kind, ts: now, meta: { hook: hookName } };
   if (typeof cwd === 'string' && cwd) {
-    e.name = basename(cwd);
     e.meta = { ...e.meta, cwd };
+    // 이름은 세션 시작 때만 준다. 이후엔 트랜스크립트 어댑터의 aiTitle을 덮어쓰지 않도록.
+    if (hookName === 'SessionStart') e.name = basename(cwd);
   }
 
   if (hookName === 'PreToolUse') {
     const tool = typeof payload.tool_name === 'string' ? payload.tool_name : 'tool';
-    const summary = summarizeToolInput(payload.tool_input);
-    e.detail = summary ? `${tool}: ${summary}` : tool;
+    e.detail = toolDetail(tool, payload.tool_input);
   } else if (hookName === 'Notification' && typeof payload.message === 'string') {
     e.detail = payload.message;
   }

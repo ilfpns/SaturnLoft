@@ -4,11 +4,17 @@ import type { WebSocket } from 'ws';
 import type { ServerMessage } from '@oma/shared';
 import { Bus } from './bus.ts';
 import { registerWebhookRoutes } from './adapters/webhook.ts';
+import type { SourceStatus } from './adapters/index.ts';
 
 export interface AppOptions {
   bus?: Bus;
   logger?: boolean;
+  /** 트랜스크립트 어댑터 등의 상태 (GET /api/sources) */
+  sources?: () => SourceStatus[];
 }
+
+/** webhook은 라우트라서 항상 켜져 있다. */
+const WEBHOOK_SOURCE: SourceStatus = { id: 'webhook', detected: true, running: true };
 
 /** Fastify 앱을 만든다. listen은 호출하지 않는다 (테스트에서 inject로 쓴다). */
 export async function buildApp(opts: AppOptions = {}): Promise<{ app: FastifyInstance; bus: Bus }> {
@@ -18,6 +24,7 @@ export async function buildApp(opts: AppOptions = {}): Promise<{ app: FastifyIns
 
   app.get('/api/health', async () => ({ ok: true }));
   app.get('/api/agents', async () => bus.snapshot());
+  app.get('/api/sources', async () => [...(opts.sources?.() ?? []), WEBHOOK_SOURCE]);
   registerWebhookRoutes(app, (e) => bus.emit(e));
 
   const clients = new Set<WebSocket>();

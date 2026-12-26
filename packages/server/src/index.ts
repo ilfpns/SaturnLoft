@@ -1,13 +1,16 @@
 import { buildApp } from './app.ts';
+import { AdapterRegistry } from './adapters/index.ts';
 
 const HOST = '127.0.0.1';
 const port = Number(process.env.OMA_PORT ?? 4317);
 
-const { app, bus } = await buildApp({ logger: true });
+const registry = new AdapterRegistry();
+const { app, bus } = await buildApp({ logger: true, sources: () => registry.list() });
 bus.startSweeper();
 
 const shutdown = async () => {
   bus.stopSweeper();
+  await registry.stopAll();
   await app.close();
   process.exit(0);
 };
@@ -20,3 +23,11 @@ try {
   app.log.error(err);
   process.exit(1);
 }
+
+// 서버가 먼저 뜨고, 어댑터는 뒤에서 감지·시작한다 (초기 트랜스크립트 읽기가 걸릴 수 있음).
+void registry
+  .startAll(
+    (e) => bus.emit(e),
+    (id, err) => app.log.error({ err, adapter: id }, 'adapter failed to start'),
+  )
+  .then(() => app.log.info({ sources: registry.list() }, 'adapters started'));

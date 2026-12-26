@@ -20,14 +20,18 @@ describe('mapClaudeHook', () => {
 
   it.each(table)('%s → %s', (hook, kind) => {
     const e = mapClaudeHook({ ...base, hook_event_name: hook }, 123);
-    expect(e).toMatchObject({ agentId: 'cc:s1', source: 'claude-code', kind, ts: 123, name: 'my-proj' });
+    expect(e).toMatchObject({ agentId: 'cc:s1', source: 'claude-code', kind, ts: 123, meta: { cwd: '/work/my-proj', hook } });
+    // 이름은 SessionStart 때만 (트랜스크립트의 aiTitle을 덮지 않도록)
+    expect(e?.name).toBe(hook === 'SessionStart' ? 'my-proj' : undefined);
   });
 
   it('PreToolUse detail = tool name + short input summary', () => {
     const e = mapClaudeHook({ ...base, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'pnpm  -r\n test' } });
     expect(e?.detail).toBe('Bash: pnpm -r test');
-    const long = mapClaudeHook({ ...base, hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: 'x'.repeat(200) } });
-    expect(long?.detail?.length).toBeLessThanOrEqual('Read: '.length + 60);
+    const long = mapClaudeHook({ ...base, hook_event_name: 'PreToolUse', tool_name: 'Grep', tool_input: { pattern: 'x'.repeat(200) } });
+    expect(long?.detail?.length).toBeLessThanOrEqual('Grep: '.length + 60);
+    const read = mapClaudeHook({ ...base, hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: '/a/b/c.ts' } });
+    expect(read?.detail).toBe('Read: c.ts');
     const bare = mapClaudeHook({ ...base, hook_event_name: 'PreToolUse', tool_name: 'TodoWrite', tool_input: { todos: [] } });
     expect(bare?.detail).toBe('TodoWrite');
   });
@@ -111,5 +115,26 @@ describe('HTTP routes', () => {
     const { app } = await setup();
     expect((await app.inject('/api/health')).json()).toEqual({ ok: true });
     expect((await app.inject('/api/agents')).json()).toEqual({ agents: [], tasks: [] });
+  });
+
+  it('GET /api/sources lists adapters plus webhook', async () => {
+    const built = await buildApp({ sources: () => [{ id: 'codex', detected: false, running: false }] });
+    app = built.app;
+    expect((await app.inject('/api/sources')).json()).toEqual([
+      { id: 'codex', detected: false, running: false },
+      { id: 'webhook', detected: true, running: true },
+    ]);
+  });
+
+  it('hook and transcript events for the same session merge into one agent', async () => {
+    const { app, bus } = await setup();
+    await app.inject({ method: 'POST', url: '/api/hooks/claude', payload: { ...base, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } } });
+    const hookTs = bus.snapshot().agents[0]!.lastTs;
+    // 트랜스크립트 재생으로 들어온 더 오래된 이벤트는 상태를 덮지 않는다
+    bus.emit({ agentId: 'cc:s1', source: 'claude-code', kind: 'waiting-user', ts: hookTs - 1000, name: 'Title', tokens: { in: 5, out: 6 } });
+    const agents = bus.snapshot().agents;
+    expect(agents).toHaveLength(1);
+    expect(agents[0]).toMatchObject({ id: 'cc:s1', name: 'Title', status: 'tool', detail: 'Bash: ls', tokens: { in: 5, out: 6 } });
+    expect(agents[0]!.log).toHaveLength(2);
   });
 });
