@@ -4,18 +4,21 @@ import type { View } from '../store.ts';
 import { DeskView, SubView } from './Character.ts';
 import { canTakeBreak } from './anim.ts';
 import {
-  chooseColsStable,
+  assignSeats,
   computeLayout,
-  fitScaleStable,
   layoutKey,
   visibleInOffice,
   orderAgents,
+  roomForViewport,
+  roomOffset,
   routeInput,
+  TILE,
   WALL_H,
   type LayoutAgent,
   type Rect,
   type RoomLayout,
 } from './layout.ts';
+import { decorFocus, decorKeepOut, packDecor } from './decor.ts';
 import { hashString, OFFICE, STATUS_COLORS } from './palette.ts';
 import { nameFont, PIXEL_FONT, UI_FONT } from './fonts.ts';
 import {
@@ -24,6 +27,7 @@ import {
   drawBoardInfo,
   drawCables,
   drawClockFace,
+  drawDecor,
   drawClockHands,
   drawDoor,
   drawFloor,
@@ -32,6 +36,7 @@ import {
   drawLounge,
   drawPanel,
   drawPanelLamps,
+  drawPicture,
   drawPlant,
   drawRack,
   drawRackLeds,
@@ -48,6 +53,8 @@ import { boardBranch } from '../repo.ts';
 import { breakDelay, canStartTrip, pathLength, RETRY_MS, stayDelay, tripState, walkPath, type Trip, type TripState } from './walk.ts';
 
 const NAME_MAX = 14;
+/** 바닥·벽을 방 밖으로 늘려 그리는 여유 (논리 px). 방 크기를 타일 단위로 내린 나머지가 캔버스 가장자리에 검은 띠로 남지 않게 */
+const BLEED = 3 * TILE;
 
 export interface SceneInput {
   agents: Record<string, AgentState>;
@@ -59,6 +66,8 @@ export interface SceneInput {
   ambient?: Ambient | undefined;
   /** git 게시판 내용 (없으면 저장소가 아닌 오피스) */
   repo?: Omit<GitBoardInfo, 'branch'> & { branch: string } | undefined;
+  /** 오피스 id: 바닥 장식 배치의 시드 (새로고침해도 같은 자리) */
+  officeId?: string | null | undefined;
 }
 
 export interface Ambient extends BoardInfo {
@@ -122,8 +131,14 @@ export class OfficeScene {
   private app: Application | undefined;
   private readonly room = new Container();
   private readonly text = new Container();
+  /** 방의 고정 그림(바닥·벽·장식·오브젝트). 방 크기만 바뀌면 이것만 다시 그린다 */
+  private staticLayer = new Container();
+  /** 오브젝트 이름표 (staticLayer와 같이 다시 만든다) */
+  private spotText = new Container();
   private layout: RoomLayout | undefined;
   private key = '';
+  /** 방 크기·장식 시드 키 (바뀌면 고정 그림만 다시 그리고 책상은 옮긴다) */
+  private roomKey = '';
   private views = new Map<string, DeskView | SubView>();
   private labels = new Map<string, Label>();
   private hotspots: Hotspot[] = [];
@@ -154,6 +169,8 @@ export class OfficeScene {
   private cols = 0;
   /** 오래된 offline 숨기기를 주기적으로 다시 판단 */
   private lastRecheck = 0;
+  /** 화면 크기 버킷이 바뀐 횟수 등 디버그용 */
+  private relayouts = 0;
   /** 방이 화면보다 길 때 휠로 내린 양 (CSS px) */
   private scrollY = 0;
   private maxScroll = 0;
@@ -202,6 +219,15 @@ export class OfficeScene {
     }
     this.rebuild(true);
   }
+
+  /** 디버그·스크린샷용: 지금 방 크기와 배율, 장식 수 */
+  roomInfo(): { scale: number; cols: number; width: number; height: number; offsetX: number; decor: number; relayouts: number } | null {
+    const l = this.layout;
+    if (!l) return null;
+    return { scale: this.fit.scale, cols: this.cols, width: l.width, height: l.height, offsetX: this.fit.x, decor: this.decorCount, relayouts: this.relayouts };
+  }
+
+  private decorCount = 0;
 
   /** 스토어가 바뀔 때마다 호출. 레이아웃 키가 바뀌었을 때만 다시 만든다. */
   setInput(input: SceneInput): void {
@@ -279,47 +305,71 @@ export class OfficeScene {
     return orderAgents(list, this.input.firstSeen);
   }
 
-  private rebuild(force: boolean): void {
-    const ordered = this.ordered();
-    const cols = chooseColsStable(Math.max(1, this.host.clientWidth), this.cols);
-    const mainId = this.input.mainId && ordered.some((o) => o.id === this.input.mainId) ? this.input.mainId : undefined;
-    const key = layoutKey(ordered, cols, mainId);
-    if (!force && key === this.key) return;
-    this.key = key;
-    this.cols = cols;
+  /** 지금 화면과 에이전트로 방 크기·배율·열 수를 고른다 (이전 값으로 히스테리시스) */
+  private roomFor(ordered: readonly LayoutAgent[], mainId: string | undefined) {
+    const seats = assignSeats(ordered, mainId);
+    const prev = this.cols > 0 ? { scale: this.fit.scale, cols: this.cols } : undefined;
+    return roomForViewport(this.host.clientWidth, this.host.clientHeight, seats.deskAgents.length, { boss: !!seats.boss, ...(prev ? { prev } : {}) });
+  }
 
-    for (const v of this.views.values()) v.destroy();
-    this.views.clear();
-    this.room.removeChildren().forEach((c) => c.destroy({ children: true }));
-    this.text.removeChildren().forEach((c) => c.destroy());
-    this.labels.clear();
-    this.hotspots = [];
-    this.emptyText = undefined;
+  /**
+   * 에이전트 집합(레이아웃 키)이 바뀌면 전부 다시 만들고, 방 크기(버킷)만 바뀌면 고정 그림만 다시 그리고 책상을 옮긴다.
+   * 바뀐 게 있으면 true (그 안에서 applyFit까지 한다).
+   */
+  private rebuild(force: boolean): boolean {
+    const ordered = this.ordered();
+    const mainId = this.input.mainId && ordered.some((o) => o.id === this.input.mainId) ? this.input.mainId : undefined;
+    const room = this.roomFor(ordered, mainId);
+    const key = layoutKey(ordered, room.cols, mainId);
+    const seed = this.input.officeId ?? '';
+    const roomKey = `${room.scale}|${room.wTiles}x${room.hTiles}|${seed}`;
+    if (!force && key === this.key && roomKey === this.roomKey) return false;
+    const full = force || key !== this.key;
+    this.key = key;
+    this.roomKey = roomKey;
+    this.cols = room.cols;
+    this.fit.scale = room.scale;
     // 자리가 바뀌면 다녀오던 길도 의미가 없다 → 모두 자리로
     this.trips.clear();
     this.drawn = { sky: '', clock: '', leds: '', lamps: '', board: '', git: '' };
 
-    const layout = computeLayout(ordered, cols, mainId);
+    const layout = computeLayout(ordered, room.cols, mainId, room);
     this.layout = layout;
-    this.drawRoom(layout);
+    if (!full) {
+      this.relayouts++;
+      this.drawStatic(layout, seed);
+      this.placeViews(layout);
+      this.applyFit();
+      return true;
+    }
+
+    for (const v of this.views.values()) v.destroy();
+    this.views.clear();
+    this.room.removeChildren().forEach((c) => c.destroy({ children: true }));
+    this.text.removeChildren().forEach((c) => c.destroy({ children: true }));
+    this.labels.clear();
+    this.emptyText = undefined;
+    this.staticLayer = new Container();
+    this.spotText = new Container();
+    this.room.addChild(this.staticLayer);
+    this.text.addChild(this.spotText);
+    this.drawStatic(layout, seed);
 
     const byId = new Map(ordered.map((o) => [o.id, o.agent]));
     const onSelect = (id: string) => this.cb.onSelect(id);
     for (const d of layout.desks) {
       const agent = byId.get(d.agentId)!;
       const view = new DeskView(d.agentId, agent, onSelect, !!d.boss);
-      view.root.position.set(d.x, d.y);
       this.room.addChild(view.root);
       this.views.set(d.agentId, view);
-      const g = d.boss ? BOSS_DESK : DESK;
-      this.labels.set(d.agentId, this.makeLabel(d.x + g.labelX, d.y + g.labelY, d.x + g.charX + 8, d.y + g.charY + 14, !!d.boss));
+      this.labels.set(d.agentId, this.makeLabel(!!d.boss));
     }
     for (const s of layout.subs) {
       const view = new SubView(s.agentId, byId.get(s.agentId)!, onSelect);
-      view.root.position.set(s.x, s.y);
       this.room.addChild(view.root);
       this.views.set(s.agentId, view);
     }
+    this.placeViews(layout);
     // 걷는 사람은 모든 책상 위에 (통로는 윗줄 책상 앞이라 앞에 그려져야 맞다)
     this.walkers = new Container();
     this.walkers.eventMode = 'none';
@@ -335,31 +385,65 @@ export class OfficeScene {
     }
     for (const [id, v] of this.views) v.setSelected(id === this.input.selectedAgentId);
     this.refreshLabels();
-    this.resize();
+    this.applyFit();
+    return true;
   }
 
-  private drawRoom(l: RoomLayout): void {
+  /** 책상·보조 의자 뷰와 이름표 위치 (방 좌표) */
+  private placeViews(layout: RoomLayout): void {
+    for (const d of layout.desks) {
+      this.views.get(d.agentId)?.root.position.set(d.x, d.y);
+      const l = this.labels.get(d.agentId);
+      if (!l) continue;
+      const g = d.boss ? BOSS_DESK : DESK;
+      l.x = d.x + g.labelX;
+      l.y = d.y + g.labelY;
+      l.awayX = d.x + g.charX + 8;
+      l.awayY = d.y + g.charY + 14;
+    }
+    for (const s of layout.subs) this.views.get(s.agentId)?.root.position.set(s.x, s.y);
+  }
+
+  /** 고정 그림 레이어를 비우고 다시 그린다 */
+  private drawStatic(l: RoomLayout, seed: string): void {
+    this.staticLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
+    this.spotText.removeChildren().forEach((c) => c.destroy());
+    this.hotspots = [];
+    this.drawRoom(l, seed);
+  }
+
+  private drawRoom(l: RoomLayout, seed: string): void {
     const o = l.objects;
+    const layer = this.staticLayer;
+    // 바닥·벽은 방 밖으로 BLEED만큼 더 그린다 (캔버스가 방보다 몇 px 크면 그 틈을 덮는다)
     const bg = new Graphics();
-    drawFloor(bg, l.floor);
-    drawWall(bg, l.width, WALL_H);
-    drawCables(bg, o.rack.x + o.rack.w, o.panel.x + o.panel.w / 2, WALL_H - 3);
-    this.room.addChild(bg);
+    drawFloor(bg, { x: -BLEED, y: l.floor.y, w: l.width + BLEED * 2, h: l.floor.h + BLEED });
+    const wall = new Graphics();
+    drawWall(wall, l.width + BLEED * 2, WALL_H);
+    wall.position.set(-BLEED, 0);
+    const decor = new Graphics();
+    const items = packDecor({ wTiles: Math.floor(l.width / TILE), hTiles: Math.floor(l.height / TILE), keepOut: decorKeepOut(l), focus: decorFocus(l), seed: hashString(seed || 'office') });
+    for (const d of items) drawDecor(decor, d);
+    this.decorCount = items.length;
+    decor.eventMode = 'none';
+    drawCables(decor, o.rack.x + o.rack.w, o.panel.x + o.panel.w / 2, WALL_H - 3);
+    layer.addChild(bg, wall, decor);
     // 창밖 하늘은 따로 (별·구름 애니메이션), 창틀은 그 위에
     this.sky = new Graphics();
-    this.room.addChild(this.sky);
+    layer.addChild(this.sky);
     const fg = new Graphics();
     for (const w of o.windows) drawWindowFrame(fg, w);
+    o.frames.forEach((f, i) => drawPicture(fg, f, hashString(seed) + i));
     drawClockFace(fg, o.clock);
     drawShelf(fg, o.shelf);
     drawPlant(fg, o.gitBoard.x + o.gitBoard.w + 1, WALL_H - 14, 0);
     drawPlant(fg, o.panel.x + o.panel.w + 1, WALL_H - 14, 1);
     drawLounge(fg, o.lounge);
     drawPlant(fg, o.lounge.x + o.lounge.w + 1, WALL_H - 14, 2);
-    this.room.addChild(fg);
+    layer.addChild(fg);
     this.clockHands = new Graphics();
     this.clockHands.eventMode = 'none';
-    this.room.addChild(this.clockHands);
+    layer.addChild(this.clockHands);
 
     const spot = (rect: Rect, label: string, view: SpotTarget, draw: (g: Graphics, r: Rect) => void) => {
       const g = new Graphics();
@@ -375,7 +459,7 @@ export class OfficeScene {
       const text = new Text({ text: label, style: this.tagStyle() });
       text.anchor.set(0.5, 0);
       text.visible = false;
-      this.text.addChild(text);
+      this.spotText.addChild(text);
       c.on('pointerover', () => {
         glow.visible = true;
         text.visible = true;
@@ -385,28 +469,28 @@ export class OfficeScene {
         text.visible = false;
       });
       c.on('pointertap', () => (view === 'repo' ? this.cb.onRepo?.() : this.cb.onView(view)));
-      this.room.addChild(c);
+      layer.addChild(c);
       this.hotspots.push({ rect, label: text, view });
       return c;
     };
     spot(o.whiteboard, 'TASK GRAPH', 'graph', drawWhiteboard);
     this.board = new Graphics();
     this.board.eventMode = 'none';
-    this.room.addChild(this.board);
+    layer.addChild(this.board);
     spot(o.gitBoard, 'GIT BOARD', 'repo', drawGitBoard);
     this.gitInfo = new Graphics();
     this.gitInfo.eventMode = 'none';
-    this.room.addChild(this.gitInfo);
+    layer.addChild(this.gitInfo);
     spot(o.rack, 'DASHBOARD', 'dashboard', drawRack);
     this.ledRect = o.rack;
     this.leds = new Graphics();
     this.leds.eventMode = 'none';
-    this.room.addChild(this.leds);
+    layer.addChild(this.leds);
     spot(o.door, 'LOBBY', 'lobby', drawDoor); // 문 = 로비(건물 지도)로
     spot(o.panel, 'CONNECTIONS', 'connections', drawPanel);
     this.lamps = new Graphics();
     this.lamps.eventMode = 'none';
-    this.room.addChild(this.lamps);
+    layer.addChild(this.lamps);
   }
 
   private tagStyle(): TextStyleOptions {
@@ -418,7 +502,7 @@ export class OfficeScene {
     };
   }
 
-  private makeLabel(x: number, y: number, awayX: number, awayY: number, boss: boolean): Label {
+  private makeLabel(boss: boolean): Label {
     const name = new Text({ text: '', style: { fontFamily: PIXEL_FONT, fontSize: 10, fill: 0xf0ebe0, stroke: { color: 0x1a1612, width: 3 } } });
     name.anchor.set(0, 0);
     const dot = new Graphics();
@@ -430,7 +514,7 @@ export class OfficeScene {
     away.alpha = 0.75;
     const plate = new Graphics();
     this.text.addChild(plate, dot, name, away);
-    return { name, dot, plate, boss, away, x, y, awayX, awayY };
+    return { name, dot, plate, boss, away, x: 0, y: 0, awayX: 0, awayY: 0 };
   }
 
   /** 이름·상태 점 내용 갱신 (위치는 resize에서) */
@@ -457,21 +541,25 @@ export class OfficeScene {
   }
 
   private resize(): void {
+    if (!this.app || !this.layout) return;
+    // 방 크기 버킷·열 수가 바뀌면 다시 배치 (그 안에서 applyFit), 아니면 위치만
+    if (!this.rebuild(false)) this.applyFit();
+  }
+
+  /** 캔버스 크기·방 배율·오프셋·스크롤을 맞추고 글자 레이어를 옮긴다 */
+  private applyFit(): void {
     const app = this.app;
     const l = this.layout;
     if (!app || !l) return;
     const w = Math.max(1, this.host.clientWidth);
     const h = Math.max(1, this.host.clientHeight);
-    if (chooseColsStable(w, this.cols) !== this.cols) {
-      this.rebuild(false); // 열 수가 바뀌면 다시 배치 (그 안에서 resize를 다시 부른다)
-      return;
-    }
     const resized = app.renderer.width !== w || app.renderer.height !== h;
     if (resized) app.renderer.resize(w, h);
-    this.fit = fitScaleStable(w, h, l.width, l.height, this.fit.scale);
-    this.maxScroll = Math.max(0, l.height * this.fit.scale - h);
+    const scale = this.fit.scale;
+    this.fit = { scale, x: roomOffset(w, l.width, scale), y: 0 };
+    this.maxScroll = Math.max(0, l.height * scale - h);
     this.scrollY = Math.min(this.scrollY, this.maxScroll);
-    this.room.scale.set(this.fit.scale);
+    this.room.scale.set(scale);
     this.room.position.set(this.fit.x, this.fit.y - this.scrollY);
     this.placeText();
     // renderer.resize()는 캔버스를 비운다. 다음 프레임의 ticker를 기다리면 빈 캔버스가 한 번 화면에 나가 깜빡이므로

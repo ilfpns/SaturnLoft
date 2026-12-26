@@ -83,6 +83,7 @@ export function OfficeView({ active }: { active: boolean }) {
             mainId: pickMainAgent(scoped, s.mainPinned),
             ambient,
             repo: s.officeId ? repoSummary(s.repos[s.officeId]) : undefined,
+            officeId: s.officeId,
           });
         };
         push(useStore.getState());
