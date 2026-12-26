@@ -2,11 +2,12 @@ import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
-import type { AgentEvent, AgentKind, AgentUsage } from '@oma/shared';
+import { dayKey, emptyDay, trimDaily, type AgentEvent, type AgentKind, type AgentUsage, type DailyUsage } from '@oma/shared';
 import type { Adapter } from './types.ts';
 import { isRecord, plainLine } from './summary.ts';
 import { DEFAULT_MAX_AGE_MS, emitFresh, lineTs, num, parseJsonLine } from './transcript.ts';
 import { parseFirstLine, readHead, Tailer } from './tailer.ts';
+import { scanJsonl } from './claudeUsage.ts';
 
 type Emit = (e: AgentEvent) => void;
 /** token_count 줄은 kind 없이 tokens만 가진다. */
@@ -67,12 +68,20 @@ export function parseCodexLine(obj: unknown, now: number = Date.now()): Parsed |
   return null;
 }
 
+type CodexTotals = { input: number; cacheRead: number; cacheWrite5m: number; output: number };
+const CODEX_FIELDS: (keyof CodexTotals)[] = ['input', 'cacheRead', 'cacheWrite5m', 'output'];
+
 /**
  * Codex 세션 누적 사용량. token_count의 total_token_usage는 이미 누적값이라 더하지 않고 **대체**한다.
  * OpenAI 기준 input_tokens에는 캐시 읽기가 포함돼 있어 input = input_tokens - cached_input_tokens로 나눈다.
+ * 날짜 버킷은 앞서 본 최댓값과의 차이(증가분)를 그 token_count 시각의 날짜에 더한다 — 같은 줄을 다시 넣어도 그대로.
  */
 export class CodexUsageState {
-  private total: { input: number; cacheRead: number; cacheWrite5m: number; output: number } | undefined;
+  private total: CodexTotals | undefined;
+  /** 필드별로 지금까지 본 누적 최댓값 (날짜 버킷 증가분 계산용) */
+  private readonly peak: CodexTotals = { input: 0, cacheRead: 0, cacheWrite5m: 0, output: 0 };
+  private readonly daily = new Map<string, DailyUsage>();
+  private lastTs: number | undefined;
   private contextTokens: number | undefined;
   private contextWindow: number | undefined;
   private model: string | undefined;
@@ -82,6 +91,7 @@ export class CodexUsageState {
   add(obj: Record<string, unknown>): void {
     const ts = typeof obj.timestamp === 'string' ? Date.parse(obj.timestamp) : NaN;
     if (Number.isFinite(ts) && (this.firstTs === undefined || ts < this.firstTs)) this.firstTs = ts;
+    if (Number.isFinite(ts)) this.lastTs = ts;
     if (!isRecord(obj.payload)) return;
     const p = obj.payload;
     if (obj.type === 'turn_context' && typeof p.model === 'string' && p.model) this.model = p.model;
@@ -97,9 +107,22 @@ export class CodexUsageState {
           cacheWrite5m: num(t.cache_write_input_tokens),
           output: num(t.output_tokens),
         };
+        this.bucket(this.total, Number.isFinite(ts) ? ts : this.lastTs);
       }
       if (isRecord(info.last_token_usage)) this.contextTokens = num(info.last_token_usage.input_tokens);
       if (typeof info.model_context_window === 'number') this.contextWindow = info.model_context_window;
+    }
+  }
+
+  private bucket(t: CodexTotals, at: number | undefined): void {
+    const day = at !== undefined ? dayKey(at) : undefined;
+    let b = day ? this.daily.get(day) : undefined;
+    if (day && !b) this.daily.set(day, (b = emptyDay()));
+    for (const f of CODEX_FIELDS) {
+      const delta = t[f] - this.peak[f];
+      if (delta <= 0) continue;
+      this.peak[f] = t[f];
+      if (b) b[f] += delta;
     }
   }
 
@@ -107,9 +130,12 @@ export class CodexUsageState {
     return this.total !== undefined || this.turns.size > 0;
   }
 
-  snapshot(): AgentUsage {
+  /** now = 날짜 버킷을 최근 14일로 자르는 기준 */
+  snapshot(now: number = Date.now()): AgentUsage {
     const t = this.total ?? { input: 0, cacheRead: 0, cacheWrite5m: 0, output: 0 };
     const s: AgentUsage = { ...t, cacheWrite1h: 0, turns: this.turns.size };
+    const daily = trimDaily(Object.fromEntries(this.daily), now);
+    if (daily) s.daily = daily;
     if (this.model) s.model = this.model;
     if (this.contextTokens !== undefined) s.contextTokens = this.contextTokens;
     if (this.contextWindow !== undefined) s.contextWindow = this.contextWindow;
@@ -219,7 +245,9 @@ export class CodexAdapter implements Adapter {
     // session_meta는 첫 줄에 있는데 끝 64KB만 읽으므로 앞을 따로 본다.
     const head = parseFirstLine(await readHead(file));
     this.applyMeta(info, head);
-    if (isRecord(head)) info.usage.add(head); // 세션 시작 시각(firstTs)
+    // 날짜별 사용량은 token_count 사이 증가분이라 파일 전체를 한 번 훑는다 (상태 재생은 tailer가 끝 64KB로).
+    // 끝부분 재생과 겹친 줄은 증가분이 0이라 두 번 세지 않는다.
+    await scanJsonl(file, (obj) => info.usage.add(obj), (line) => line.includes('"token_count"') || line.includes('"task_started"') || line.includes('"turn_context"') || line.includes('"session_meta"'));
     this.files.set(file, info);
     return info;
   }
@@ -249,7 +277,7 @@ export class CodexAdapter implements Adapter {
       info.lastKind = kind;
       const e: AgentEvent = { agentId: `codex:${info.sessionId}`, source: 'codex', ...parsed, kind };
       delete e.tokens; // 누적 usage 스냅샷으로 대체 (Bus가 tokens를 다시 계산)
-      if (info.usage.hasData()) e.usage = info.usage.snapshot();
+      if (info.usage.hasData()) e.usage = info.usage.snapshot(this.now());
       if (info.cwd) {
         e.name = basename(info.cwd);
         e.meta = { cwd: info.cwd, transcript: file };

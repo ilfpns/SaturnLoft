@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { AgentState, RepoState } from '@oma/shared';
+import { costToday, type AgentState, type RepoState } from '@oma/shared';
 import { useStore } from '../../store.ts';
 import { CI_LABEL, repoSummary, workSummary } from '../../repo.ts';
 import { cssColor, STATUS_COLORS, STATUS_LABELS } from '../../office/palette.ts';
@@ -15,7 +15,7 @@ const COLUMNS: { key: SortKey | null; label: string; className?: string }[] = [
   { key: null, label: '지금 하는 일', className: 'col-doing' },
   { key: 'context', label: '컨텍스트' },
   { key: 'tokens', label: '토큰', className: 'num' },
-  { key: 'cost', label: '비용', className: 'num' },
+  { key: 'cost', label: '오늘 비용', className: 'num' },
   { key: null, label: '저장소', className: 'col-repo' },
   { key: 'activity', label: '마지막 활동', className: 'num' },
 ];
@@ -49,8 +49,8 @@ function Row({ a, now, onOpen }: { a: AgentState; now: number; onOpen: (id: stri
       <td className="num" title={`in ${a.tokens.in.toLocaleString()} / out ${a.tokens.out.toLocaleString()}`}>
         {compact(a.tokens.in + a.tokens.out)}
       </td>
-      <td className="num" title={a.usage?.costUsd !== undefined ? COST_TIP : '단가를 모르는 모델'}>
-        {formatUsd(a.usage?.costUsd)}
+      <td className="num" title={a.usage?.costUsd !== undefined ? `오늘 (추정) · 누적 ${formatUsd(a.usage.costUsd)}\n${COST_TIP}` : '단가를 모르는 모델'}>
+        {formatUsd(costToday(a.usage, now))}
       </td>
       <td className="col-repo">
         <WorkCell a={a} />

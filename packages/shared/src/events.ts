@@ -28,6 +28,17 @@ export const AGENT_KINDS: readonly AgentKind[] = [
   'done',
 ];
 
+/** 하루치 사용량 (로컬 날짜 버킷) */
+export interface DailyUsage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite5m: number;
+  cacheWrite1h: number;
+  /** 추정 비용 (모르는 모델이면 없음) */
+  costUsd?: number;
+}
+
 /** 세션 전체 누적 사용량 (어댑터가 계산한 절대값 스냅샷) */
 export interface AgentUsage {
   model?: string;
@@ -45,6 +56,8 @@ export interface AgentUsage {
   turns: number;
   /** 세션 첫 기록 시각 */
   firstTs?: number;
+  /** 로컬 날짜(YYYY-MM-DD) → 그날 사용량. 최근 14일만 */
+  daily?: Record<string, DailyUsage>;
 }
 
 /** 에이전트가 속한 오피스 = 작업(프로젝트). 같은 git 저장소면 같은 오피스 */
@@ -56,6 +69,9 @@ export interface AgentOffice {
 }
 
 export const LOUNGE_OFFICE: AgentOffice = { id: 'lounge', name: '공용 라운지', path: '' };
+
+/** WS(snapshot·agent)로 보내는 에이전트당 로그 개수 */
+export const SNAPSHOT_LOG_LIMIT = 100;
 
 /** 에이전트 프로세스 자원 사용 */
 export interface AgentResources {
@@ -115,7 +131,7 @@ export interface AgentState {
   resources?: AgentResources;
   /** 서버가 cwd(→ git 최상위)·부모·meta.office로 정한 오피스 */
   office?: AgentOffice;
-  /** 최근 50개 */
+  /** 최근 이벤트 (서버는 500개까지, WS로는 최근 SNAPSHOT_LOG_LIMIT개만 — 전체는 GET /api/agents/:id/log) */
   log: AgentEvent[];
   /** meta.displayName(문자열)이 있으면 name보다 우선한다 (예: herdr pane 이름) */
   meta?: Record<string, unknown>;

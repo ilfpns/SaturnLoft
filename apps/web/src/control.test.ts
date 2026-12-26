@@ -70,7 +70,17 @@ describe('alerts / totals / format', () => {
       A('b', { status: 'waiting-user', tokens: { in: 5, out: 5 } }),
       A('c', { status: 'offline', tokens: { in: 1, out: 1 }, usage: usage(1, 0.25) }),
     ]);
-    expect(t).toEqual({ agents: 2, working: 1, waiting: 1, tokensIn: 16, tokensOut: 7, costUsd: 0.75, unpriced: 1 });
+    expect(t).toEqual({ agents: 2, working: 1, waiting: 1, tokensIn: 16, tokensOut: 7, costUsd: 0.75, costToday: 0, costWeek: 0, unpriced: 1 });
+  });
+
+  it('totals split today / this week (Mon-start, local) from usage.daily at read time', () => {
+    const now = new Date(2026, 11, 27, 12).getTime(); // 일요일
+    const day = (costUsd: number) => ({ input: 0, output: 0, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0, costUsd });
+    const withDaily = { ...usage(1, 10), daily: { '2026-12-20': day(1), '2026-12-22': day(2), '2026-12-27': day(3) } };
+    const list = [A('a', { usage: withDaily }), A('b', { usage: { ...withDaily, costUsd: 5, daily: { '2026-12-27': day(0.5) } } })];
+    expect(teamTotals(list, now)).toMatchObject({ costUsd: 15, costToday: 3.5, costWeek: 5.5 });
+    // 다음 날(다음 주 월요일)로 넘어가면 다시 계산만으로 0
+    expect(teamTotals(list, new Date(2026, 11, 28, 0, 5).getTime())).toMatchObject({ costToday: 0, costWeek: 0, costUsd: 15 });
   });
 
   it('formats', () => {

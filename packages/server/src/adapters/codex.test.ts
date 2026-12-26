@@ -2,7 +2,7 @@ import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AgentEvent } from '@oma/shared';
+import { dayKey, type AgentEvent } from '@oma/shared';
 import { CodexAdapter, parseCodexLine } from './codex.ts';
 
 const TS = '2026-12-24T02:08:43.879Z';
@@ -106,6 +106,7 @@ describe('CodexAdapter (fixture dir)', () => {
       contextTokens: 80,
       contextWindow: 258400,
       firstTs: T,
+      daily: { [dayKey(T)]: { input: 60, cacheRead: 120, cacheWrite5m: 0, cacheWrite1h: 0, output: 30 } },
     });
 
     await appendFile(file, jl(line('event_msg', { type: 'task_complete' })));

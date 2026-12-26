@@ -1,4 +1,4 @@
-import type { AgentState, AgentUsage } from '@oma/shared';
+import { costThisWeek, costToday, type AgentState, type AgentUsage } from '@oma/shared';
 import { sortForDashboard, WORKING_KINDS } from './views/dashboardModel.ts';
 
 const parentOf = (a: AgentState): string | undefined => (typeof a.meta?.parent === 'string' && a.meta.parent ? a.meta.parent : undefined);
@@ -109,19 +109,27 @@ export interface TeamTotals {
   waiting: number;
   tokensIn: number;
   tokensOut: number;
-  /** 단가를 아는 에이전트들의 합 */
+  /** 단가를 아는 에이전트들의 합 (세션 누적) */
   costUsd: number;
+  /** 그중 오늘(로컬) 쓴 것 */
+  costToday: number;
+  /** 그중 이번 주(월요일 시작) 쓴 것 */
+  costWeek: number;
   /** 비용을 모르는(단가표에 없는 모델) 에이전트 수 */
   unpriced: number;
 }
 
-export function teamTotals(agents: readonly AgentState[]): TeamTotals {
-  const t: TeamTotals = { agents: 0, working: 0, waiting: 0, tokensIn: 0, tokensOut: 0, costUsd: 0, unpriced: 0 };
+/** now = 오늘·이번 주를 가르는 기준 (날이 바뀌면 다시 부르면 된다) */
+export function teamTotals(agents: readonly AgentState[], now: number = Date.now()): TeamTotals {
+  const t: TeamTotals = { agents: 0, working: 0, waiting: 0, tokensIn: 0, tokensOut: 0, costUsd: 0, costToday: 0, costWeek: 0, unpriced: 0 };
   for (const a of agents) {
     t.tokensIn += a.tokens.in;
     t.tokensOut += a.tokens.out;
-    if (a.usage?.costUsd !== undefined) t.costUsd += a.usage.costUsd;
-    else if (a.tokens.in + a.tokens.out > 0) t.unpriced++;
+    if (a.usage?.costUsd !== undefined) {
+      t.costUsd += a.usage.costUsd;
+      t.costToday += costToday(a.usage, now) ?? 0;
+      t.costWeek += costThisWeek(a.usage, now) ?? 0;
+    } else if (a.tokens.in + a.tokens.out > 0) t.unpriced++;
     if (a.status === 'offline') continue;
     t.agents++;
     if (WORKING_KINDS.has(a.status)) t.working++;

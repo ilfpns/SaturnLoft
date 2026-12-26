@@ -273,7 +273,7 @@ export class ClaudeCodeAdapter implements Adapter {
       delete parsed.tokens; // 토큰은 usage 스냅샷으로 (Bus가 tokens를 다시 계산)
 
       const e: AgentEvent = { agentId: info.agentId, source: 'claude-code', ...parsed };
-      if (info.acc.hasData()) e.usage = info.acc.snapshot();
+      if (info.acc.hasData()) e.usage = info.acc.snapshot(this.now());
       const name = info.parent ? info.subagentName : (info.title ?? (info.cwd ? basename(info.cwd) : undefined));
       if (name) e.name = name;
       const meta: Record<string, unknown> = { transcript: file };

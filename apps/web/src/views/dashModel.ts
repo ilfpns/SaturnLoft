@@ -1,4 +1,4 @@
-import { LOUNGE_OFFICE, type AgentOffice, type AgentState } from '@oma/shared';
+import { costToday, LOUNGE_OFFICE, type AgentOffice, type AgentState } from '@oma/shared';
 import { contextRatio } from '../control.ts';
 import { statusRank, WORKING_KINDS } from './dashboardModel.ts';
 
@@ -64,7 +64,7 @@ function sortValue(a: AgentState, key: SortKey): number | string {
     case 'tokens':
       return a.tokens.in + a.tokens.out;
     case 'cost':
-      return a.usage?.costUsd ?? -1;
+      return costToday(a.usage) ?? -1;
     case 'activity':
       return lastActivity(a);
   }
@@ -76,7 +76,9 @@ export function sortAgents(list: readonly AgentState[], key: SortKey, dir: SortD
   return [...list].sort((a, b) => {
     const va = sortValue(a, key);
     const vb = sortValue(b, key);
-    const c = typeof va === 'string' ? va.localeCompare(vb as string) : (va as number) - (vb as number);
+    let c = typeof va === 'string' ? va.localeCompare(vb as string) : (va as number) - (vb as number);
+    // 오늘 비용이 같으면 누적 비용으로
+    if (c === 0 && key === 'cost') c = (a.usage?.costUsd ?? -1) - (b.usage?.costUsd ?? -1);
     if (c !== 0) return c * sign;
     return statusRank(a.status) - statusRank(b.status) || lastActivity(b) - lastActivity(a) || a.name.localeCompare(b.name);
   });

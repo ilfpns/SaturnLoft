@@ -69,11 +69,20 @@ export function estimateCost(u: Pick<AgentUsage, 'input' | 'output' | 'cacheRead
   );
 }
 
-/** 단가표를 적용해 costUsd·contextWindow를 채운 usage (모르는 모델이면 비용 없음) */
+/** 단가표를 적용해 costUsd·contextWindow를 채운 usage (모르는 모델이면 비용 없음). 날짜 버킷도 같은 모델 단가로. */
 export function priceUsage(u: AgentUsage, table: PricingTable = DEFAULT_PRICING): AgentUsage {
   const p = findPrice(u.model, table);
   const out: AgentUsage = { ...u };
   delete out.costUsd;
+  if (u.daily) {
+    out.daily = {};
+    for (const [k, d] of Object.entries(u.daily)) {
+      const day = { ...d };
+      delete day.costUsd;
+      if (p) day.costUsd = estimateCost(d, p);
+      out.daily[k] = day;
+    }
+  }
   if (!p) return out;
   out.costUsd = estimateCost(u, p);
   if (out.contextWindow === undefined) out.contextWindow = p.context;

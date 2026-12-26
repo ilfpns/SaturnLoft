@@ -6,7 +6,7 @@ import { cssColor, STATUS_COLORS } from '../office/palette.ts';
 import { clock } from '../time.ts';
 import { useNow } from '../hooks.ts';
 import { compact, presentSources, WORKING_KINDS } from './dashboardModel.ts';
-import { formatUsd } from '../control.ts';
+import { formatUsd, teamTotals } from '../control.ts';
 import { officeOf } from '../offices.ts';
 import { COST_TIP, useSystem } from '../components/Usage.tsx';
 import { attentionItems, matchesQuery } from './dashModel.ts';
@@ -62,7 +62,7 @@ export function Dashboard() {
   const tokensIn = scoped.reduce((s, a) => s + a.tokens.in, 0);
   const tokensOut = scoped.reduce((s, a) => s + a.tokens.out, 0);
   const priced = scoped.filter((a) => a.usage?.costUsd !== undefined);
-  const cost = priced.reduce((s, a) => s + (a.usage!.costUsd ?? 0), 0);
+  const costs = teamTotals(scoped, now);
   const top = [...priced].sort((a, b) => b.usage!.costUsd! - a.usage!.costUsd!)[0];
   const waiting = attention.filter((i) => i.kind === 'waiting').length;
   const errors = attention.filter((i) => i.kind === 'error').length;
@@ -128,10 +128,10 @@ export function Dashboard() {
             />
             <Kpi label="토큰" value={compact(tokensIn + tokensOut)} sub={`입력 ${compact(tokensIn)}, 출력 ${compact(tokensOut)}`} title="세션 전체 누적 (캐시 읽기·쓰기 포함)" />
             <Kpi
-              label="추정 비용"
-              value={formatUsd(cost)}
-              sub={top ? `세션 누적, 가장 큰 세션 ${top.name} ${formatUsd(top.usage!.costUsd)}` : '단가를 아는 모델이 없습니다'}
-              title={COST_TIP}
+              label="오늘 추정 비용"
+              value={priced.length > 0 ? formatUsd(costs.costToday) : '—'}
+              sub={priced.length > 0 ? `이번 주 ${formatUsd(costs.costWeek)} · 누적 ${formatUsd(costs.costUsd)}` : '단가를 아는 모델이 없습니다'}
+              title={`${COST_TIP}${top ? ` 누적이 가장 큰 세션: ${top.name} ${formatUsd(top.usage!.costUsd)}.` : ''} 이번 주는 월요일부터.`}
             />
             <Kpi
               label="AI 프로세스"

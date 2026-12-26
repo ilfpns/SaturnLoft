@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
 import type { WebSocket } from 'ws';
 import { freemem, loadavg, totalmem } from 'node:os';
-import type { RepoState, ServerMessage, SourceStatus, SystemStatus } from '@oma/shared';
+import { SNAPSHOT_LOG_LIMIT, type AgentState, type RepoState, type ServerMessage, type SourceStatus, type SystemStatus } from '@oma/shared';
 import { Bus } from './bus.ts';
 import { registerWebhookRoutes } from './adapters/webhook.ts';
 import { ApiKeyAdapter, LlmClient } from './adapters/apiKey.ts';
@@ -39,6 +39,11 @@ const EMPTY_REPOS: RepoSource = {
   commit: async () => ({ error: 'unknown repo', status: 404 }),
 };
 
+/** WS로 보낼 에이전트: 로그는 최근 SNAPSHOT_LOG_LIMIT개만 (전체는 GET /api/agents/:id/log) */
+export function wireAgent(a: AgentState): AgentState {
+  return a.log.length > SNAPSHOT_LOG_LIMIT ? { ...a, log: a.log.slice(-SNAPSHOT_LOG_LIMIT) } : a;
+}
+
 /** webhook은 라우트라서 항상 켜져 있다. */
 const WEBHOOK_SOURCE: SourceStatus = { id: 'webhook', detected: true, running: true };
 
@@ -52,6 +57,14 @@ export async function buildApp(
 
   app.get('/api/health', async () => ({ ok: true }));
   app.get('/api/agents', async () => bus.snapshot());
+  app.get<{ Params: { id: string }; Querystring: { since?: string } }>('/api/agents/:id/log', async (req, reply) => {
+    const raw = req.query.since;
+    const since = raw === undefined || raw === '' ? undefined : Number(raw);
+    if (since !== undefined && !Number.isFinite(since)) return reply.code(400).send({ error: 'since must be epoch ms' });
+    const log = bus.log(req.params.id, since);
+    if (!log) return reply.code(404).send({ error: 'unknown agent' });
+    return { log };
+  });
   app.get('/api/sources', async () => [...(opts.sources?.() ?? []), WEBHOOK_SOURCE]);
   app.get('/api/system', async (): Promise<SystemStatus> =>
     opts.system?.() ?? {
@@ -86,11 +99,12 @@ export async function buildApp(
   app.get('/ws', { websocket: true }, (socket) => {
     clients.add(socket);
     socket.on('close', () => clients.delete(socket));
-    send(socket, { type: 'snapshot', ...bus.snapshot(), repos: opts.repos?.list() ?? [] });
+    const snap = bus.snapshot();
+    send(socket, { type: 'snapshot', agents: snap.agents.map(wireAgent), tasks: snap.tasks, repos: opts.repos?.list() ?? [] });
   });
 
   const offs = [
-    bus.on('agent', (agent) => broadcast({ type: 'agent', agent })),
+    bus.on('agent', (agent) => broadcast({ type: 'agent', agent: wireAgent(agent) })),
     bus.on('event', (event) => broadcast({ type: 'event', event })),
     bus.on('tasks', (tasks) => broadcast({ type: 'tasks', tasks })),
     bus.on('removed', (id) => broadcast({ type: 'agent-removed', id })),
