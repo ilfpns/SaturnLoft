@@ -1,17 +1,14 @@
 import type { Graphics } from 'pixi.js';
 import type { AgentKind } from '@oma/shared';
-import { OFFICE, STATUS_COLORS, type Look } from './palette.ts';
+import { OFFICE, STATUS_COLORS } from './palette.ts';
 import type { Rect } from './layout.ts';
+import { mixColor, shade } from './people.ts';
+
+export { shade };
 
 /** 모든 그림은 논리 픽셀 사각형으로 직접 찍는다. */
 function px(g: Graphics, x: number, y: number, w: number, h: number, color: number, alpha = 1): void {
   g.rect(x, y, w, h).fill({ color, alpha });
-}
-
-/** 색을 어둡게/밝게 (factor < 1 어둡게) */
-export function shade(color: number, factor: number): number {
-  const ch = (s: number) => Math.max(0, Math.min(255, Math.round(((color >> s) & 0xff) * factor)));
-  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
 }
 
 /** '#'=켜짐인 문자열 비트맵을 찍는다. */
@@ -21,125 +18,403 @@ function bitmap(g: Graphics, x: number, y: number, rows: readonly string[], colo
   });
 }
 
+/** 작은 정수 해시 (배치를 고정하는 데만 쓴다) */
+function h2(a: number, b: number): number {
+  let x = Math.imul(a, 374761393) + Math.imul(b, 668265263);
+  x = Math.imul(x ^ (x >>> 13), 1274126177);
+  return (x ^ (x >>> 16)) >>> 0;
+}
+
+// ─── 숫자 (3×5 픽셀 글꼴) ─────────────────────────────────────────
+
+const DIGITS: Record<string, readonly string[]> = {
+  '0': ['###', '#.#', '#.#', '#.#', '###'],
+  '1': ['.#.', '##.', '.#.', '.#.', '###'],
+  '2': ['###', '..#', '###', '#..', '###'],
+  '3': ['###', '..#', '.##', '..#', '###'],
+  '4': ['#.#', '#.#', '###', '..#', '..#'],
+  '5': ['###', '#..', '###', '..#', '###'],
+  '6': ['###', '#..', '###', '#.#', '###'],
+  '7': ['###', '..#', '.#.', '.#.', '.#.'],
+  '8': ['###', '#.#', '###', '#.#', '###'],
+  '9': ['###', '#.#', '###', '..#', '###'],
+  '/': ['..#', '..#', '.#.', '#..', '#..'],
+};
+
+/** 숫자·'/'를 3×5 글꼴로 찍고 끝 x를 돌려준다 */
+export function drawDigits(g: Graphics, x: number, y: number, text: string, color: number): number {
+  let cx = x;
+  for (const ch of text) {
+    const rows = DIGITS[ch];
+    if (rows) bitmap(g, cx, y, rows, color);
+    cx += 4;
+  }
+  return cx;
+}
+
 // ─── 방 ──────────────────────────────────────────────────────────
 
-export function drawFloor(g: Graphics, area: Rect, tile: number): void {
-  for (let ty = 0; ty * tile < area.h; ty++) {
-    for (let tx = 0; tx * tile < area.w; tx++) {
-      const x = area.x + tx * tile;
-      const y = area.y + ty * tile;
-      px(g, x, y, tile, tile, (tx + ty) % 2 === 0 ? OFFICE.floorA : OFFICE.floorB);
-      // 나무 결: 타일마다 짧은 선 하나
-      px(g, x + ((tx * 7 + ty * 3) % 10) + 2, y + 5 + ((tx + ty * 5) % 6), 4, 1, OFFICE.floorLine, 0.6);
+/** 나무 판자 바닥: 판자 높이 8px, 줄마다 이음매를 어긋나게, 결은 은은하게 */
+export function drawFloor(g: Graphics, area: Rect): void {
+  const PH = 8;
+  px(g, area.x, area.y, area.w, area.h, OFFICE.plank[0]);
+  for (let j = 0; j * PH < area.h; j++) {
+    const y = area.y + j * PH;
+    const h = Math.min(PH, area.y + area.h - y);
+    let x = area.x - ((j * 29) % 56);
+    for (let k = 0; x < area.x + area.w; k++) {
+      const len = 40 + (h2(j, k) % 4) * 8;
+      const x0 = Math.max(area.x, x);
+      const x1 = Math.min(area.x + area.w, x + len);
+      px(g, x0, y, x1 - x0, h, OFFICE.plank[h2(k, j) % OFFICE.plank.length]!);
+      if (x > area.x) px(g, x, y, 1, h, OFFICE.plankSeam, 0.5);
+      // 결: 판자마다 짧은 선 하나 (없는 판자도 있다)
+      const r = h2(j + 7, k + 3);
+      if (r % 3 !== 0) {
+        const gx = x + 4 + (r % Math.max(1, len - 14));
+        const gx0 = Math.max(area.x, gx);
+        const gw = Math.min(6 + (r % 5), area.x + area.w - gx0);
+        if (gw > 0) px(g, gx0, y + 2 + (r % 4), gw, 1, OFFICE.plankGrain, 0.55);
+      }
+      x += len;
     }
+    px(g, area.x, y, area.w, 1, OFFICE.plankSeam, 0.4);
   }
 }
 
+/** 벽: 천장 몰딩, 벽면, 징두리 + 걸레받이 */
 export function drawWall(g: Graphics, width: number, height: number): void {
   px(g, 0, 0, width, height, OFFICE.wall);
-  px(g, 0, 0, width, 2, OFFICE.wallTrim);
-  px(g, 0, height - 10, width, 1, OFFICE.wallTrim); // 몰딩
+  px(g, 0, 0, width, 1, OFFICE.moldingDark);
+  px(g, 0, 1, width, 2, OFFICE.molding);
+  px(g, 0, 1, width, 1, shade(OFFICE.molding, 1.2));
+  px(g, 0, 3, width, 1, OFFICE.moldingDark);
+  px(g, 0, 4, width, 1, OFFICE.wallTrim);
+  // 징두리
+  px(g, 0, height - 12, width, 1, OFFICE.molding);
+  px(g, 0, height - 11, width, 1, OFFICE.moldingDark);
+  px(g, 0, height - 10, width, 6, OFFICE.wallLow);
+  for (let x = 6; x < width; x += 24) px(g, x, height - 9, 1, 4, OFFICE.wallTrim, 0.6);
+  // 걸레받이
+  px(g, 0, height - 4, width, 1, OFFICE.baseboardTop);
   px(g, 0, height - 3, width, 3, OFFICE.baseboard);
 }
 
-export function drawWindow(g: Graphics, r: Rect, seed: number): void {
-  px(g, r.x, r.y, r.w, r.h, OFFICE.windowFrame);
-  px(g, r.x + 2, r.y + 2, r.w - 4, r.h - 4, OFFICE.windowSky);
-  // 별 몇 개 (seed로 고정 배치)
-  for (let i = 0; i < 4; i++) {
-    const sx = r.x + 3 + ((seed * 7 + i * 11) % (r.w - 6));
-    const sy = r.y + 3 + ((seed * 5 + i * 7) % (r.h - 8));
-    px(g, sx, sy, 1, 1, OFFICE.windowStar, i % 2 ? 0.6 : 1);
-  }
-  // 창살
-  px(g, r.x + r.w / 2 - 1, r.y + 2, 2, r.h - 4, OFFICE.windowFrame);
-  px(g, r.x + 2, r.y + r.h / 2 - 1, r.w - 4, 1, OFFICE.windowFrame);
-  px(g, r.x - 1, r.y + r.h, r.w + 2, 2, shade(OFFICE.windowFrame, 0.8)); // 창턱
+/** 창문 안쪽 (하늘이 보이는 부분) */
+export function windowInner(r: Rect): Rect {
+  return { x: r.x + 2, y: r.y + 2, w: r.w - 4, h: r.h - 4 };
 }
 
-/** 화이트보드: 작업 그래프를 닮은 낙서 */
+/** 창틀·창살·창턱 (하늘 위에 덮는다) */
+export function drawWindowFrame(g: Graphics, r: Rect): void {
+  px(g, r.x, r.y, r.w, 2, OFFICE.windowFrame);
+  px(g, r.x, r.y + r.h - 2, r.w, 2, OFFICE.windowFrame);
+  px(g, r.x, r.y, 2, r.h, OFFICE.windowFrame);
+  px(g, r.x + r.w - 2, r.y, 2, r.h, OFFICE.windowFrame);
+  px(g, r.x + 2, r.y + 2, r.w - 4, 1, OFFICE.windowFrameDark, 0.6); // 안쪽 그늘
+  px(g, r.x + r.w / 2 - 1, r.y + 2, 2, r.h - 4, OFFICE.windowFrame);
+  px(g, r.x + 2, r.y + r.h / 2 - 1, r.w - 4, 1, OFFICE.windowFrame);
+  px(g, r.x - 2, r.y + r.h, r.w + 4, 2, OFFICE.windowFrameDark); // 창턱
+  px(g, r.x - 2, r.y + r.h, r.w + 4, 1, OFFICE.windowFrame);
+}
+
+/** 그린 사각형을 창 안쪽으로 잘라서 찍는다 */
+function clipPx(g: Graphics, c: Rect, x: number, y: number, w: number, h: number, color: number, alpha = 1): void {
+  const x0 = Math.max(c.x, x);
+  const y0 = Math.max(c.y, y);
+  const x1 = Math.min(c.x + c.w, x + w);
+  const y1 = Math.min(c.y + c.h, y + h);
+  if (x1 > x0 && y1 > y0) px(g, x0, y0, x1 - x0, y1 - y0, color, alpha);
+}
+
+/**
+ * 창밖 밤하늘: 두 단 하늘, 반짝이는 별, 두 번째 창에 달, 가끔 지나가는 구름.
+ * now는 ms. still이면 반짝임·구름 없이 고정.
+ */
+export function drawSky(g: Graphics, windows: readonly Rect[], now: number, still: boolean): void {
+  g.clear();
+  windows.forEach((w, i) => {
+    const c = windowInner(w);
+    px(g, c.x, c.y, c.w, c.h, OFFICE.skyTop);
+    px(g, c.x, c.y + Math.floor(c.h * 0.55), c.w, Math.ceil(c.h * 0.45), OFFICE.skyLow);
+    for (let x = c.x + (i % 2); x < c.x + c.w; x += 2) px(g, x, c.y + Math.floor(c.h * 0.55) - 1, 1, 1, OFFICE.skyLow); // 경계 디더
+    for (let k = 0; k < 6; k++) {
+      const r = h2(i + 11, k);
+      const sx = c.x + 1 + (r % (c.w - 2));
+      const sy = c.y + 1 + ((r >>> 8) % (c.h - 6));
+      const level = still ? 2 : (Math.floor(now / 600) + k * 3 + i) % 7;
+      if (level === 0) continue;
+      px(g, sx, sy, 1, 1, level < 3 ? OFFICE.starDim : OFFICE.windowStar);
+      if (level === 6 && k % 2 === 0) {
+        // 가장 밝을 때 십자 반짝
+        clipPx(g, c, sx - 1, sy, 3, 1, OFFICE.windowStar, 0.5);
+        clipPx(g, c, sx, sy - 1, 1, 3, OFFICE.windowStar, 0.5);
+      }
+    }
+    if (i === 1) {
+      // 초승달
+      bitmap(g, c.x + c.w - 9, c.y + 2, ['.##.', '##..', '##..', '.##.'], OFFICE.moon);
+    }
+    if (!still) {
+      // 구름: 창마다 50~76초에 한 번 2.5px/s로 지나간다
+      const period = 50_000 + i * 13_000;
+      const u = (((now + i * 17_771) % period) / 1000) * 2.5;
+      const cx = Math.round(c.x - 14 + u);
+      if (cx < c.x + c.w) {
+        const cy = c.y + 3 + (i % 3) * 3;
+        clipPx(g, c, cx + 2, cy, 6, 1, OFFICE.cloudLight);
+        clipPx(g, c, cx, cy + 1, 12, 2, OFFICE.cloud);
+        clipPx(g, c, cx + 1, cy + 1, 7, 1, OFFICE.cloudLight);
+      }
+    }
+  });
+}
+
+/** 화이트보드: 왼쪽은 작업 그래프를 닮은 낙서, 오른쪽은 실제 숫자(drawBoardInfo)가 들어갈 자리 */
 export function drawWhiteboard(g: Graphics, r: Rect): void {
   px(g, r.x, r.y, r.w, r.h, OFFICE.whiteboardFrame);
   px(g, r.x + 2, r.y + 2, r.w - 4, r.h - 6, OFFICE.whiteboard);
+  px(g, r.x + 2, r.y + 2, r.w - 4, 1, shade(OFFICE.whiteboard, 0.9));
   px(g, r.x + 4, r.y + r.h - 3, r.w - 8, 2, shade(OFFICE.whiteboardFrame, 0.8)); // 펜 받침
   px(g, r.x + 8, r.y + r.h - 4, 4, 1, OFFICE.ink[1]);
   px(g, r.x + 14, r.y + r.h - 4, 4, 1, OFFICE.ink[0]);
   const [blue, red, green] = OFFICE.ink;
   const box = (x: number, y: number, c: number) => {
-    px(g, r.x + x, r.y + y, 8, 1, c);
-    px(g, r.x + x, r.y + y + 5, 8, 1, c);
-    px(g, r.x + x, r.y + y, 1, 6, c);
-    px(g, r.x + x + 7, r.y + y, 1, 6, c);
+    px(g, r.x + x, r.y + y, 7, 1, c);
+    px(g, r.x + x, r.y + y + 4, 7, 1, c);
+    px(g, r.x + x, r.y + y, 1, 5, c);
+    px(g, r.x + x + 6, r.y + y, 1, 5, c);
   };
-  box(6, 6, blue);
-  box(28, 5, green);
-  box(28, 16, red);
-  box(52, 10, blue);
-  px(g, r.x + 14, r.y + 8, 14, 1, shade(blue, 1.2)); // 화살표 선
-  px(g, r.x + 14, r.y + 11, 6, 1, shade(blue, 1.2));
-  px(g, r.x + 20, r.y + 11, 1, 8, shade(blue, 1.2));
-  px(g, r.x + 20, r.y + 18, 8, 1, shade(blue, 1.2));
-  px(g, r.x + 36, r.y + 8, 16, 1, shade(green, 1.1));
-  px(g, r.x + 36, r.y + 19, 10, 1, shade(red, 1.1));
-  px(g, r.x + 45, r.y + 13, 1, 7, shade(red, 1.1));
-  px(g, r.x + 45, r.y + 13, 7, 1, shade(red, 1.1));
+  box(5, 6, blue);
+  box(21, 5, green);
+  box(21, 16, red);
+  px(g, r.x + 12, r.y + 8, 9, 1, blue);
+  px(g, r.x + 9, r.y + 11, 1, 7, blue);
+  px(g, r.x + 9, r.y + 18, 12, 1, blue);
+  px(g, r.x + 32, r.y + 4, 1, r.h - 10, shade(OFFICE.whiteboard, 0.86)); // 칸막이 선
+}
+
+export interface BoardInfo {
+  tasksDone: number;
+  tasksTotal: number;
+  working: number;
+  waiting: number;
+}
+
+const num = (n: number) => String(Math.max(0, Math.min(99, Math.floor(n))));
+
+/** 화이트보드 오른쪽: 작업 완료/전체 + 진행 막대, 일하는 수, 대기 수 */
+export function drawBoardInfo(g: Graphics, r: Rect, info: BoardInfo): void {
+  g.clear();
+  const x = r.x + 36;
+  const [blue, red, green] = OFFICE.ink;
+  // ✓ 완료/전체
+  bitmap(g, x, r.y + 5, ['..#', '#.#', '.#.'], green);
+  drawDigits(g, x + 5, r.y + 4, `${num(info.tasksDone)}/${num(info.tasksTotal)}`, OFFICE.boardText);
+  const barW = r.w - 40;
+  px(g, x, r.y + 11, barW, 2, shade(OFFICE.whiteboard, 0.82));
+  if (info.tasksTotal > 0) px(g, x, r.y + 11, Math.round((barW * Math.min(info.tasksDone, info.tasksTotal)) / info.tasksTotal), 2, green);
+  // 사람 아이콘 + 일하는 수
+  bitmap(g, x, r.y + 16, ['.#.', '###', '#.#'], blue);
+  drawDigits(g, x + 5, r.y + 15, num(info.working), blue);
+  if (info.waiting > 0) {
+    bitmap(g, x + 15, r.y + 15, ['##', '.#', '#.', '..', '#.'], red);
+    drawDigits(g, x + 18, r.y + 15, num(info.waiting), red);
+  }
 }
 
 export function drawRack(g: Graphics, r: Rect): void {
   px(g, r.x, r.y, r.w, r.h, OFFICE.rack);
-  px(g, r.x + 1, r.y + 1, r.w - 2, 1, shade(OFFICE.rack, 1.6));
-  for (let y = r.y + 4; y < r.y + r.h - 6; y += 6) px(g, r.x + 3, y, r.w - 6, 4, OFFICE.rackSlot);
+  px(g, r.x + 1, r.y + 1, r.w - 2, 1, shade(OFFICE.rack, 1.7));
+  px(g, r.x, r.y, 1, r.h, shade(OFFICE.rack, 1.4));
+  for (let y = r.y + 20; y < r.y + r.h - 6; y += 6) {
+    px(g, r.x + 3, y, r.w - 6, 4, OFFICE.rackSlot);
+    px(g, r.x + r.w - 9, y + 1, 4, 2, shade(OFFICE.rackSlot, 0.7)); // 환기구
+  }
   // 큰 모니터 (대시보드 느낌)
-  px(g, r.x + 3, r.y + 4, r.w - 6, 12, OFFICE.monitorFrame);
-  px(g, r.x + 4, r.y + 5, r.w - 8, 10, 0x182334);
-  px(g, r.x + 6, r.y + 12, 2, 2, STATUS_COLORS.tool);
-  px(g, r.x + 9, r.y + 10, 2, 4, STATUS_COLORS.thinking);
-  px(g, r.x + 12, r.y + 8, 2, 6, STATUS_COLORS['waiting-user']);
-  px(g, r.x + 15, r.y + 11, 2, 3, STATUS_COLORS.tool);
-  px(g, r.x + 18, r.y + 7, 2, 7, STATUS_COLORS.thinking);
+  px(g, r.x + 3, r.y + 4, r.w - 6, 13, OFFICE.monitorFrame);
+  px(g, r.x + 4, r.y + 5, r.w - 8, 11, 0x152031);
+  px(g, r.x + 6, r.y + 12, 2, 3, STATUS_COLORS.tool);
+  px(g, r.x + 9, r.y + 10, 2, 5, STATUS_COLORS.thinking);
+  px(g, r.x + 12, r.y + 8, 2, 7, STATUS_COLORS['waiting-user']);
+  px(g, r.x + 15, r.y + 11, 2, 4, STATUS_COLORS.tool);
+  px(g, r.x + 18, r.y + 7, 2, 8, STATUS_COLORS.thinking);
+  px(g, r.x + 21, r.y + 9, 2, 6, STATUS_COLORS.tool);
   px(g, r.x + 1, r.y + r.h - 2, r.w - 2, 2, shade(OFFICE.rack, 0.7));
 }
 
-/** 랙의 LED (깜빡임은 매번 다시 그린다) */
-export function drawRackLeds(g: Graphics, r: Rect, frame: number): void {
+/** 랙의 LED. activity(0~1)가 높을수록 많이 켜진다. frame이 바뀔 때마다 다시 그린다 */
+export function drawRackLeds(g: Graphics, r: Rect, frame: number, activity: number): void {
   g.clear();
+  const pct = 12 + Math.round(Math.max(0, Math.min(1, activity)) * 80);
   let i = 0;
-  for (let y = r.y + 22; y < r.y + r.h - 6; y += 6) {
-    for (let k = 0; k < 3; k++, i++) {
-      const on = ((i * 7 + frame * (k + 1)) % 5) < 3;
-      px(g, r.x + 5 + k * 3, y + 1, 1, 1, on ? OFFICE.rackLed : OFFICE.rackLedOff);
+  for (let y = r.y + 20; y < r.y + r.h - 6; y += 6) {
+    for (let k = 0; k < 4; k++, i++) {
+      const on = h2(i, frame) % 100 < pct;
+      const c = on ? (k === 3 && h2(frame, i) % 5 === 0 ? STATUS_COLORS.thinking : OFFICE.rackLed) : OFFICE.rackLedOff;
+      px(g, r.x + 5 + k * 3, y + 1, 2, 1, c);
     }
   }
 }
 
+/** 배전반: 번개 표시 + 램프 6개(연결된 source 수만큼 켬은 drawPanelLamps) + 전선 */
 export function drawPanel(g: Graphics, r: Rect): void {
   px(g, r.x, r.y, r.w, r.h, OFFICE.panelDark);
   px(g, r.x + 1, r.y + 1, r.w - 2, r.h - 2, OFFICE.panel);
-  // 번개 표시
-  bitmap(g, r.x + 3, r.y + 3, ['..##', '.##.', '####', '.##.', '##..'], STATUS_COLORS['waiting-user']);
-  px(g, r.x + 3, r.y + 10, 2, 3, OFFICE.panelDark); // 레버
-  px(g, r.x + 7, r.y + 10, 2, 3, OFFICE.panelDark);
-  px(g, r.x + 7, r.y + 10, 2, 1, STATUS_COLORS.tool);
-  px(g, r.x + r.w / 2 - 1, r.y + r.h, 2, 6, OFFICE.panelDark); // 전선
+  px(g, r.x + 1, r.y + 1, r.w - 2, 1, shade(OFFICE.panel, 1.15));
+  bitmap(g, r.x + 4, r.y + 2, ['..##', '.##.', '####', '.##.', '##..'], STATUS_COLORS['waiting-user']);
+  px(g, r.x + r.w / 2 - 1, r.y + r.h, 2, 6, OFFICE.cable); // 전선
+}
+
+export const PANEL_LAMPS = 6;
+
+export function drawPanelLamps(g: Graphics, r: Rect, lit: number): void {
+  g.clear();
+  for (let i = 0; i < PANEL_LAMPS; i++) {
+    const x = r.x + 2 + (i % 3) * 3;
+    const y = r.y + 9 + Math.floor(i / 3) * 3;
+    px(g, x, y, 2, 2, i < lit ? STATUS_COLORS.tool : OFFICE.lampOff);
+    if (i < lit) px(g, x, y, 1, 1, 0xd8ffe0);
+  }
 }
 
 export function drawDoor(g: Graphics, r: Rect): void {
   px(g, r.x - 2, r.y - 2, r.w + 4, r.h + 2, OFFICE.wallTrim);
+  px(g, r.x - 1, r.y - 1, r.w + 2, 1, OFFICE.molding);
   px(g, r.x, r.y, r.w, r.h, OFFICE.door);
   px(g, r.x + 3, r.y + 3, r.w - 6, 12, OFFICE.doorDark);
   px(g, r.x + 3, r.y + 18, r.w - 6, r.h - 22, OFFICE.doorDark);
   px(g, r.x + 4, r.y + 4, r.w - 8, 10, OFFICE.door);
   px(g, r.x + 4, r.y + 19, r.w - 8, r.h - 24, OFFICE.door);
   px(g, r.x + r.w - 6, r.y + r.h / 2 + 2, 2, 2, OFFICE.doorKnob);
+  // 문틈 빛 (복도 조명)
+  px(g, r.x, r.y + r.h - 1, r.w, 1, 0xf2d8a0, 0.35);
 }
 
-export function drawPlant(g: Graphics, x: number, y: number): void {
-  const leaf = 0x4f8a4a;
-  const leafDark = 0x3b6b38;
-  px(g, x + 3, y + 10, 8, 7, 0xa65a3a);
-  px(g, x + 2, y + 10, 10, 2, 0xbd6c47);
-  bitmap(g, x, y, ['.....##.....', '..##.##.#...', '.####.####..', '..###.###...', '...#####....', '....###.....'], leaf);
-  bitmap(g, x, y + 3, ['#........#..', '.#......#...', '..#....#....'], leafDark);
+/** 화분 3종: 0 잎이 넓은 화분, 1 길쭉한 산세베리아, 2 동그란 덤불. (x, y)는 그림 왼쪽 위, 바닥은 y+18 */
+export function drawPlant(g: Graphics, x: number, y: number, kind = 0): void {
+  if (kind === 1) {
+    px(g, x + 2, y + 12, 8, 6, OFFICE.potB);
+    px(g, x + 1, y + 12, 10, 1, shade(OFFICE.potB, 1.2));
+    px(g, x + 9, y + 13, 1, 5, shade(OFFICE.potB, 0.75));
+    bitmap(g, x + 2, y, ['...#....', '.#.#..#.', '.#.##.#.', '##.##.#.', '##.##.##', '##.##.##', '##.##.##', '########', '########', '.######.', '.######.', '..####..'], OFFICE.leafDark);
+    bitmap(g, x + 2, y, ['........', '........', '.......', '.#..#...', '.#..#..#', '.#..#..#', '.#..#...'], OFFICE.leafLight);
+    return;
+  }
+  if (kind === 2) {
+    px(g, x + 3, y + 12, 7, 6, OFFICE.potC);
+    px(g, x + 3, y + 12, 7, 1, shade(OFFICE.potC, 0.8));
+    px(g, x + 9, y + 13, 1, 5, shade(OFFICE.potC, 0.8));
+    bitmap(g, x + 1, y + 3, ['...#####...', '..#######..', '.#########.', '###########', '###########', '.#########.', '..#######..', '...#####...'], OFFICE.leaf);
+    bitmap(g, x + 1, y + 3, ['....##.....', '...#..#....', '..#........', '.#....#....', '........#..'], OFFICE.leafLight);
+    bitmap(g, x + 1, y + 3, ['...........', '...........', '.........#.', '..........#', '.#.......##', '..#....###.', '...#####...'], OFFICE.leafDark);
+    return;
+  }
+  px(g, x + 3, y + 11, 8, 7, OFFICE.potA);
+  px(g, x + 2, y + 11, 10, 2, shade(OFFICE.potA, 1.15));
+  px(g, x + 10, y + 13, 1, 5, shade(OFFICE.potA, 0.75));
+  bitmap(g, x, y, ['.....##.....', '..##.##.#...', '.####.####..', '..###.###...', '...#####....', '....###.....'], OFFICE.leaf);
+  bitmap(g, x, y + 3, ['#........#..', '.#......#...', '..#....#....'], OFFICE.leafDark);
+  bitmap(g, x, y, ['......#.....', '..#.....#...', '.#..........'], OFFICE.leafLight);
+}
+
+/** 책장: 칸 3개, 높이·색이 다른 책들 */
+export function drawShelf(g: Graphics, r: Rect): void {
+  px(g, r.x, r.y, r.w, r.h, OFFICE.shelfDark);
+  px(g, r.x + 1, r.y + 1, r.w - 2, r.h - 2, OFFICE.shelf);
+  px(g, r.x, r.y, r.w, 1, shade(OFFICE.shelf, 1.25));
+  const rows = 3;
+  const rowH = Math.floor((r.h - 4) / rows);
+  for (let k = 0; k < rows; k++) {
+    const by = r.y + 2 + k * rowH;
+    px(g, r.x + 2, by, r.w - 4, rowH - 1, OFFICE.shelfDark);
+    let bx = r.x + 2;
+    for (let n = 0; bx < r.x + r.w - 3; n++) {
+      const v = h2(k + 3, n);
+      const bw = 1 + (v % 2);
+      const bh = rowH - 2 - ((v >>> 4) % 3);
+      if (k === 1 && n === 3) {
+        // 비스듬히 기댄 책 하나
+        px(g, bx, by + rowH - 3, 3, 2, OFFICE.book[v % OFFICE.book.length]!);
+        bx += 4;
+        continue;
+      }
+      px(g, bx, by + (rowH - 1 - bh), bw, bh, OFFICE.book[v % OFFICE.book.length]!);
+      bx += bw + (v % 5 === 0 ? 1 : 0);
+    }
+    px(g, r.x + 1, by + rowH - 1, r.w - 2, 1, shade(OFFICE.shelf, 1.15)); // 선반
+  }
+}
+
+/** 벽시계 판 (바늘은 drawClockHands) */
+export function drawClockFace(g: Graphics, r: Rect): void {
+  bitmap(g, r.x, r.y, ['...#####...', '.##.....##.', '.#.......#.', '#.........#', '#.........#', '#.........#', '#.........#', '#.........#', '.#.......#.', '.##.....##.', '...#####...'], OFFICE.clockRim);
+  bitmap(g, r.x, r.y, ['...........', '...#####...', '..#######..', '.#########.', '.#########.', '.#########.', '.#########.', '.#########.', '..#######..', '...#####...', '...........'], OFFICE.clockFace);
+  px(g, r.x + 5, r.y + 1, 1, 1, OFFICE.boardText);
+  px(g, r.x + 9, r.y + 5, 1, 1, OFFICE.boardText);
+  px(g, r.x + 5, r.y + 9, 1, 1, OFFICE.boardText);
+  px(g, r.x + 1, r.y + 5, 1, 1, OFFICE.boardText);
+}
+
+/** 시계 바늘: 시·분 (+ 초). date는 실제 시각 */
+export function drawClockHands(g: Graphics, r: Rect, date: Date, seconds: boolean): void {
+  g.clear();
+  const cx = r.x + 5;
+  const cy = r.y + 5;
+  const hand = (turn: number, len: number, color: number) => {
+    const a = turn * Math.PI * 2;
+    for (let k = 1; k <= len; k++) px(g, Math.round(cx + Math.sin(a) * k), Math.round(cy - Math.cos(a) * k), 1, 1, color);
+  };
+  const m = date.getMinutes() + date.getSeconds() / 60;
+  hand(((date.getHours() % 12) + m / 60) / 12, 2, OFFICE.boardText);
+  hand(m / 60, 4, OFFICE.boardText);
+  if (seconds) hand(date.getSeconds() / 60, 4, STATUS_COLORS.error);
+  px(g, cx, cy, 1, 1, OFFICE.boardText);
+}
+
+/** 라운지 코너: 정수기 + 카운터 위 커피머신과 머그 */
+export function drawLounge(g: Graphics, r: Rect): void {
+  const b = r.y + r.h; // 바닥 줄
+  // 정수기
+  const wx = r.x;
+  px(g, wx + 1, b - 26, 7, 9, OFFICE.water);
+  px(g, wx + 2, b - 25, 2, 7, OFFICE.waterLight);
+  px(g, wx + 3, b - 27, 3, 1, OFFICE.metalLight);
+  px(g, wx, b - 17, 9, 17, OFFICE.metalLight);
+  px(g, wx + 8, b - 17, 1, 17, OFFICE.metal);
+  px(g, wx, b - 17, 9, 1, OFFICE.metal);
+  px(g, wx + 2, b - 13, 1, 2, STATUS_COLORS.error);
+  px(g, wx + 6, b - 13, 1, 2, STATUS_COLORS.thinking);
+  px(g, wx + 1, b - 9, 7, 1, OFFICE.metalDark);
+  px(g, wx, b - 1, 9, 1, OFFICE.metalDark);
+  // 카운터
+  const cx = r.x + 11;
+  const cw = r.w - 11;
+  px(g, cx, b - 12, cw, 12, OFFICE.shelf);
+  px(g, cx, b - 12, cw, 2, OFFICE.deskTop);
+  px(g, cx + 2, b - 8, cw - 4, 6, OFFICE.shelfDark);
+  px(g, cx + cw / 2, b - 8, 1, 6, OFFICE.shelf);
+  // 커피머신
+  const mx = cx + 2;
+  px(g, mx, b - 24, 11, 12, OFFICE.metalDark);
+  px(g, mx + 1, b - 23, 9, 3, shade(OFFICE.metalDark, 0.7));
+  px(g, mx + 8, b - 22, 1, 1, STATUS_COLORS.error);
+  px(g, mx + 2, b - 19, 7, 5, shade(OFFICE.metalDark, 0.55));
+  px(g, mx + 4, b - 19, 2, 1, OFFICE.metal);
+  px(g, mx + 4, b - 16, 3, 2, OFFICE.shirtWhite); // 컵
+  px(g, mx, b - 24, 11, 1, OFFICE.metal);
+  // 머그 두 개
+  px(g, cx + cw - 6, b - 15, 3, 3, OFFICE.book[0]);
+  px(g, cx + cw - 3, b - 14, 1, 1, OFFICE.book[0]);
+  px(g, cx + cw - 10, b - 15, 3, 3, OFFICE.shirtWhite);
+}
+
+/** 걸레받이를 따라 가는 케이블: 랙 → 배전반 */
+export function drawCables(g: Graphics, fromX: number, toX: number, y: number): void {
+  for (let x = Math.min(fromX, toX); x < Math.max(fromX, toX); x++) {
+    const sag = Math.round(Math.sin((x / 22) * Math.PI) * 0.6 + 0.4);
+    px(g, x, y + sag, 1, 1, OFFICE.cable);
+  }
 }
 
 // ─── 책상 ────────────────────────────────────────────────────────
@@ -152,82 +427,197 @@ export interface DeskGeom {
   deskW: number;
   monitors: readonly Rect[];
   screens: readonly Rect[];
+  /** 명패 가운데 (책상 앞판) */
   labelX: number;
   labelY: number;
   /** 클릭 영역 너비 (보조 의자와 겹치지 않게) */
   hitW: number;
+  /** 책상 구역 러그 */
+  rug: Rect;
+  boss: boolean;
 }
+
+/** 책상 윗면 y. 캐릭터는 이 줄 위로 보인다 */
+export const DESK_TOP = 32;
 
 export const DESK: DeskGeom = {
   charX: 26,
-  charY: 12,
+  charY: 8,
   deskX: 4,
   deskW: 48,
-  monitors: [{ x: 6, y: 16, w: 18, h: 13 }],
-  screens: [{ x: 8, y: 18, w: 14, h: 9 }],
+  monitors: [{ x: 6, y: 17, w: 18, h: 13 }],
+  screens: [{ x: 8, y: 19, w: 14, h: 9 }],
   labelX: 28,
-  labelY: 50,
+  labelY: 41,
   hitW: 56,
+  rug: { x: 1, y: 6, w: 54, h: 52 },
+  boss: false,
 };
 
-/** 메인 에이전트의 큰 책상: 가운데 캐릭터, 양옆 모니터 2대 (칸 너비 BOSS_W = 112) */
+/** 메인 에이전트의 큰 책상: 가운데 캐릭터, 양옆 모니터 2대, 높은 의자 (칸 너비 BOSS_W = 112) */
 export const BOSS_DESK: DeskGeom = {
   charX: 40,
-  charY: 12,
-  deskX: 4,
-  deskW: 84,
+  charY: 8,
+  deskX: 2,
+  deskW: 88,
   monitors: [
-    { x: 9, y: 16, w: 18, h: 13 },
-    { x: 65, y: 16, w: 18, h: 13 },
+    { x: 8, y: 17, w: 18, h: 13 },
+    { x: 66, y: 17, w: 18, h: 13 },
   ],
   screens: [
-    { x: 11, y: 18, w: 14, h: 9 },
-    { x: 67, y: 18, w: 14, h: 9 },
+    { x: 10, y: 19, w: 14, h: 9 },
+    { x: 68, y: 19, w: 14, h: 9 },
   ],
   labelX: 46,
-  labelY: 50,
+  labelY: 41,
   hitW: 90,
+  rug: { x: 0, y: 2, w: 92, h: 58 },
+  boss: true,
 };
 
-export function drawChair(g: Graphics, x: number, y: number): void {
-  px(g, x + 1, y + 8, 14, 13, OFFICE.chair);
-  px(g, x + 2, y + 9, 12, 11, OFFICE.chairSeat);
-  px(g, x + 7, y + 21, 2, 4, OFFICE.chair);
+/** 러그: 테두리 + 안쪽 선 + 위아래 술 */
+export function drawRug(g: Graphics, r: Rect, color: number): void {
+  const edge = shade(color, 0.72);
+  const line = mixColor(color, 0xe8e4da, 0.22);
+  px(g, r.x, r.y + 1, r.w, r.h - 2, edge);
+  px(g, r.x + 1, r.y + 2, r.w - 2, r.h - 4, color);
+  px(g, r.x + 3, r.y + 4, r.w - 6, 1, line, 0.4);
+  px(g, r.x + 3, r.y + r.h - 5, r.w - 6, 1, line, 0.4);
+  px(g, r.x + 3, r.y + 4, 1, r.h - 8, line, 0.4);
+  px(g, r.x + r.w - 4, r.y + 4, 1, r.h - 8, line, 0.4);
+  for (let x = r.x + 2; x < r.x + r.w - 1; x += 3) {
+    px(g, x, r.y, 1, 1, line, 0.6);
+    px(g, x, r.y + r.h - 1, 1, 1, line, 0.6);
+  }
+}
+
+/** 모니터 빛이 바닥·책상에 번지는 모양 (흰색, tint·alpha로 상태 색을 입힌다) */
+export function drawGlow(g: Graphics, d: DeskGeom): void {
+  for (const m of d.monitors) {
+    px(g, m.x - 2, m.y - 2, m.w + 4, m.h + 4, OFFICE.white, 0.22);
+    px(g, m.x - 1, m.y - 1, m.w + 2, m.h + 2, OFFICE.white, 0.22);
+  }
+  // 책상 앞 바닥: 책상 가운데를 중심으로 칸 밖으로 넘치지 않게
+  const cx = d.deskX + d.deskW / 2;
+  const max = d.deskW - 4;
+  const rows: [number, number, number][] = [
+    [47, 0.75, 0.3],
+    [49, 0.9, 0.24],
+    [51, 1, 0.18],
+    [53, 0.85, 0.12],
+    [55, 0.6, 0.08],
+  ];
+  for (const [y, f, a] of rows) {
+    const w = Math.round(max * f);
+    px(g, Math.round(cx - w / 2), y, w, 2, OFFICE.white, a);
+  }
+}
+
+export function drawChair(g: Graphics, d: DeskGeom): void {
+  const x = d.charX;
+  const y = d.charY;
+  if (d.boss) {
+    // 등받이가 높은 가죽 의자: 머리 위까지 올라오고 단추 장식
+    const c = OFFICE.bossChair;
+    const l = OFFICE.bossChairLight;
+    px(g, x - 1, y - 6, 18, 2, c);
+    px(g, x - 2, y - 5, 20, 30, c);
+    px(g, x - 1, y - 4, 18, 1, l);
+    for (let k = 0; k < 3; k++) for (let i = 0; i < 4; i++) px(g, x + 1 + i * 4, y - 2 + k * 6, 1, 1, l);
+    px(g, x - 2, y - 5, 1, 30, shade(c, 0.7));
+    px(g, x + 17, y - 5, 1, 30, shade(c, 0.7));
+    px(g, x + 1, y - 6, 14, 1, OFFICE.bossTrim);
+    return;
+  }
+  // 둥근 등받이
+  px(g, x + 2, y + 8, 12, 1, OFFICE.chair);
+  px(g, x + 1, y + 9, 14, 17, OFFICE.chair);
+  px(g, x + 2, y + 9, 12, 16, OFFICE.chairSeat);
+  px(g, x + 3, y + 10, 10, 1, shade(OFFICE.chairSeat, 1.2));
+  px(g, x + 7, y + 26, 2, 6, OFFICE.chair);
 }
 
 export function drawDesk(g: Graphics, d: DeskGeom = DESK): void {
   const x = d.deskX;
   const w = d.deskW;
-  px(g, x - 1, 29, w + 2, 1, OFFICE.outline, 0.35); // 그림자
-  px(g, x, 30, w, 4, OFFICE.deskTop);
-  px(g, x, 34, w, 10, OFFICE.desk);
-  px(g, x, 34, w, 1, OFFICE.deskDark);
-  px(g, x + w - 12, 38, 6, 1, OFFICE.deskDark); // 서랍 손잡이
-  if (w > 60) px(g, x + 6, 38, 6, 1, OFFICE.deskDark);
-  px(g, x + 1, 44, 3, 4, OFFICE.deskDark);
-  px(g, x + w - 4, 44, 3, 4, OFFICE.deskDark);
-  // 키보드(캐릭터 앞)·머그
-  px(g, d.charX + 1, 31, 13, 2, 0x9aa0a8);
-  px(g, d.charX + 2, 31, 11, 1, 0xc4c9cf);
-  const mug = w > 60 ? d.charX + 17 : x + w - 7;
-  px(g, mug, 29, 3, 4, 0xe8e4da);
-  px(g, mug + 3, 30, 1, 2, 0xe8e4da);
+  const top = DESK_TOP;
+  const wood = d.boss ? OFFICE.bossDesk : OFFICE.desk;
+  const woodTop = d.boss ? OFFICE.bossDeskTop : OFFICE.deskTop;
+  const woodDark = d.boss ? OFFICE.bossDeskDark : OFFICE.deskDark;
+  px(g, x - 1, top + 14, w + 2, 4, OFFICE.outline, 0.3); // 바닥 그림자
+  px(g, x, top, w, 4, woodTop);
+  px(g, x, top, w, 1, shade(woodTop, 1.12));
+  px(g, x, top + 4, w, 10, wood);
+  px(g, x, top + 4, w, 1, woodDark);
+  px(g, x + 1, top + 14, 3, 4, woodDark);
+  px(g, x + w - 4, top + 14, 3, 4, woodDark);
+  if (d.boss) {
+    px(g, x, top + 5, w, 1, OFFICE.bossTrim);
+    px(g, x, top + 13, w, 1, OFFICE.bossTrim);
+    // 양쪽 서랍
+    for (const dx of [3, w - 15]) {
+      px(g, x + dx, top + 7, 12, 5, woodDark);
+      px(g, x + dx + 1, top + 8, 10, 3, wood);
+      px(g, x + dx + 5, top + 9, 2, 1, OFFICE.bossTrim);
+    }
+  } else {
+    px(g, x + w - 12, top + 8, 6, 1, woodDark); // 서랍 손잡이
+  }
+  // 키보드(캐릭터 앞)·머그·종이
+  px(g, d.charX + 1, top + 1, 14, 2, OFFICE.metal);
+  px(g, d.charX + 2, top + 1, 12, 1, OFFICE.metalLight);
+  const mug = d.boss ? d.charX + 20 : x + w - 7;
+  px(g, mug, top - 3, 3, 4, OFFICE.shirtWhite);
+  px(g, mug + 3, top - 2, 1, 2, OFFICE.shirtWhite);
+  px(g, mug, top - 3, 3, 1, OFFICE.coffee);
+  if (d.boss) {
+    px(g, d.charX - 12, top, 8, 3, OFFICE.shirtWhite); // 서류
+    px(g, d.charX - 11, top + 1, 6, 1, OFFICE.metal);
+    drawPlant(g, x + w - 13, top - 15, 2); // 책상 위 작은 화분
+  }
+  // 모니터 뒤 케이블
+  for (const m of d.monitors) px(g, m.x + m.w - 3, top + 1, 1, 2, OFFICE.cable);
 }
 
 export function drawMonitorFrame(g: Graphics, m: Rect = DESK.monitors[0]!): void {
   px(g, m.x, m.y, m.w, m.h, OFFICE.monitorFrame);
+  px(g, m.x, m.y, m.w, 1, shade(OFFICE.monitorFrame, 1.5));
   px(g, m.x + 7, m.y + m.h, 4, 2, OFFICE.monitorFrame);
   px(g, m.x + 5, m.y + m.h + 1, 8, 1, OFFICE.monitorFrame);
 }
 
-/** 메인 에이전트 머리 위 작은 왕관 (7×4). (x, y)는 왕관 왼쪽 위 */
-export function drawCrown(g: Graphics, x: number, y: number): void {
+/** 메인 에이전트 머리 위 왕관 (11×7). (x, y)는 왕관 왼쪽 위, frame으로 반짝이가 돈다 */
+export function drawCrown(g: Graphics, x: number, y: number, frame: number): void {
   g.clear();
-  const gold = 0xf2c14e;
-  const dark = 0xb8862a;
-  bitmap(g, x, y, ['#..#..#', '##.#.##', '#######'], gold);
-  px(g, x + 1, y + 3, 5, 1, dark);
-  px(g, x + 3, y + 2, 1, 1, 0xe0533f); // 보석
+  bitmap(g, x, y, ['#....#....#', '##..###..##', '###########', '###########'], OFFICE.crown);
+  bitmap(g, x, y, ['#.........#', '.....#.....', '...........', '###########'], OFFICE.crownLight);
+  px(g, x, y + 4, 11, 1, OFFICE.crownDark);
+  px(g, x + 5, y + 2, 1, 1, OFFICE.gem);
+  px(g, x + 2, y + 3, 1, 1, OFFICE.gemBlue);
+  px(g, x + 8, y + 3, 1, 1, OFFICE.gemBlue);
+  // 외곽선
+  px(g, x - 1, y + 1, 1, 4, OFFICE.outline);
+  px(g, x + 11, y + 1, 1, 4, OFFICE.outline);
+  px(g, x, y + 5, 11, 1, OFFICE.outline);
+  // 반짝이 (왕관 둘레를 돈다)
+  const spots: [number, number][] = [
+    [-2, -1],
+    [5, -3],
+    [12, -1],
+    [12, 5],
+  ];
+  const [sx, sy] = spots[frame % spots.length]!;
+  px(g, x + sx, y + sy, 1, 1, OFFICE.white);
+  px(g, x + sx - 1, y + sy, 3, 1, OFFICE.crownLight, 0.6);
+  px(g, x + sx, y + sy - 1, 1, 3, OFFICE.crownLight, 0.6);
+}
+
+/** 왕관 뒤 후광 (흰색, add 블렌드로 금빛을 입힌다) */
+export function drawCrownGlow(g: Graphics, x: number, y: number): void {
+  g.clear();
+  px(g, x - 3, y - 2, 17, 9, OFFICE.crown, 0.18);
+  px(g, x - 1, y - 3, 13, 11, OFFICE.crown, 0.18);
+  px(g, x + 1, y - 1, 9, 7, OFFICE.crown, 0.2);
 }
 
 /**
@@ -312,172 +702,9 @@ export function drawScreen(g: Graphics, kind: AgentKind | 'off', frame: number, 
   }
 }
 
-// ─── 캐릭터 ──────────────────────────────────────────────────────
-
-export type Arms = 'rest' | 'typeA' | 'typeB' | 'raise' | 'wave' | 'stretch';
-
-export interface Pose {
-  arms: Arms;
-  /** 숨쉬기: 몸 전체가 1px 내려감 */
-  bob: 0 | 1;
-  yawn: boolean;
-}
-
-export function poseKey(p: Pose): string {
-  return `${p.arms}${p.bob}${p.yawn ? 'y' : ''}`;
-}
-
-/** 16×24 캐릭터 (정면, 책상 뒤에 앉은 모습). 원점은 캐릭터 상자 왼쪽 위. */
-export function drawCharacter(g: Graphics, look: Look, pose: Pose): void {
-  g.clear();
-  const y0 = pose.bob;
-  const { skin, hair, shirt } = look;
-  const sleeve = shade(shirt, 0.82);
-  const P = (x: number, y: number, w: number, h: number, c: number) => px(g, x, y + y0, w, h, c);
-
-  // 팔 (몸 뒤에 그릴 부분 먼저: 들어 올린 팔)
-  if (pose.arms === 'raise' || pose.arms === 'wave') {
-    const hx = pose.arms === 'wave' ? 14 : 13;
-    P(13, 3, 1, 9, sleeve);
-    P(hx, 0, 2, 3, skin);
-  }
-  if (pose.arms === 'stretch') {
-    P(2, 3, 1, 9, sleeve);
-    P(13, 3, 1, 9, sleeve);
-    P(1, 0, 2, 3, skin);
-    P(13, 0, 2, 3, skin);
-  }
-
-  // 몸통
-  P(4, 10, 8, 14, shirt);
-  P(3, 11, 10, 13, shirt);
-  P(7, 10, 2, 1, skin); // 목
-  // 머리
-  P(4, 3, 8, 7, skin);
-  P(4, 0, 8, 1, hair);
-  P(3, 1, 10, 3, hair);
-  P(3, 4, 1, look.hairStyle === 1 ? 7 : 3, hair);
-  P(12, 4, 1, look.hairStyle === 1 ? 7 : 3, hair);
-  if (look.hairStyle === 2) {
-    P(4, -1, 1, 1, hair);
-    P(7, -1, 2, 1, hair);
-    P(11, -1, 1, 1, hair);
-  }
-  P(5, 4, 3, 1, hair); // 앞머리
-  // 눈·입
-  if (pose.yawn) {
-    P(6, 6, 1, 1, OFFICE.eye);
-    P(9, 6, 1, 1, OFFICE.eye);
-    P(7, 8, 2, 2, OFFICE.mouth);
-  } else {
-    P(6, 6, 1, 2, OFFICE.eye);
-    P(9, 6, 1, 2, OFFICE.eye);
-  }
-
-  // 아래쪽 팔
-  switch (pose.arms) {
-    case 'rest':
-      P(2, 12, 1, 6, sleeve);
-      P(13, 12, 1, 6, sleeve);
-      P(2, 18, 1, 1, skin);
-      P(13, 18, 1, 1, skin);
-      break;
-    case 'typeA':
-    case 'typeB': {
-      const lUp = pose.arms === 'typeA' ? 1 : 0;
-      const rUp = pose.arms === 'typeB' ? 1 : 0;
-      P(2, 12, 1, 5, sleeve);
-      P(13, 12, 1, 5, sleeve);
-      P(3, 16 - lUp, 2, 2, sleeve);
-      P(11, 16 - rUp, 2, 2, sleeve);
-      P(5, 17 - lUp, 2, 1, skin);
-      P(9, 17 - rUp, 2, 1, skin);
-      break;
-    }
-    case 'raise':
-    case 'wave':
-      P(2, 12, 1, 6, sleeve);
-      P(2, 18, 1, 1, skin);
-      break;
-    case 'stretch':
-      break;
-  }
-
-  // 소품
-  switch (look.prop) {
-    case 'headset':
-      P(3, 0, 10, 1, 0x26272b);
-      P(2, 1, 1, 3, 0x26272b);
-      P(13, 1, 1, 3, 0x26272b);
-      P(2, 4, 2, 3, 0x3a3c42);
-      P(12, 4, 2, 3, 0x3a3c42);
-      P(4, 8, 2, 1, 0x3a3c42); // 마이크
-      break;
-    case 'cap':
-      P(3, -1, 10, 3, 0x2f7f7a);
-      P(5, -1, 3, 1, 0x3f9a94);
-      P(3, 2, 12, 1, 0x23625e); // 챙
-      break;
-    case 'tie':
-      P(6, 10, 1, 1, 0xf2efe8);
-      P(9, 10, 1, 1, 0xf2efe8);
-      P(7, 11, 2, 1, 0xb2322b);
-      P(7, 12, 2, 5, 0x9a2a24);
-      break;
-    case 'glasses':
-      P(5, 5, 3, 3, 0x2a2a30);
-      P(9, 5, 3, 3, 0x2a2a30);
-      P(6, 6, 1, 1, 0xbfe3f0);
-      P(10, 6, 1, 1, 0xbfe3f0);
-      P(8, 6, 1, 1, 0x2a2a30);
-      break;
-    case 'badge':
-      P(10, 13, 2, 2, 0xf2c14e);
-      P(10, 13, 1, 1, 0xfff1b8);
-      break;
-  }
-}
-
-/** 10×14 작은 캐릭터 (서브에이전트, 보조 의자) */
-export function drawSmallCharacter(g: Graphics, look: Look, pose: Pose): void {
-  g.clear();
-  const y0 = pose.bob;
-  const { skin, hair, shirt } = look;
-  const sleeve = shade(shirt, 0.82);
-  const P = (x: number, y: number, w: number, h: number, c: number) => px(g, x, y + y0, w, h, c);
-  if (pose.arms === 'raise' || pose.arms === 'wave') {
-    P(9, 1, 1, 6, sleeve);
-    P(pose.arms === 'wave' ? 9 : 8, -1, 2, 2, skin);
-  }
-  P(2, 6, 6, 8, shirt);
-  P(1, 7, 8, 7, shirt);
-  P(2, 1, 6, 5, skin);
-  P(2, 0, 6, 1, hair);
-  P(1, 1, 8, 2, hair);
-  P(1, 3, 1, look.hairStyle === 1 ? 4 : 2, hair);
-  P(8, 3, 1, look.hairStyle === 1 ? 4 : 2, hair);
-  P(3, 3, 1, 1, OFFICE.eye);
-  P(6, 3, 1, 1, OFFICE.eye);
-  if (pose.yawn) P(4, 5, 2, 1, OFFICE.mouth);
-  if (pose.arms === 'typeA' || pose.arms === 'typeB') {
-    P(pose.arms === 'typeA' ? 1 : 2, 10, 2, 1, skin);
-    P(pose.arms === 'typeA' ? 7 : 6, 10, 2, 1, skin);
-  } else if (pose.arms === 'rest' || pose.arms === 'stretch') {
-    P(0, 8, 1, 4, sleeve);
-    if (pose.arms === 'rest') P(9, 8, 1, 4, sleeve);
-  }
-  if (look.prop === 'headset') {
-    P(1, 0, 8, 1, 0x26272b);
-    P(0, 2, 1, 2, 0x3a3c42);
-    P(9, 2, 1, 2, 0x3a3c42);
-  } else if (look.prop === 'cap') {
-    P(1, -1, 8, 2, 0x2f7f7a);
-    P(1, 1, 9, 1, 0x23625e);
-  }
-}
-
 export function drawStool(g: Graphics, x: number, y: number): void {
   px(g, x, y, 10, 2, OFFICE.chairSeat);
+  px(g, x, y, 10, 1, shade(OFFICE.chairSeat, 1.2));
   px(g, x + 1, y + 2, 8, 1, OFFICE.chair);
   px(g, x + 4, y + 3, 2, 4, OFFICE.chair);
   px(g, x + 2, y + 7, 6, 1, OFFICE.chair);
