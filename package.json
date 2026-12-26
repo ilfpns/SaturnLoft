@@ -3,7 +3,7 @@
   "private": true,
   "packageManager": "pnpm@12.21.0",
   "scripts": {
-    "dev": "concurrently -n server,web -c blue,green \"pnpm --filter @oma/server dev\" \"pnpm --filter @oma/web --if-present dev\"",
+    "dev": "concurrently -n server,web -c blue,green \"pnpm --filter @oma/server dev\" \"pnpm --filter @oma/web dev\"",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test"
   },

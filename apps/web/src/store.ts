@@ -1,0 +1,65 @@
+import { create } from 'zustand';
+import type { AgentEvent, AgentState, ServerMessage, Task } from '@oma/shared';
+
+export type View = 'office' | 'dashboard' | 'graph' | 'connections';
+
+export const EVENT_LIMIT = 200;
+
+export interface Data {
+  agents: Record<string, AgentState>;
+  tasks: Task[];
+  /** 최근 이벤트 (오래된 것 → 최신) */
+  events: AgentEvent[];
+  /** 에이전트를 처음 본 순서 (오피스 자리 배치용) */
+  firstSeen: string[];
+}
+
+/** 서버 메시지를 데이터에 반영한다 (순수 함수). */
+export function reduceMessage(d: Data, msg: ServerMessage): Partial<Data> {
+  switch (msg.type) {
+    case 'snapshot': {
+      const agents = Object.fromEntries(msg.agents.map((a) => [a.id, a]));
+      // 재연결 때도 이미 본 순서를 유지하고, 새로 온 것만 뒤에 붙인다.
+      const kept = d.firstSeen.filter((id) => id in agents);
+      const known = new Set(kept);
+      const fresh = msg.agents.map((a) => a.id).filter((id) => !known.has(id));
+      return { agents, tasks: msg.tasks, firstSeen: [...kept, ...fresh] };
+    }
+    case 'agent': {
+      const a = msg.agent;
+      const firstSeen = a.id in d.agents || d.firstSeen.includes(a.id) ? d.firstSeen : [...d.firstSeen, a.id];
+      return { agents: { ...d.agents, [a.id]: a }, firstSeen };
+    }
+    case 'event': {
+      const events = d.events.length >= EVENT_LIMIT ? d.events.slice(d.events.length - EVENT_LIMIT + 1) : d.events.slice();
+      events.push(msg.event);
+      return { events };
+    }
+    case 'tasks':
+      return { tasks: msg.tasks };
+  }
+}
+
+export interface Store extends Data {
+  connected: boolean;
+  view: View;
+  selectedAgentId: string | null;
+  apply: (msg: ServerMessage) => void;
+  setConnected: (on: boolean) => void;
+  setView: (view: View) => void;
+  select: (id: string | null) => void;
+}
+
+export const useStore = create<Store>((set) => ({
+  agents: {},
+  tasks: [],
+  events: [],
+  firstSeen: [],
+  connected: false,
+  view: 'office',
+  selectedAgentId: null,
+  apply: (msg) => set((s) => reduceMessage(s, msg)),
+  setConnected: (connected) => set({ connected }),
+  setView: (view) => set({ view }),
+  select: (selectedAgentId) => set({ selectedAgentId }),
+}));
