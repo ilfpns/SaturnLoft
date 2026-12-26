@@ -1,4 +1,4 @@
-import type { ChangeGroup, RepoCommitDetail, RepoDiff } from '@oma/shared';
+import type { ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, RepoCommitDetail, RepoDiff } from '@oma/shared';
 
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
@@ -14,4 +14,58 @@ export function fetchDiff(officeId: string, path: string, group: ChangeGroup): P
 
 export function fetchCommit(officeId: string, sha: string): Promise<RepoCommitDetail> {
   return getJson(`/api/repos/${encodeURIComponent(officeId)}/commits/${encodeURIComponent(sha)}`);
+}
+
+// ─── 저장소 안전 조작 (CSRF: 같은 Origin + 세션 토큰 헤더) ────────────
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+let session: Promise<string> | undefined;
+
+/** 서버 프로세스마다 바뀌는 세션 토큰 (서버가 다시 뜨면 403 → 한 번 다시 받는다) */
+function sessionToken(fresh = false): Promise<string> {
+  if (fresh || !session) session = getJson<{ token: string }>('/api/session').then((r) => r.token);
+  session.catch(() => (session = undefined));
+  return session;
+}
+
+async function postJson<T>(url: string, body: unknown, retry = true): Promise<T> {
+  const token = await sessionToken();
+  const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-oma-session': token }, body: JSON.stringify(body ?? {}) });
+  const json = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (res.status === 403 && retry && json.error === 'bad session token') {
+    await sessionToken(true);
+    return postJson(url, body, false);
+  }
+  if (!res.ok) throw new ApiError(json.error ?? `HTTP ${res.status}`, res.status);
+  return json;
+}
+
+const repoUrl = (officeId: string, rest: string) => `/api/repos/${encodeURIComponent(officeId)}/actions${rest}`;
+
+export function fetchActionInfo(officeId: string): Promise<GitActionsInfo> {
+  return getJson(repoUrl(officeId, ''));
+}
+
+export function previewAction(officeId: string, req: GitActionRequest): Promise<GitActionPreview> {
+  return postJson(repoUrl(officeId, '/preview'), req);
+}
+
+export function executeAction(officeId: string, token: string, confirmText?: string): Promise<GitActionResult> {
+  return postJson(repoUrl(officeId, ''), confirmText === undefined ? { token } : { token, confirmText });
+}
+
+export function draftCommit(officeId: string): Promise<CommitDraft> {
+  return postJson(repoUrl(officeId, '/draft'), {});
+}
+
+export function setAutoFetch(officeId: string, on: boolean): Promise<{ autoFetch: boolean }> {
+  return postJson(repoUrl(officeId, '/auto-fetch'), { on });
 }

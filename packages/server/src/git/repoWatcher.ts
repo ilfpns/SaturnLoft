@@ -142,6 +142,12 @@ export class RepoWatcher {
     }
   }
 
+  /** 조작 대상 (2단계 GitActions): 저장소 최상위와 마지막 상태 */
+  target(officeId: string): { root: string; state: RepoState } | undefined {
+    const e = this.entries.get(officeId);
+    return e?.state?.ok ? { root: e.dirs.root, state: e.state } : undefined;
+  }
+
   /** 한 저장소 즉시 갱신 (id로) */
   async refreshOffice(officeId: string): Promise<RepoState | undefined> {
     const e = this.entries.get(officeId);

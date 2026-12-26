@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { checkState, type AgentState, type GithubPr, type GithubRun, type RepoCommitDetail, type RepoDiff, type RepoFileChange, type RepoState } from '@oma/shared';
 import { useStore, type RepoTab } from '../store.ts';
 import { useNow } from '../hooks.ts';
@@ -9,6 +9,7 @@ import { CI_LABEL, commitAuthors, commitGraph, foldDiff, GROUP_LABEL, groupChang
 import { ResizablePanel } from './ResizablePanel.tsx';
 import { AgentAvatar } from './AgentAvatar.tsx';
 import { CopyText, KV, Section } from './panel/parts.tsx';
+import { ActionBar, ActionDialogs, ActionLog, ActionToasts, AutoFetchToggle, CommitComposer, StageAll, StageBox, useActionCtl, type ActionCtl } from './RepoActions.tsx';
 
 const TABS: { id: RepoTab; label: string }[] = [
   { id: 'overview', label: '개요' },
@@ -120,7 +121,7 @@ function FileDiff({ officeId, change }: { officeId: string; change: RepoFileChan
   return <DiffView text={state.diff.diff} truncated={state.diff.truncated} binary={state.diff.binary} />;
 }
 
-function Overview({ repo, now }: { repo: RepoState; now: number }) {
+function Overview({ repo, now, ctl }: { repo: RepoState; now: number; ctl: ActionCtl }) {
   const sum = repoSummary(repo);
   const r = repo.remote;
   const pr = r.provider === 'github' && r.available ? r.currentPr : undefined;
@@ -141,7 +142,13 @@ function Overview({ repo, now }: { repo: RepoState; now: number }) {
                 <span className="muted">연결된 upstream 없음</span>
               ),
             ],
-            ['마지막 fetch', repo.lastFetchTs ? <span title={new Date(repo.lastFetchTs).toLocaleString()}>{relTime(repo.lastFetchTs, now)} (앞섬/뒤처짐은 이 시점 기준)</span> : <span className="muted">fetch 기록 없음</span>],
+            [
+              '마지막 fetch',
+              <span className="kv-stack">
+                {repo.lastFetchTs ? <span title={new Date(repo.lastFetchTs).toLocaleString()}>{relTime(repo.lastFetchTs, now)} (앞섬/뒤처짐은 이 시점 기준)</span> : <span className="muted">fetch 기록 없음</span>}
+                <AutoFetchToggle ctl={ctl} />
+              </span>,
+            ],
             [
               '변경',
               <span>
@@ -168,11 +175,26 @@ function Overview({ repo, now }: { repo: RepoState; now: number }) {
           </div>
         )}
       </Section>
+      <Section title="최근 작업" aside={<span className="muted small">~/.oh-my-agents/git-actions.log</span>}>
+        <ActionLog ctl={ctl} now={now} />
+      </Section>
     </>
   );
 }
 
-function Changes({ repo, agents, focusPath }: { repo: RepoState; agents: Record<string, AgentState>; focusPath: string | undefined }) {
+function Changes({
+  repo,
+  agents,
+  focusPath,
+  ctl,
+  composerRef,
+}: {
+  repo: RepoState;
+  agents: Record<string, AgentState>;
+  focusPath: string | undefined;
+  ctl: ActionCtl;
+  composerRef: React.RefObject<HTMLTextAreaElement | null>;
+}) {
   const groups = useMemo(() => groupChanges(repo.changes), [repo.changes]);
   const who = useMemo(() => touchedBy(Object.values(agents)), [agents]);
   const [sel, setSel] = useState<string | null>(() => {
@@ -182,17 +204,22 @@ function Changes({ repo, agents, focusPath }: { repo: RepoState; agents: Record<
   if (!groups.length) return <p className="note">작업 트리가 깨끗합니다 — 변경된 파일이 없습니다.</p>;
   return (
     <div className="changes">
+      <CommitComposer repo={repo} ctl={ctl} agents={agents} inputRef={composerRef} />
       {groups.map((g) => (
         <section key={g.group} className={`chg-group chg-${g.group}`}>
-          <h4 className="chg-title">
-            {GROUP_LABEL[g.group]} <span className="muted">{g.items.length}</span>
+          <h4 className="chg-title chg-title-row">
+            <span>
+              {GROUP_LABEL[g.group]} <span className="muted">{g.items.length}</span>
+            </span>
+            <StageAll items={g.items} ctl={ctl} />
           </h4>
           <ul className="chg-list">
             {g.items.map((c) => {
               const id = `${c.group}:${c.path}`;
               const open = sel === id;
               return (
-                <li key={id} className={open ? 'open' : ''}>
+                <li key={id} className={`${open ? 'open' : ''} has-stage`}>
+                  <StageBox change={c} ctl={ctl} />
                   <button type="button" className="chg-row" aria-expanded={open} onClick={() => setSel(open ? null : id)} title={c.origPath ? `${c.origPath} → ${c.path}` : c.path}>
                     <span className={`chg-st st-${c.status === '?' ? 'new' : c.status}`} title={STATUS_NAME[c.status] ?? c.status}>
                       {c.status}
@@ -472,7 +499,7 @@ function Github({ repo, now }: { repo: RepoState; now: number }) {
   );
 }
 
-/** 오피스의 git 게시판을 누르면 열리는 저장소 패널 (읽기 전용) */
+/** 오피스의 git 게시판을 누르면 열리는 저장소 패널 (모니터링 + 안전 조작) */
 export function RepoPanel({ officeId }: { officeId: string }) {
   const repo = useStore((s) => s.repos[officeId]);
   const allAgents = useStore((s) => s.agents);
@@ -481,13 +508,19 @@ export function RepoPanel({ officeId }: { officeId: string }) {
   const agents = useMemo(() => agentsInOffice(allAgents, officeId), [allAgents, officeId]);
   const [tab, setTab] = useState<RepoTab>(focus?.tab ?? 'overview');
   const now = useNow();
+  const ctl = useActionCtl(officeId);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const openComposer = () => {
+    setTab('changes');
+    requestAnimationFrame(() => composerRef.current?.focus());
+  };
 
   useEffect(() => {
     if (focus) setTab(focus.tab);
   }, [focus]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && useStore.getState().view === 'office') setRepoOpen(false);
+      if (e.key === 'Escape' && useStore.getState().view === 'office' && !document.querySelector('.modal-back')) setRepoOpen(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -500,7 +533,7 @@ export function RepoPanel({ officeId }: { officeId: string }) {
       <header className="ph">
         <div className="ph-top">
           <div className="ph-title">
-            <div className="ph-kicker">GIT 게시판 · 읽기 전용</div>
+            <div className="ph-kicker">GIT 게시판</div>
             <h2 className="ph-name">{repo?.name ?? '저장소'}</h2>
           </div>
           <button className="close" onClick={() => setRepoOpen(false)} aria-label="패널 닫기 (Esc)" title="닫기 (Esc)">
@@ -533,6 +566,7 @@ export function RepoPanel({ officeId }: { officeId: string }) {
         <p className="note err-text">저장소를 읽지 못했습니다: {repo.error}</p>
       ) : (
         <>
+          <ActionBar repo={repo} ctl={ctl} onCommit={openComposer} />
           <div className="ptabs" role="tablist" aria-label="저장소 보기">
             {TABS.map((t) => (
               <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={`ptab ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}>
@@ -543,14 +577,16 @@ export function RepoPanel({ officeId }: { officeId: string }) {
             ))}
           </div>
           <div className="ptab-body" role="tabpanel">
-            {tab === 'overview' && <Overview repo={repo} now={now} />}
-            {tab === 'changes' && <Changes key={focus?.path ?? ''} repo={repo} agents={agents} focusPath={focus?.path} />}
+            {tab === 'overview' && <Overview repo={repo} now={now} ctl={ctl} />}
+            {tab === 'changes' && <Changes key={focus?.path ?? ''} repo={repo} agents={agents} focusPath={focus?.path} ctl={ctl} composerRef={composerRef} />}
             {tab === 'commits' && <Commits key={focus?.sha ?? ''} repo={repo} agents={agents} now={now} focusSha={focus?.sha} />}
             {tab === 'branches' && <Branches repo={repo} now={now} />}
             {tab === 'github' && <Github repo={repo} now={now} />}
           </div>
+          <ActionDialogs repo={repo} ctl={ctl} />
         </>
       )}
+      <ActionToasts ctl={ctl} />
     </ResizablePanel>
   );
 }
