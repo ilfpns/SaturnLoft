@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Task, TaskAttention, TaskFiles, TaskPatch, TaskStatus } from '@oma/shared';
 import { fetchHarness, fetchTaskFiles, patchOfficeTask } from '../api.ts';
 import { useStore } from '../store.ts';
@@ -19,18 +19,45 @@ export const ATTENTION_LABEL: Record<TaskAttention, string> = {
   'dispatch-failed': '지시 전송 실패',
   'no-result-file': '결과 파일 없음',
   'herdr-missing': 'herdr 없음',
+  stalled: '멈춤 경고',
+  'approval-waiting': '승인 대기',
+  'needs-human': '사람이 결정',
+  'budget-stop': '예산 중지',
+  'rate-limited': '레이트리밋',
 };
 
-type Form = { title: string; goal: string; scope: string; doneCriteria: string; role: string; deps: string[] };
+/** 사람이 봐야 하는 알림 (노드·패널에서 강조) */
+export const LOUD_ATTENTIONS: ReadonlySet<TaskAttention> = new Set(['stalled', 'approval-waiting', 'needs-human', 'budget-stop', 'rate-limited']);
 
-const formOf = (t: Task): Form => ({ title: t.title, goal: t.goal ?? '', scope: t.scope ?? '', doneCriteria: t.doneCriteria ?? '', role: t.role ?? '', deps: t.deps });
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** 담당 고정 후보: `<접두사>-<역할>` + 지금 보이는 `<접두사>-<역할>-<n>` herdr 에이전트 */
+export function pinOptions(prefix: string | undefined, role: string | undefined, names: readonly string[]): string[] {
+  if (!prefix || !role) return [];
+  const re = new RegExp(`^${escapeRe(prefix)}-${escapeRe(role)}(?:-\\d+)?$`);
+  return [...new Set([`${prefix}-${role}`, ...names.filter((n) => re.test(n))])].sort((a, b) => a.length - b.length || a.localeCompare(b));
+}
+
+type Form = { title: string; goal: string; scope: string; doneCriteria: string; feature: string; role: string; pin: string; deps: string[] };
+
+const formOf = (t: Task): Form => ({
+  title: t.title,
+  goal: t.goal ?? '',
+  scope: t.scope ?? '',
+  doneCriteria: t.doneCriteria ?? '',
+  feature: t.feature ?? '',
+  role: t.role ?? '',
+  pin: t.pin ?? '',
+  deps: t.deps,
+});
 
 /** 바뀐 필드만 */
 function diff(t: Task, f: Form): TaskPatch {
   const p: TaskPatch = {};
   const o = formOf(t);
-  for (const k of ['title', 'goal', 'scope', 'doneCriteria'] as const) if (f[k] !== o[k]) p[k] = f[k];
+  for (const k of ['title', 'goal', 'scope', 'doneCriteria', 'feature'] as const) if (f[k] !== o[k]) p[k] = f[k];
   if (f.role && f.role !== o.role) p.role = f.role;
+  if (f.pin !== o.pin) p.assigneeName = f.pin || null;
   if (f.deps.join('\n') !== o.deps.join('\n')) p.deps = f.deps;
   return p;
 }
@@ -52,6 +79,15 @@ export function TaskSide({
   onToast: (text: string, kind: 'ok' | 'warn' | 'err') => void;
 }) {
   const apply = useStore((s) => s.apply);
+  const prefix = useStore((s) => s.runtimes[officeId]?.prefix);
+  const agents = useStore((s) => s.agents);
+  // 지금 보이는 herdr 이름 (meta.displayName) + 이 오피스 Task들이 썼던 담당
+  const herdrNames = useMemo(() => {
+    const out: string[] = [];
+    for (const a of Object.values(agents)) if (a.status !== 'offline' && typeof a.meta?.displayName === 'string') out.push(a.meta.displayName);
+    for (const t of tasks) if (t.assigneeName) out.push(t.assigneeName);
+    return out;
+  }, [agents, tasks]);
   const [form, setForm] = useState<Form>(() => formOf(task));
   const [roles, setRoles] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -76,7 +112,10 @@ export function TaskSide({
     try {
       const t = await patchOfficeTask(officeId, task.id, patch);
       apply({ type: 'task', officeId, task: t });
-      onToast(extra.status === 'skipped' ? '건너뛰었습니다' : extra.status === 'queued' ? '대기열에 넣었습니다' : '저장했습니다', 'ok');
+      onToast(
+        extra.status === 'skipped' ? '건너뛰었습니다' : extra.otherAgent ? '다른 담당에게 다시 보냅니다' : extra.status === 'queued' ? '다시 시도합니다' : '저장했습니다',
+        'ok',
+      );
     } catch (e) {
       onToast(`저장하지 못했습니다: ${(e as Error).message}`, 'err');
     } finally {
@@ -96,6 +135,7 @@ export function TaskSide({
             {task.id} · {STATUS_LABEL[task.status]}
             {task.assigneeName ? ` · ${task.assigneeName}` : ''}
             {task.attempts ? ` · 시도 ${task.attempts}` : ''}
+            {task.failedOn?.length ? ` · 실패 ${task.failedOn.length}` : ''}
           </div>
           <h3 title={task.title}>{task.title}</h3>
         </div>
@@ -105,10 +145,16 @@ export function TaskSide({
       </header>
 
       {task.attention && (
-        <p className="task-side-attn">
+        <p className={`task-side-attn${LOUD_ATTENTIONS.has(task.attention) ? ` loud ${task.attention}` : ''}`}>
           ! {ATTENTION_LABEL[task.attention]}
           {task.reason ? ` — ${task.reason}` : ''}
         </p>
+      )}
+      {task.screenTail && (
+        <>
+          <div className="mini-label">담당 화면 (마지막 20줄) — 무엇을 묻는지 확인하고 herdr pane에서 답하세요</div>
+          <pre className="modal-pre screen-tail">{task.screenTail}</pre>
+        </>
       )}
       {!task.attention && task.reason && <p className="task-side-note">{task.reason}</p>}
       {running && <p className="task-side-note">실행 중인 Task는 편집할 수 없습니다.</p>}
@@ -131,12 +177,27 @@ export function TaskSide({
           <textarea className="input" rows={2} value={form.doneCriteria} onChange={(e) => set('doneCriteria', e.target.value)} />
         </label>
         <label>
+          기능 태그 <span className="muted small">(같은 태그의 후속 Task면 컨텍스트를 정리하지 않음)</span>
+          <input className="input" value={form.feature} placeholder="예: login" onChange={(e) => set('feature', e.target.value)} />
+        </label>
+        <label>
           역할
-          <select className="input" value={form.role} onChange={(e) => set('role', e.target.value)}>
+          <select className="input" value={form.role} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value, pin: '' }))}>
             {!form.role && <option value="">(없음)</option>}
             {[...new Set([...roles, ...(form.role ? [form.role] : [])])].map((r) => (
               <option key={r} value={r}>
                 {r}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          담당 고정
+          <select className="input" value={form.pin} onChange={(e) => set('pin', e.target.value)} disabled={!prefix || !form.role}>
+            <option value="">(자동 배정)</option>
+            {pinOptions(prefix, form.role, [...herdrNames, ...(form.pin ? [form.pin] : [])]).map((n) => (
+              <option key={n} value={n}>
+                {n}
               </option>
             ))}
           </select>
@@ -161,8 +222,13 @@ export function TaskSide({
             저장
           </button>
           {(task.status === 'failed' || task.status === 'skipped' || task.status === 'pending' || task.status === 'done') && (
-            <button className="btn sm" type="button" onClick={() => void save({ status: 'queued' })}>
-              다시 대기열로
+            <button className="btn sm" type="button" title="재시도 횟수를 처음부터 다시 셉니다" onClick={() => void save({ status: 'queued' })}>
+              다시 시도
+            </button>
+          )}
+          {(task.status === 'failed' || task.status === 'queued') && (task.assigneeName || task.failedOn?.length) && (
+            <button className="btn sm" type="button" title="지난 담당을 피해 같은 역할의 다른 담당에게 보냅니다" onClick={() => void save({ status: 'queued', otherAgent: true })}>
+              다른 담당에게
             </button>
           )}
           {(task.status === 'queued' || task.status === 'failed' || task.status === 'pending') && (

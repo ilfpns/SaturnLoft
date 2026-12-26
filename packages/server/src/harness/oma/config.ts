@@ -1,6 +1,6 @@
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { PREFIX_MAX, PREFIX_RE, type HarnessConfig, type HarnessLang } from '@oma/shared';
+import { PREFIX_MAX, PREFIX_RE, type HarnessConfig, type HarnessLang, type HarnessStall } from '@oma/shared';
 
 export const OMA_DIR = '.oma';
 export const CONFIG_FILE = 'config.json';
@@ -32,14 +32,23 @@ export function langError(v: unknown): string | undefined {
   return undefined;
 }
 
+/** stall: { workingSilentMin, blockedMin } (분, 양수). 없으면 undefined */
+export function stallError(v: unknown): string | undefined {
+  if (v === undefined) return undefined;
+  const pos = (x: unknown) => typeof x === 'number' && Number.isFinite(x) && x > 0;
+  if (!isObj(v) || !pos(v.workingSilentMin) || !pos(v.blockedMin)) return 'stall은 { workingSilentMin, blockedMin } 양수(분)여야 합니다';
+  return undefined;
+}
+
 /** JSON 값 → HarnessConfig. 틀리면 이유 문자열 */
 export function validateConfig(v: unknown): HarnessConfig | string {
   if (!isObj(v)) return 'config.json이 객체가 아닙니다';
   if (v.version !== 1) return `지원하지 않는 version (${String(v.version)})`;
-  const bad = prefixError(v.prefix) ?? budgetError(v.dailyBudgetUsd ?? null) ?? langError(v.lang);
+  const bad = prefixError(v.prefix) ?? budgetError(v.dailyBudgetUsd ?? null) ?? langError(v.lang) ?? stallError(v.stall);
   if (bad) return bad;
   if (typeof v.testCommand !== 'string') return 'testCommand는 문자열이어야 합니다';
   const lang = v.lang as HarnessLang;
+  const stall = v.stall as HarnessStall | undefined;
   return {
     prefix: v.prefix as string,
     testCommand: v.testCommand,
@@ -47,6 +56,7 @@ export function validateConfig(v: unknown): HarnessConfig | string {
     lang: { user: lang.user, worker: lang.worker },
     hooksConsent: v.hooksConsent === true,
     createdAt: typeof v.createdAt === 'string' ? v.createdAt : '',
+    ...(stall ? { stall: { workingSilentMin: stall.workingSilentMin, blockedMin: stall.blockedMin } } : {}),
     version: 1,
   };
 }

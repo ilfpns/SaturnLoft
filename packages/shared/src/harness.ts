@@ -1,3 +1,5 @@
+import type { HarnessBudget, HarnessLimit } from './task.ts';
+
 /** OMA 하네스 (`.oma/` 형식): 역할 파일·설정·잠금. 오피스(git 저장소)마다 하나 */
 
 export type RoleKind = 'claude' | 'codex';
@@ -55,6 +57,8 @@ export interface HarnessConfig {
   testCommand: string;
   /** 일일 예산 (USD). null = 상한 없음 */
   dailyBudgetUsd: number | null;
+  /** 멈춤 감지 (분). 없으면 기본값 { workingSilentMin: 10, blockedMin: 3 } */
+  stall?: HarnessStall;
   lang: HarnessLang;
   /** 역할 경계 훅 등록 동의 (등록은 나중 단계에서) */
   hooksConsent: boolean;
@@ -62,6 +66,15 @@ export interface HarnessConfig {
   createdAt: string;
   version: 1;
 }
+
+export interface HarnessStall {
+  /** 실행 중 담당이 working인데 이만큼 이벤트가 없으면 경고 */
+  workingSilentMin: number;
+  /** 담당이 blocked로 이만큼 있으면 "승인 대기" */
+  blockedMin: number;
+}
+
+export const DEFAULT_STALL: HarnessStall = { workingSilentMin: 10, blockedMin: 3 };
 
 /** `.oma/lock` */
 export interface HarnessLock {
@@ -86,6 +99,10 @@ export interface HarnessStatus {
   /** 온보딩 기본값 */
   suggestedPrefix: string;
   suggestedTestCommand: string;
+  /** 런타임이 떠 있으면: 오늘 예산 사용 */
+  budget?: HarnessBudget;
+  /** 런타임이 떠 있으면: 레이트리밋 쿨다운 중인 종류 */
+  limits?: HarnessLimit[];
 }
 
 export type HarnessRoleSet = 'preset' | 'empty';

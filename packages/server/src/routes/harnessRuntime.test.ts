@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import type { OfficeTasks, Task } from '@oma/shared';
+import type { HarnessStatus, OfficeTasks, Task } from '@oma/shared';
 import { buildApp } from '../app.ts';
+import type { Bus } from '../bus.ts';
 import { ConnectionStore } from '../connections.ts';
 import { GitRunner } from '../git/exec.ts';
 import { OmaService } from '../harness/oma/service.ts';
@@ -21,6 +22,7 @@ const H = { origin: ORIGIN, 'x-oma-session': TOKEN };
 
 let app: FastifyInstance | undefined;
 let runtimes: HarnessRuntimes;
+let bus: Bus;
 let dir: string;
 let root: string;
 const prompts: string[][] = [];
@@ -28,6 +30,7 @@ let workerStatus = 'idle';
 
 const herdr: HerdrExec = async (args) => {
   const [, cmd, name] = args;
+  if (cmd === 'list') return JSON.stringify({ result: { agents: [{ name: 'hdemo-worker', pane_id: 'p1', agent: 'claude', agent_status: workerStatus, agent_session: { value: 'sess1' } }] } });
   if (name !== 'hdemo-worker') throw new HerdrCallError('{"error":{"code":"agent_not_found"}}', 'agent_not_found');
   const agent = { name, pane_id: 'p1', agent: 'claude', agent_status: workerStatus, agent_session: { value: 'sess1' } };
   if (cmd === 'get') return JSON.stringify({ result: { agent } });
@@ -56,6 +59,7 @@ beforeEach(async () => {
   });
   app = built.app;
   runtimes = built.runtimes;
+  bus = built.bus;
 });
 afterEach(async () => {
   await app?.close();
@@ -120,5 +124,19 @@ describe('office harness runtime API', () => {
     expect(files.instruction.text).toContain('hello.txt contains hi');
     expect(files.result).toEqual({ path: '.oma/tasks/hdemo-worker-1-result.md', text: '# Summary\nhi\nworker done\n' });
     expect((await app!.inject(`/api/offices/${OFFICE}/tasks/zzz/files`)).statusCode).toBe(404);
+  });
+
+  it('harness status carries budget and rate limits (transcript meta.rateLimit → kind cooldown)', async () => {
+    await initEmpty();
+    const rt = await runtimes.get(OFFICE);
+    if ('error' in rt) throw new Error(rt.error);
+    let st = (await app!.inject(`/api/offices/${OFFICE}/harness`)).json() as HarnessStatus;
+    expect(st.budget).toEqual({ todayUsd: 0, limitUsd: null, state: 'none' });
+    expect(st.limits).toEqual([]);
+    const until = Date.now() + 600_000;
+    bus.emit({ agentId: 'cc:x', source: 'claude-code', kind: 'error', ts: Date.now(), meta: { rateLimit: { until, reason: "You've hit your limit" } } });
+    st = (await app!.inject(`/api/offices/${OFFICE}/harness`)).json() as HarnessStatus;
+    expect(st.limits).toEqual([{ kind: 'claude', until, reason: "You've hit your limit" }]);
+    expect((await app!.inject(`/api/offices/${OFFICE}/tasks`)).json().runtime.limits).toHaveLength(1);
   });
 });

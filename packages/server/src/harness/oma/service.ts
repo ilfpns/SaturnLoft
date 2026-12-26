@@ -70,7 +70,9 @@ export class OmaService {
   }
 
   /** 런타임용: 초기화된 오피스의 저장소·설정·역할 (초기화 전이면 409) */
-  async runtimeInfo(officeId: string): Promise<{ root: string; config: HarnessConfig; roles: () => Promise<RoleDef[]> } | OmaError> {
+  async runtimeInfo(
+    officeId: string,
+  ): Promise<{ root: string; config: HarnessConfig; roles: () => Promise<RoleDef[]>; readConfig: () => Promise<HarnessConfig | null> } | OmaError> {
     const o = await this.office(officeId);
     if (isOmaError(o)) return o;
     const root = o.dirs.root;
@@ -78,7 +80,13 @@ export class OmaService {
     if (!cfg) return { error: '하네스가 초기화되지 않은 오피스입니다 (.oma/config.json 없음)', status: 409 };
     if ('error' in cfg) return { error: `.oma/config.json: ${cfg.error}`, status: 409 };
     const roles = async () => (await this.readRoles(root, cfg.lang.worker)).flatMap((r) => (r.role ? [r.role] : []));
-    return { root, config: cfg, roles };
+    // 예산·멈춤 기준은 바뀔 수 있어 매번 읽는다 (깨졌으면 throw → 런타임은 지난 값 유지)
+    const reread = async () => {
+      const c = await readConfig(root);
+      if (c && 'error' in c) throw new Error(c.error);
+      return c;
+    };
+    return { root, config: cfg, roles, readConfig: reread };
   }
 
   async status(officeId: string): Promise<HarnessStatus | OmaError> {

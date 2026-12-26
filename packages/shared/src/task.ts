@@ -15,8 +15,27 @@ export const TASK_STATUSES: readonly TaskStatus[] = ['pending', 'queued', 'runni
  * - dispatch-failed: herdr 호출 실패
  * - no-result-file: 담당이 멈췄는데 결과 파일이 없음
  * - herdr-missing: herdr를 찾을 수 없음
+ * - stalled: 실행 중인데 담당이 오래 아무 이벤트도 내지 않음 (경고만, 멈추지 않음)
+ * - approval-waiting: 실행 중 담당이 오래 승인/질문 대기 (screenTail에 화면 끝부분)
+ * - needs-human: 재시도(같은 담당 → 다른 담당)까지 실패 → 사람이 결정
+ * - budget-stop: 오피스 일일 예산 초과로 새 배정 중지
+ * - rate-limited: 담당 종류(claude/codex)가 레이트리밋 쿨다운 중
  */
-export type TaskAttention = 'no-agent-for-role' | 'agent-busy' | 'agent-blocked' | 'dispatch-failed' | 'no-result-file' | 'herdr-missing';
+export type TaskAttention =
+  | 'no-agent-for-role'
+  | 'agent-busy'
+  | 'agent-blocked'
+  | 'dispatch-failed'
+  | 'no-result-file'
+  | 'herdr-missing'
+  | 'stalled'
+  | 'approval-waiting'
+  | 'needs-human'
+  | 'budget-stop'
+  | 'rate-limited';
+
+/** 대시보드 "주의 필요"에 올리는 하네스 알림 */
+export const HUMAN_ATTENTIONS: readonly TaskAttention[] = ['needs-human', 'approval-waiting', 'stalled', 'budget-stop'];
 
 /** 하네스가 만들고 그래프 뷰가 그리는 작업 단위. */
 export interface Task {
@@ -57,6 +76,18 @@ export interface Task {
   summary?: string;
   /** 결과 파일이 없을 때 모은 pane 출력 (마지막 80줄) */
   fallbackOutput?: string;
+  /** 같은 기능 태그 (컨텍스트 정책: 같은 기능의 후속 Task면 정리하지 않음) */
+  feature?: string;
+  /** 사람이 고정한 담당 herdr 이름 (`<접두사>-<역할>` 또는 `<접두사>-<역할>-<n>`) */
+  pin?: string;
+  /** 이 Task에서 실패한 담당 herdr 이름 (순서대로, 재시도 판단용) */
+  failedOn?: string[];
+  /** 다음 배정에서 피할 담당 (다른 담당에게 재시도) */
+  avoid?: string[];
+  /** 다음 지시에 붙일 지난 실패 사유 */
+  lastFailure?: string;
+  /** approval-waiting일 때 담당 화면 끝부분 (~20줄) */
+  screenTail?: string;
   /** epoch ms */
   createdAt?: number;
   startedAt?: number;
@@ -72,6 +103,27 @@ export interface HarnessRuntimeState {
   planner: string;
   /** herdr를 찾지 못함 → 지시를 보낼 수 없음 */
   herdrMissing?: boolean;
+  budget?: HarnessBudget;
+  /** 레이트리밋 쿨다운 중인 종류 */
+  limits?: HarnessLimit[];
+}
+
+/**
+ * 오피스 일일 예산 (오늘 = 서버 로컬 날짜).
+ * - none: 상한 없음 (경고만 없음) / ok / warning: 80%↑ / stop: 100%↑ → 새 배정 중지
+ */
+export interface HarnessBudget {
+  todayUsd: number;
+  limitUsd: number | null;
+  state: 'none' | 'ok' | 'warning' | 'stop';
+}
+
+/** 계정 레이트리밋 쿨다운 (종류 전체) */
+export interface HarnessLimit {
+  kind: 'claude' | 'codex';
+  /** epoch ms */
+  until: number;
+  reason: string;
 }
 
 /** GET /api/offices/:id/tasks */
@@ -90,6 +142,11 @@ export interface TaskPatch {
   deps?: string[];
   /** queued = 다시 대기열로 (실패·건너뜀 → 재실행), skipped = 건너뛰기 */
   status?: 'queued' | 'skipped';
+  /** status: 'queued'와 함께: 마지막 담당을 피해서 다른 담당에게 */
+  otherAgent?: boolean;
+  /** 담당 고정 (null = 고정 해제). `<접두사>-<역할>` 또는 `<접두사>-<역할>-<n>` */
+  assigneeName?: string | null;
+  feature?: string;
 }
 
 /** GET /api/offices/:id/tasks/:taskId/files — 지시·결과 파일 (읽기 전용) */
