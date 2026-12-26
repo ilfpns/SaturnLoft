@@ -6,6 +6,8 @@ import { ControlPanel } from './components/ControlPanel.tsx';
 import { pickMainAgent } from './control.ts';
 import { agentsInOffice, buildOffices, formatHash, neighborOffice, parseHash, pickStartOffice } from './offices.ts';
 import { OfficeView } from './office/OfficeView.tsx';
+import { ShortcutHelp } from './components/ShortcutHelp.tsx';
+import { chordTarget } from './shortcuts.ts';
 // 오피스 외 뷰는 열 때 불러온다 (작업 그래프의 xyflow 등으로 첫 화면이 무거워지지 않게)
 const Dashboard = lazy(() => import('./views/Dashboard.tsx').then((m) => ({ default: m.Dashboard })));
 const TaskGraph = lazy(() => import('./views/TaskGraph.tsx').then((m) => ({ default: m.TaskGraph })));
@@ -65,12 +67,44 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    let chordAt = 0; // 'g'를 누른 시각 (1초 안에 두 번째 키)
+    const focusSearch = () => document.getElementById('dash-search')?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e.target)) {
         if (e.key === 'Escape') (e.target as HTMLElement).blur();
         return;
       }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const s = useStore.getState();
+      if (e.key === '?') {
+        s.setHelpOpen(!s.helpOpen);
+        return;
+      }
+      if (e.key === 'Escape' && s.helpOpen) {
+        s.setHelpOpen(false);
+        return;
+      }
+      if (e.key === '/') {
+        e.preventDefault();
+        if (s.view !== 'dashboard') {
+          s.setView('dashboard');
+          setTimeout(focusSearch, 50); // 대시보드를 불러온 뒤
+        } else focusSearch();
+        return;
+      }
+      if (chordAt && Date.now() - chordAt < 1000) {
+        chordAt = 0;
+        const target = chordTarget(e.key);
+        if (target) {
+          if (target === 'office' && s.officeId) s.enterOffice(s.officeId);
+          else s.setView(target);
+          return;
+        }
+      }
+      if (e.key === 'g') {
+        chordAt = Date.now();
+        return;
+      }
       // 다른 뷰에서 Esc → 오피스
       if (e.key === 'Escape' && s.view !== 'office') s.setView('office');
       // [ ] → 이전/다음 오피스
@@ -99,6 +133,7 @@ export function App() {
           selected &&
           (selected === mainId ? <ControlPanel agentId={selected} officeId={officeId} /> : <SidePanel agentId={selected} />)}
       </main>
+      <ShortcutHelp />
     </div>
   );
 }

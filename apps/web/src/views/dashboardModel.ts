@@ -52,8 +52,17 @@ export function presentSources(agents: readonly AgentState[]): AgentSource[] {
 
 /** 큰 수를 짧게 (12,345 → 12.3k, 1,234,567 → 1.23M, 2,255,510,000 → 2.26B) */
 export function compact(n: number): string {
-  if (n < 1000) return String(n);
-  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 2 : 1)}k`;
-  if (n < 1_000_000_000) return `${(n / 1_000_000).toFixed(n < 100_000_000 ? 2 : 1)}M`;
-  return `${(n / 1_000_000_000).toFixed(2)}B`;
+  // 한 규칙: 유효숫자 3자리, 단위는 대문자 K/M/B (999 · 1.23K · 12.3K · 123K · 1.23M · 2.31B)
+  if (!Number.isFinite(n)) return '—';
+  const sign = n < 0 ? '-' : '';
+  let a = Math.abs(n);
+  if (a < 999.5) return sign + String(Math.round(a));
+  const suffixes = ['K', 'M', 'B', 'T'];
+  let i = -1;
+  while (a >= 999.5 && i < suffixes.length - 1) {
+    a /= 1000;
+    i++;
+  }
+  const s = a < 9.995 ? a.toFixed(2) : a < 99.95 ? a.toFixed(1) : a.toFixed(0);
+  return `${sign}${s}${suffixes[i]}`;
 }

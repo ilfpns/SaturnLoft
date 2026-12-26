@@ -74,7 +74,7 @@ describe('alerts / totals / format', () => {
   });
 
   it('formats', () => {
-    expect([undefined, 0.01234, 3.456, 123.4].map(formatUsd)).toEqual(['—', '$0.012', '$3.46', '$123']);
+    expect([undefined, 0.01234, 3.456, 123.4].map(formatUsd)).toEqual(['—', '$0.01', '$3.46', '$123.40']);
     expect([5_000, 12 * 60_000, 83 * 60_000].map(formatDuration)).toEqual(['5s', '12m', '1h 23m']);
   });
 });

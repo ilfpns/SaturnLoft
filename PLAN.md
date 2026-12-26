@@ -86,3 +86,4 @@ Oh-my-Agents/
 | dev-9 | 캐릭터·오피스 디자인 1차 |
 | dev-10 | Git 개발물 모니터링 (읽기 전용, GitHub gh + 로컬) |
 | dev-11 | Git 안전한 조작 (fetch·switch·commit·push·PR, 확인 창, 파괴적 명령 없음) |
+| dev-12 | 오른쪽 패널 리사이즈 깜빡임·반응형·가시성 (dev-8 다음, dev-9 전에 진행) |

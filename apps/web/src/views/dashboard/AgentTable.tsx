@@ -1,0 +1,144 @@
+import { useState } from 'react';
+import type { AgentState } from '@oma/shared';
+import { cssColor, STATUS_COLORS, STATUS_LABELS } from '../../office/palette.ts';
+import { relTime } from '../../time.ts';
+import { compact } from '../dashboardModel.ts';
+import { formatUsd } from '../../control.ts';
+import { ContextGauge, COST_TIP } from '../../components/Usage.tsx';
+import { DEFAULT_DIR, groupByOffice, lastActivity, type SortDir, type SortKey } from '../dashModel.ts';
+
+const COLUMNS: { key: SortKey | null; label: string; className?: string }[] = [
+  { key: 'status', label: '상태' },
+  { key: 'name', label: '이름' },
+  { key: null, label: '지금 하는 일', className: 'col-doing' },
+  { key: 'context', label: '컨텍스트' },
+  { key: 'tokens', label: '토큰', className: 'num' },
+  { key: 'cost', label: '비용', className: 'num' },
+  { key: 'activity', label: '마지막 활동', className: 'num' },
+];
+
+function shortModel(m: string | undefined): string | undefined {
+  return m?.replace(/^claude-/, '').replace(/-\d{8}$/, '');
+}
+
+function Row({ a, now, onOpen }: { a: AgentState; now: number; onOpen: (id: string) => void }) {
+  const last = lastActivity(a);
+  const model = shortModel(a.usage?.model);
+  return (
+    <tr onClick={() => onOpen(a.id)} className={a.status === 'offline' ? 'is-away' : ''}>
+      <td className="col-status">
+        <span className="dot" style={{ background: cssColor(STATUS_COLORS[a.status]) }} />
+        {STATUS_LABELS[a.status]}
+      </td>
+      <td className="col-name" title={a.id}>
+        <div className="nm">{a.name}</div>
+        <div className="sub">
+          {model ?? a.source}
+          {model && <span className="sub-src">{a.source}</span>}
+        </div>
+      </td>
+      <td className="col-doing" title={a.detail}>
+        {a.detail ? <span className="doing">{a.detail}</span> : <span className="muted">—</span>}
+      </td>
+      <td className="col-ctx">
+        <ContextGauge usage={a.usage} compactView />
+      </td>
+      <td className="num" title={`in ${a.tokens.in.toLocaleString()} / out ${a.tokens.out.toLocaleString()}`}>
+        {compact(a.tokens.in + a.tokens.out)}
+      </td>
+      <td className="num" title={a.usage?.costUsd !== undefined ? COST_TIP : '단가를 모르는 모델'}>
+        {formatUsd(a.usage?.costUsd)}
+      </td>
+      <td className="num muted" title={new Date(last).toLocaleString()}>
+        {relTime(last, now)}
+      </td>
+    </tr>
+  );
+}
+
+/** 오피스별로 묶은 에이전트 표. 자리 비움은 기본 접힘, 열 제목을 눌러 정렬 */
+export function AgentTable({ agents, now, onOpen }: { agents: AgentState[]; now: number; onOpen: (id: string) => void }) {
+  const [sort, setSort] = useState<{ key: SortKey; dir: SortDir }>({ key: 'status', dir: 'asc' });
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [showAway, setShowAway] = useState<Set<string>>(new Set());
+  const groups = groupByOffice(agents, sort.key, sort.dir);
+
+  const toggle = (set: Set<string>, id: string) => {
+    const next = new Set(set);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  };
+  const sortBy = (key: SortKey) =>
+    setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: DEFAULT_DIR[key] }));
+
+  return (
+    <div className="table-wrap">
+      <table className="agents2">
+        <thead>
+          <tr>
+            {COLUMNS.map((c) => (
+              <th
+                key={c.label}
+                className={c.className}
+                aria-sort={c.key && sort.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}
+              >
+                {c.key ? (
+                  <button className={`th-btn ${sort.key === c.key ? 'on' : ''}`} onClick={() => sortBy(c.key!)}>
+                    {c.label}
+                    <span className="arrow" aria-hidden>
+                      {sort.key === c.key ? (sort.dir === 'asc' ? '▲' : '▼') : ''}
+                    </span>
+                  </button>
+                ) : (
+                  c.label
+                )}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        {groups.map((g) => {
+          const isCollapsed = collapsed.has(g.office.id);
+          const awayOpen = showAway.has(g.office.id);
+          return (
+            <tbody key={g.office.id}>
+              <tr className="grp" onClick={() => setCollapsed((s) => toggle(s, g.office.id))}>
+                <td colSpan={COLUMNS.length}>
+                  <button
+                    className="grp-btn"
+                    aria-expanded={!isCollapsed}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCollapsed((s) => toggle(s, g.office.id));
+                    }}
+                  >
+                    <span className="caret2" aria-hidden>
+                      {isCollapsed ? '▸' : '▾'}
+                    </span>
+                    <span className="grp-name">{g.office.name}</span>
+                  </button>
+                  <span className="grp-meta">
+                    {g.active.length}명{g.working > 0 && `, 일하는 중 ${g.working}`}
+                  </span>
+                  {g.waiting > 0 && <span className="pill warn">대기 {g.waiting}</span>}
+                  {g.errors > 0 && <span className="pill err">오류 {g.errors}</span>}
+                </td>
+              </tr>
+              {!isCollapsed && g.active.map((a) => <Row key={a.id} a={a} now={now} onOpen={onOpen} />)}
+              {!isCollapsed && g.away.length > 0 && (
+                <tr className="away-toggle">
+                  <td colSpan={COLUMNS.length}>
+                    <button className="link-btn" aria-expanded={awayOpen} onClick={() => setShowAway((s) => toggle(s, g.office.id))}>
+                      {awayOpen ? '자리 비움 숨기기' : `자리 비움 ${g.away.length}`}
+                    </button>
+                  </td>
+                </tr>
+              )}
+              {!isCollapsed && awayOpen && g.away.map((a) => <Row key={a.id} a={a} now={now} onOpen={onOpen} />)}
+            </tbody>
+          );
+        })}
+      </table>
+    </div>
+  );
+}

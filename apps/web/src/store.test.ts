@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentEvent, AgentState } from '@oma/shared';
 import { EVENT_LIMIT, reduceMessage, type Data } from './store.ts';
 import { backoffDelay } from './ws.ts';
-import { relTime } from './time.ts';
+import { durationKo, relTime } from './time.ts';
 import { herdrLine } from './meta.ts';
 
 const agent = (id: string, status: AgentState['status'] = 'idle'): AgentState => ({
@@ -79,5 +79,11 @@ describe('herdrLine', () => {
     expect(herdrLine({ pane_id: 'wB:p1' })).toBe('wB:p1');
     expect(herdrLine(undefined)).toBeUndefined();
     expect(herdrLine({})).toBeUndefined();
+  });
+});
+
+describe('durationKo', () => {
+  it('formats elapsed time in Korean', () => {
+    expect([45_000, 12 * 60_000, 83 * 60_000, 120 * 60_000, 3 * 86400_000].map(durationKo)).toEqual(['45초', '12분', '1시간 23분', '2시간', '3일']);
   });
 });
