@@ -1,0 +1,221 @@
+import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import { LOUNGE_OFFICE, type AgentOffice, type HarnessConfig, type HarnessInitRequest, type HarnessInitResult, type HarnessStatus, type PrefixCheck, type RoleFileInfo } from '@oma/shared';
+import type { GitRunner } from '../../git/exec.ts';
+import { resolveRepo, type RepoDirs } from '../../git/collect.ts';
+import { budgetError, configPath, langError, OMA_DIR, prefixError, readConfig, writeConfig } from './config.ts';
+import { ensureExcluded, excludePath, isExcluded } from './exclude.ts';
+import { readLock, type LockEnv } from './lock.ts';
+import { checkPrefix, suggestPrefix, type NamedPane } from './prefix.ts';
+import { presetRoles } from './presets.ts';
+import { checkOfficeRoles, parseRole, serializeRole } from './roleFile.ts';
+
+export type OmaError = { error: string; status: number };
+export const isOmaError = (v: unknown): v is OmaError => typeof v === 'object' && v !== null && 'error' in v && 'status' in v;
+
+export interface OmaServiceOptions {
+  /** 지금 있는 오피스들 */
+  offices: () => AgentOffice[];
+  /** rev-parse로 저장소 최상위·common dir 확인 (읽기 전용) */
+  runner: GitRunner;
+  /** herdr pane (접두사 중복 검사) */
+  panes?: () => readonly NamedPane[];
+  lockEnv?: LockEnv;
+  now?: () => Date;
+}
+
+interface Office {
+  office: AgentOffice;
+  dirs: RepoDirs;
+}
+
+const exists = (p: string) =>
+  access(p).then(
+    () => true,
+    () => false,
+  );
+
+/** 저장소 파일로 짐작한 테스트 명령 (없으면 '') */
+export async function suggestTestCommand(root: string): Promise<string> {
+  try {
+    const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')) as { scripts?: Record<string, unknown> };
+    if (typeof pkg.scripts?.test === 'string') {
+      if (await exists(join(root, 'pnpm-lock.yaml'))) return 'pnpm test';
+      if (await exists(join(root, 'yarn.lock'))) return 'yarn test';
+      if ((await exists(join(root, 'bun.lockb'))) || (await exists(join(root, 'bun.lock')))) return 'bun run test';
+      return 'npm test';
+    }
+  } catch {
+    // package.json 없음
+  }
+  if (await exists(join(root, 'Cargo.toml'))) return 'cargo test';
+  if (await exists(join(root, 'go.mod'))) return 'go test ./...';
+  return '';
+}
+
+/**
+ * 오피스(git 저장소)마다 `.oma/` 하네스 형식을 읽고 만든다 (H1: 런타임 없음).
+ * - 쓰는 곳: `.oma/` 아래와 (동의했을 때) `<git-common-dir>/info/exclude`뿐. `.gitignore`·`.claude/`는 건드리지 않는다.
+ */
+export class OmaService {
+  constructor(private readonly opts: OmaServiceOptions) {}
+
+  private async office(officeId: string): Promise<Office | OmaError> {
+    const office = this.opts.offices().find((o) => o.id === officeId);
+    if (!office) return { error: 'unknown office', status: 404 };
+    if (office.id === LOUNGE_OFFICE.id || !office.path) return { error: '이 오피스는 저장소 폴더가 없습니다 (라운지·이름만 있는 오피스)', status: 400 };
+    const dirs = await resolveRepo(this.opts.runner, office.path);
+    if (!dirs) return { error: '이 오피스 폴더는 git 저장소 최상위가 아닙니다', status: 400 };
+    return { office, dirs };
+  }
+
+  async status(officeId: string): Promise<HarnessStatus | OmaError> {
+    const o = await this.office(officeId);
+    return isOmaError(o) ? o : this.read(o);
+  }
+
+  private async read({ office, dirs }: Office): Promise<HarnessStatus> {
+    const root = dirs.root;
+    const cfg = await readConfig(root);
+    const config = cfg && !('error' in cfg) ? cfg : undefined;
+    const roles = await this.readRoles(root, config?.lang.worker);
+    const [lock, excludeRegistered, suggestedTestCommand] = await Promise.all([readLock(root, this.opts.lockEnv), isExcluded(dirs.commonDir), suggestTestCommand(root)]);
+    const status: HarnessStatus = {
+      root,
+      initialized: cfg !== null,
+      roles,
+      officeIssues: checkOfficeRoles(roles),
+      lock,
+      excludeRegistered,
+      suggestedPrefix: config?.prefix ?? (await this.prefixFor(office, dirs)).suggestion,
+      suggestedTestCommand,
+    };
+    if (config) status.config = config;
+    if (cfg && 'error' in cfg) status.configError = cfg.error;
+    return status;
+  }
+
+  private async readRoles(root: string, defaultLang: string | undefined): Promise<RoleFileInfo[]> {
+    const dir = join(root, OMA_DIR, 'roles');
+    let names: string[];
+    try {
+      names = (await readdir(dir)).filter((n) => n.endsWith('.md')).sort();
+    } catch {
+      return [];
+    }
+    return Promise.all(
+      names.map(async (file): Promise<RoleFileInfo> => {
+        try {
+          const text = await readFile(join(dir, file), 'utf8');
+          const { role, issues } = parseRole(text, { file, ...(defaultLang ? { defaultLang } : {}) });
+          return role ? { file, role, issues } : { file, issues };
+        } catch (e) {
+          return { file, issues: [{ field: '', message: (e as Error).message, severity: 'error' }] };
+        }
+      }),
+    );
+  }
+
+  /** 다른 오피스(저장소)의 `.oma/config.json` 접두사 */
+  private async otherPrefixes(root: string): Promise<{ prefix: string; root: string }[]> {
+    const paths = new Set(this.opts.offices().flatMap((o) => (o.path && o.path !== root ? [o.path] : [])));
+    const out = await Promise.all(
+      [...paths].map(async (p) => {
+        const c = await readConfig(p);
+        return c && !('error' in c) ? [{ prefix: c.prefix, root: p }] : [];
+      }),
+    );
+    return out.flat();
+  }
+
+  private async prefixFor(office: AgentOffice, dirs: RepoDirs, prefix?: string): Promise<PrefixCheck> {
+    const world = { root: dirs.root, panes: this.opts.panes?.() ?? [], others: await this.otherPrefixes(dirs.root) };
+    return checkPrefix(prefix ?? suggestPrefix(office.name || basename(dirs.root)), world);
+  }
+
+  async prefixCheck(officeId: string, prefix: string): Promise<PrefixCheck | OmaError> {
+    const o = await this.office(officeId);
+    return isOmaError(o) ? o : this.prefixFor(o.office, o.dirs, prefix);
+  }
+
+  /**
+   * `.oma/{config.json,roles/,tasks/}` 생성 (+ 프리셋 역할, + 동의하면 exclude).
+   * config.json이 이미 있으면 force 없이는 409. 역할 파일은 force여도 덮어쓰지 않는다.
+   */
+  async init(officeId: string, body: unknown): Promise<HarnessInitResult | OmaError> {
+    const req = parseInit(body);
+    if (typeof req === 'string') return { error: req, status: 400 };
+    const o = await this.office(officeId);
+    if (isOmaError(o)) return o;
+    const root = o.dirs.root;
+    if (!req.force && (await exists(configPath(root)))) return { error: '이미 초기화된 오피스입니다 (.oma/config.json)', status: 409 };
+    const check = await this.prefixFor(o.office, o.dirs, req.prefix);
+    if (!check.ok) return { error: check.error ?? `접두사 '${req.prefix}'를 이미 ${check.takenBy}이(가) 쓰고 있습니다 (추천: ${check.suggestion})`, status: 409 };
+
+    const created: string[] = [];
+    const skipped: string[] = [];
+    for (const d of [OMA_DIR, `${OMA_DIR}/roles`, `${OMA_DIR}/tasks`]) {
+      if (await exists(join(root, d))) skipped.push(`${d}/`);
+      else {
+        await mkdir(join(root, d), { recursive: true });
+        created.push(`${d}/`);
+      }
+    }
+    const config: HarnessConfig = {
+      prefix: req.prefix,
+      testCommand: req.testCommand,
+      dailyBudgetUsd: req.dailyBudgetUsd,
+      lang: req.lang,
+      hooksConsent: req.hooksConsent,
+      createdAt: (this.opts.now?.() ?? new Date()).toISOString(),
+      version: 1,
+    };
+    await writeConfig(root, config);
+    created.push(`${OMA_DIR}/config.json`);
+
+    if (req.roleSet === 'preset') {
+      for (const role of presetRoles(req.lang)) {
+        const rel = `${OMA_DIR}/roles/${role.name}.md`;
+        try {
+          await writeFile(join(root, rel), serializeRole(role), { flag: 'wx' });
+          created.push(rel);
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+          skipped.push(rel);
+        }
+      }
+    }
+    if (req.addExclude) {
+      const path = excludePath(o.dirs.commonDir);
+      ((await ensureExcluded(o.dirs.commonDir)) ? created : skipped).push(path);
+    }
+    return { created, skipped, status: await this.read(o) };
+  }
+}
+
+/** 요청 본문 검증. 틀리면 이유 문자열 */
+export function parseInit(body: unknown): HarnessInitRequest | string {
+  if (typeof body !== 'object' || body === null) return 'body required';
+  const b = body as Record<string, unknown>;
+  const bad =
+    prefixError(b.prefix) ??
+    (typeof b.testCommand !== 'string' ? 'testCommand는 문자열이어야 합니다' : undefined) ??
+    budgetError(b.dailyBudgetUsd ?? null) ??
+    langError(b.lang) ??
+    (b.roleSet !== 'preset' && b.roleSet !== 'empty' ? "roleSet은 'preset' | 'empty'여야 합니다" : undefined) ??
+    (typeof b.addExclude !== 'boolean' ? 'addExclude는 true/false여야 합니다' : undefined) ??
+    (b.hooksConsent !== undefined && typeof b.hooksConsent !== 'boolean' ? 'hooksConsent는 true/false여야 합니다' : undefined);
+  if (bad) return bad;
+  const lang = b.lang as HarnessInitRequest['lang'];
+  const req: HarnessInitRequest = {
+    prefix: b.prefix as string,
+    testCommand: (b.testCommand as string).trim(),
+    dailyBudgetUsd: (b.dailyBudgetUsd as number | null | undefined) ?? null,
+    lang: { user: lang.user, worker: lang.worker },
+    roleSet: b.roleSet as HarnessInitRequest['roleSet'],
+    addExclude: b.addExclude as boolean,
+    hooksConsent: b.hooksConsent === true,
+  };
+  if (b.force === true) req.force = true;
+  return req;
+}

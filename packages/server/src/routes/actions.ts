@@ -39,16 +39,21 @@ const same = (a: string, b: string) => {
  * POST /api/repos/:officeId/actions/preview · /actions · /actions/draft · /actions/auto-fetch
  * POST은 모두 CSRF 검사: Origin이 웹 앱 주소이고 세션 토큰 헤더가 맞아야 한다.
  */
-export function registerActionRoutes(app: FastifyInstance, actions: ActionSource, opts: ActionRouteOptions = {}): { token: string } {
-  const token = opts.sessionToken ?? randomBytes(24).toString('base64url');
-  const origins = opts.origins ?? allowedOrigins();
+/** POST 공통 CSRF 검사 (preHandler): Origin이 웹 앱 주소이고 세션 토큰 헤더가 맞아야 한다 */
+export type CsrfGuard = (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
 
-  const guard = async (req: FastifyRequest, reply: FastifyReply) => {
+export function csrfGuard(token: string, origins: Set<string>): CsrfGuard {
+  return async (req, reply) => {
     const origin = req.headers.origin;
     if (typeof origin !== 'string' || !origins.has(origin)) return reply.code(403).send({ error: 'origin not allowed' });
     const h = req.headers[SESSION_HEADER];
     if (typeof h !== 'string' || !same(h, token)) return reply.code(403).send({ error: 'bad session token' });
   };
+}
+
+export function registerActionRoutes(app: FastifyInstance, actions: ActionSource, opts: ActionRouteOptions = {}): { token: string; guard: CsrfGuard } {
+  const token = opts.sessionToken ?? randomBytes(24).toString('base64url');
+  const guard = csrfGuard(token, opts.origins ?? allowedOrigins());
 
   const send = <T extends object>(reply: FastifyReply, r: T | ActionError) => (isActionError(r) ? reply.code(r.status).send({ error: r.error }) : r);
 
@@ -74,5 +79,5 @@ export function registerActionRoutes(app: FastifyInstance, actions: ActionSource
     return actions.setAutoFetch(req.params.officeId, on) ? { autoFetch: on } : reply.code(404).send({ error: 'unknown repo' });
   });
 
-  return { token };
+  return { token, guard };
 }

@@ -279,7 +279,7 @@ export function CommitComposer({ repo, ctl, agents, inputRef }: { repo: RepoStat
 
 // ─── 대화 상자 ───────────────────────────────────────────────
 
-function Modal({ title, onClose, children, danger }: { title: string; onClose: () => void; children: ReactNode; danger?: boolean }) {
+export function Modal({ title, onClose, children, danger }: { title: string; onClose: () => void; children: ReactNode; danger?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;

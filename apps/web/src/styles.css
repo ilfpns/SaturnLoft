@@ -3327,3 +3327,105 @@ table.branches {
   gap: 2px;
   overflow-wrap: anywhere;
 }
+
+/* 하네스 온보딩·역할 (H1) */
+.ph-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.hx-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 12px;
+}
+.hx-steps li {
+  padding: 2px 8px;
+  border: 1px solid var(--p-line);
+  color: var(--p-label);
+}
+.hx-steps li.done {
+  color: var(--p-text-2);
+}
+.hx-steps li.on {
+  border-color: var(--accent);
+  color: var(--p-text);
+  background: #3a3218;
+}
+.hx-step-n {
+  font-weight: 700;
+}
+.hx-body {
+  min-height: 150px;
+}
+.hx-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hx-choice label {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--p-line);
+  background: var(--p-card);
+  color: var(--p-text);
+  font-size: 13px;
+  cursor: pointer;
+}
+.hx-choice label.on {
+  border-color: var(--accent);
+}
+.hx-check {
+  flex-direction: row !important;
+  align-items: flex-start;
+  gap: 8px !important;
+  color: var(--p-text) !important;
+  font-size: 13px !important;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.hx-check input {
+  margin-top: 4px;
+}
+.hx-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  border: 1px solid var(--p-line);
+  background: var(--p-card);
+}
+.hx-table th,
+.hx-table td {
+  text-align: left;
+  padding: 5px 8px;
+  vertical-align: top;
+}
+.hx-table th {
+  color: var(--p-label);
+  font-weight: 500;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--p-line);
+}
+.hx-table tr + tr td {
+  border-top: 1px solid var(--p-line);
+}
+.hx-table tr.hx-bad td {
+  background: #2a1714;
+}
+.hx-pill {
+  margin-left: 6px;
+}
+.hx-issues {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}

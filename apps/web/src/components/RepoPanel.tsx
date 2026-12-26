@@ -9,6 +9,7 @@ import { CI_LABEL, commitAuthors, commitGraph, foldDiff, GROUP_LABEL, groupChang
 import { ResizablePanel } from './ResizablePanel.tsx';
 import { AgentAvatar } from './AgentAvatar.tsx';
 import { CopyText, KV, Section } from './panel/parts.tsx';
+import { HarnessDialog } from './HarnessDialog.tsx';
 import { ActionBar, ActionDialogs, ActionLog, ActionToasts, AutoFetchToggle, CommitComposer, StageAll, StageBox, useActionCtl, type ActionCtl } from './RepoActions.tsx';
 
 const TABS: { id: RepoTab; label: string }[] = [
@@ -510,6 +511,7 @@ export function RepoPanel({ officeId }: { officeId: string }) {
   const now = useNow();
   const ctl = useActionCtl(officeId);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const [harnessOpen, setHarnessOpen] = useState(false);
   const openComposer = () => {
     setTab('changes');
     requestAnimationFrame(() => composerRef.current?.focus());
@@ -530,15 +532,23 @@ export function RepoPanel({ officeId }: { officeId: string }) {
   const r = repo?.remote;
   return (
     <ResizablePanel kind="repo" className="side repo-panel" label="저장소 패널">
+      {harnessOpen && <HarnessDialog officeId={officeId} onClose={() => setHarnessOpen(false)} />}
       <header className="ph">
         <div className="ph-top">
           <div className="ph-title">
             <div className="ph-kicker">GIT 게시판</div>
             <h2 className="ph-name">{repo?.name ?? '저장소'}</h2>
           </div>
-          <button className="close" onClick={() => setRepoOpen(false)} aria-label="패널 닫기 (Esc)" title="닫기 (Esc)">
-            ×
-          </button>
+          <div className="ph-btns">
+            {repo?.ok && (
+              <button type="button" className="btn sm" onClick={() => setHarnessOpen(true)} title="이 저장소의 하네스 (.oma/) 설정·역할">
+                하네스
+              </button>
+            )}
+            <button className="close" onClick={() => setRepoOpen(false)} aria-label="패널 닫기 (Esc)" title="닫기 (Esc)">
+              ×
+            </button>
+          </div>
         </div>
         {repo && sum && (
           <div className="repo-chips">

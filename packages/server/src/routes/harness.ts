@@ -1,0 +1,33 @@
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { HarnessInitResult, HarnessStatus, PrefixCheck } from '@oma/shared';
+import { isOmaError, type OmaError } from '../harness/oma/service.ts';
+import type { CsrfGuard } from './actions.ts';
+
+/** 오피스 하네스 (`.oma/`) 서비스 (OmaService) */
+export interface HarnessSource {
+  status(officeId: string): Promise<HarnessStatus | OmaError>;
+  init(officeId: string, body: unknown): Promise<HarnessInitResult | OmaError>;
+  prefixCheck(officeId: string, prefix: string): Promise<PrefixCheck | OmaError>;
+}
+
+const send = <T extends object>(reply: FastifyReply, r: T | OmaError) => (isOmaError(r) ? reply.code(r.status).send({ error: r.error }) : r);
+
+/**
+ * GET  /api/offices/:id/harness → 상태 (설정·역할·잠금·exclude)
+ * POST /api/offices/:id/harness/init → `.oma/` 생성 (CSRF 검사)
+ * GET  /api/offices/:id/harness/prefix-check?prefix=
+ * git 저장소가 아닌 오피스(라운지 등)는 400.
+ */
+export function registerHarnessRoutes(app: FastifyInstance, harness: HarnessSource, guard: CsrfGuard): void {
+  app.get<{ Params: { id: string } }>('/api/offices/:id/harness', async (req, reply) => send(reply, await harness.status(req.params.id)));
+
+  app.post<{ Params: { id: string } }>('/api/offices/:id/harness/init', { preHandler: guard }, async (req, reply) =>
+    send(reply, await harness.init(req.params.id, req.body)),
+  );
+
+  app.get<{ Params: { id: string }; Querystring: { prefix?: string } }>('/api/offices/:id/harness/prefix-check', async (req, reply) => {
+    const prefix = req.query.prefix;
+    if (typeof prefix !== 'string') return reply.code(400).send({ error: 'prefix required' });
+    return send(reply, await harness.prefixCheck(req.params.id, prefix));
+  });
+}
