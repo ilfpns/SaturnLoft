@@ -7,7 +7,7 @@
 "일을 에이전트로 나눠 최적으로 배분하는 하네스(오케스트레이터)"는 사용자가 구조를 따로 설계할 예정이므로,
 이번 단계에서는 **하네스를 끼울 수 있는 자리(인터페이스 + 이벤트 버스)** 만 만들고 실제 분배 로직은 비워 둔다.
 
-Oh-my-Agents 폴더는 현재 비어 있음 → 신규 프로젝트. 환경: Node 24, pnpm 10, `~/.claude/projects/*/*.jsonl`(Claude Code 트랜스크립트) 존재, `~/.codex` 존재, ollama 미설치.
+Oh-my-Agents 폴더는 현재 비어 있음 → 신규 프로젝트. 환경: Node 24, pnpm 12 (esbuild 빌드는 pnpm-workspace.yaml의 allowBuilds로 허용), `~/.claude/projects/*/*.jsonl`(Claude Code 트랜스크립트) 존재, `~/.codex` 존재, ollama 미설치.
 
 ## 핵심 설계: "어댑터 → 통합 이벤트 → 시각화"
 어떤 방식으로 연결되든 모두 하나의 이벤트 형식으로 바꾼다. 캐릭터와 대시보드는 이 이벤트만 본다.
