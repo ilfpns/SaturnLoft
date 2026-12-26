@@ -1,17 +1,15 @@
-import type { AgentEvent } from '@oma/shared';
+import type { AgentEvent, SourceStatus } from '@oma/shared';
 import type { Adapter } from './types.ts';
 import { ClaudeCodeAdapter } from './claudeCode.ts';
 import { CodexAdapter } from './codex.ts';
+import { HerdrAdapter } from './herdr.ts';
+import { OllamaAdapter } from './ollama.ts';
 
-export interface SourceStatus {
-  id: string;
-  detected: boolean;
-  running: boolean;
-}
+export type { SourceStatus } from '@oma/shared';
 
-/** 기본 어댑터 목록. 새 연결 방식은 여기에 하나 추가한다. */
+/** 기본 어댑터 목록. 새 연결 방식은 여기에 하나 추가한다. (API 키 어댑터는 연결 저장소가 필요해 index.ts에서 붙인다) */
 export function defaultAdapters(): Adapter[] {
-  return [new ClaudeCodeAdapter(), new CodexAdapter()];
+  return [new ClaudeCodeAdapter(), new CodexAdapter(), new HerdrAdapter(), new OllamaAdapter()];
 }
 
 /** 어댑터들을 감지·시작·종료하고 상태를 알려 준다. */
@@ -55,6 +53,10 @@ export class AdapterRegistry {
   }
 
   list(): SourceStatus[] {
-    return [...this.status.values()].map((s) => ({ ...s }));
+    return this.adapters.map((a) => {
+      const st = { ...this.status.get(a.id)! };
+      if (st.running && a.sourceInfo) st.info = a.sourceInfo();
+      return st;
+    });
   }
 }

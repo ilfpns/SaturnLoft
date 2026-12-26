@@ -3,9 +3,11 @@ import type { AgentState } from '@oma/shared';
 import type { View } from '../store.ts';
 import { DeskView, SubView } from './Character.ts';
 import {
+  chooseCols,
   computeLayout,
   fitScale,
   layoutKey,
+  visibleInOffice,
   orderAgents,
   TILE,
   WALL_H,
@@ -74,6 +76,9 @@ export class OfficeScene {
   /** agentId → 현재 상태가 시작된 시각 (done 반짝임용) */
   private since = new Map<string, { status: string; at: number }>();
   private fit = { scale: 1, x: 0, y: 0 };
+  private cols = 0;
+  /** 오래된 offline 숨기기를 주기적으로 다시 판단 */
+  private lastRecheck = 0;
   /** 방이 화면보다 길 때 휠로 내린 양 (CSS px) */
   private scrollY = 0;
   private maxScroll = 0;
@@ -162,18 +167,23 @@ export class OfficeScene {
   }
 
   private ordered(): (LayoutAgent & { agent: AgentState })[] {
-    const list = Object.values(this.input.agents).map((agent) => {
-      const parent = parentOf(agent);
-      return { id: agent.id, offline: agent.status === 'offline', agent, ...(parent ? { parent } : {}) };
-    });
+    const now = Date.now();
+    const list = Object.values(this.input.agents)
+      .filter((a) => visibleInOffice(a, now))
+      .map((agent) => {
+        const parent = parentOf(agent);
+        return { id: agent.id, offline: agent.status === 'offline', agent, ...(parent ? { parent } : {}) };
+      });
     return orderAgents(list, this.input.firstSeen);
   }
 
   private rebuild(force: boolean): void {
     const ordered = this.ordered();
-    const key = layoutKey(ordered);
+    const cols = chooseCols(Math.max(1, this.host.clientWidth));
+    const key = layoutKey(ordered, cols);
     if (!force && key === this.key) return;
     this.key = key;
+    this.cols = cols;
 
     for (const v of this.views.values()) v.destroy();
     this.views.clear();
@@ -183,7 +193,7 @@ export class OfficeScene {
     this.hotspots = [];
     this.emptyText = undefined;
 
-    const layout = computeLayout(ordered);
+    const layout = computeLayout(ordered, cols);
     this.layout = layout;
     this.drawRoom(layout);
 
@@ -316,6 +326,10 @@ export class OfficeScene {
     if (!app || !l) return;
     const w = Math.max(1, this.host.clientWidth);
     const h = Math.max(1, this.host.clientHeight);
+    if (chooseCols(w) !== this.cols) {
+      this.rebuild(false); // 열 수가 바뀌면 다시 배치 (그 안에서 resize를 다시 부른다)
+      return;
+    }
     if (app.renderer.width !== w || app.renderer.height !== h) app.renderer.resize(w, h);
     this.fit = fitScale(w, h, l.width, l.height);
     this.maxScroll = Math.max(0, l.height * this.fit.scale - h);
@@ -357,13 +371,17 @@ export class OfficeScene {
   private tick(): void {
     const now = performance.now();
     const wall = Date.now();
+    if (now - this.lastRecheck > 5000) {
+      this.lastRecheck = now;
+      this.rebuild(false);
+    }
     for (const [id, v] of this.views) {
       const a = this.input.agents[id];
       if (!a) continue;
       let s = this.since.get(id);
       if (!s || s.status !== a.status) {
         // 상태가 시작된 시각 = 그 상태를 만든 이벤트 시각. 새로고침 직후 오래된 done이 다시 반짝이지 않게.
-        s = { status: a.status, at: Math.min(wall, a.lastTs) };
+        s = { status: a.status, at: Math.min(wall, a.statusSince ?? a.lastTs) };
         this.since.set(id, s);
       }
       v.update(a, now, s.at - wall + now);

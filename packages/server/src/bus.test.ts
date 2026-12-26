@@ -15,7 +15,7 @@ function clockBus() {
 describe('Bus.emit', () => {
   it('creates an agent on first event, defaulting name to agentId', () => {
     const bus = new Bus();
-    const agent = bus.emit(ev({ kind: 'thinking', ts: 10, detail: 'hmm' }));
+    const agent = bus.emit(ev({ kind: 'thinking', ts: 10, detail: 'hmm' }))!;
     expect(agent).toMatchObject({ id: 'a1', name: 'a1', source: 'webhook', status: 'thinking', detail: 'hmm', lastTs: 10 });
     expect(bus.snapshot().agents).toHaveLength(1);
   });
@@ -23,7 +23,7 @@ describe('Bus.emit', () => {
   it('uses e.name and updates status on later events', () => {
     const bus = new Bus();
     bus.emit(ev({ kind: 'online', ts: 1, name: 'Alice' }));
-    const agent = bus.emit(ev({ kind: 'tool', ts: 2, detail: 'Bash: ls' }));
+    const agent = bus.emit(ev({ kind: 'tool', ts: 2, detail: 'Bash: ls' }))!;
     expect(agent.name).toBe('Alice');
     expect(agent.status).toBe('tool');
     expect(agent.detail).toBe('Bash: ls');
@@ -34,14 +34,14 @@ describe('Bus.emit', () => {
     const bus = new Bus();
     bus.emit(ev({ kind: 'writing', ts: 1, tokens: { in: 10, out: 5 } }));
     bus.emit(ev({ kind: 'writing', ts: 2 }));
-    const agent = bus.emit(ev({ kind: 'done', ts: 3, tokens: { in: 1, out: 2 } }));
+    const agent = bus.emit(ev({ kind: 'done', ts: 3, tokens: { in: 1, out: 2 } }))!;
     expect(agent.tokens).toEqual({ in: 11, out: 7 });
   });
 
   it(`keeps only the last ${LOG_LIMIT} events in log`, () => {
     const bus = new Bus();
     let agent: AgentState | undefined;
-    for (let i = 0; i < LOG_LIMIT + 20; i++) agent = bus.emit(ev({ kind: 'thinking', ts: i }));
+    for (let i = 0; i < LOG_LIMIT + 20; i++) agent = bus.emit(ev({ kind: 'thinking', ts: i }))!;
     expect(agent!.log).toHaveLength(LOG_LIMIT);
     expect(agent!.log[0]!.ts).toBe(20);
     expect(agent!.log.at(-1)!.ts).toBe(LOG_LIMIT + 19);
@@ -50,23 +50,23 @@ describe('Bus.emit', () => {
   it('older events update tokens/log/name but not status/detail', () => {
     const bus = new Bus();
     bus.emit(ev({ kind: 'tool', ts: 100, detail: 'Bash: ls', tokens: { in: 1, out: 1 } }));
-    const agent = bus.emit(ev({ kind: 'thinking', ts: 50, detail: 'old', name: 'Titled', tokens: { in: 2, out: 3 }, meta: { a: 1 } }));
+    const agent = bus.emit(ev({ kind: 'thinking', ts: 50, detail: 'old', name: 'Titled', tokens: { in: 2, out: 3 }, meta: { a: 1 } }))!;
     expect(agent).toMatchObject({ status: 'tool', detail: 'Bash: ls', lastTs: 100, name: 'Titled', meta: { a: 1 } });
     expect(agent.tokens).toEqual({ in: 3, out: 4 });
     // log는 ts 순서로 끼워 넣는다
     expect(agent.log.map((e) => e.ts)).toEqual([50, 100]);
     // 같은 ts는 반영한다
-    expect(bus.emit(ev({ kind: 'writing', ts: 100 })).status).toBe('writing');
+    expect(bus.emit(ev({ kind: 'writing', ts: 100 }))!.status).toBe('writing');
   });
 
   it('keeps log ordered by ts when trimming', () => {
     const bus = new Bus();
     let agent: AgentState | undefined;
-    for (let i = 0; i < LOG_LIMIT; i++) agent = bus.emit(ev({ kind: 'thinking', ts: 1000 + i }));
-    agent = bus.emit(ev({ kind: 'thinking', ts: 1 })); // 가장 오래돼서 바로 잘려 나간다
+    for (let i = 0; i < LOG_LIMIT; i++) agent = bus.emit(ev({ kind: 'thinking', ts: 1000 + i }))!;
+    agent = bus.emit(ev({ kind: 'thinking', ts: 1 }))!; // 가장 오래돼서 바로 잘려 나간다
     expect(agent.log).toHaveLength(LOG_LIMIT);
     expect(agent.log[0]!.ts).toBe(1000);
-    agent = bus.emit(ev({ kind: 'thinking', ts: 1010.5 }));
+    agent = bus.emit(ev({ kind: 'thinking', ts: 1010.5 }))!;
     const ts = agent.log.map((e) => e.ts);
     expect(ts).toEqual([...ts].sort((a, b) => a - b));
   });
@@ -129,6 +129,54 @@ describe('Bus.sweep', () => {
     bus.emit(ev({ kind: 'tool', ts: 31 * 60_000 }));
     bus.sweep();
     expect(bus.snapshot().agents[0]!.status).toBe('tool');
+  });
+});
+
+describe('Bus modes / displayName / statusSince / remove', () => {
+  it("'meta' updates name/meta only, and is applied later if the agent does not exist yet", () => {
+    const bus = new Bus();
+    const seen: string[] = [];
+    bus.on('event', (e) => seen.push(e.kind));
+    expect(bus.emit(ev({ agentId: 'x', kind: 'idle', ts: 1, mode: 'meta', meta: { displayName: 'pinned' } }))).toBeUndefined();
+    expect(bus.snapshot().agents).toEqual([]);
+    const a = bus.emit(ev({ agentId: 'x', kind: 'tool', ts: 2, name: 'transcript title' }))!;
+    expect(a).toMatchObject({ name: 'pinned', status: 'tool' });
+    bus.emit(ev({ agentId: 'x', kind: 'idle', ts: 3, mode: 'meta', meta: { extra: 1 } }));
+    expect(bus.snapshot().agents[0]).toMatchObject({ status: 'tool', lastTs: 2, meta: { displayName: 'pinned', extra: 1 } });
+    expect(bus.snapshot().agents[0]!.log).toHaveLength(1);
+    expect(seen).toEqual(['tool']);
+  });
+
+  it("'weak' creates or sets status, but never overrides thinking/tool/writing", () => {
+    const bus = new Bus();
+    expect(bus.emit(ev({ kind: 'thinking', ts: 1, mode: 'weak' }))!.status).toBe('thinking');
+    bus.emit(ev({ kind: 'tool', ts: 2, detail: 'Bash' }));
+    expect(bus.emit(ev({ kind: 'thinking', ts: 3, mode: 'weak' }))).toMatchObject({ status: 'tool', detail: 'Bash', lastTs: 3 });
+    bus.emit(ev({ kind: 'waiting-user', ts: 4 }));
+    expect(bus.emit(ev({ kind: 'thinking', ts: 5, mode: 'weak' }))!.status).toBe('thinking');
+  });
+
+  it('statusSince moves only when the status changes', () => {
+    let t = 0;
+    const bus = new Bus({ now: () => t });
+    bus.emit(ev({ kind: 'tool', ts: 10 }));
+    bus.emit(ev({ kind: 'tool', ts: 20 }));
+    expect(bus.snapshot().agents[0]!.statusSince).toBe(10);
+    bus.emit(ev({ kind: 'done', ts: 30 }));
+    expect(bus.snapshot().agents[0]!.statusSince).toBe(30);
+    t = 30 + 31 * 60_000;
+    bus.sweep();
+    expect(bus.snapshot().agents[0]).toMatchObject({ status: 'offline', statusSince: t });
+  });
+
+  it("remove() deletes immediately and fires 'removed'", () => {
+    const bus = new Bus();
+    const removed: string[] = [];
+    bus.on('removed', (id) => removed.push(id));
+    bus.emit(ev({ kind: 'idle', ts: 1 }));
+    expect(bus.remove('a1')).toBe(true);
+    expect(bus.remove('a1')).toBe(false);
+    expect(removed).toEqual(['a1']);
   });
 });
 

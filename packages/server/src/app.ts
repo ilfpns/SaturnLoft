@@ -1,23 +1,36 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
 import type { WebSocket } from 'ws';
-import type { ServerMessage } from '@oma/shared';
+import type { ServerMessage, SourceStatus } from '@oma/shared';
 import { Bus } from './bus.ts';
 import { registerWebhookRoutes } from './adapters/webhook.ts';
-import type { SourceStatus } from './adapters/index.ts';
+import { ApiKeyAdapter, LlmClient } from './adapters/apiKey.ts';
+import { ConnectionStore } from './connections.ts';
+import { noopHarness, type Harness, type HarnessContext } from './harness/index.ts';
+import { registerTaskRoutes } from './routes/tasks.ts';
+import { registerConnectionRoutes } from './routes/connections.ts';
 
 export interface AppOptions {
   bus?: Bus;
   logger?: boolean;
   /** 트랜스크립트 어댑터 등의 상태 (GET /api/sources) */
   sources?: () => SourceStatus[];
+  /** API 키 저장소 (기본 OMA_CONFIG 또는 ~/.oh-my-agents/config.json — 요청이 올 때만 읽는다) */
+  connections?: ConnectionStore;
+  /** 레지스트리와 같은 인스턴스를 쓰려면 넘긴다 */
+  apiKey?: ApiKeyAdapter;
+  harness?: Harness;
+  /** 테스트용 (ping·LLM 호출) */
+  fetch?: typeof fetch;
 }
 
 /** webhook은 라우트라서 항상 켜져 있다. */
 const WEBHOOK_SOURCE: SourceStatus = { id: 'webhook', detected: true, running: true };
 
 /** Fastify 앱을 만든다. listen은 호출하지 않는다 (테스트에서 inject로 쓴다). */
-export async function buildApp(opts: AppOptions = {}): Promise<{ app: FastifyInstance; bus: Bus }> {
+export async function buildApp(
+  opts: AppOptions = {},
+): Promise<{ app: FastifyInstance; bus: Bus; llm: LlmClient; harness: Harness }> {
   const bus = opts.bus ?? new Bus();
   const app = Fastify({ logger: opts.logger ?? false });
   await app.register(websocket);
@@ -25,7 +38,17 @@ export async function buildApp(opts: AppOptions = {}): Promise<{ app: FastifyIns
   app.get('/api/health', async () => ({ ok: true }));
   app.get('/api/agents', async () => bus.snapshot());
   app.get('/api/sources', async () => [...(opts.sources?.() ?? []), WEBHOOK_SOURCE]);
-  registerWebhookRoutes(app, (e) => bus.emit(e));
+  const emit = (e: Parameters<Bus['emit']>[0]) => void bus.emit(e);
+  registerWebhookRoutes(app, emit);
+
+  const fetchOpt = opts.fetch ? { fetch: opts.fetch } : {};
+  const store = opts.connections ?? new ConnectionStore();
+  const apiKey = opts.apiKey ?? new ApiKeyAdapter(store, fetchOpt);
+  const llm = new LlmClient(store, emit, fetchOpt);
+  const harness = opts.harness ?? noopHarness;
+  const ctx: HarnessContext = { bus, agents: () => bus.snapshot().agents, llm };
+  registerTaskRoutes(app, bus, harness, ctx);
+  registerConnectionRoutes(app, store, apiKey, emit, (id) => bus.remove(id));
 
   const clients = new Set<WebSocket>();
   const send = (ws: WebSocket, msg: ServerMessage) => {
@@ -46,6 +69,13 @@ export async function buildApp(opts: AppOptions = {}): Promise<{ app: FastifyIns
     bus.on('event', (event) => broadcast({ type: 'event', event })),
     bus.on('tasks', (tasks) => broadcast({ type: 'tasks', tasks })),
     bus.on('removed', (id) => broadcast({ type: 'agent-removed', id })),
+    bus.on('event', (e) => {
+      try {
+        harness.onEvent?.(e, ctx);
+      } catch (err) {
+        app.log.error({ err, harness: harness.id }, 'harness.onEvent failed');
+      }
+    }),
   ];
   app.addHook('onClose', async () => {
     for (const off of offs) off();
@@ -53,5 +83,5 @@ export async function buildApp(opts: AppOptions = {}): Promise<{ app: FastifyIns
     clients.clear();
   });
 
-  return { app, bus };
+  return { app, bus, llm, harness };
 }

@@ -1,0 +1,68 @@
+import type { FastifyInstance } from 'fastify';
+import type { Task, TaskStatus } from '@oma/shared';
+import type { Bus } from '../bus.ts';
+import type { Harness, HarnessContext } from '../harness/types.ts';
+
+const STATUSES: readonly TaskStatus[] = ['pending', 'running', 'done', 'failed'];
+
+/** 외부 입력 → Task. deps 기본 [], status 기본 pending. 잘못되면 오류 문장. */
+export function parseTask(raw: unknown): Task | string {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return 'task must be an object';
+  const r = raw as Record<string, unknown>;
+  if (typeof r.id !== 'string' || !r.id) return 'id is required';
+  if (typeof r.title !== 'string' || !r.title) return 'title is required';
+  if (r.deps !== undefined && !(Array.isArray(r.deps) && r.deps.every((d) => typeof d === 'string'))) return 'deps must be string[]';
+  if (r.status !== undefined && !STATUSES.includes(r.status as TaskStatus)) return `status must be ${STATUSES.join(' | ')}`;
+  if (r.assignee !== undefined && typeof r.assignee !== 'string') return 'assignee must be a string';
+  if (r.detail !== undefined && typeof r.detail !== 'string') return 'detail must be a string';
+  const t: Task = { id: r.id, title: r.title, deps: (r.deps as string[] | undefined) ?? [], status: (r.status as TaskStatus | undefined) ?? 'pending' };
+  if (r.assignee) t.assignee = r.assignee as string;
+  if (r.detail) t.detail = r.detail as string;
+  return t;
+}
+
+/** POST /api/goals, GET/PUT/DELETE /api/tasks */
+export function registerTaskRoutes(app: FastifyInstance, bus: Bus, harness: Harness, ctx: HarnessContext): void {
+  app.post('/api/goals', async (req, reply) => {
+    const body = req.body as { goal?: unknown } | undefined;
+    const goal = typeof body?.goal === 'string' ? body.goal.trim() : '';
+    if (!goal) return reply.code(400).send({ error: 'goal is required' });
+    let tasks: Task[];
+    try {
+      tasks = await harness.plan(goal, ctx);
+    } catch (err) {
+      req.log.error({ err, harness: harness.id }, 'harness.plan failed');
+      return reply.code(500).send({ error: `하네스(${harness.id})가 계획에 실패했습니다` });
+    }
+    if (harness.assign) {
+      const agents = ctx.agents();
+      tasks = tasks.map((t) => {
+        if (t.assignee) return t;
+        const who = harness.assign!(t, agents);
+        return who ? { ...t, assignee: who } : t;
+      });
+    }
+    bus.setTasks(tasks);
+    return { harness: harness.id, tasks };
+  });
+
+  app.get('/api/tasks', async () => bus.snapshot().tasks);
+
+  app.put('/api/tasks', async (req, reply) => {
+    const items = Array.isArray(req.body) ? req.body : [req.body];
+    if (items.length === 0) return reply.code(400).send({ error: 'no tasks' });
+    const tasks: Task[] = [];
+    for (const [i, raw] of items.entries()) {
+      const t = parseTask(raw);
+      if (typeof t === 'string') return reply.code(400).send({ error: Array.isArray(req.body) ? `[${i}] ${t}` : t });
+      tasks.push(t);
+    }
+    for (const t of tasks) bus.upsertTask(t);
+    return { accepted: tasks.length };
+  });
+
+  app.delete('/api/tasks', async () => {
+    bus.setTasks([]);
+    return { ok: true };
+  });
+}

@@ -1,0 +1,104 @@
+import { randomBytes } from 'node:crypto';
+import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { PROVIDERS, type ConnectionInfo, type ConnectionInput, type Provider } from '@oma/shared';
+
+/** config.json에 저장되는 연결 (apiKey 원문 포함 — 이 파일 밖으로 내보내지 않는다) */
+export interface Connection extends ConnectionInput {
+  id: string;
+}
+
+interface ConfigFile {
+  connections: Connection[];
+}
+
+export function defaultConfigPath(env: NodeJS.ProcessEnv = process.env): string {
+  return env.OMA_CONFIG ?? join(homedir(), '.oh-my-agents', 'config.json');
+}
+
+/** sk-ant-abc...wxyz → sk-...wxyz. 짧은 키는 전부 가린다. */
+export function maskKey(key: string): string {
+  if (key.length < 12) return '••••';
+  return `${key.slice(0, 3)}...${key.slice(-4)}`;
+}
+
+export function toInfo(c: Connection): ConnectionInfo {
+  const info: ConnectionInfo = { id: c.id, provider: c.provider, name: c.name, model: c.model, apiKeyMasked: maskKey(c.apiKey) };
+  if (c.baseUrl) info.baseUrl = c.baseUrl;
+  return info;
+}
+
+/** 외부 입력 검증. 잘못되면 오류 문장(키 값은 넣지 않음). */
+export function parseConnectionInput(raw: unknown): ConnectionInput | string {
+  if (typeof raw !== 'object' || raw === null) return '본문이 객체가 아닙니다';
+  const r = raw as Record<string, unknown>;
+  const provider = r.provider;
+  if (typeof provider !== 'string' || !PROVIDERS.includes(provider as Provider)) return `provider는 ${PROVIDERS.join(' | ')} 중 하나여야 합니다`;
+  const name = typeof r.name === 'string' ? r.name.trim() : '';
+  const apiKey = typeof r.apiKey === 'string' ? r.apiKey.trim() : '';
+  const model = typeof r.model === 'string' ? r.model.trim() : '';
+  const baseUrl = typeof r.baseUrl === 'string' ? r.baseUrl.trim().replace(/\/+$/, '') : '';
+  if (!name) return 'name이 필요합니다';
+  if (!apiKey) return 'apiKey가 필요합니다';
+  if (!model) return 'model이 필요합니다';
+  if (provider === 'openai-compatible' && !baseUrl) return 'openai-compatible에는 baseUrl이 필요합니다';
+  if (baseUrl && !/^https?:\/\//.test(baseUrl)) return 'baseUrl은 http(s)://로 시작해야 합니다';
+  const out: ConnectionInput = { provider: provider as Provider, name, apiKey, model };
+  if (baseUrl) out.baseUrl = baseUrl;
+  return out;
+}
+
+/** ~/.oh-my-agents/config.json 읽기/쓰기. 디렉터리 0700, 파일 0600. */
+export class ConnectionStore {
+  private cache: ConfigFile | undefined;
+
+  constructor(readonly path: string = defaultConfigPath()) {}
+
+  private async load(): Promise<ConfigFile> {
+    if (this.cache) return this.cache;
+    try {
+      const parsed = JSON.parse(await readFile(this.path, 'utf8')) as Partial<ConfigFile>;
+      this.cache = { ...parsed, connections: Array.isArray(parsed.connections) ? parsed.connections : [] };
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`설정 파일을 읽지 못했습니다: ${this.path}`);
+      this.cache = { connections: [] };
+    }
+    return this.cache;
+  }
+
+  private async save(cfg: ConfigFile): Promise<void> {
+    const dir = dirname(this.path);
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    await chmod(dir, 0o700);
+    // 임시 파일에 0600으로 쓰고 바꿔치기 (중간에 죽어도 기존 파일이 깨지지 않게)
+    const tmp = `${this.path}.${process.pid}.tmp`;
+    await writeFile(tmp, `${JSON.stringify(cfg, null, 2)}\n`, { mode: 0o600 });
+    await chmod(tmp, 0o600);
+    await rename(tmp, this.path);
+    this.cache = cfg;
+  }
+
+  async list(): Promise<Connection[]> {
+    return [...(await this.load()).connections];
+  }
+
+  async get(id: string): Promise<Connection | undefined> {
+    return (await this.load()).connections.find((c) => c.id === id);
+  }
+
+  async add(input: ConnectionInput): Promise<Connection> {
+    const cfg = await this.load();
+    const conn: Connection = { id: randomBytes(4).toString('hex'), ...input };
+    await this.save({ ...cfg, connections: [...cfg.connections, conn] });
+    return conn;
+  }
+
+  async remove(id: string): Promise<boolean> {
+    const cfg = await this.load();
+    const rest = cfg.connections.filter((c) => c.id !== id);
+    if (rest.length === cfg.connections.length) return false;
+    await this.save({ ...cfg, connections: rest });
+    return true;
+  }
+}

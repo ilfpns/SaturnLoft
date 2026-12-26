@@ -103,7 +103,7 @@ describe('ClaudeCodeAdapter (fixture dir)', () => {
     await writeFile(join(proj, 'sess1', 'tool-results', 'x.jsonl'), jl(user('무시')));
 
     const events: AgentEvent[] = [];
-    adapter = new ClaudeCodeAdapter({ root, usePolling: true });
+    adapter = new ClaudeCodeAdapter({ root, usePolling: true, now: () => T + 60_000 });
     expect(await adapter.detect()).toBe(true);
     await adapter.start((e) => events.push(e));
 
@@ -125,6 +125,25 @@ describe('ClaudeCodeAdapter (fixture dir)', () => {
     );
     await vi.waitFor(() => expect(events).toHaveLength(5));
     expect(events[4]).toMatchObject({ agentId: 'cc:sess1', kind: 'done', name: '버스 구현', tokens: { in: 1102, out: 50 } });
+  });
+
+  it('does not revive an old session whose file was only touched by metadata lines', async () => {
+    root = await mkdtemp(join(tmpdir(), 'oma-cc-'));
+    const proj = join(root, '-Users-me-Lepus');
+    await mkdir(proj, { recursive: true });
+    const file = join(proj, 'old.jsonl');
+    // 마지막 실제 이벤트는 15일 전, 그 뒤로 timestamp 없는 메타 줄만 붙음 (mtime은 지금)
+    const oldTs = new Date(T - 15 * 86400_000).toISOString();
+    await writeFile(file, jl({ ...assistant([{ type: 'text', text: '끝' }], { stop_reason: 'end_turn' }), timestamp: oldTs }, { type: 'permission-mode', permissionMode: 'auto' }, { type: 'atis-latch' }));
+    const events: AgentEvent[] = [];
+    let now = T;
+    adapter = new ClaudeCodeAdapter({ root, usePolling: true, now: () => now });
+    await adapter.start((e) => events.push(e));
+    expect(events).toEqual([]);
+    // 새 줄이 붙으면 그때 생긴다
+    now = T + 1000;
+    await appendFile(file, jl({ ...user('다시 시작'), timestamp: new Date(now).toISOString() }));
+    await vi.waitFor(() => expect(events.map((e) => `${e.agentId}:${e.kind}`)).toEqual(['cc:old:thinking']));
   });
 
   it('detect() is false when the directory is missing', async () => {

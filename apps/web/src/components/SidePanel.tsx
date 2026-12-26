@@ -3,6 +3,7 @@ import { useStore } from '../store.ts';
 import { cssColor, STATUS_COLORS, STATUS_LABELS } from '../office/palette.ts';
 import { clock, relTime } from '../time.ts';
 import { useNow } from '../hooks.ts';
+import { herdrLine } from '../meta.ts';
 
 const LOG_SHOWN = 20;
 
@@ -22,6 +23,7 @@ export function SidePanel({ agentId }: { agentId: string }) {
   if (!agent) return null;
   const log = agent.log.slice(-LOG_SHOWN).reverse();
   const parent = typeof agent.meta?.parent === 'string' ? agent.meta.parent : undefined;
+  const herdr = herdrLine(agent.meta?.herdr);
 
   return (
     <aside className="side" aria-label="에이전트 상세">
@@ -47,6 +49,12 @@ export function SidePanel({ agentId }: { agentId: string }) {
         </dd>
         <dt>출처</dt>
         <dd>{agent.source}</dd>
+        {herdr && (
+          <>
+            <dt>herdr</dt>
+            <dd className="mono">{herdr}</dd>
+          </>
+        )}
         {parent && (
           <>
             <dt>상위</dt>

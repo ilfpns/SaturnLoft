@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CELL_H,
   CELL_W,
-  COLS,
+  chooseCols,
   computeLayout,
   fitScale,
   GAP_TOP,
@@ -10,9 +10,13 @@ import {
   MARGIN_BOTTOM,
   MARGIN_X,
   MIN_ROWS,
+  MAX_COLS,
+  MIN_COLS,
+  OFFLINE_SHOW_MS,
   orderAgents,
-  ROOM_W,
+  roomWidth,
   SUB_SEAT_OFFSETS,
+  visibleInOffice,
   WALL_H,
   type LayoutAgent,
 } from './layout.ts';
@@ -25,13 +29,13 @@ describe('computeLayout', () => {
     const l = computeLayout([]);
     expect(l.desks).toEqual([]);
     expect(l.rows).toBe(MIN_ROWS);
-    expect(l.width).toBe(ROOM_W);
+    expect(l.width).toBe(roomWidth(MIN_COLS));
     expect(l.height).toBe(heightFor(MIN_ROWS));
   });
 
   it('places desks in a 4-column grid, rows grow with agent count', () => {
     const agents = Array.from({ length: 9 }, (_, i) => A(`a${i}`));
-    const l = computeLayout(agents);
+    const l = computeLayout(agents, 4);
     expect(l.desks.map((d) => [d.col, d.row])).toEqual([
       [0, 0], [1, 0], [2, 0], [3, 0],
       [0, 1], [1, 1], [2, 1], [3, 1],
@@ -47,9 +51,19 @@ describe('computeLayout', () => {
     }
   });
 
-  it('room width is fixed to 4 columns, wall objects fit and do not overlap', () => {
-    const l = computeLayout([A('a')]);
-    expect(l.width).toBe(MARGIN_X * 2 + COLS * CELL_W);
+  it('more columns → wider room, fewer rows', () => {
+    const agents = Array.from({ length: 17 }, (_, i) => A(`a${i}`));
+    const l4 = computeLayout(agents, 4);
+    const l7 = computeLayout(agents, 7);
+    expect([l4.rows, l7.rows]).toEqual([5, 3]);
+    expect(l7.width).toBe(roomWidth(7));
+    expect(l7.desks[7]).toMatchObject({ col: 0, row: 1 });
+    expect(l7.desks[6]).toMatchObject({ col: 6, row: 0, x: MARGIN_X + 6 * CELL_W });
+  });
+
+  it.each([4, 5, 6, 7, 8])('wall objects fit and do not overlap at %i columns', (cols) => {
+    const l = computeLayout([A('a')], cols);
+    expect(l.width).toBe(MARGIN_X * 2 + cols * CELL_W);
     const o = l.objects;
     const rects = [...o.windows, o.whiteboard, o.rack, o.panel, o.door].sort((p, q) => p.x - q.x);
     for (let i = 0; i < rects.length; i++) {
@@ -57,6 +71,30 @@ describe('computeLayout', () => {
       expect(rects[i]!.x + rects[i]!.w).toBeLessThanOrEqual(l.width);
       if (i > 0) expect(rects[i]!.x).toBeGreaterThanOrEqual(rects[i - 1]!.x + rects[i - 1]!.w);
     }
+    if (cols >= 6) expect(o.windows.length).toBeGreaterThan(2);
+  });
+});
+
+describe('chooseCols', () => {
+  it('fits columns to the width at scale 2, clamped to 4..8', () => {
+    expect(chooseCols(400)).toBe(MIN_COLS);
+    expect(chooseCols(1280)).toBe(7); // 640 - 32 = 608 / 80
+    expect(chooseCols(1000)).toBe(5);
+    expect(chooseCols(4000)).toBe(MAX_COLS);
+    // 고른 열 수의 방은 배율 2로 가로에 들어간다
+    for (const w of [720, 1000, 1280, 1440]) expect(roomWidth(chooseCols(w)) * 2).toBeLessThanOrEqual(w);
+  });
+});
+
+describe('visibleInOffice', () => {
+  const now = 100 * 60_000;
+  it('hides offline agents older than 10 minutes; others always visible', () => {
+    expect(visibleInOffice({ status: 'idle', lastTs: 0 }, now)).toBe(true);
+    expect(visibleInOffice({ status: 'offline', lastTs: 0, statusSince: now - OFFLINE_SHOW_MS }, now)).toBe(true);
+    expect(visibleInOffice({ status: 'offline', lastTs: now, statusSince: now - OFFLINE_SHOW_MS - 1 }, now)).toBe(false);
+    // statusSince가 없으면 lastTs 기준
+    expect(visibleInOffice({ status: 'offline', lastTs: now - 60_000 }, now)).toBe(true);
+    expect(visibleInOffice({ status: 'offline', lastTs: 0 }, now)).toBe(false);
   });
 });
 
@@ -101,7 +139,8 @@ describe('orderAgents', () => {
     expect(order).toEqual(['b', 'c', 'new', 'a', 'd']);
   });
 
-  it('layoutKey changes only when set/order/offline/parent changes', () => {
+  it('layoutKey changes only when set/order/offline/parent/cols changes', () => {
+    expect(layoutKey([A('a')], 4)).not.toBe(layoutKey([A('a')], 5));
     const k1 = layoutKey([A('a'), A('b')]);
     expect(layoutKey([A('a'), A('b')])).toBe(k1);
     expect(layoutKey([A('b'), A('a')])).not.toBe(k1);
@@ -111,9 +150,17 @@ describe('orderAgents', () => {
 });
 
 describe('fitScale', () => {
-  it('picks the largest integer scale that fits, min 1, centered', () => {
+  it('picks the largest integer scale that fits both ways, centered', () => {
     expect(fitScale(1000, 600, 352, 208)).toEqual({ scale: 2, x: 148, y: 92 });
     expect(fitScale(1500, 900, 352, 208)).toEqual({ scale: 4, x: 46, y: 34 });
-    expect(fitScale(200, 100, 352, 208)).toMatchObject({ scale: 1, y: 0 });
+  });
+
+  it('keeps scale 2 when only the height is short (vertical scroll instead of shrinking)', () => {
+    expect(fitScale(1280, 760, 592, 528)).toEqual({ scale: 2, x: 48, y: 0 });
+  });
+
+  it('drops to 1 only when the width cannot fit scale 2', () => {
+    expect(fitScale(500, 300, 352, 208)).toMatchObject({ scale: 1, x: 74 });
+    expect(fitScale(200, 100, 352, 208)).toMatchObject({ scale: 1, x: 0, y: 0 });
   });
 });

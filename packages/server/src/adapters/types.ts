@@ -7,4 +7,6 @@ export interface Adapter {
   detect(): Promise<boolean>;
   start(emit: (e: AgentEvent) => void): Promise<void> | void;
   stop(): Promise<void> | void;
+  /** /api/sources에 덧붙일 정보 (선택) */
+  sourceInfo?(): Record<string, unknown>;
 }

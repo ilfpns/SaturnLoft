@@ -1,7 +1,13 @@
 /** 방 레이아웃 계산 (순수 함수). 모든 좌표는 논리 픽셀(타일 16px). */
 
 export const TILE = 16;
-export const COLS = 4;
+/** 열 수: 컨테이너 너비에 맞춰 MIN_COLS~MAX_COLS */
+export const MIN_COLS = 4;
+export const MAX_COLS = 8;
+/** 이 배율을 지키도록 열 수를 고른다. 화면이 아주 작을 때만 1로 내려간다. */
+export const PREFERRED_SCALE = 2;
+/** offline이 된 지 이 시간 안이면 오피스에 "자리 비움" 책상으로 남긴다 */
+export const OFFLINE_SHOW_MS = 10 * 60_000;
 /** 책상 칸: 책상 + 옆 보조 의자 2개 + 이름표 자리 */
 export const CELL_W = 5 * TILE;
 export const CELL_H = 4 * TILE;
@@ -15,7 +21,21 @@ export const MIN_ROWS = 2;
 /** 부모 책상 하나에 붙일 수 있는 보조 의자 수 */
 export const SUB_SEATS = 2;
 
-export const ROOM_W = MARGIN_X * 2 + COLS * CELL_W;
+export function roomWidth(cols: number): number {
+  return MARGIN_X * 2 + cols * CELL_W;
+}
+
+/** 배율 PREFERRED_SCALE에서 가로로 들어가는 만큼 열을 늘린다 (MIN_COLS~MAX_COLS). */
+export function chooseCols(viewW: number, scale = PREFERRED_SCALE): number {
+  const fit = Math.floor((viewW / scale - MARGIN_X * 2) / CELL_W);
+  return Math.max(MIN_COLS, Math.min(MAX_COLS, fit));
+}
+
+/** 오피스에 그릴 에이전트인가: 오래된 offline(OFFLINE_SHOW_MS 초과)은 숨긴다. 대시보드에는 남는다. */
+export function visibleInOffice(a: { status: string; lastTs: number; statusSince?: number }, now: number): boolean {
+  if (a.status !== 'offline') return true;
+  return now - (a.statusSince ?? a.lastTs) <= OFFLINE_SHOW_MS;
+}
 
 export interface LayoutAgent {
   id: string;
@@ -88,14 +108,18 @@ export function orderAgents<T extends LayoutAgent>(agents: T[], firstSeen: reado
 
 export function wallObjects(width: number): WallObjects {
   const y = 6;
+  const panel = { x: width - 5 * TILE + 4, y: y + 10, w: 12, h: 16 };
+  const windows: Rect[] = [
+    { x: TILE, y: y + 4, w: 2 * TILE, h: 26 },
+    { x: 10 * TILE, y: y + 4, w: 2 * TILE, h: 26 },
+  ];
+  // 방이 넓어지면 랙과 배전반 사이에 창문을 더 단다
+  for (let x = 17 * TILE; x + 3 * TILE <= panel.x - TILE; x += 5 * TILE) windows.push({ x, y: y + 4, w: 2 * TILE, h: 26 });
   return {
-    windows: [
-      { x: TILE, y: y + 4, w: 2 * TILE, h: 26 },
-      { x: 10 * TILE, y: y + 4, w: 2 * TILE, h: 26 },
-    ],
+    windows,
     whiteboard: { x: 4 * TILE, y: y + 2, w: 4 * TILE + 8, h: 30 },
     rack: { x: 13 * TILE, y: y - 2, w: 2 * TILE, h: WALL_H - y + 6 },
-    panel: { x: width - 5 * TILE + 4, y: y + 10, w: 12, h: 16 },
+    panel,
     door: { x: width - 3 * TILE, y: y - 2, w: 2 * TILE, h: WALL_H - y + 2 },
   };
 }
@@ -104,7 +128,7 @@ export function wallObjects(width: number): WallObjects {
  * 에이전트 목록(이미 정렬됨) → 책상·보조 의자 좌표와 방 크기.
  * 서브에이전트는 부모가 목록에 있고 보조 의자가 남아 있으면 부모 옆에 앉고, 아니면 일반 책상을 받는다.
  */
-export function computeLayout(agents: readonly LayoutAgent[]): RoomLayout {
+export function computeLayout(agents: readonly LayoutAgent[], cols: number = MIN_COLS): RoomLayout {
   const ids = new Set(agents.map((a) => a.id));
   const seatCount = new Map<string, number>();
   const seated: { agent: LayoutAgent; parentId: string; seat: number }[] = [];
@@ -127,8 +151,8 @@ export function computeLayout(agents: readonly LayoutAgent[]): RoomLayout {
   }
 
   const desks: DeskSlot[] = deskAgents.map((a, i) => {
-    const col = i % COLS;
-    const row = Math.floor(i / COLS);
+    const col = i % cols;
+    const row = Math.floor(i / cols);
     return { agentId: a.id, col, row, x: MARGIN_X + col * CELL_W, y: WALL_H + GAP_TOP + row * CELL_H };
   });
   const deskById = new Map(desks.map((d) => [d.agentId, d]));
@@ -144,31 +168,43 @@ export function computeLayout(agents: readonly LayoutAgent[]): RoomLayout {
     subs.push({ agentId: s.agent.id, parentId: s.parentId, seat: s.seat, x: d.x + off.x, y: d.y + off.y });
   }
 
-  const rows = Math.max(MIN_ROWS, Math.ceil(desks.length / COLS));
+  const rows = Math.max(MIN_ROWS, Math.ceil(desks.length / cols));
+  const width = roomWidth(cols);
   const floorTop = WALL_H;
   const height = WALL_H + GAP_TOP + rows * CELL_H + MARGIN_BOTTOM;
   return {
-    width: ROOM_W,
+    width,
     height,
     rows,
-    floor: { x: 0, y: floorTop, w: ROOM_W, h: height - floorTop },
+    floor: { x: 0, y: floorTop, w: width, h: height - floorTop },
     desks,
     subs,
-    objects: wallObjects(ROOM_W),
+    objects: wallObjects(width),
   };
 }
 
-/** 컨테이너 크기에 맞는 정수 배율(최소 1)과 가운데 정렬 오프셋 */
-export function fitScale(viewW: number, viewH: number, roomW: number, roomH: number): { scale: number; x: number; y: number } {
-  const scale = Math.max(1, Math.floor(Math.min(viewW / roomW, viewH / roomH)));
+/**
+ * 정수 배율과 가운데 정렬 오프셋.
+ * 방 전체가 들어가는 배율을 쓰되, 그게 minScale보다 작으면 (가로가 허락하는 한) minScale을 지키고 세로는 스크롤한다.
+ */
+export function fitScale(
+  viewW: number,
+  viewH: number,
+  roomW: number,
+  roomH: number,
+  minScale = PREFERRED_SCALE,
+): { scale: number; x: number; y: number } {
+  const byW = Math.floor(viewW / roomW);
+  const both = Math.min(byW, Math.floor(viewH / roomH));
+  const scale = Math.max(1, both, Math.min(minScale, byW));
   return {
     scale,
-    x: Math.floor((viewW - roomW * scale) / 2),
+    x: Math.max(0, Math.floor((viewW - roomW * scale) / 2)),
     y: Math.max(0, Math.floor((viewH - roomH * scale) / 2)),
   };
 }
 
 /** 레이아웃을 다시 만들어야 하는지 판단하는 키 (에이전트 집합·순서·offline 여부·부모) */
-export function layoutKey(agents: readonly LayoutAgent[]): string {
-  return agents.map((a) => `${a.id}|${a.offline ? 1 : 0}|${a.parent ?? ''}`).join('\n');
+export function layoutKey(agents: readonly LayoutAgent[], cols: number = MIN_COLS): string {
+  return `${cols}\n${agents.map((a) => `${a.id}|${a.offline ? 1 : 0}|${a.parent ?? ''}`).join('\n')}`;
 }

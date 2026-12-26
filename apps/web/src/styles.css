@@ -726,3 +726,32 @@ table.fields {
 .fields {
   margin-top: 8px;
 }
+
+/* ─── API 키 ──────────────────────────────────────────── */
+.key-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin: 8px 0;
+}
+.key-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.key-form .input {
+  width: 180px;
+}
+.ok-text {
+  color: #8fe0a4;
+}
+.small-btn {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+.keys td {
+  vertical-align: middle;
+}

@@ -1,22 +1,34 @@
 import { useCallback, useEffect, useState } from 'react';
+import type { SourceStatus } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { BackBar } from '../components/BackBar.tsx';
 import { CopyButton } from '../components/CopyButton.tsx';
 import { AGENT_EVENT_FIELDS, claudeHookSnippet, webhookCurlExample } from './hookSnippet.ts';
-
-interface SourceStatus {
-  id: string;
-  detected: boolean;
-  running: boolean;
-}
+import { ApiKeys } from './ApiKeys.tsx';
 
 const REFRESH_MS = 10_000;
 
 const SOURCE_INFO: Record<string, { title: string; desc: string }> = {
   'claude-code': { title: 'Claude Code', desc: '~/.claude/projects 트랜스크립트를 읽어 세션마다 캐릭터를 만듭니다.' },
   codex: { title: 'Codex', desc: '~/.codex/sessions 세션 기록을 읽습니다.' },
+  herdr: { title: 'herdr', desc: 'herdr pane의 에이전트 상태(작업 중·승인 대기)와 pane 이름을 3초마다 읽습니다.' },
+  ollama: { title: 'Ollama', desc: '로컬 Ollama(/api/ps)에서 로드된 모델을 5초마다 확인합니다.' },
+  'api-key': { title: 'API 키', desc: '아래에 등록한 키의 연결 상태. 키는 ~/.oh-my-agents/config.json에만 저장됩니다.' },
   webhook: { title: '웹훅', desc: 'POST /api/events · /api/hooks/claude 로 들어오는 이벤트.' },
 };
+
+/** 카드에 덧붙일 한 줄 (어댑터별 info) */
+function infoLine(s: SourceStatus): string | undefined {
+  const info = s.info ?? {};
+  if (s.id === 'herdr' && typeof info.panes === 'number') return `pane ${info.panes}개`;
+  if (s.id === 'ollama' && typeof info.host === 'string') return `${info.host} · 모델 ${String(info.models ?? 0)}개`;
+  if (s.id === 'ollama' && !s.detected) return 'Ollama가 실행 중이 아닙니다 (서버 시작 때 확인)';
+  if (s.id === 'herdr' && !s.detected) return 'herdr를 찾지 못했습니다 (PATH 또는 HERDR_BIN_PATH)';
+  return undefined;
+}
+
+/** 이 source 카드에 해당하는 에이전트 source 값 */
+const AGENT_SOURCE_OF: Record<string, string> = { 'api-key': 'api' };
 
 export function Connections() {
   const agents = useStore((s) => s.agents);
@@ -44,7 +56,11 @@ export function Connections() {
     return () => clearInterval(t);
   }, [load]);
 
-  const countBySource = (id: string) => Object.values(agents).filter((a) => a.source === id).length;
+  const countBySource = (id: string) => {
+    if (id === 'herdr') return Object.values(agents).filter((a) => a.meta?.herdr).length;
+    const src = AGENT_SOURCE_OF[id] ?? id;
+    return Object.values(agents).filter((a) => a.source === src && a.status !== 'offline').length;
+  };
   const snippet = claudeHookSnippet();
   const curl = webhookCurlExample();
 
@@ -74,6 +90,7 @@ export function Connections() {
                 <div className="source-count">
                   에이전트 <b>{n}</b>
                 </div>
+                {infoLine(s) && <div className="small">{infoLine(s)}</div>}
                 <p className="muted small">{info.desc}</p>
               </div>
             );
@@ -141,23 +158,7 @@ export function Connections() {
         </table>
       </div>
 
-      <div className="conn-section">
-        <div className="section-head">
-          <h2>API 키 · Ollama</h2>
-        </div>
-        <div className="source-cards">
-          <div className="card source-card disabled">
-            <div className="source-title">API 키 (Anthropic · OpenAI …)</div>
-            <span className="pill off">다음 단계에서 지원</span>
-            <p className="muted small">키를 등록하면 연결을 확인하고 대기 중 캐릭터를 만듭니다. 키는 ~/.oh-my-agents/config.json에만 저장됩니다.</p>
-          </div>
-          <div className="card source-card disabled">
-            <div className="source-title">Ollama</div>
-            <span className="pill off">다음 단계에서 지원</span>
-            <p className="muted small">localhost:11434에서 실행 중인 모델을 감지합니다.</p>
-          </div>
-        </div>
-      </div>
+      <ApiKeys />
     </section>
   );
 }

@@ -6,6 +6,7 @@ import type { Adapter } from './types.ts';
 import { isRecord, oneLine, plainLine, toolDetail } from './summary.ts';
 import { lineTs, num, parseJsonLine } from './transcript.ts';
 import { parseFirstLine, readHead, Tailer } from './tailer.ts';
+import { DEFAULT_MAX_AGE_MS, emitFresh } from './transcript.ts';
 
 type Emit = (e: AgentEvent) => void;
 type Parsed = Pick<AgentEvent, 'kind' | 'ts'> & Partial<Pick<AgentEvent, 'detail' | 'tokens'>>;
@@ -128,11 +129,13 @@ export class ClaudeCodeAdapter implements Adapter {
   private readonly root: string;
   private readonly now: () => number;
   private readonly files = new Map<string, FileInfo>();
+  private readonly maxAgeMs: number;
   private tailer: Tailer | undefined;
 
   constructor(private readonly opts: ClaudeCodeOptions = {}) {
     this.root = opts.root ?? join(homedir(), '.claude', 'projects');
     this.now = opts.now ?? Date.now;
+    this.maxAgeMs = opts.maxAgeMs ?? DEFAULT_MAX_AGE_MS;
   }
 
   async detect(): Promise<boolean> {
@@ -147,7 +150,7 @@ export class ClaudeCodeAdapter implements Adapter {
       match: (rel) => classifyClaudePath(rel) !== null,
       // 세션 폴더 안에서는 subagents만 본다 (tool-results 등 제외)
       skipDir: (rel) => rel.split('/').length === 3 && !rel.endsWith('/subagents'),
-      onLines: (file, lines) => this.handle(file, lines, emit),
+      onLines: (file, lines, replay) => this.handle(file, lines, replay, emit),
       now: this.now,
       ...(this.opts.maxAgeMs !== undefined ? { maxAgeMs: this.opts.maxAgeMs } : {}),
       ...(this.opts.initialBytes !== undefined ? { initialBytes: this.opts.initialBytes } : {}),
@@ -182,7 +185,8 @@ export class ClaudeCodeAdapter implements Adapter {
     return info;
   }
 
-  private async handle(file: string, lines: string[], emit: Emit): Promise<void> {
+  private async handle(file: string, lines: string[], replay: boolean, emit: Emit): Promise<void> {
+    const out: AgentEvent[] = [];
     const info = await this.info(file);
     if (!info) return;
     for (const line of lines) {
@@ -210,8 +214,9 @@ export class ClaudeCodeAdapter implements Adapter {
       if (info.cwd) meta.cwd = info.cwd;
       if (info.parent) meta.parent = info.parent;
       e.meta = meta;
-      emit(e);
+      out.push(e);
     }
+    emitFresh(out, replay, this.now() - this.maxAgeMs, emit);
   }
 
   /** 같은 message.id의 usage는 한 번만 (늘어난 만큼만) 센다. */

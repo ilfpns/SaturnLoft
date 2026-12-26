@@ -44,6 +44,15 @@ describe('Tailer', () => {
     await vi.waitFor(() => expect(lines()).toEqual(['one', 'two', 'three']));
   });
 
+  it('marks only the first batch of each file as replay', async () => {
+    const f = join(dir, 'a.jsonl');
+    await writeFile(f, 'one\n');
+    const flags: boolean[] = [];
+    await make({ onLines: (_f, _l, replay) => void flags.push(replay) }).start();
+    await appendFile(f, 'two\n');
+    await vi.waitFor(() => expect(flags).toEqual([true, false]));
+  });
+
   it('buffers a partial last line until its newline arrives', async () => {
     const f = join(dir, 'a.jsonl');
     await writeFile(f, '{"a":1}\n{"b":');

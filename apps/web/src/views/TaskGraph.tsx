@@ -93,13 +93,23 @@ export function TaskGraph() {
       if (res.status === 404) setToast({ text: '하네스가 아직 연결되지 않았습니다', kind: 'warn' });
       else if (!res.ok) setToast({ text: `보내지 못했습니다 (HTTP ${res.status})`, kind: 'err' });
       else {
-        setToast({ text: '하네스에 보냈습니다', kind: 'ok' });
+        const json = (await res.json()) as { harness?: string; tasks?: unknown[] };
+        setToast({ text: `하네스(${json.harness ?? '?'})가 작업 ${json.tasks?.length ?? 0}개로 나눴습니다`, kind: 'ok' });
         setGoal('');
       }
     } catch {
       setToast({ text: '서버에 연결할 수 없습니다', kind: 'err' });
     } finally {
       setSending(false);
+    }
+  };
+
+  const clearAll = async () => {
+    try {
+      const res = await fetch('/api/tasks', { method: 'DELETE' });
+      setToast(res.ok ? { text: '작업을 모두 지웠습니다', kind: 'ok' } : { text: `지우지 못했습니다 (HTTP ${res.status})`, kind: 'err' });
+    } catch {
+      setToast({ text: '서버에 연결할 수 없습니다', kind: 'err' });
     }
   };
 
@@ -123,6 +133,9 @@ export function TaskGraph() {
             {sending ? '보내는 중…' : '보내기'}
           </button>
         </form>
+        <button className="btn ghost" type="button" onClick={() => void clearAll()} disabled={tasks.length === 0}>
+          모두 지우기
+        </button>
       </BackBar>
 
       <div className="graph-area">
