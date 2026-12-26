@@ -1,4 +1,4 @@
-import type { Task } from './task.ts';
+import type { HarnessRuntimeState, Task } from './task.ts';
 import type { AgentWork, RepoState } from './git.ts';
 
 export type AgentSource = 'claude-code' | 'codex' | 'api' | 'ollama' | 'webhook' | 'mcp';
@@ -150,11 +150,16 @@ export interface SourceStatus {
 
 /** 서버 → 웹 WebSocket 메시지 */
 export type ServerMessage =
-  | { type: 'snapshot'; agents: AgentState[]; tasks: Task[]; repos?: RepoState[] }
+  /** tasks: 외부 하네스 Task + 오피스 하네스 Task(office 있음) */
+  | { type: 'snapshot'; agents: AgentState[]; tasks: Task[]; repos?: RepoState[]; runtimes?: HarnessRuntimeState[] }
   | { type: 'agent'; agent: AgentState }
   | { type: 'event'; event: AgentEvent }
   | { type: 'tasks'; tasks: Task[] }
   /** offline으로 오래 지나 목록에서 지워짐 */
   | { type: 'agent-removed'; id: string }
   /** 오피스 저장소 상태 갱신 */
-  | { type: 'repo'; officeId: string; repo: RepoState };
+  | { type: 'repo'; officeId: string; repo: RepoState }
+  /** 오피스 하네스 Task 하나 갱신 (`tasks`는 외부 하네스용 전체 목록) */
+  | { type: 'task'; officeId: string; task: Task }
+  /** 오피스 하네스 런타임 상태 (running/paused) */
+  | { type: 'harness-runtime'; officeId: string; runtime: HarnessRuntimeState };

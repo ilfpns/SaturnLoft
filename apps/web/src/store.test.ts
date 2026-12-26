@@ -14,7 +14,7 @@ const agent = (id: string, status: AgentState['status'] = 'idle'): AgentState =>
   tokens: { in: 0, out: 0 },
   log: [],
 });
-const empty: Data = { agents: {}, tasks: [], events: [], firstSeen: [], repos: {} };
+const empty: Data = { agents: {}, tasks: [], events: [], firstSeen: [], repos: {}, runtimes: {} };
 const apply = (d: Data, ...msgs: Parameters<typeof reduceMessage>[1][]) => msgs.reduce<Data>((s, m) => ({ ...s, ...reduceMessage(s, m) }), d);
 
 describe('reduceMessage', () => {
@@ -85,5 +85,20 @@ describe('herdrLine', () => {
 describe('durationKo', () => {
   it('formats elapsed time in Korean', () => {
     expect([45_000, 12 * 60_000, 83 * 60_000, 120 * 60_000, 3 * 86400_000].map(durationKo)).toEqual(['45초', '12분', '1시간 23분', '2시간', '3일']);
+  });
+});
+
+describe('reduceMessage: office harness tasks', () => {
+  const ext = { id: 'e1', title: 'external', deps: [], status: 'pending' as const };
+  const t1 = { id: 't1', title: 'one', deps: [], status: 'queued' as const, office: 'o-a' };
+  it('task upserts per office; tasks replaces only external ones; runtime state', () => {
+    let d = apply(empty, { type: 'snapshot', agents: [], tasks: [ext, t1], runtimes: [{ officeId: 'o-a', state: 'running', prefix: 'a', planner: 'noop' }] });
+    expect(d.runtimes['o-a']!.state).toBe('running');
+    d = apply(d, { type: 'task', officeId: 'o-a', task: { ...t1, status: 'running' } }, { type: 'task', officeId: 'o-b', task: { ...t1, office: 'o-b' } });
+    expect(d.tasks.map((t) => `${t.office ?? '-'}:${t.id}:${t.status}`)).toEqual(['-:e1:pending', 'o-a:t1:running', 'o-b:t1:queued']);
+    d = apply(d, { type: 'tasks', tasks: [] });
+    expect(d.tasks.map((t) => t.office)).toEqual(['o-a', 'o-b']);
+    d = apply(d, { type: 'harness-runtime', officeId: 'o-a', runtime: { officeId: 'o-a', state: 'paused', prefix: 'a', planner: 'noop' } });
+    expect(d.runtimes['o-a']!.state).toBe('paused');
   });
 });

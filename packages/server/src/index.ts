@@ -54,7 +54,7 @@ const monitor = new ResourceMonitor({
   ...(adapters.herdr.bin ? { herdrBin: adapters.herdr.bin } : {}),
 });
 let gitActions: GitActions | undefined;
-const { app } = await buildApp({
+const { app, runtimes } = await buildApp({
   bus,
   logger: true,
   sources: () => registry.list(),
@@ -75,6 +75,7 @@ const { app } = await buildApp({
     return gitActions;
   },
   herdrPanes: () => adapters.herdr.currentPanes(),
+  ...(adapters.herdr.bin ? { herdr: adapters.herdr.bin } : {}),
   onRepo: (l) => {
     repoListeners.add(l);
     return () => repoListeners.delete(l);
@@ -115,4 +116,6 @@ void registry
     monitor.start();
     repos.start();
     gitActions?.start();
+    // 오피스 하네스: `.oma/config.json`이 있는 오피스의 런타임을 띄운다 (state.json부터 이어서)
+    runtimes.start();
   });

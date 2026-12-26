@@ -1,0 +1,236 @@
+import { useEffect, useState } from 'react';
+import type { Task, TaskAttention, TaskFiles, TaskPatch, TaskStatus } from '@oma/shared';
+import { fetchHarness, fetchTaskFiles, patchOfficeTask } from '../api.ts';
+import { useStore } from '../store.ts';
+
+export const STATUS_LABEL: Record<TaskStatus, string> = {
+  pending: '보류',
+  queued: '대기',
+  running: '실행 중',
+  done: '완료',
+  failed: '실패',
+  skipped: '건너뜀',
+};
+
+export const ATTENTION_LABEL: Record<TaskAttention, string> = {
+  'no-agent-for-role': '역할 담당 없음',
+  'agent-busy': '담당이 다른 일 중',
+  'agent-blocked': '담당 승인 대기',
+  'dispatch-failed': '지시 전송 실패',
+  'no-result-file': '결과 파일 없음',
+  'herdr-missing': 'herdr 없음',
+};
+
+type Form = { title: string; goal: string; scope: string; doneCriteria: string; role: string; deps: string[] };
+
+const formOf = (t: Task): Form => ({ title: t.title, goal: t.goal ?? '', scope: t.scope ?? '', doneCriteria: t.doneCriteria ?? '', role: t.role ?? '', deps: t.deps });
+
+/** 바뀐 필드만 */
+function diff(t: Task, f: Form): TaskPatch {
+  const p: TaskPatch = {};
+  const o = formOf(t);
+  for (const k of ['title', 'goal', 'scope', 'doneCriteria'] as const) if (f[k] !== o[k]) p[k] = f[k];
+  if (f.role && f.role !== o.role) p.role = f.role;
+  if (f.deps.join('\n') !== o.deps.join('\n')) p.deps = f.deps;
+  return p;
+}
+
+/** 작업 그래프 오른쪽: Task 상세 + 편집 (실행 중이면 읽기만) */
+export function TaskSide({
+  officeId,
+  task,
+  tasks,
+  onClose,
+  onFiles,
+  onToast,
+}: {
+  officeId: string;
+  task: Task;
+  tasks: Task[];
+  onClose: () => void;
+  onFiles: () => void;
+  onToast: (text: string, kind: 'ok' | 'warn' | 'err') => void;
+}) {
+  const apply = useStore((s) => s.apply);
+  const [form, setForm] = useState<Form>(() => formOf(task));
+  const [roles, setRoles] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const running = task.status === 'running';
+
+  // 다른 Task를 고르거나 서버에서 바뀌면 폼을 다시 채운다
+  useEffect(() => setForm(formOf(task)), [task]);
+  useEffect(() => {
+    let alive = true;
+    fetchHarness(officeId)
+      .then((s) => alive && setRoles(s.roles.flatMap((r) => (r.role ? [r.role.name] : []))))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [officeId]);
+
+  const save = async (extra: TaskPatch = {}) => {
+    const patch = { ...diff(task, form), ...extra };
+    if (Object.keys(patch).length === 0) return;
+    setBusy(true);
+    try {
+      const t = await patchOfficeTask(officeId, task.id, patch);
+      apply({ type: 'task', officeId, task: t });
+      onToast(extra.status === 'skipped' ? '건너뛰었습니다' : extra.status === 'queued' ? '대기열에 넣었습니다' : '저장했습니다', 'ok');
+    } catch (e) {
+      onToast(`저장하지 못했습니다: ${(e as Error).message}`, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const dirty = Object.keys(diff(task, form)).length > 0;
+  const others = tasks.filter((t) => t.id !== task.id);
+
+  return (
+    <aside className="task-side" aria-label="Task 상세">
+      <header className="task-side-head">
+        <div>
+          <div className="mini-label">
+            {task.id} · {STATUS_LABEL[task.status]}
+            {task.assigneeName ? ` · ${task.assigneeName}` : ''}
+            {task.attempts ? ` · 시도 ${task.attempts}` : ''}
+          </div>
+          <h3 title={task.title}>{task.title}</h3>
+        </div>
+        <button className="close" onClick={onClose} aria-label="닫기" title="닫기">
+          ×
+        </button>
+      </header>
+
+      {task.attention && (
+        <p className="task-side-attn">
+          ! {ATTENTION_LABEL[task.attention]}
+          {task.reason ? ` — ${task.reason}` : ''}
+        </p>
+      )}
+      {!task.attention && task.reason && <p className="task-side-note">{task.reason}</p>}
+      {running && <p className="task-side-note">실행 중인 Task는 편집할 수 없습니다.</p>}
+
+      <fieldset className="task-form" disabled={running || busy}>
+        <label>
+          제목
+          <input className="input" value={form.title} onChange={(e) => set('title', e.target.value)} />
+        </label>
+        <label>
+          목표
+          <textarea className="input" rows={2} value={form.goal} onChange={(e) => set('goal', e.target.value)} />
+        </label>
+        <label>
+          범위
+          <textarea className="input" rows={2} value={form.scope} onChange={(e) => set('scope', e.target.value)} />
+        </label>
+        <label>
+          완료 기준
+          <textarea className="input" rows={2} value={form.doneCriteria} onChange={(e) => set('doneCriteria', e.target.value)} />
+        </label>
+        <label>
+          역할
+          <select className="input" value={form.role} onChange={(e) => set('role', e.target.value)}>
+            {!form.role && <option value="">(없음)</option>}
+            {[...new Set([...roles, ...(form.role ? [form.role] : [])])].map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </select>
+        </label>
+        {others.length > 0 && (
+          <div className="task-deps">
+            <span>먼저 끝나야 하는 Task</span>
+            {others.map((o) => (
+              <label key={o.id} className="check">
+                <input
+                  type="checkbox"
+                  checked={form.deps.includes(o.id)}
+                  onChange={(e) => set('deps', e.target.checked ? [...form.deps, o.id] : form.deps.filter((d) => d !== o.id))}
+                />
+                <span title={o.id}>{o.title}</span>
+              </label>
+            ))}
+          </div>
+        )}
+        <div className="task-actions">
+          <button className="btn primary sm" type="button" disabled={!dirty} onClick={() => void save()}>
+            저장
+          </button>
+          {(task.status === 'failed' || task.status === 'skipped' || task.status === 'pending' || task.status === 'done') && (
+            <button className="btn sm" type="button" onClick={() => void save({ status: 'queued' })}>
+              다시 대기열로
+            </button>
+          )}
+          {(task.status === 'queued' || task.status === 'failed' || task.status === 'pending') && (
+            <button className="btn ghost sm" type="button" onClick={() => void save({ status: 'skipped' })}>
+              건너뛰기
+            </button>
+          )}
+        </div>
+      </fieldset>
+
+      {(task.instructionPath || task.resultPath) && (
+        <button className="btn ghost sm" type="button" onClick={onFiles}>
+          지시·결과 파일 보기
+        </button>
+      )}
+      {task.summary && (
+        <>
+          <div className="mini-label">결과 요약</div>
+          <pre className="modal-pre">{task.summary}</pre>
+        </>
+      )}
+      {task.fallbackOutput && (
+        <>
+          <div className="mini-label">pane 출력 (결과 파일 없음)</div>
+          <pre className="modal-pre">{task.fallbackOutput}</pre>
+        </>
+      )}
+    </aside>
+  );
+}
+
+/** 지시·결과 파일 보기 (읽기 전용) */
+export function TaskFilesModal({ officeId, taskId, onClose }: { officeId: string; taskId: string; onClose: () => void }) {
+  const [files, setFiles] = useState<TaskFiles | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetchTaskFiles(officeId, taskId)
+      .then((f) => alive && setFiles(f))
+      .catch((e: Error) => alive && setError(e.message));
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => {
+      alive = false;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [officeId, taskId, onClose]);
+
+  return (
+    <div className="modal-back" onClick={onClose}>
+      <div className="modal task-files" role="dialog" aria-label="지시·결과 파일" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <h3>지시·결과 파일</h3>
+          <button className="close" onClick={onClose} aria-label="닫기">
+            ×
+          </button>
+        </div>
+        {error && <p className="modal-summary">읽지 못했습니다: {error}</p>}
+        {!files && !error && <p className="modal-summary">읽는 중…</p>}
+        {files && (
+          <>
+            <p className="modal-sub">지시 {files.instruction ? <span className="mono-sm">{files.instruction.path}</span> : '— 없음'}</p>
+            {files.instruction && <pre className="modal-pre">{files.instruction.text}</pre>}
+            <p className="modal-sub">결과 {files.result ? <span className="mono-sm">{files.result.path}</span> : '— 아직 없음'}</p>
+            {files.result && <pre className="modal-pre">{files.result.text}</pre>}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

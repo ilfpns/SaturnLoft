@@ -16,10 +16,13 @@ Three Claude Code sessions split the work inside one herdr tab. Roles are identi
 | `oma-design` | tab "Design" | `.claude/agents/designer.md` | Discusses design with the user (Korean), writes `.herdr/design/brief-<N>.md` (+ static mockups), notifies master. No code. |
 
 | `oma-qa` | Developer tab, right column (middle) | `.claude/agents/qa.md` | Isolated app instance (server 4417, web 5373), e2e + suites, bug reports `.herdr/tasks/qa-<N>-result.md`. No code edits, no git writes. |
+| `oma-manager` | tab "Manager" | `.claude/agents/manager.md` | Schedule manager on Notion Calendar (Korean with the user). Writes to calendars only after user confirmation. |
 | `oma-biz` | tab "Business" | `.claude/agents/business.md` | Monetization planning with the user (Korean), writes `.herdr/business/plan-<N>.md`, notifies master. No code. |
 
 herdr tabs: **Developer** (master/dev/git), **Harness**, **Design**, **Business**. Messages prefixed `[business]` are handled like `[harness]`/`[design]`. Harness/design agents never task dev/git directly — they hand plans/briefs to the master, who turns them into dev tasks.
 When a message starting with `[harness]` or `[design]` arrives, the master reads the referenced file, asks the user to confirm scope if needed, and schedules dev work.
+
+**Schedules (all agents):** never handle calendar/scheduling yourself. Send it to the manager: `herdr agent prompt oma-manager "[schedule] <who is asking> — <request>"` (wait if it's working). The manager confirms with the user and replies with `[schedule-reply]`.
 
 **Language:** dev/git work, task files, and reports are in **English** (token savings). The master, harness, and design agents talk to the user in Korean.
 

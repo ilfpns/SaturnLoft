@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { AgentEvent, AgentState, RepoState, ServerMessage, Task } from '@oma/shared';
+import type { AgentEvent, AgentState, HarnessRuntimeState, RepoState, ServerMessage, Task } from '@oma/shared';
 
 export type View = 'lobby' | 'office' | 'dashboard' | 'graph' | 'connections';
 
@@ -46,6 +46,17 @@ export interface Data {
   firstSeen: string[];
   /** 오피스 id → 저장소 상태 (git 저장소인 오피스만) */
   repos: Record<string, RepoState>;
+  /** 오피스 id → 하네스 런타임 상태 (`.oma/`가 있는 오피스만) */
+  runtimes: Record<string, HarnessRuntimeState>;
+}
+
+/** 오피스 하네스 Task 하나 반영 (같은 오피스·id면 교체) */
+export function upsertTask(tasks: readonly Task[], officeId: string, task: Task): Task[] {
+  const i = tasks.findIndex((t) => t.id === task.id && t.office === officeId);
+  if (i < 0) return [...tasks, task];
+  const next = tasks.slice();
+  next[i] = task;
+  return next;
 }
 
 /** 서버 메시지를 데이터에 반영한다 (순수 함수). */
@@ -59,6 +70,7 @@ export function reduceMessage(d: Data, msg: ServerMessage): Partial<Data> {
       const fresh = msg.agents.map((a) => a.id).filter((id) => !known.has(id));
       const next: Partial<Data> = { agents, tasks: msg.tasks, firstSeen: [...kept, ...fresh] };
       if (msg.repos) next.repos = Object.fromEntries(msg.repos.map((r) => [r.officeId, r]));
+      next.runtimes = Object.fromEntries((msg.runtimes ?? []).map((r) => [r.officeId, r]));
       return next;
     }
     case 'agent': {
@@ -72,7 +84,12 @@ export function reduceMessage(d: Data, msg: ServerMessage): Partial<Data> {
       return { events };
     }
     case 'tasks':
-      return { tasks: msg.tasks };
+      // 외부 하네스 목록만 바뀐다 (오피스 하네스 Task는 'task'로 따로 온다)
+      return { tasks: [...msg.tasks, ...d.tasks.filter((t) => t.office)] };
+    case 'task':
+      return { tasks: upsertTask(d.tasks, msg.officeId, msg.task) };
+    case 'harness-runtime':
+      return { runtimes: { ...d.runtimes, [msg.officeId]: msg.runtime } };
     case 'repo':
       return { repos: { ...d.repos, [msg.officeId]: msg.repo } };
     case 'agent-removed': {
@@ -120,6 +137,7 @@ export const useStore = create<Store>((set) => ({
   events: [],
   firstSeen: [],
   repos: {},
+  runtimes: {},
   connected: false,
   loaded: false,
   helpOpen: false,

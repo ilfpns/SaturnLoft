@@ -7,3 +7,10 @@ export function herdrLine(h: unknown): string | undefined {
   const parts = [name, pane].filter((x): x is string => typeof x === 'string' && x !== '');
   return parts.length ? parts.join(' · ') : undefined;
 }
+
+/** meta.harnessTask (오피스 하네스가 맡긴 Task) → 제목. 없거나 null이면 undefined */
+export function harnessTaskTitle(t: unknown): string | undefined {
+  if (typeof t !== 'object' || t === null) return undefined;
+  const { title } = t as { title?: unknown };
+  return typeof title === 'string' && title ? title : undefined;
+}

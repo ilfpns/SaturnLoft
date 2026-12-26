@@ -1,42 +1,101 @@
-# Oh-my-Agents
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.png">
+  <img alt="OH-MY-AGENTS — See your AI agents at work." src="docs/banner-light.png" width="100%">
+</picture>
 
-연결된 AI(Claude Code, Codex, 웹훅 등)가 지금 무엇을 하고 있는지 **픽셀 오피스의 캐릭터**로 보여 주는 로컬 웹앱입니다.
-설계와 단계별 계획은 [`PLAN.md`](PLAN.md)에 있습니다.
+<p align="center">
+  <b>A local web app that turns your AI coding agents into a pixel office.</b><br>
+  Claude Code · Codex · herdr panes · API keys · Ollama · any webhook
+</p>
 
-## 실행
+> 🇰🇷 연결된 AI 에이전트가 지금 무엇을 하는지 픽셀 오피스 캐릭터로 보여 주고, 일을 역할별로 나눠 맡기는 하네스까지 담은 로컬 웹앱입니다. 앱 화면은 한국어입니다.
+
+<p align="center">
+  <img src="docs/images/demo-office.png" alt="Pixel office: each agent is a character at a desk; status shows on the monitor, speech bubbles and pose" width="100%">
+</p>
+
+## Why
+
+You run several AI agents at once — a few Claude Code sessions, a Codex window, a herdr layout with a planner, a coder and a git keeper. Which one is waiting for your approval? Which one burned through its context? What did each of them actually change?
+
+Oh-my-Agents watches them **without any setup** and shows the answers at a glance.
+
+## Features
+
+**See**
+- **Zero-config detection** — reads Claude Code and Codex transcripts (read-only), herdr panes (incl. "blocked on approval"), Claude Code hooks, Ollama, API-key connections, and a generic webhook.
+- **One office per project** — agents are grouped by git repository; a lobby shows every office with alerts.
+- **Living characters** — typing, thinking, waiting with a raised hand, errors, coffee breaks; the lead agent gets a crown and the big desk.
+- **Control panel** — context-window gauge, tokens by kind, *today's* and cumulative estimated cost, CPU/memory per agent, team table.
+- **Dashboard** — "needs attention" strip, grouped/sortable agent table, 30-minute activity swimlanes.
+
+**Track**
+- **Git monitoring** — branch, changes, commits, PRs and CI per office, plus *which session touched which file*.
+- **Safe git actions** — fetch, branch, stage, commit, push, PR — every write is previewed and confirmed; pushing to the default branch requires typing its name. No destructive commands exist.
+
+**Delegate** *(in progress)*
+- **Role-based harness** — define roles in `.oma/roles/*.md`, enter a goal, and the harness splits it into tasks, dispatches them to the right agents, verifies, and merges into an integration branch. Humans approve main merges, pushes and PRs.
+- **Coexists with other harnesses** — detects name, hook, instruction, worktree, trigger, permission and rate-limit conflicts; when one can't be resolved automatically it tells you exactly what to remove or change.
+
+<table>
+  <tr>
+    <td><img src="docs/images/demo-control-panel.png" alt="Control panel with context gauge, token breakdown, cost and team table"></td>
+    <td><img src="docs/images/demo-dashboard.png" alt="Dashboard with attention strip, grouped table and activity swimlanes"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Control panel</sub></td>
+    <td align="center"><sub>Dashboard</sub></td>
+  </tr>
+</table>
+
+<p align="center"><img src="docs/images/demo-lobby.png" alt="Lobby with one card per project office" width="100%"><br><sub>Lobby — one office per repository</sub></p>
+
+## Quick start
 
 ```sh
 pnpm i
 pnpm dev
 ```
 
-- 웹: **http://127.0.0.1:5173** — `localhost`가 아니라 `127.0.0.1`로 여세요. 다른 개발 서버가 `[::1]:5173`을 쓰고 있으면 `localhost`가 그쪽으로 갈 수 있습니다.
-- API 서버: http://127.0.0.1:4317 (127.0.0.1에만 바인딩. 포트는 `OMA_PORT`로 바꿀 수 있음)
-- 요구 사항: Node 24, pnpm (저장소의 `packageManager` 버전)
+- Web: **http://127.0.0.1:5173** (use `127.0.0.1`, not `localhost`, if another dev server holds `[::1]:5173`)
+- API: http://127.0.0.1:4317 — bound to localhost only; change with `OMA_PORT`
+- Requires Node 24 and pnpm (version pinned in `packageManager`)
 
-설정하지 않아도 최근 30분 안에 쓰인 Claude Code 세션(`~/.claude/projects`)과 Codex 세션(`~/.codex/sessions`)이 자동으로 캐릭터로 나타납니다. 앱은 이 파일들을 **읽기만** 합니다.
+Claude Code and Codex sessions active in the last 30 minutes, and every live herdr pane, appear automatically. Transcripts and settings in your home directory are **read, never written**.
 
-## Claude Code 훅 연결 (권장)
+### Optional: Claude Code hooks
 
-트랜스크립트 감시만으로도 동작하지만, 훅을 연결하면 상태가 더 빨리 바뀌고 **권한 요청 같은 "사용자 대기"** 도 잡힙니다.
-앱의 **연결** 화면(사무실의 배전반을 클릭)에서 `settings.json` 스니펫을 복사해 `~/.claude/settings.json`의 `"hooks"`에 직접 붙여 넣으세요.
-앱이 사용자 설정 파일을 대신 고치지는 않습니다. 각 훅은 이벤트를 `POST http://127.0.0.1:4317/api/hooks/claude`로 보내고, 서버가 꺼져 있어도 Claude Code를 막지 않습니다(`|| true`).
+Hooks make status changes instant and catch permission prompts. Open **Connections** (click the breaker panel in the office), copy the `settings.json` snippet, and paste it into the `"hooks"` section of `~/.claude/settings.json` yourself — the app never edits your settings. Each hook posts to `http://127.0.0.1:4317/api/hooks/claude` and never blocks Claude Code if the server is down.
 
-## 다른 AI 연결 (웹훅)
-
-어떤 도구든 `POST /api/events`로 상태를 보고할 수 있습니다.
+### Any other agent: webhook
 
 ```sh
 curl -X POST http://127.0.0.1:4317/api/events \
   -H 'content-type: application/json' \
-  -d '{"agentId":"my-bot","name":"My Bot","kind":"thinking","detail":"계획 세우는 중"}'
+  -d '{"agentId":"my-bot","name":"My Bot","kind":"thinking","detail":"planning"}'
 ```
 
-`kind`: `online` `offline` `idle` `thinking` `tool` `writing` `waiting-user` `error` `done`. 필드 설명은 앱의 연결 화면에 있습니다.
+`kind`: `online` `offline` `idle` `thinking` `tool` `writing` `waiting-user` `error` `done`. Add `"meta": {"office": "Research"}` to seat an agent without a working directory in a named office (otherwise it sits in the shared lounge).
 
-캐릭터는 작업(git 저장소)별 오피스에 나뉘어 앉습니다. 작업 폴더가 없는 외부 에이전트는 `"meta": {"office": "Research"}`처럼 오피스 이름을 지정할 수 있고, 지정하지 않으면 공용 라운지에 앉습니다.
+## Privacy & safety
 
-## 개발
+- Everything runs on your machine; the server binds to `127.0.0.1`.
+- API keys live only in `~/.oh-my-agents/config.json` (mode `600`) and are masked in the UI.
+- Git write actions use a whitelist, preview tokens, CSRF checks and an action log (`~/.oh-my-agents/git-actions.log`).
+- The harness writes only to `.oma/` in the target repo and excludes it via `.git/info/exclude` — it never edits your `.gitignore`, global hooks, or another harness's files.
+
+## Architecture
+
+```
+apps/web          Vite + React + PixiJS — office, panels, dashboard, repo & harness UI
+packages/server   Fastify + ws — adapters (claude-code, codex, herdr, ollama, api-key, webhook),
+                  event bus, git watcher & safe actions, harness (.oma format, runtime)
+packages/shared   Types shared by both (AgentEvent, AgentState, Task, RepoState, …)
+```
+
+Adapters turn every source into one `AgentEvent` stream; the bus aggregates `AgentState`, and the web app renders whatever the bus says.
+
+## Development
 
 ```sh
 pnpm -r typecheck
@@ -44,4 +103,13 @@ pnpm -r test
 pnpm --filter @oma/web build
 ```
 
-모노레포 구성: `apps/web`(Vite + React + PixiJS), `packages/server`(Fastify + ws), `packages/shared`(공통 타입).
+This project is itself built by a team of agents in [herdr](https://herdr.dev) — a master that talks with the user, plus dev, git, QA, harness, design, business and schedule agents. See [`CLAUDE.md`](CLAUDE.md) for the workflow and [`PLAN.md`](PLAN.md) for the roadmap.
+
+## Roadmap
+
+- [x] Detection, pixel office, dashboard, offices per repo, cost & resources
+- [x] Git monitoring and safe actions
+- [ ] Harness runtime: dispatch → verify → integration merge → approval gates
+- [ ] Conflict scanner and resolution guidance
+- [ ] Team mode: shared offices, teammates' sessions, team approvals and budgets
+- [ ] Space-station office redesign

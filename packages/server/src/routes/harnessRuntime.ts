@@ -1,0 +1,44 @@
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { HarnessRuntimeState, OfficeTasks, Task, TaskFiles } from '@oma/shared';
+import { isOmaError, type OmaError } from '../harness/oma/service.ts';
+import type { CsrfGuard } from './actions.ts';
+
+/** 오피스 하네스 런타임 (HarnessRuntimes) — 라우트가 쓰는 것만 */
+export interface RuntimeSource {
+  tasks(officeId: string): Promise<OfficeTasks | OmaError>;
+  plan(officeId: string, goal: string): Promise<{ planner: string; tasks: Task[] } | OmaError>;
+  patch(officeId: string, taskId: string, body: unknown): Promise<Task | OmaError>;
+  setPaused(officeId: string, paused: boolean): Promise<HarnessRuntimeState | OmaError>;
+  files(officeId: string, taskId: string): Promise<TaskFiles | OmaError>;
+}
+
+const send = <T extends object>(reply: FastifyReply, r: T | OmaError) => (isOmaError(r) ? reply.code(r.status).send({ error: r.error }) : r);
+
+/**
+ * GET   /api/offices/:id/tasks                    → { runtime, tasks }
+ * POST  /api/offices/:id/goals { goal }           → Harness.plan() → 대기열 (CSRF)
+ * PATCH /api/offices/:id/tasks/:taskId            → 편집·queued/skipped (CSRF, 실행 중이면 409)
+ * GET   /api/offices/:id/tasks/:taskId/files      → 지시·결과 파일 (읽기 전용)
+ * POST  /api/offices/:id/harness/pause|resume     (CSRF)
+ * 초기화 전 오피스는 409.
+ */
+export function registerRuntimeRoutes(app: FastifyInstance, rt: RuntimeSource, guard: CsrfGuard): void {
+  type P = { Params: { id: string } };
+  type PT = { Params: { id: string; taskId: string } };
+  app.get<P>('/api/offices/:id/tasks', async (req, reply) => send(reply, await rt.tasks(req.params.id)));
+
+  app.post<P>('/api/offices/:id/goals', { preHandler: guard }, async (req, reply) => {
+    const body = req.body as { goal?: unknown } | undefined;
+    const goal = typeof body?.goal === 'string' ? body.goal.trim() : '';
+    if (!goal) return reply.code(400).send({ error: 'goal is required' });
+    return send(reply, await rt.plan(req.params.id, goal));
+  });
+
+  app.patch<PT>('/api/offices/:id/tasks/:taskId', { preHandler: guard }, async (req, reply) => send(reply, await rt.patch(req.params.id, req.params.taskId, req.body)));
+
+  app.get<PT>('/api/offices/:id/tasks/:taskId/files', async (req, reply) => send(reply, await rt.files(req.params.id, req.params.taskId)));
+
+  for (const action of ['pause', 'resume'] as const) {
+    app.post<P>(`/api/offices/:id/harness/${action}`, { preHandler: guard }, async (req, reply) => send(reply, await rt.setPaused(req.params.id, action === 'pause')));
+  }
+}

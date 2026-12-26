@@ -1,0 +1,399 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RoleDef, Task } from '@oma/shared';
+import { Bus } from '../../bus.ts';
+import { noopHarness, type Harness, type HarnessContext } from '../index.ts';
+import type { LlmClient } from '../../adapters/apiKey.ts';
+import { ForeignAgentError, HerdrCallError, HerdrDispatcher, herdrErrorCode, type HerdrExec } from './dispatcher.ts';
+import { maxInstructionN, promptText, renderInstruction } from './instruction.ts';
+import { HarnessRuntime, defaultRole, readyTasks, type HarnessRuntimeOptions } from './runtime.ts';
+import { loadState, saveState, STATE_FILE } from './store.ts';
+import { parseResult, TaskFileWatcher } from './watcher.ts';
+
+const role = (name: string, over: Partial<RoleDef> = {}): RoleDef => ({
+  name,
+  kind: 'claude',
+  orchestrator: false,
+  permissions: { write: true, git: 'none', paths: [] },
+  context: { clearAt: 50, keepForFollowUp: true },
+  lang: 'en',
+  extra: {},
+  body: '',
+  ...over,
+});
+
+type FakeAgent = { status: 'idle' | 'working' | 'blocked' | 'done'; session: string };
+
+/** 가짜 herdr CLI: agents 상태를 바꿔 가며 시나리오를 만든다 */
+function fakeHerdr() {
+  const agents = new Map<string, FakeAgent>();
+  const calls: string[][] = [];
+  const info = (name: string, a: FakeAgent) => ({ name, pane_id: `p-${name}`, agent: 'claude', agent_status: a.status, agent_session: { value: a.session }, cwd: '/repo' });
+  const exec: HerdrExec = async (args) => {
+    calls.push(args);
+    const [, cmd, name] = args;
+    if (cmd === 'list') return JSON.stringify({ result: { agents: [...agents].map(([n, a]) => info(n, a)).concat([info('other-dev', { status: 'idle', session: 'x' })]) } });
+    const a = name ? agents.get(name) : undefined;
+    if (!a) throw new HerdrCallError(JSON.stringify({ error: { code: 'agent_not_found', message: 'nope' } }), 'agent_not_found');
+    if (cmd === 'get') return JSON.stringify({ result: { agent: info(name!, a) } });
+    if (cmd === 'prompt') {
+      if (a.status === 'blocked') throw new HerdrCallError('blocked', 'agent_blocked');
+      a.status = 'working';
+      return '{}';
+    }
+    if (cmd === 'read') return Array.from({ length: 100 }, (_, i) => `line ${i + 1}`).join('\n');
+    if (cmd === 'wait') return '{}';
+    throw new Error(`unexpected ${args.join(' ')}`);
+  };
+  return { agents, calls, exec };
+}
+
+const ctx = (): HarnessContext => {
+  const bus = new Bus();
+  return { bus, agents: () => [], llm: {} as LlmClient };
+};
+
+let root: string;
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'oma-rt-'));
+  await mkdir(join(root, '.oma', 'tasks'), { recursive: true });
+});
+afterEach(async () => {
+  vi.useRealTimers();
+  await rm(root, { recursive: true, force: true });
+});
+
+describe('HerdrDispatcher', () => {
+  it('builds herdr args and only touches <prefix>-* names', async () => {
+    const h = fakeHerdr();
+    h.agents.set('hdemo-worker', { status: 'idle', session: 's1' });
+    const d = new HerdrDispatcher({ prefix: 'hdemo', exec: h.exec });
+    expect((await d.list()).map((p) => p.name)).toEqual(['hdemo-worker']);
+    expect(await d.get('hdemo-worker')).toMatchObject({ name: 'hdemo-worker', status: 'idle', agentId: 'cc:s1' });
+    expect(await d.get('hdemo-ghost')).toBeUndefined();
+    expect(await d.prompt('hdemo-worker', 'Read and do x')).toEqual({ ok: true });
+    await d.wait('hdemo-worker', ['idle', 'done'], 1000);
+    await d.read('hdemo-worker', 80);
+    expect(h.calls.slice(1)).toEqual([
+      ['agent', 'get', 'hdemo-worker'],
+      ['agent', 'get', 'hdemo-ghost'],
+      ['agent', 'prompt', 'hdemo-worker', 'Read and do x'],
+      ['agent', 'wait', 'hdemo-worker', '--until', 'idle', '--until', 'done', '--timeout', '1000'],
+      ['agent', 'read', 'hdemo-worker', '--source', 'recent-unwrapped', '--lines', '80'],
+    ]);
+    const before = h.calls.length;
+    for (const bad of ['other-dev', 'hdemo', 'hdemo-', 'hdemox-dev', 'oma-dev']) {
+      await expect(d.prompt(bad, 'x')).rejects.toBeInstanceOf(ForeignAgentError);
+      await expect(d.get(bad)).rejects.toBeInstanceOf(ForeignAgentError);
+      await expect(d.read(bad, 1)).rejects.toBeInstanceOf(ForeignAgentError);
+    }
+    expect(h.calls.length).toBe(before); // herdr는 한 번도 불리지 않았다
+  });
+
+  it('reports blocked prompts and parses herdr error codes', async () => {
+    const h = fakeHerdr();
+    h.agents.set('hdemo-worker', { status: 'blocked', session: 's1' });
+    const d = new HerdrDispatcher({ prefix: 'hdemo', exec: h.exec });
+    expect(await d.prompt('hdemo-worker', 'x')).toMatchObject({ ok: false, blocked: true });
+    expect(herdrErrorCode('{"error":{"code":"agent_blocked","message":"m"},"id":"x"}')).toBe('agent_blocked');
+    expect(herdrErrorCode('plain text')).toBeUndefined();
+  });
+});
+
+describe('instruction files', () => {
+  it('renders goal, scope, criteria, workdir, role file and the terminal line', () => {
+    const text = renderInstruction({
+      task: { id: 't1', title: 'Hello', goal: 'Create hello.txt', doneCriteria: 'file exists', deps: [], status: 'queued' },
+      role: role('worker', { result: '- Summary' }),
+      agentName: 'hdemo-worker',
+      workdir: '/repo',
+      resultPath: '.oma/tasks/hdemo-worker-1-result.md',
+    });
+    expect(text).toContain('# Task t1 → hdemo-worker');
+    expect(text).toContain('Follow `.oma/roles/worker.md`');
+    expect(text).toContain('Create hello.txt');
+    expect(text).toContain('file exists');
+    expect(text).toContain('`/repo`');
+    expect(text).toContain('`.oma/tasks/hdemo-worker-1-result.md`');
+    expect(text).toContain('exactly `worker done` or `worker failed`');
+    expect(text).not.toContain('language:');
+    expect(renderInstruction({ task: { id: 't', title: 'T', deps: [], status: 'queued' }, role: role('w', { lang: 'ko' }), agentName: 'a-w', workdir: '/r', resultPath: 'r' })).toContain('language: ko');
+    expect(promptText('.oma/tasks/a-1.md')).toBe('Read and do .oma/tasks/a-1.md');
+  });
+
+  it('finds the highest N per agent', async () => {
+    const dir = join(root, '.oma', 'tasks');
+    for (const f of ['hdemo-worker-1.md', 'hdemo-worker-3-result.md', 'hdemo-worker-2.md', 'hdemo-worker-x-9.md', 'other-7.md']) await writeFile(join(dir, f), '');
+    expect(await maxInstructionN(dir, 'hdemo-worker')).toBe(3);
+    expect(await maxInstructionN(dir, 'hdemo-git')).toBe(0);
+  });
+});
+
+describe('TaskFileWatcher', () => {
+  it('parses the terminal line', () => {
+    expect(parseResult('r.md', '# Summary\nok\n\nworker done\n\n')).toEqual({ path: 'r.md', role: 'worker', outcome: 'done', summary: '# Summary\nok' });
+    expect(parseResult('r.md', 'x\n`dev failed`')).toMatchObject({ role: 'dev', outcome: 'failed' });
+    expect(parseResult('r.md', '# Summary\nstill writing')).toBeNull();
+    expect(parseResult('r.md', 'worker done\nmore text')).toBeNull();
+    expect(parseResult('r.md', '')).toBeNull();
+    const long = Array.from({ length: 40 }, (_, i) => `l${i}`).join('\n');
+    expect(parseResult('r.md', `${long}\nw done`)!.summary.split('\n')).toHaveLength(20);
+  });
+
+  it('debounces partial writes and reports the terminal line once', async () => {
+    vi.useFakeTimers();
+    const files = new Map<string, string>();
+    const seen: string[] = [];
+    const w = new TaskFileWatcher({ root, noWatch: true, stableMs: 500, onResult: (r) => seen.push(`${r.path}:${r.outcome}`), read: async (p) => files.get(p) ?? '' });
+    const rel = '.oma/tasks/hdemo-worker-1-result.md';
+    const abs = join(root, rel);
+    files.set(abs, '# Summary\npartial');
+    w.notify(abs);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(seen).toEqual([]); // 마지막 줄 없음 → 전이 없음
+
+    files.set(abs, '# Summary\npartial\nworker done');
+    w.notify(abs);
+    await vi.advanceTimersByTimeAsync(300);
+    files.set(abs, '# Summary\npartial\nmore\nworker done'); // 아직 쓰는 중 (타이머 다시 시작)
+    w.notify(abs);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(seen).toEqual([]);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(seen).toEqual([`${rel}:done`]);
+
+    w.notify(abs); // 같은 내용 → 다시 알리지 않음
+    await vi.advanceTimersByTimeAsync(600);
+    w.notify(join(root, '.oma/tasks/hdemo-worker-2.md')); // 지시 파일은 무시
+    await vi.advanceTimersByTimeAsync(600);
+    expect(seen).toHaveLength(1);
+    await w.stop();
+  });
+});
+
+describe('HarnessRuntime', () => {
+  let clock = 1_000;
+  const make = (h: ReturnType<typeof fakeHerdr>, over: Partial<HarnessRuntimeOptions> = {}) => {
+    const events: Task[] = [];
+    const assigns: [string, unknown][] = [];
+    const rt = new HarnessRuntime({
+      officeId: 'o-demo',
+      root,
+      prefix: 'hdemo',
+      roles: async () => [role('master', { orchestrator: true, permissions: { write: false, git: 'read', paths: [] } }), role('worker'), role('git', { permissions: { write: false, git: 'write', paths: [] } })],
+      dispatcher: new HerdrDispatcher({ prefix: 'hdemo', exec: h.exec }),
+      planner: noopHarness,
+      ctx: ctx(),
+      onTask: (t) => events.push(t),
+      onAssign: (id, a) => assigns.push([id, a]),
+      now: () => clock,
+      tickMs: 0,
+      watch: false,
+      noResultMs: 60_000,
+      ...over,
+    });
+    return { rt, events, assigns };
+  };
+  beforeEach(() => {
+    clock = 1_000;
+  });
+
+  it('noop goal → queued on the default write role → running → done via result file', async () => {
+    const h = fakeHerdr();
+    h.agents.set('hdemo-worker', { status: 'idle', session: 's1' });
+    const { rt, assigns } = make(h);
+    await rt.start();
+    const [t] = await rt.plan('Create hello.txt');
+    expect(t).toMatchObject({ status: 'queued', role: 'worker', office: 'o-demo', goal: 'Create hello.txt', attempts: 0 });
+    await rt.tick();
+    const running = rt.tasks()[0]!;
+    expect(running).toMatchObject({
+      status: 'running',
+      assignee: 'cc:s1',
+      assigneeName: 'hdemo-worker',
+      attempts: 1,
+      instructionPath: '.oma/tasks/hdemo-worker-1.md',
+      resultPath: '.oma/tasks/hdemo-worker-1-result.md',
+    });
+    expect(await readFile(join(root, running.instructionPath!), 'utf8')).toContain('Create hello.txt');
+    expect(h.calls).toContainEqual(['agent', 'prompt', 'hdemo-worker', 'Read and do .oma/tasks/hdemo-worker-1.md']);
+    expect(assigns).toEqual([['cc:s1', { officeId: 'o-demo', taskId: t!.id, title: 'Create hello.txt' }]]);
+
+    await writeFile(join(root, running.resultPath!), '# Summary\nCreated.\nworker done\n');
+    expect(await rt.checkResult(running.resultPath!)).toBe(true);
+    await rt.tick();
+    expect(rt.tasks()[0]).toMatchObject({ status: 'done', summary: '# Summary\nCreated.', endedAt: 1_000 });
+    expect(assigns.at(-1)).toEqual(['cc:s1', null]);
+    await rt.stop();
+  });
+
+  it('serial queue respects deps and order; marks missing/busy/blocked agents', async () => {
+    const h = fakeHerdr();
+    const planner: Harness = {
+      id: 'fake',
+      plan: async () => [
+        { id: 'b', title: 'B', deps: ['a'], status: 'pending', role: 'worker' },
+        { id: 'a', title: 'A', deps: [], status: 'pending', role: 'worker' },
+        { id: 'c', title: 'C', deps: [], status: 'pending', role: 'git' },
+      ],
+    };
+    const { rt } = make(h, { planner });
+    await rt.start();
+    await rt.plan('goal');
+    expect(readyTasks(rt.tasks()).map((t) => t.id)).toEqual(['a', 'c']);
+
+    await rt.tick(); // 아무 담당 없음
+    expect(rt.tasks().map((t) => [t.id, t.status, t.attention])).toEqual([
+      ['b', 'queued', undefined],
+      ['a', 'queued', 'no-agent-for-role'],
+      ['c', 'queued', 'no-agent-for-role'],
+    ]);
+    h.agents.set('hdemo-worker', { status: 'blocked', session: 's1' });
+    h.agents.set('hdemo-git', { status: 'working', session: 's2' });
+    await rt.tick();
+    expect(rt.tasks().map((t) => t.attention)).toEqual([undefined, 'agent-blocked', 'agent-busy']);
+
+    h.agents.get('hdemo-worker')!.status = 'idle';
+    h.agents.get('hdemo-git')!.status = 'idle';
+    await rt.tick();
+    expect(rt.tasks().map((t) => t.status)).toEqual(['queued', 'running', 'queued']); // a 먼저, 하나만 (직렬)
+    await rt.tick();
+    expect(rt.tasks().filter((t) => t.status === 'running')).toHaveLength(1);
+
+    // 담당이 결과를 쓰고 idle이 된다
+    h.agents.get('hdemo-worker')!.status = 'idle';
+    await writeFile(join(root, '.oma/tasks/hdemo-worker-1-result.md'), 'ok\nworker done');
+    await rt.checkResult('.oma/tasks/hdemo-worker-1-result.md');
+    await rt.tick();
+    // a done → b(deps 끝남)가 c보다 앞에 있으므로 b
+    expect(rt.tasks().map((t) => t.status)).toEqual(['running', 'done', 'queued']);
+    expect(rt.tasks()[0]!.instructionPath).toBe('.oma/tasks/hdemo-worker-2.md');
+    await rt.stop();
+  });
+
+  it('pause stops new dispatches; resume continues', async () => {
+    const h = fakeHerdr();
+    h.agents.set('hdemo-worker', { status: 'idle', session: 's1' });
+    const { rt } = make(h);
+    await rt.start();
+    expect((await rt.pause()).state).toBe('paused');
+    await rt.plan('x');
+    await rt.tick();
+    expect(rt.tasks()[0]!.status).toBe('queued');
+    expect(h.calls.some((c) => c[1] === 'prompt')).toBe(false);
+    expect((await rt.resume()).state).toBe('running');
+    await rt.tick();
+    expect(rt.tasks()[0]!.status).toBe('running');
+    await rt.stop();
+  });
+
+  it('no result file: idle for 60s → reads pane output and fails the task', async () => {
+    const h = fakeHerdr();
+    h.agents.set('hdemo-worker', { status: 'idle', session: 's1' });
+    const { rt } = make(h);
+    await rt.start();
+    await rt.plan('x');
+    await rt.tick();
+    expect(rt.tasks()[0]!.status).toBe('running');
+    await rt.tick(); // still working
+    h.agents.get('hdemo-worker')!.status = 'idle';
+    await rt.tick(); // idle 시작
+    clock += 59_000;
+    await rt.tick();
+    expect(rt.tasks()[0]!.status).toBe('running');
+    h.agents.get('hdemo-worker')!.status = 'working'; // 다시 일함 → 타이머 리셋
+    await rt.tick();
+    h.agents.get('hdemo-worker')!.status = 'idle';
+    clock += 10_000;
+    await rt.tick();
+    clock += 59_000;
+    await rt.tick();
+    expect(rt.tasks()[0]!.status).toBe('running');
+    clock += 1_000;
+    await rt.tick();
+    const t = rt.tasks()[0]!;
+    expect(t).toMatchObject({ status: 'failed', attention: 'no-result-file', reason: 'no result file' });
+    expect(t.fallbackOutput!.split('\n')).toHaveLength(80);
+    expect(t.fallbackOutput!.split('\n')[0]).toBe('line 21');
+    expect(h.calls).toContainEqual(['agent', 'read', 'hdemo-worker', '--source', 'recent-unwrapped', '--lines', '80']);
+    await rt.stop();
+  });
+
+  it('persists state and resumes after restart (result arrived while down)', async () => {
+    const h = fakeHerdr();
+    h.agents.set('hdemo-worker', { status: 'idle', session: 's1' });
+    const a = make(h);
+    await a.rt.start();
+    await a.rt.plan('persist me');
+    await a.rt.tick();
+    await a.rt.stop();
+    const saved = await loadState(root);
+    expect(saved.tasks[0]).toMatchObject({ status: 'running', assigneeName: 'hdemo-worker' });
+    expect(saved.counters).toEqual({ 'hdemo-worker': 1 });
+
+    await writeFile(join(root, '.oma/tasks/hdemo-worker-1-result.md'), 'x\nworker failed\n');
+    const b = make(h);
+    await b.rt.start();
+    expect(b.rt.tasks()[0]).toMatchObject({ status: 'failed', reason: 'worker failed' });
+    // 다시 대기열로 → 새 번호
+    expect(await b.rt.patch(b.rt.tasks()[0]!.id, { status: 'queued' })).toMatchObject({ status: 'queued' });
+    h.agents.get('hdemo-worker')!.status = 'idle';
+    await b.rt.tick();
+    expect(b.rt.tasks()[0]).toMatchObject({ status: 'running', attempts: 2, instructionPath: '.oma/tasks/hdemo-worker-2.md' });
+    await b.rt.stop();
+
+    // 깨진 state.json → 빈 상태 + .bad 보관
+    await writeFile(join(root, STATE_FILE), '{oops');
+    expect((await loadState(root)).tasks).toEqual([]);
+    expect(await readFile(join(root, `${STATE_FILE}.bad`), 'utf8')).toBe('{oops');
+    await saveState(root, { version: 1, paused: true, counters: {}, tasks: [] });
+    expect((await loadState(root)).paused).toBe(true);
+  });
+
+  it('patch validates edits and refuses running tasks', async () => {
+    const h = fakeHerdr();
+    const planner: Harness = {
+      id: 'fake',
+      plan: async () => [
+        { id: 'a', title: 'A', deps: [], status: 'pending' },
+        { id: 'b', title: 'B', deps: ['a'], status: 'pending' },
+      ],
+    };
+    const { rt } = make(h, { planner });
+    await rt.start();
+    await rt.plan('g');
+    expect(await rt.patch('a', { title: 'A2', scope: 'src only', doneCriteria: 'tests pass', role: 'git' })).toMatchObject({ title: 'A2', scope: 'src only', role: 'git' });
+    expect(await rt.patch('a', { role: 'nope' })).toMatchObject({ status: 400 });
+    expect(await rt.patch('a', { deps: ['b'] })).toMatchObject({ status: 400, error: 'deps would create a cycle' });
+    expect(await rt.patch('a', { deps: ['a'] })).toMatchObject({ status: 400 });
+    expect(await rt.patch('a', { title: '' })).toMatchObject({ status: 400 });
+    expect(await rt.patch('a', { status: 'done' })).toMatchObject({ status: 400 });
+    expect(await rt.patch('zzz', {})).toMatchObject({ status: 404 });
+    expect(await rt.patch('a', { status: 'skipped' })).toMatchObject({ status: 'skipped' });
+    expect(readyTasks(rt.tasks()).map((t) => t.id)).toEqual(['b']); // skipped dep은 끝난 것으로
+
+    h.agents.set('hdemo-worker', { status: 'idle', session: 's1' });
+    await rt.tick();
+    expect(rt.tasks()[1]!.status).toBe('running');
+    expect(await rt.patch('b', { title: 'x' })).toMatchObject({ status: 409 });
+    await rt.stop();
+  });
+
+  it('default role: first non-orchestrator write role, else first', () => {
+    expect(defaultRole([role('m', { orchestrator: true }), role('g', { permissions: { write: false, git: 'write', paths: [] } }), role('w')])).toBe('w');
+    expect(defaultRole([role('g', { permissions: { write: false, git: 'write', paths: [] } })])).toBe('g');
+    expect(defaultRole([])).toBeUndefined();
+  });
+
+  it('without herdr: tasks stay queued with herdr-missing', async () => {
+    const { rt } = make(fakeHerdr(), { dispatcher: undefined });
+    await rt.start();
+    await rt.plan('x');
+    await rt.tick();
+    expect(rt.tasks()[0]).toMatchObject({ status: 'queued', attention: 'herdr-missing' });
+    expect(rt.runtimeState()).toMatchObject({ state: 'running', herdrMissing: true, planner: 'noop' });
+    await rt.stop();
+  });
+});
