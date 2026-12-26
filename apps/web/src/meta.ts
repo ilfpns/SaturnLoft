@@ -1,0 +1,9 @@
+/** AgentState.meta에서 화면용 문자열을 뽑는 작은 함수들 */
+
+/** meta.herdr → "oma-dev · wC:p2" (이름이 없으면 pane만) */
+export function herdrLine(h: unknown): string | undefined {
+  if (typeof h !== 'object' || h === null) return undefined;
+  const { name, pane_id: pane } = h as { name?: unknown; pane_id?: unknown };
+  const parts = [name, pane].filter((x): x is string => typeof x === 'string' && x !== '');
+  return parts.length ? parts.join(' · ') : undefined;
+}

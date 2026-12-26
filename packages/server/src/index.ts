@@ -1,11 +1,18 @@
 import { buildApp } from './app.ts';
-import { AdapterRegistry } from './adapters/index.ts';
+import { AdapterRegistry, defaultAdapters } from './adapters/index.ts';
+import { ApiKeyAdapter } from './adapters/apiKey.ts';
+import { ConnectionStore } from './connections.ts';
+import { loadHarness } from './harness/index.ts';
 
 const HOST = '127.0.0.1';
 const port = Number(process.env.OMA_PORT ?? 4317);
 
-const registry = new AdapterRegistry();
-const { app, bus } = await buildApp({ logger: true, sources: () => registry.list() });
+const connections = new ConnectionStore();
+const apiKey = new ApiKeyAdapter(connections);
+const registry = new AdapterRegistry([...defaultAdapters(), apiKey]);
+const harness = await loadHarness();
+const { app, bus } = await buildApp({ logger: true, sources: () => registry.list(), connections, apiKey, harness });
+app.log.info({ harness: harness.id }, 'harness loaded');
 bus.startSweeper();
 
 const shutdown = async () => {

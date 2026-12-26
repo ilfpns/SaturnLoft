@@ -3,6 +3,7 @@ import type { AgentEvent, AgentState } from '@oma/shared';
 import { EVENT_LIMIT, reduceMessage, type Data } from './store.ts';
 import { backoffDelay } from './ws.ts';
 import { relTime } from './time.ts';
+import { herdrLine } from './meta.ts';
 
 const agent = (id: string, status: AgentState['status'] = 'idle'): AgentState => ({
   id,
@@ -69,5 +70,14 @@ describe('relTime', () => {
     expect(relTime(0, 3 * 60_000)).toBe('3분 전');
     expect(relTime(0, 2 * 3600_000)).toBe('2시간 전');
     expect(relTime(0, 3 * 86400_000)).toBe('3일 전');
+  });
+});
+
+describe('herdrLine', () => {
+  it('formats herdr meta', () => {
+    expect(herdrLine({ name: 'oma-dev', pane_id: 'wC:p2', workspace_id: 'wC' })).toBe('oma-dev · wC:p2');
+    expect(herdrLine({ pane_id: 'wB:p1' })).toBe('wB:p1');
+    expect(herdrLine(undefined)).toBeUndefined();
+    expect(herdrLine({})).toBeUndefined();
   });
 });

@@ -1,0 +1,187 @@
+import type { AgentEvent } from '@oma/shared';
+import type { Adapter } from './types.ts';
+import type { Connection, ConnectionStore } from '../connections.ts';
+import { isRecord } from './summary.ts';
+
+type Emit = (e: AgentEvent) => void;
+type FetchFn = typeof fetch;
+
+const ANTHROPIC_BASE = 'https://api.anthropic.com';
+const OPENAI_BASE = 'https://api.openai.com/v1';
+const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const ANTHROPIC_VERSION = '2023-06-01';
+const PING_TIMEOUT_MS = 8000;
+const COMPLETE_TIMEOUT_MS = 120_000;
+const MAX_TOKENS = 1024;
+
+export const apiAgentId = (c: Pick<Connection, 'id'>) => `api:${c.id}`;
+
+export interface PingResult {
+  ok: boolean;
+  /** HTTP 상태 (응답이 왔을 때) */
+  status?: number;
+  /** 사람이 읽을 설명. 키·URL은 넣지 않는다 */
+  message: string;
+}
+
+/** 연결 확인 요청 (models 목록). 키는 헤더 또는(gemini) 쿼리에만 들어간다. */
+export function pingRequest(c: Connection): { url: string; headers: Record<string, string> } {
+  switch (c.provider) {
+    case 'anthropic':
+      return {
+        url: `${c.baseUrl ?? ANTHROPIC_BASE}/v1/models`,
+        headers: { 'x-api-key': c.apiKey, 'anthropic-version': ANTHROPIC_VERSION },
+      };
+    case 'openai':
+    case 'openai-compatible':
+      return { url: `${c.baseUrl ?? OPENAI_BASE}/models`, headers: { authorization: `Bearer ${c.apiKey}` } };
+    case 'gemini':
+      return { url: `${c.baseUrl ?? GEMINI_BASE}/models?key=${encodeURIComponent(c.apiKey)}`, headers: {} };
+  }
+}
+
+export async function ping(c: Connection, fetchFn: FetchFn = fetch): Promise<PingResult> {
+  const { url, headers } = pingRequest(c);
+  try {
+    const res = await fetchFn(url, { headers, signal: AbortSignal.timeout(PING_TIMEOUT_MS) });
+    if (res.ok) return { ok: true, status: res.status, message: '연결됨' };
+    return { ok: false, status: res.status, message: `HTTP ${res.status}` };
+  } catch {
+    // 오류 메시지에 URL(gemini는 키 포함)이 섞일 수 있어 원문을 쓰지 않는다
+    return { ok: false, message: '연결 실패' };
+  }
+}
+
+function pingEvent(c: Connection, r: PingResult, ts: number): AgentEvent {
+  return {
+    agentId: apiAgentId(c),
+    source: 'api',
+    name: c.name,
+    kind: r.ok ? 'idle' : 'error',
+    detail: r.ok ? c.model : r.message,
+    ts,
+    meta: { provider: c.provider, model: c.model },
+  };
+}
+
+export interface ApiKeyOptions {
+  fetch?: FetchFn;
+  now?: () => number;
+}
+
+/** 등록된 API 키를 확인해 연결마다 "대기 중" 캐릭터를 만든다. 실제 호출은 LlmClient가 한다. */
+export class ApiKeyAdapter implements Adapter {
+  readonly id = 'api-key';
+  private readonly fetchFn: FetchFn;
+  private readonly now: () => number;
+  private emit: Emit | undefined;
+
+  constructor(
+    private readonly store: ConnectionStore,
+    opts: ApiKeyOptions = {},
+  ) {
+    this.fetchFn = opts.fetch ?? fetch;
+    this.now = opts.now ?? Date.now;
+  }
+
+  /** 수동 연결이라 항상 쓸 수 있다 */
+  async detect(): Promise<boolean> {
+    return true;
+  }
+
+  async start(emit: Emit): Promise<void> {
+    this.emit = emit;
+    await Promise.all((await this.store.list()).map((c) => this.check(c)));
+  }
+
+  stop(): void {
+    this.emit = undefined;
+  }
+
+  /** 연결 하나를 확인하고 결과를 이벤트로 낸다 (start 전이면 이벤트 없이 결과만). */
+  async check(c: Connection, emit: Emit | undefined = this.emit): Promise<PingResult> {
+    const r = await ping(c, this.fetchFn);
+    emit?.(pingEvent(c, r, this.now()));
+    return r;
+  }
+}
+
+/** 하네스가 쓰는 최소 LLM 호출 */
+export class LlmClient {
+  private readonly fetchFn: FetchFn;
+  private readonly now: () => number;
+
+  constructor(
+    private readonly store: ConnectionStore,
+    private readonly emit: Emit,
+    opts: ApiKeyOptions = {},
+  ) {
+    this.fetchFn = opts.fetch ?? fetch;
+    this.now = opts.now ?? Date.now;
+  }
+
+  /** 프롬프트 하나를 보내고 텍스트를 받는다. 앞뒤로 thinking → done(토큰 포함), 실패하면 error. */
+  async complete(connectionId: string, prompt: string): Promise<string> {
+    const c = await this.store.get(connectionId);
+    if (!c) throw new Error(`연결을 찾을 수 없습니다: ${connectionId}`);
+    const agentId = apiAgentId(c);
+    const base = { agentId, source: 'api' as const, name: c.name, meta: { provider: c.provider, model: c.model } };
+    this.emit({ ...base, kind: 'thinking', detail: c.model, ts: this.now() });
+    try {
+      const { text, tokens } = await this.call(c, prompt);
+      this.emit({ ...base, kind: 'done', detail: text.replace(/\s+/g, ' ').slice(0, 80), tokens, ts: this.now() });
+      return text;
+    } catch (err) {
+      const message = err instanceof LlmHttpError ? err.message : '호출 실패';
+      this.emit({ ...base, kind: 'error', detail: message, ts: this.now() });
+      throw new Error(`${c.name}: ${message}`);
+    }
+  }
+
+  private async call(c: Connection, prompt: string): Promise<{ text: string; tokens: { in: number; out: number } }> {
+    const signal = AbortSignal.timeout(COMPLETE_TIMEOUT_MS);
+    if (c.provider === 'anthropic') {
+      const res = await this.fetchFn(`${c.baseUrl ?? ANTHROPIC_BASE}/v1/messages`, {
+        method: 'POST',
+        signal,
+        headers: { 'content-type': 'application/json', 'x-api-key': c.apiKey, 'anthropic-version': ANTHROPIC_VERSION },
+        body: JSON.stringify({ model: c.model, max_tokens: MAX_TOKENS, messages: [{ role: 'user', content: prompt }] }),
+      });
+      if (!res.ok) throw new LlmHttpError(res.status);
+      const json: unknown = await res.json();
+      const content = isRecord(json) && Array.isArray(json.content) ? json.content : [];
+      const text = content
+        .map((b) => (isRecord(b) && b.type === 'text' && typeof b.text === 'string' ? b.text : ''))
+        .join('');
+      const u = isRecord(json) && isRecord(json.usage) ? json.usage : {};
+      return { text, tokens: { in: Number(u.input_tokens) || 0, out: Number(u.output_tokens) || 0 } };
+    }
+    if (c.provider === 'openai' || c.provider === 'openai-compatible') {
+      const res = await this.fetchFn(`${c.baseUrl ?? OPENAI_BASE}/chat/completions`, {
+        method: 'POST',
+        signal,
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${c.apiKey}` },
+        body: JSON.stringify({ model: c.model, messages: [{ role: 'user', content: prompt }] }),
+      });
+      if (!res.ok) throw new LlmHttpError(res.status);
+      const json: unknown = await res.json();
+      const choice = isRecord(json) && Array.isArray(json.choices) && isRecord(json.choices[0]) ? json.choices[0] : {};
+      const msg = isRecord(choice.message) ? choice.message : {};
+      const u = isRecord(json) && isRecord(json.usage) ? json.usage : {};
+      return {
+        text: typeof msg.content === 'string' ? msg.content : '',
+        tokens: { in: Number(u.prompt_tokens) || 0, out: Number(u.completion_tokens) || 0 },
+      };
+    }
+    throw new LlmHttpError(0, `${c.provider}는 아직 호출을 지원하지 않습니다`);
+  }
+}
+
+class LlmHttpError extends Error {
+  constructor(
+    readonly status: number,
+    message = `HTTP ${status}`,
+  ) {
+    super(message);
+  }
+}

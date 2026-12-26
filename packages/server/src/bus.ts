@@ -46,8 +46,8 @@ export class Bus {
   private readonly idleAfterMs: number;
   private readonly offlineAfterMs: number;
   private readonly pruneAfterMs: number;
-  /** agentId → offline이 된 시각 */
-  private readonly offlineSince = new Map<string, number>();
+  /** 아직 없는 에이전트에 대한 name/meta 갱신 (생기면 적용) */
+  private readonly pendingMeta = new Map<string, { name?: string; meta?: Record<string, unknown> }>();
   private timer: NodeJS.Timeout | undefined;
 
   constructor(opts: BusOptions = {}) {
@@ -63,8 +63,13 @@ export class Bus {
     return () => this.emitter.off(name, listener as never);
   }
 
-  /** 이벤트 하나를 반영하고 'agent'·'event'를 발생시킨다. */
-  emit(e: AgentEvent): AgentState {
+  /**
+   * 이벤트 하나를 반영하고 'agent'·'event'를 발생시킨다.
+   * e.mode가 'meta'면 name/meta만 갱신하고('event' 없음), 아직 없는 에이전트면 보류했다가 생길 때 적용한다 → undefined.
+   */
+  emit(e: AgentEvent): AgentState | undefined {
+    if (e.mode === 'meta') return this.annotate(e);
+
     let agent = this.agents.get(e.agentId);
     if (!agent) {
       agent = {
@@ -73,32 +78,71 @@ export class Bus {
         source: e.source,
         status: e.kind,
         lastTs: e.ts,
+        statusSince: e.ts,
         tokens: { in: 0, out: 0 },
         log: [],
       };
       this.agents.set(e.agentId, agent);
+      const pending = this.pendingMeta.get(e.agentId);
+      if (pending) {
+        this.pendingMeta.delete(e.agentId);
+        this.applyNameMeta(agent, pending);
+      }
     }
-    if (e.name) agent.name = e.name;
+    this.applyNameMeta(agent, e);
     // 이미 본 것보다 오래된 이벤트(예: 훅 이후 트랜스크립트 재생)는 현재 상태를 덮지 않는다.
-    if (e.ts >= agent.lastTs) {
+    // 약한 이벤트는 더 구체적인 '일하는 중' 상태를 덮지 않는다.
+    const weakBlocked = e.mode === 'weak' && BUSY_KINDS.has(agent.status) && agent.log.length > 0;
+    if (e.ts >= agent.lastTs && !weakBlocked) {
+      if (agent.status !== e.kind || agent.statusSince === undefined) agent.statusSince = e.ts;
       agent.source = e.source;
       agent.status = e.kind;
       agent.detail = e.detail;
       agent.lastTs = e.ts;
-      if (e.kind !== 'offline') this.offlineSince.delete(agent.id);
-      else if (!this.offlineSince.has(agent.id)) this.offlineSince.set(agent.id, e.ts);
+    } else if (weakBlocked) {
+      agent.lastTs = Math.max(agent.lastTs, e.ts); // 살아 있다는 신호로만
     }
     if (e.tokens) {
       agent.tokens.in += e.tokens.in;
       agent.tokens.out += e.tokens.out;
     }
-    if (e.meta) agent.meta = { ...agent.meta, ...e.meta };
     insertByTs(agent.log, e);
     if (agent.log.length > LOG_LIMIT) agent.log.splice(0, agent.log.length - LOG_LIMIT);
 
     this.emitter.emit('event', e);
     this.emitter.emit('agent', agent);
     return agent;
+  }
+
+  /** 에이전트를 바로 지운다 ('removed' 발생). 연결 삭제 등. */
+  remove(id: string): boolean {
+    this.pendingMeta.delete(id);
+    if (!this.agents.delete(id)) return false;
+    this.emitter.emit('removed', id);
+    return true;
+  }
+
+  private annotate(e: AgentEvent): AgentState | undefined {
+    const agent = this.agents.get(e.agentId);
+    if (!agent) {
+      const prev = this.pendingMeta.get(e.agentId);
+      this.pendingMeta.set(e.agentId, {
+        ...(e.name ?? prev?.name ? { name: e.name ?? prev?.name } : {}),
+        meta: { ...prev?.meta, ...e.meta },
+      });
+      return undefined;
+    }
+    this.applyNameMeta(agent, e);
+    this.emitter.emit('agent', agent);
+    return agent;
+  }
+
+  /** meta 병합 후 이름 결정: meta.displayName > e.name > 기존 이름 */
+  private applyNameMeta(agent: AgentState, e: { name?: string; meta?: Record<string, unknown> }): void {
+    if (e.meta) agent.meta = { ...agent.meta, ...e.meta };
+    const pinned = agent.meta?.displayName;
+    if (typeof pinned === 'string' && pinned) agent.name = pinned;
+    else if (e.name) agent.name = e.name;
   }
 
   /**
@@ -110,12 +154,8 @@ export class Bus {
     const now = this.now();
     for (const agent of [...this.agents.values()]) {
       if (agent.status === 'offline') {
-        const since = this.offlineSince.get(agent.id) ?? agent.lastTs;
-        if (now - since >= this.pruneAfterMs) {
-          this.agents.delete(agent.id);
-          this.offlineSince.delete(agent.id);
-          this.emitter.emit('removed', agent.id);
-        }
+        const since = agent.statusSince ?? agent.lastTs;
+        if (now - since >= this.pruneAfterMs) this.remove(agent.id);
         continue;
       }
       const quiet = now - agent.lastTs;
@@ -125,7 +165,7 @@ export class Bus {
       if (!next) continue;
       agent.status = next;
       agent.detail = undefined;
-      if (next === 'offline') this.offlineSince.set(agent.id, now);
+      agent.statusSince = now;
       this.emitter.emit('agent', agent);
     }
   }

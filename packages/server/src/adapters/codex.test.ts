@@ -80,7 +80,7 @@ describe('CodexAdapter (fixture dir)', () => {
     );
 
     const events: AgentEvent[] = [];
-    adapter = new CodexAdapter({ root, usePolling: true });
+    adapter = new CodexAdapter({ root, usePolling: true, now: () => T + 60_000 });
     expect(await adapter.detect()).toBe(true);
     await adapter.start((e) => events.push(e));
 
@@ -95,13 +95,28 @@ describe('CodexAdapter (fixture dir)', () => {
     await vi.waitFor(() => expect(events.at(-1)?.kind).toBe('done'));
   });
 
+  it('skips sessions whose replayed events are all older than 30 minutes, until a new line arrives', async () => {
+    root = await mkdtemp(join(tmpdir(), 'oma-codex-'));
+    await mkdir(join(root, '2026', '12', '24'), { recursive: true });
+    const file = join(root, '2026', '12', '24', 'rollout-x-22222222-2222-2222-2222-222222222222.jsonl');
+    await writeFile(file, JSON.stringify(line('event_msg', { type: 'task_started' })) + '\n'); // 파일 mtime은 지금
+    const events: AgentEvent[] = [];
+    let now = T + 31 * 60_000;
+    adapter = new CodexAdapter({ root, usePolling: true, now: () => now });
+    await adapter.start((e) => events.push(e));
+    expect(events).toEqual([]);
+    now = T + 40 * 60_000;
+    await appendFile(file, JSON.stringify({ ...line('event_msg', { type: 'task_complete' }), timestamp: new Date(now).toISOString() }) + '\n');
+    await vi.waitFor(() => expect(events.map((e) => e.kind)).toEqual(['done']));
+  });
+
   it('falls back to the uuid in the file name without session_meta', async () => {
     root = await mkdtemp(join(tmpdir(), 'oma-codex-'));
     const uuid = '11111111-2222-3333-4444-555555555555';
     await mkdir(join(root, '2026', '12', '27'), { recursive: true });
     await writeFile(join(root, '2026', '12', '27', `rollout-x-${uuid}.jsonl`), JSON.stringify(line('event_msg', { type: 'task_started' })) + '\n');
     const events: AgentEvent[] = [];
-    adapter = new CodexAdapter({ root, usePolling: true });
+    adapter = new CodexAdapter({ root, usePolling: true, now: () => T + 60_000 });
     await adapter.start((e) => events.push(e));
     expect(events.map((e) => e.agentId)).toEqual([`codex:${uuid}`]);
   });

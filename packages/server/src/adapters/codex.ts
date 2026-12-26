@@ -4,7 +4,7 @@ import { basename, join } from 'node:path';
 import type { AgentEvent, AgentKind } from '@oma/shared';
 import type { Adapter } from './types.ts';
 import { isRecord, plainLine } from './summary.ts';
-import { lineTs, num, parseJsonLine } from './transcript.ts';
+import { DEFAULT_MAX_AGE_MS, emitFresh, lineTs, num, parseJsonLine } from './transcript.ts';
 import { parseFirstLine, readHead, Tailer } from './tailer.ts';
 
 type Emit = (e: AgentEvent) => void;
@@ -89,11 +89,13 @@ export class CodexAdapter implements Adapter {
   private readonly root: string;
   private readonly now: () => number;
   private readonly files = new Map<string, FileInfo>();
+  private readonly maxAgeMs: number;
   private tailer: Tailer | undefined;
 
   constructor(private readonly opts: CodexOptions = {}) {
     this.root = opts.root ?? join(homedir(), '.codex', 'sessions');
     this.now = opts.now ?? Date.now;
+    this.maxAgeMs = opts.maxAgeMs ?? DEFAULT_MAX_AGE_MS;
   }
 
   async detect(): Promise<boolean> {
@@ -106,7 +108,7 @@ export class CodexAdapter implements Adapter {
       root: this.root,
       depth: 4,
       match: (rel) => rel.endsWith('.jsonl'),
-      onLines: (file, lines) => this.handle(file, lines, emit),
+      onLines: (file, lines, replay) => this.handle(file, lines, replay, emit),
       now: this.now,
       ...(this.opts.maxAgeMs !== undefined ? { maxAgeMs: this.opts.maxAgeMs } : {}),
       ...(this.opts.initialBytes !== undefined ? { initialBytes: this.opts.initialBytes } : {}),
@@ -141,7 +143,8 @@ export class CodexAdapter implements Adapter {
     }
   }
 
-  private async handle(file: string, lines: string[], emit: Emit): Promise<void> {
+  private async handle(file: string, lines: string[], replay: boolean, emit: Emit): Promise<void> {
+    const out: AgentEvent[] = [];
     const info = await this.info(file);
     for (const line of lines) {
       const obj = parseJsonLine(line);
@@ -159,7 +162,8 @@ export class CodexAdapter implements Adapter {
       } else {
         e.meta = { transcript: file };
       }
-      emit(e);
+      out.push(e);
     }
+    emitFresh(out, replay, this.now() - this.maxAgeMs, emit);
   }
 }

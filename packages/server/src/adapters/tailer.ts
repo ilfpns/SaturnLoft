@@ -13,8 +13,11 @@ export interface TailerOptions {
   skipDir?: (rel: string) => boolean;
   /** root 아래로 몇 단계까지 볼지 */
   depth?: number;
-  /** 새로 붙은 완전한 줄들 (빈 줄 제외). Promise를 돌려주면 같은 파일의 다음 읽기는 그 뒤에 한다. */
-  onLines: (file: string, lines: string[]) => void | Promise<void>;
+  /**
+   * 새로 붙은 완전한 줄들 (빈 줄 제외). Promise를 돌려주면 같은 파일의 다음 읽기는 그 뒤에 한다.
+   * replay: 이 파일에서 처음 넘기는 묶음(끝 initialBytes를 따라잡는 읽기)이면 true.
+   */
+  onLines: (file: string, lines: string[], replay: boolean) => void | Promise<void>;
   now?: () => number;
   /** 시작 시 이보다 오래 수정되지 않은 파일은 무시 (기본 30분) */
   maxAgeMs?: number;
@@ -32,6 +35,8 @@ interface FileState {
   dropFirst: boolean;
   /** 같은 파일의 읽기를 순서대로 */
   queue: Promise<void>;
+  /** 아직 한 번도 줄을 넘기지 않았음 */
+  first: boolean;
 }
 
 /**
@@ -127,7 +132,7 @@ export class Tailer {
 
   /** 파일을 처음 볼 때: 끝의 initialBytes부터 읽는다. */
   private track(file: string): Promise<void> {
-    const st: FileState = { offset: -1, partial: Buffer.alloc(0), dropFirst: false, queue: Promise.resolve() };
+    const st: FileState = { offset: -1, partial: Buffer.alloc(0), dropFirst: false, queue: Promise.resolve(), first: true };
     this.files.set(file, st);
     return this.read(file);
   }
@@ -180,7 +185,11 @@ export class Tailer {
         .split('\n')
         .map((l) => l.replace(/\r$/, ''))
         .filter((l) => l.trim() !== '');
-      if (lines.length > 0 && this.files.get(file) === st) await this.opts.onLines(file, lines);
+      if (lines.length > 0 && this.files.get(file) === st) {
+        const replay = st.first;
+        st.first = false;
+        await this.opts.onLines(file, lines, replay);
+      }
     } finally {
       await fh.close();
     }

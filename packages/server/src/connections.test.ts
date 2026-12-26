@@ -1,0 +1,143 @@
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { AgentEvent } from '@oma/shared';
+import { ConnectionStore, defaultConfigPath, maskKey, parseConnectionInput, toInfo, type Connection } from './connections.ts';
+import { ApiKeyAdapter, LlmClient, ping, pingRequest } from './adapters/apiKey.ts';
+
+const KEY = 'sk-ant-api03-SECRETSECRETSECRET-abcd';
+let dir: string;
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'oma-config-'));
+});
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+function fakeFetch(status: number, body: unknown = {}) {
+  const calls: { url: string; init?: RequestInit }[] = [];
+  const fn = (async (url: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(url), ...(init ? { init } : {}) });
+    return new Response(JSON.stringify(body), { status });
+  }) as typeof fetch;
+  return { fn, calls };
+}
+const failingFetch = (async () => {
+  throw new TypeError(`fetch failed for https://x/?key=${KEY}`);
+}) as typeof fetch;
+
+describe('ConnectionStore', () => {
+  it('saves to the configured path with 0700 dir / 0600 file, and masks keys', async () => {
+    const path = join(dir, 'nested', 'config.json');
+    const store = new ConnectionStore(path);
+    const c = await store.add({ provider: 'anthropic', name: 'Claude API', apiKey: KEY, model: 'claude-sonnet-4-5' });
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    expect((await stat(join(dir, 'nested'))).mode & 0o777).toBe(0o700);
+    const onDisk = JSON.parse(await readFile(path, 'utf8')) as { connections: Connection[] };
+    expect(onDisk.connections[0]).toMatchObject({ id: c.id, apiKey: KEY });
+
+    const info = toInfo(c);
+    expect(info.apiKeyMasked).toBe('sk-...abcd');
+    expect(JSON.stringify(info)).not.toContain('SECRET');
+
+    // 새 인스턴스로 다시 읽기 + 삭제
+    const again = new ConnectionStore(path);
+    expect((await again.list()).map((x) => x.id)).toEqual([c.id]);
+    expect(await again.remove(c.id)).toBe(true);
+    expect(await again.remove(c.id)).toBe(false);
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+  });
+
+  it('missing file = no connections; OMA_CONFIG overrides the path', async () => {
+    expect(await new ConnectionStore(join(dir, 'none.json')).list()).toEqual([]);
+    expect(defaultConfigPath({ OMA_CONFIG: '/tmp/x.json' })).toBe('/tmp/x.json');
+    expect(defaultConfigPath({})).toMatch(/\.oh-my-agents\/config\.json$/);
+  });
+
+  it('maskKey hides short keys entirely', () => {
+    expect(maskKey('short')).toBe('••••');
+    expect(maskKey('sk-proj-1234567890wxyz')).toBe('sk-...wxyz');
+  });
+
+  it('validates input', () => {
+    expect(parseConnectionInput({ provider: 'nope', name: 'a', apiKey: 'k', model: 'm' })).toMatch(/provider/);
+    expect(parseConnectionInput({ provider: 'openai', name: 'a', apiKey: '', model: 'm' })).toMatch(/apiKey/);
+    expect(parseConnectionInput({ provider: 'openai-compatible', name: 'a', apiKey: 'k', model: 'm' })).toMatch(/baseUrl/);
+    expect(parseConnectionInput({ provider: 'openai-compatible', name: 'a', apiKey: 'k', model: 'm', baseUrl: 'http://x/v1/' })).toEqual({
+      provider: 'openai-compatible',
+      name: 'a',
+      apiKey: 'k',
+      model: 'm',
+      baseUrl: 'http://x/v1',
+    });
+  });
+});
+
+describe('ping', () => {
+  const conn = (provider: Connection['provider'], extra: Partial<Connection> = {}): Connection => ({ id: 'c1', provider, name: 'n', apiKey: KEY, model: 'm', ...extra });
+
+  it('builds provider-specific requests', () => {
+    expect(pingRequest(conn('anthropic'))).toEqual({
+      url: 'https://api.anthropic.com/v1/models',
+      headers: { 'x-api-key': KEY, 'anthropic-version': '2023-06-01' },
+    });
+    expect(pingRequest(conn('openai'))).toEqual({ url: 'https://api.openai.com/v1/models', headers: { authorization: `Bearer ${KEY}` } });
+    expect(pingRequest(conn('openai-compatible', { baseUrl: 'http://localhost:8000/v1' })).url).toBe('http://localhost:8000/v1/models');
+    expect(pingRequest(conn('gemini')).url).toBe(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(KEY)}`);
+  });
+
+  it('success → ok; HTTP error → status; network error → generic message without the key', async () => {
+    expect(await ping(conn('anthropic'), fakeFetch(200).fn)).toMatchObject({ ok: true, status: 200 });
+    expect(await ping(conn('openai'), fakeFetch(401).fn)).toEqual({ ok: false, status: 401, message: 'HTTP 401' });
+    const r = await ping(conn('gemini'), failingFetch);
+    expect(r).toEqual({ ok: false, message: '연결 실패' });
+    expect(JSON.stringify(r)).not.toContain('SECRET');
+  });
+
+  it('ApiKeyAdapter emits api:<id> idle (detail = model) or error (detail = HTTP status)', async () => {
+    const store = new ConnectionStore(join(dir, 'c.json'));
+    const good = await store.add({ provider: 'anthropic', name: 'Good', apiKey: KEY, model: 'claude-x' });
+    const events: AgentEvent[] = [];
+    await new ApiKeyAdapter(store, { fetch: fakeFetch(200).fn, now: () => 5 }).start((e) => events.push(e));
+    expect(events).toEqual([
+      { agentId: `api:${good.id}`, source: 'api', name: 'Good', kind: 'idle', detail: 'claude-x', ts: 5, meta: { provider: 'anthropic', model: 'claude-x' } },
+    ]);
+    events.length = 0;
+    await new ApiKeyAdapter(store, { fetch: fakeFetch(403).fn }).start((e) => events.push(e));
+    expect(events[0]).toMatchObject({ kind: 'error', detail: 'HTTP 403' });
+    expect(JSON.stringify(events)).not.toContain('SECRET');
+  });
+});
+
+describe('LlmClient.complete (mocked)', () => {
+  it('anthropic: posts Messages API, emits thinking → done with usage', async () => {
+    const store = new ConnectionStore(join(dir, 'c.json'));
+    const c = await store.add({ provider: 'anthropic', name: 'A', apiKey: KEY, model: 'claude-x' });
+    const { fn, calls } = fakeFetch(200, { content: [{ type: 'text', text: '안녕' }, { type: 'text', text: '하세요' }], usage: { input_tokens: 12, output_tokens: 3 } });
+    const events: AgentEvent[] = [];
+    const text = await new LlmClient(store, (e) => events.push(e), { fetch: fn }).complete(c.id, 'hi');
+    expect(text).toBe('안녕하세요');
+    expect(calls[0]!.url).toBe('https://api.anthropic.com/v1/messages');
+    expect(JSON.parse(String(calls[0]!.init!.body))).toEqual({ model: 'claude-x', max_tokens: 1024, messages: [{ role: 'user', content: 'hi' }] });
+    expect(events.map((e) => e.kind)).toEqual(['thinking', 'done']);
+    expect(events[1]).toMatchObject({ agentId: `api:${c.id}`, tokens: { in: 12, out: 3 }, detail: '안녕하세요' });
+  });
+
+  it('openai: chat completions; failure → error event and an Error without the key', async () => {
+    const store = new ConnectionStore(join(dir, 'c.json'));
+    const c = await store.add({ provider: 'openai', name: 'O', apiKey: KEY, model: 'gpt-x' });
+    const ok = fakeFetch(200, { choices: [{ message: { content: 'yo' } }], usage: { prompt_tokens: 7, completion_tokens: 2 } });
+    const events: AgentEvent[] = [];
+    expect(await new LlmClient(store, (e) => events.push(e), { fetch: ok.fn }).complete(c.id, 'hi')).toBe('yo');
+    expect(ok.calls[0]!.url).toBe('https://api.openai.com/v1/chat/completions');
+    expect(events[1]!.tokens).toEqual({ in: 7, out: 2 });
+
+    events.length = 0;
+    const client = new LlmClient(store, (e) => events.push(e), { fetch: failingFetch });
+    await expect(client.complete(c.id, 'hi')).rejects.toThrow('O: 호출 실패');
+    expect(events.map((e) => e.kind)).toEqual(['thinking', 'error']);
+    expect(JSON.stringify(events)).not.toContain('SECRET');
+    await expect(new LlmClient(store, () => {}, { fetch: fakeFetch(429).fn }).complete(c.id, 'x')).rejects.toThrow('HTTP 429');
+  });
+});
