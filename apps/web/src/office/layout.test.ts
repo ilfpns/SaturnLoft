@@ -3,7 +3,10 @@ import {
   CELL_H,
   CELL_W,
   chooseCols,
+  chooseColsStable,
   computeLayout,
+  fitScaleStable,
+  RESIZE_SLACK,
   fitScale,
   GAP_TOP,
   layoutKey,
@@ -185,5 +188,36 @@ describe('fitScale', () => {
   it('drops to 1 only when the width cannot fit scale 2', () => {
     expect(fitScale(500, 300, 352, 208)).toMatchObject({ scale: 1, x: 74 });
     expect(fitScale(200, 100, 352, 208)).toMatchObject({ scale: 1, x: 0, y: 0 });
+  });
+});
+
+describe('resize hysteresis', () => {
+  it('cols shrink immediately but only grow with RESIZE_SLACK of room to spare', () => {
+    // 배율 2에서 5열 경계 = (2*16 + 5*80) * 2 = 864px
+    expect(chooseCols(864)).toBe(5);
+    expect(chooseColsStable(864, 4)).toBe(4); // 경계 딱 위에서는 아직 4열 유지
+    expect(chooseColsStable(864 + RESIZE_SLACK, 4)).toBe(5);
+    expect(chooseColsStable(863, 5)).toBe(4); // 줄일 때는 바로
+    expect(chooseColsStable(870, 5)).toBe(5);
+    expect(chooseColsStable(1280, 0)).toBe(chooseCols(1280)); // 처음
+  });
+
+  it('a width that wobbles around a boundary never flips the column count back and forth', () => {
+    let cols = chooseColsStable(850, 0);
+    const seen = new Set([cols]);
+    for (const w of [860, 866, 862, 868, 861, 870, 865]) {
+      cols = chooseColsStable(w, cols);
+      seen.add(cols);
+    }
+    expect(seen).toEqual(new Set([4]));
+  });
+
+  it('scale goes up only with slack, down immediately', () => {
+    const roomW = 352;
+    const roomH = 208;
+    expect(fitScaleStable(1056, 900, roomW, roomH, 2).scale).toBe(2); // 3배 경계 딱 위 → 유지
+    expect(fitScaleStable(1056 + RESIZE_SLACK, 900, roomW, roomH, 2).scale).toBe(3);
+    expect(fitScaleStable(1000, 900, roomW, roomH, 3).scale).toBe(2);
+    expect(fitScaleStable(1056, 900, roomW, roomH, 0).scale).toBe(3);
   });
 });

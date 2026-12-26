@@ -142,12 +142,14 @@ export class Bus {
       agent.tokens.in += e.tokens.in;
       agent.tokens.out += e.tokens.out;
     }
-    // 로그·타임라인에는 usage 스냅샷을 싣지 않는다 (에이전트 상태에 이미 있음)
-    const logged: AgentEvent = e.usage ? withoutUsage(e) : e;
-    insertByTs(agent.log, logged);
-    if (agent.log.length > LOG_LIMIT) agent.log.splice(0, agent.log.length - LOG_LIMIT);
-
-    this.emitter.emit('event', logged);
+    // 약한 이벤트(herdr "살아 있음" 신호)는 상태·lastTs에만 쓰고 로그·타임라인에는 남기지 않는다
+    if (e.mode !== 'weak') {
+      // 로그·타임라인에는 usage 스냅샷을 싣지 않는다 (에이전트 상태에 이미 있음)
+      const logged: AgentEvent = e.usage ? withoutUsage(e) : e;
+      insertByTs(agent.log, logged);
+      if (agent.log.length > LOG_LIMIT) agent.log.splice(0, agent.log.length - LOG_LIMIT);
+      this.emitter.emit('event', logged);
+    }
     this.emitter.emit('agent', agent);
     return agent;
   }

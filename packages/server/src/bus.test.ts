@@ -147,6 +147,20 @@ describe('Bus modes / displayName / statusSince / remove', () => {
     expect(seen).toEqual(['tool']);
   });
 
+  it("'weak' and 'meta' events never enter the log or the event stream", () => {
+    const bus = new Bus();
+    const seen: string[] = [];
+    bus.on('event', (e) => seen.push(`${e.kind}:${e.mode ?? 'normal'}`));
+    bus.emit(ev({ kind: 'idle', ts: 1, mode: 'weak' })); // 만든다
+    bus.emit(ev({ kind: 'tool', ts: 2 }));
+    bus.emit(ev({ kind: 'thinking', ts: 3, mode: 'weak' }));
+    bus.emit(ev({ kind: 'idle', ts: 4, mode: 'meta', meta: { x: 1 } }));
+    const a = bus.snapshot().agents[0]!;
+    expect(a.log.map((e) => e.kind)).toEqual(['tool']);
+    expect(seen).toEqual(['tool:normal']);
+    expect(a).toMatchObject({ status: 'tool', lastTs: 3, meta: { x: 1 } });
+  });
+
   it("'weak' creates or sets status, but never overrides thinking/tool/writing", () => {
     const bus = new Bus();
     expect(bus.emit(ev({ kind: 'thinking', ts: 1, mode: 'weak' }))!.status).toBe('thinking');
