@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore, type View } from '../store.ts';
 import { buildOffices, otherOfficeAlerts } from '../offices.ts';
 import { useNow } from '../hooks.ts';
+import { Brand, ConnStatus } from './Brand.tsx';
 
 const TABS: { view: View; label: string }[] = [
   { view: 'lobby', label: '로비' },
@@ -38,8 +39,7 @@ export function TopBar() {
   return (
     <header className="topbar">
       <div className="brand">
-        <span className="brand-name">Oh-my-Agents</span>
-        <span className={`conn ${connected ? 'on' : 'off'}`} title={connected ? '서버 연결됨' : '서버 연결 끊김 — 재연결 중'} />
+        <Brand />
         <div className="office-switch" ref={menu}>
           <button className="office-btn" onClick={() => setOpen((v) => !v)} aria-haspopup="listbox" aria-expanded={open} title="오피스 전환 ( [ / ] )">
             <span className="office-btn-name">{current?.name ?? (officeId ? '빈 오피스' : '오피스 선택')}</span>
@@ -87,13 +87,17 @@ export function TopBar() {
           </button>
         ))}
       </div>
-      <nav className="tabs">
-        {TABS.map((t) => (
-          <button key={t.view} className={`tab ${view === t.view ? 'active' : ''}`} onClick={() => setView(t.view)}>
-            {t.label}
-          </button>
-        ))}
-      </nav>
+      <div className="topbar-right">
+        <nav className="tabs">
+          {TABS.map((t) => (
+            <button key={t.view} className={`tab ${view === t.view ? 'active' : ''}`} onClick={() => setView(t.view)}>
+              {t.label}
+            </button>
+          ))}
+        </nav>
+        {/* 연결 상태는 로고와 떼어 탭 영역 오른쪽 끝에 둔다 */}
+        <ConnStatus connected={connected} />
+      </div>
     </header>
   );
 }
