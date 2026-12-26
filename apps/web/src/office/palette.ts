@@ -86,6 +86,16 @@ export const OFFICE = {
   waterLight: 0xa9dcf5,
   coffee: 0x5a3a26,
   cable: 0x15161a,
+  // 바닥 장식 (화면을 채우는 방의 빈 바닥)
+  sofa: [0x46597a, 0x7a4a46, 0x4b6a52, 0x6a5a3e] as const,
+  locker: 0x56667a,
+  lockerDark: 0x3c4756,
+  printer: 0xd6d2c6,
+  printerDark: 0x8e8a80,
+  lampShade: 0xe9d49a,
+  lampGlow: 0xffe3a0,
+  meetingTable: 0x7d5a3c,
+  meetingTableTop: 0x946c48,
   clockFace: 0xeeeae0,
   clockRim: 0x6b4a30,
   // 책상·의자

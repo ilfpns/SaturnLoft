@@ -124,6 +124,25 @@ describe('HerdrAdapter', () => {
     expect(adapter.currentPanes().map((p) => p.agentId)).toEqual(['cc:s2']);
   });
 
+  it('tells the transcript adapters when a pane session ends (session replaced or pane gone) and the old one goes offline', async () => {
+    const ended: string[] = [];
+    let out = raw([claudePane('p1', 's1', 'idle', 'oma-dev'), claudePane('p2', 'g1', 'idle', 'oma-git')]);
+    const adapter = new HerdrAdapter({ run: async () => out, now: () => T, onSessionEnd: (a, id) => void ended.push(`${a}:${id}`) });
+    const bus = new Bus({ now: () => T });
+    await adapter.poll((e) => bus.emit(e));
+    // dev: /exit 후 같은 pane에서 새 세션, git: pane을 닫음
+    out = raw([claudePane('p1', 's2', 'idle', 'oma-dev')]);
+    await adapter.poll((e) => bus.emit({ ...e, ts: T + 1 }));
+    expect(ended).toEqual(['claude:s1', 'claude:g1']);
+    const status = (id: string) => bus.snapshot().agents.find((a) => a.id === id)?.status;
+    expect([status('cc:s1'), status('cc:g1'), status('cc:s2')]).toEqual(['offline', 'offline', 'idle']);
+    // 옛 세션의 트랜스크립트 재생(옛 시각)은 offline을 덮지 않는다
+    bus.emit({ agentId: 'cc:s1', source: 'claude-code', kind: 'done', ts: T - 5000 });
+    expect(status('cc:s1')).toBe('offline');
+    await adapter.poll(() => {});
+    expect(ended).toHaveLength(2); // 한 번만
+  });
+
   it('polls through the runner, emits diffs, ignores failures', async () => {
     let calls = 0;
     const outputs: unknown[] = [raw([claudePane('p1', 's1', 'working', 'a')]), new Error('herdr down'), raw([claudePane('p1', 's1', 'blocked', 'a')])];

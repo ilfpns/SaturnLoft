@@ -178,6 +178,8 @@ export interface HerdrOptions {
    * agent = herdr 에이전트 종류 (claude, codex …)
    */
   onSession?: (agent: string, sessionId: string) => void;
+  /** pane에서 세션이 끝났을 때 (pane이 사라짐·다른 세션으로 바뀜): 트랜스크립트 재생으로 되살리지 않게 */
+  onSessionEnd?: (agent: string, sessionId: string) => void;
   intervalMs?: number;
   timeoutMs?: number;
   now?: () => number;
@@ -188,6 +190,7 @@ export class HerdrAdapter implements Adapter {
   readonly id = 'herdr';
   private readonly run: HerdrRunner | undefined;
   private readonly onSession: ((agent: string, sessionId: string) => void) | undefined;
+  private readonly onSessionEnd: ((agent: string, sessionId: string) => void) | undefined;
   /** herdr 바이너리 경로 (pane process-info 조회용, ResourceMonitor가 쓴다) */
   readonly bin: string | undefined;
   private readonly intervalMs: number;
@@ -201,6 +204,7 @@ export class HerdrAdapter implements Adapter {
     this.bin = bin;
     this.run = opts.run ?? (bin ? execRunner(bin, opts.timeoutMs ?? 2000) : undefined);
     this.onSession = opts.onSession;
+    this.onSessionEnd = opts.onSessionEnd;
     this.intervalMs = opts.intervalMs ?? 3000;
     this.now = opts.now ?? Date.now;
   }
@@ -244,6 +248,11 @@ export class HerdrAdapter implements Adapter {
       const next = parseHerdrList(await this.run());
       if (!next) return;
       for (const e of diffHerdrAgents(this.panes, next, this.now())) emit(e);
+      const live = new Set(next.map((p) => p.agentId));
+      for (const old of this.panes.values()) {
+        // 이번 목록에 그 세션이 없다 = pane이 사라졌거나 같은 pane에서 다른 세션이 시작됨
+        if (old.sessionId && !live.has(old.agentId)) this.onSessionEnd?.(old.agent, old.sessionId);
+      }
       for (const p of next) {
         const old = this.panes.get(p.paneId);
         if (p.sessionId && (!old || old.sessionId !== p.sessionId)) this.onSession?.(p.agent, p.sessionId);

@@ -129,6 +129,16 @@ interface FileInfo {
   work: WorkAccumulator;
   /** 마지막으로 알린 work.rev */
   workRev: number;
+  /** 마지막으로 낸 이벤트 시각 (세션 종료 offline의 시각으로) */
+  lastTs?: number;
+}
+
+/**
+ * Claude Code가 세션을 끝낼 때(/exit, /clear, 종료) 트랜스크립트 끝에 남기는 줄.
+ * 이 뒤에 새 메시지 줄이 붙으면 (--resume) 다시 살아난 것.
+ */
+export function isSessionEndLine(obj: Record<string, unknown>): boolean {
+  return obj.type === 'cost-state';
 }
 
 export interface ClaudeCodeOptions {
@@ -156,6 +166,8 @@ export class ClaudeCodeAdapter implements Adapter {
   private readonly dropped = new Set<string>();
   /** start 전에 들어온 ensureSession 요청 */
   private readonly pendingSessions = new Set<string>();
+  /** herdr 등이 끝났다고 알려 준 세션 (agentId). 재생(replay)으로는 살리지 않고, 새로 붙은 줄로만 살린다 */
+  private readonly ended = new Set<string>();
 
   constructor(private readonly opts: ClaudeCodeOptions = {}) {
     this.root = opts.root ?? join(homedir(), '.claude', 'projects');
@@ -193,7 +205,14 @@ export class ClaudeCodeAdapter implements Adapter {
     this.files.clear();
     this.forced.clear();
     this.dropped.clear();
+    this.ended.clear();
     await t?.stop();
+  }
+
+  /** 이 세션이 끝났다(herdr pane에서 나감·세션 교체)고 알려 준다: 이후 이 파일의 재생 묶음은 무시한다 */
+  endSession(sessionId: string): void {
+    if (!/^[\w-]+$/.test(sessionId)) return;
+    this.ended.add(`cc:${sessionId}`);
   }
 
   /**
@@ -255,9 +274,15 @@ export class ClaudeCodeAdapter implements Adapter {
     const out: AgentEvent[] = [];
     const info = await this.info(file);
     if (!info) return;
+    // 이 묶음이 세션 종료 줄로 끝나는가 (그 뒤에 메시지 줄이 오면 다시 false)
+    let endedHere = false;
     for (const line of lines) {
       const obj = parseJsonLine(line);
       if (!obj) continue;
+      if (!info.parent && isSessionEndLine(obj)) {
+        endedHere = true;
+        continue;
+      }
       if (obj.type === 'ai-title' && typeof obj.aiTitle === 'string' && obj.aiTitle) info.title = obj.aiTitle;
       // 세션을 시작한 폴더를 유지한다 (줄의 cwd는 에이전트가 셸에서 cd할 때마다 바뀜 → 오피스가 흔들리지 않게)
       if (!info.cwd && typeof obj.cwd === 'string' && obj.cwd) info.cwd = obj.cwd;
@@ -270,6 +295,7 @@ export class ClaudeCodeAdapter implements Adapter {
       info.work.add(obj, { skipSidechain: !info.parent });
       const parsed = parseClaudeLine(obj, this.now());
       if (!parsed) continue;
+      endedHere = false;
       delete parsed.tokens; // 토큰은 usage 스냅샷으로 (Bus가 tokens를 다시 계산)
 
       const e: AgentEvent = { agentId: info.agentId, source: 'claude-code', ...parsed };
@@ -282,6 +308,19 @@ export class ClaudeCodeAdapter implements Adapter {
       e.meta = meta;
       out.push(e);
     }
+    if (replay && this.ended.has(info.agentId)) {
+      // 끝난 세션의 재생: 살리지 않는다 (새로 붙은 줄이 오면 그때 다시 산다)
+      return;
+    }
+    if (!replay && out.length > 0) this.ended.delete(info.agentId);
+    const last = out.reduce((m, e) => Math.max(m, e.ts), info.lastTs ?? 0);
+    if (endedHere && last > 0) {
+      // 세션 종료: 재생이면 마지막 활동 직후 시각으로 (오래 전에 끝난 세션이 방금 나간 것처럼 보이지 않게), 실시간이면 지금
+      const ts = replay ? last + 1 : Math.max(this.now(), last + 1);
+      const tail = out[out.length - 1];
+      out.push({ agentId: info.agentId, source: 'claude-code', kind: 'offline', ts, detail: '세션 종료', ...(tail?.name ? { name: tail.name } : {}), ...(tail?.meta ? { meta: tail.meta } : {}) });
+    }
+    if (out.length > 0) info.lastTs = Math.max(info.lastTs ?? 0, ...out.map((e) => e.ts));
     const fresh = emitFresh(out, replay && !this.forced.has(file), this.now() - this.maxAgeMs, emit);
     if (!fresh) this.dropped.add(file);
     else if (this.opts.onWork && info.work.hasData() && info.work.rev !== info.workRev) {

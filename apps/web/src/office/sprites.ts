@@ -2,6 +2,7 @@ import type { Graphics } from 'pixi.js';
 import type { AgentKind } from '@oma/shared';
 import { OFFICE, STATUS_COLORS } from './palette.ts';
 import type { Rect } from './layout.ts';
+import type { DecorItem } from './decor.ts';
 import { mixColor, shade } from './people.ts';
 
 export { shade };
@@ -540,6 +541,172 @@ export function drawLounge(g: Graphics, r: Rect): void {
   px(g, cx + cw - 6, b - 15, 3, 3, OFFICE.book[0]);
   px(g, cx + cw - 3, b - 14, 1, 1, OFFICE.book[0]);
   px(g, cx + cw - 10, b - 15, 3, 3, OFFICE.shirtWhite);
+}
+
+/** 액자: 나무 틀 + 원본 추상 풍경 (variant로 하늘색·언덕 모양이 다르다) */
+export function drawPicture(g: Graphics, r: Rect, variant: number): void {
+  px(g, r.x - 1, r.y - 1, r.w + 2, r.h + 2, OFFICE.outline, 0.35);
+  px(g, r.x, r.y, r.w, r.h, OFFICE.shelfDark);
+  px(g, r.x, r.y, r.w, 1, shade(OFFICE.shelf, 1.3));
+  const ix = r.x + 2;
+  const iy = r.y + 2;
+  const iw = r.w - 4;
+  const ih = r.h - 4;
+  const skies = [0xd9a66a, 0x8fb4c9, 0xc98a8a, 0xa9c48f];
+  px(g, ix, iy, iw, ih, skies[variant % skies.length]!);
+  px(g, ix + iw - 5, iy + 2, 3, 3, OFFICE.memoYellow); // 해
+  for (let i = 0; i < iw; i++) {
+    const hill = Math.round(ih * 0.55 + Math.sin((i + variant * 3) / 3) * 2);
+    px(g, ix + i, iy + hill, 1, ih - hill, i % 5 === 0 ? OFFICE.leafDark : OFFICE.leaf);
+  }
+}
+
+// ─── 바닥 장식 ───────────────────────────────────────────────────
+
+function floorShadow(g: Graphics, x: number, y: number, w: number): void {
+  px(g, x, y, w, 2, OFFICE.outline, 0.28);
+}
+
+/** 회의 공간: 러그 + 긴 테이블 + 위아래 의자 3개씩 + 노트북·서류 */
+function drawMeeting(g: Graphics, d: DecorItem): void {
+  drawRug(g, { x: d.x + 2, y: d.y + 4, w: d.w - 4, h: d.h - 6 }, OFFICE.rugs[d.variant % OFFICE.rugs.length]!);
+  const tw = d.w - 32;
+  const tx = d.x + 16;
+  const ty = d.y + 24;
+  const chair = (cx: number, cy: number, back: boolean) => {
+    px(g, cx, cy, 10, 8, OFFICE.chairSeat);
+    px(g, cx, back ? cy : cy + 6, 10, 2, OFFICE.chair);
+    px(g, cx + 1, cy + 1, 8, 1, shade(OFFICE.chairSeat, 1.2));
+  };
+  for (let k = 0; k < 3; k++) {
+    const cx = tx + 6 + k * Math.floor((tw - 22) / 2);
+    chair(cx, ty - 10, true);
+    chair(cx, ty + 16, false);
+  }
+  floorShadow(g, tx, ty + 14, tw);
+  px(g, tx, ty, tw, 14, OFFICE.meetingTable);
+  px(g, tx, ty, tw, 10, OFFICE.meetingTableTop);
+  px(g, tx, ty, tw, 1, shade(OFFICE.meetingTableTop, 1.15));
+  px(g, tx + 2, ty + 10, 2, 4, shade(OFFICE.meetingTable, 0.7));
+  px(g, tx + tw - 4, ty + 10, 2, 4, shade(OFFICE.meetingTable, 0.7));
+  // 노트북, 서류, 머그
+  px(g, tx + 8, ty + 2, 10, 6, OFFICE.metalDark);
+  px(g, tx + 9, ty + 3, 8, 4, OFFICE.screenIdle);
+  px(g, tx + 9, ty + 4, 5, 1, STATUS_COLORS.tool, 0.7);
+  px(g, tx + tw / 2 - 4, ty + 3, 8, 5, OFFICE.paper);
+  px(g, tx + tw / 2 - 3, ty + 4, 6, 1, OFFICE.metal);
+  px(g, tx + tw - 12, ty + 3, 3, 3, OFFICE.shirtWhite);
+  px(g, tx + tw - 12, ty + 3, 3, 1, OFFICE.coffee);
+}
+
+/** 휴게 소파: 러그 + 소파(등받이·팔걸이·쿠션) + 앞 낮은 탁자 */
+function drawSofa(g: Graphics, d: DecorItem): void {
+  drawRug(g, { x: d.x + 2, y: d.y + 6, w: d.w - 4, h: d.h - 8 }, OFFICE.rugs[(d.variant + 1) % OFFICE.rugs.length]!);
+  const c = OFFICE.sofa[d.variant % OFFICE.sofa.length]!;
+  const sx = d.x + 10;
+  const sw = d.w - 20;
+  const sy = d.y + 8;
+  floorShadow(g, sx, sy + 22, sw);
+  px(g, sx, sy, sw, 12, shade(c, 0.85)); // 등받이
+  px(g, sx + 1, sy + 1, sw - 2, 1, shade(c, 1.15));
+  px(g, sx, sy + 10, sw, 12, c); // 앉는 면
+  px(g, sx + 4, sy + 11, sw - 8, 1, shade(c, 1.2));
+  px(g, sx + Math.floor(sw / 2), sy + 10, 1, 9, shade(c, 0.7)); // 쿠션 이음매
+  px(g, sx - 3, sy + 6, 5, 16, shade(c, 0.75)); // 팔걸이
+  px(g, sx + sw - 2, sy + 6, 5, 16, shade(c, 0.75));
+  px(g, sx - 3, sy + 6, 5, 1, shade(c, 1.05));
+  px(g, sx + sw - 2, sy + 6, 5, 1, shade(c, 1.05));
+  px(g, sx + 5, sy + 6, 8, 6, OFFICE.memoAmber); // 쿠션
+  px(g, sx + 5, sy + 6, 8, 1, shade(OFFICE.memoAmber, 1.15));
+  // 낮은 탁자 + 잡지·머그
+  const tx = d.x + Math.floor(d.w / 2) - 14;
+  const ty = sy + 30;
+  floorShadow(g, tx, ty + 9, 28);
+  px(g, tx, ty, 28, 9, OFFICE.shelfDark);
+  px(g, tx, ty, 28, 6, OFFICE.shelf);
+  px(g, tx, ty, 28, 1, shade(OFFICE.shelf, 1.25));
+  px(g, tx + 4, ty + 1, 7, 4, OFFICE.book[(d.variant + 1) % OFFICE.book.length]!);
+  px(g, tx + 20, ty + 1, 3, 3, OFFICE.shirtWhite);
+  px(g, tx + 20, ty + 1, 3, 1, OFFICE.coffee);
+}
+
+/** 사물함 줄: 문 4개, 환기 홈과 손잡이, 이름표 */
+function drawLockers(g: Graphics, d: DecorItem): void {
+  const n = 4;
+  const lw = Math.floor((d.w - 4) / n);
+  const top = d.y + 2;
+  const h = d.h - 4;
+  floorShadow(g, d.x + 2, top + h, lw * n);
+  for (let i = 0; i < n; i++) {
+    const x = d.x + 2 + i * lw;
+    px(g, x, top, lw, h, OFFICE.lockerDark);
+    px(g, x + 1, top + 1, lw - 2, h - 2, OFFICE.locker);
+    px(g, x + 1, top + 1, lw - 2, 1, shade(OFFICE.locker, 1.25));
+    for (let k = 0; k < 3; k++) px(g, x + 4, top + 4 + k * 2, lw - 8, 1, OFFICE.lockerDark);
+    px(g, x + lw - 4, top + h / 2, 1, 3, OFFICE.metalLight);
+    px(g, x + 4, top + h - 9, 5, 3, (i + d.variant) % 3 === 0 ? OFFICE.paper : shade(OFFICE.locker, 0.85));
+  }
+}
+
+/** 프린터: 낮은 장 위 복합기, 종이 받침 */
+function drawPrinter(g: Graphics, d: DecorItem): void {
+  const x = d.x + 3;
+  const w = d.w - 6;
+  const b = d.y + d.h - 2;
+  floorShadow(g, x, b, w);
+  px(g, x, b - 12, w, 12, OFFICE.shelfDark);
+  px(g, x + 1, b - 11, w - 2, 10, OFFICE.shelf);
+  px(g, x + w / 2, b - 10, 1, 8, OFFICE.shelfDark);
+  px(g, x - 1, b - 24, w + 2, 12, OFFICE.printerDark);
+  px(g, x, b - 24, w, 10, OFFICE.printer);
+  px(g, x, b - 24, w, 1, shade(OFFICE.printer, 1.1));
+  px(g, x + 3, b - 21, w - 10, 2, OFFICE.metalDark); // 스캐너 덮개 홈
+  px(g, x + w - 5, b - 21, 2, 2, STATUS_COLORS.tool);
+  px(g, x + 4, b - 28, w - 8, 4, OFFICE.paper); // 나온 종이
+  px(g, x + 5, b - 27, w - 12, 1, OFFICE.metal);
+}
+
+/** 바닥 화분 모음: 크기가 다른 화분 2~3개 */
+function drawPlants(g: Graphics, d: DecorItem): void {
+  const b = d.y + d.h;
+  floorShadow(g, d.x + 2, b - 2, d.w - 4);
+  drawPlant(g, d.x + 1, b - 20, d.variant % 3);
+  drawPlant(g, d.x + 15, b - 22, (d.variant + 1) % 3);
+  if (d.variant % 2 === 0) drawPlant(g, d.x + 9, b - 14, (d.variant + 2) % 3);
+}
+
+/** 스탠드 조명: 받침·기둥·갓 + 바닥에 번지는 빛 */
+function drawLamp(g: Graphics, d: DecorItem): void {
+  const cx = d.x + Math.floor(d.w / 2);
+  const b = d.y + d.h - 2;
+  px(g, cx - 7, b - 3, 14, 4, OFFICE.lampGlow, 0.12);
+  px(g, cx - 4, b - 1, 8, 2, OFFICE.metalDark);
+  px(g, cx, b - 22, 1, 21, OFFICE.metalDark);
+  px(g, cx - 4, b - 28, 9, 7, OFFICE.lampShade);
+  px(g, cx - 3, b - 29, 7, 1, OFFICE.lampShade);
+  px(g, cx - 4, b - 22, 9, 1, shade(OFFICE.lampShade, 0.8));
+  px(g, cx - 6, b - 21, 13, 3, OFFICE.lampGlow, 0.18);
+}
+
+/** 바닥 장식 하나 (decor.ts packDecor가 고른 자리·크기) */
+export function drawDecor(g: Graphics, d: DecorItem): void {
+  switch (d.kind) {
+    case 'meeting':
+      return drawMeeting(g, d);
+    case 'sofa':
+      return drawSofa(g, d);
+    case 'lockers':
+      return drawLockers(g, d);
+    case 'printer':
+      return drawPrinter(g, d);
+    case 'bookcase':
+      floorShadow(g, d.x + 2, d.y + d.h - 2, d.w - 4);
+      return drawShelf(g, { x: d.x + 2, y: d.y + 2, w: d.w - 4, h: d.h - 4 });
+    case 'plants':
+      return drawPlants(g, d);
+    case 'lamp':
+      return drawLamp(g, d);
+  }
 }
 
 /** 걸레받이를 따라 가는 케이블: 랙 → 배전반 */

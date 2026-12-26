@@ -28,22 +28,6 @@ export function roomWidth(cols: number): number {
   return MARGIN_X * 2 + cols * CELL_W;
 }
 
-/** 배율 PREFERRED_SCALE에서 가로로 들어가는 만큼 열을 늘린다 (MIN_COLS~MAX_COLS). */
-export function chooseCols(viewW: number, scale = PREFERRED_SCALE): number {
-  const fit = Math.floor((viewW / scale - MARGIN_X * 2) / CELL_W);
-  return Math.max(MIN_COLS, Math.min(MAX_COLS, fit));
-}
-
-/**
- * 히스테리시스가 있는 열 수: 줄일 때는 바로, 늘릴 때는 RESIZE_SLACK만큼 더 넓어야 늘린다.
- * 패널을 끌어 폭이 경계 근처에서 흔들려도 열 수(=레이아웃 재생성)가 왕복하지 않는다.
- */
-export function chooseColsStable(viewW: number, current: number, scale = PREFERRED_SCALE): number {
-  const fresh = chooseCols(viewW, scale);
-  if (current <= 0 || fresh <= current) return fresh;
-  return Math.max(current, chooseCols(viewW - RESIZE_SLACK, scale));
-}
-
 /** 오피스에 그릴 에이전트인가: 오래된 offline(OFFLINE_SHOW_MS 초과)은 숨긴다. 대시보드에는 남는다. */
 export function visibleInOffice(a: { status: string; lastTs: number; statusSince?: number }, now: number): boolean {
   if (a.status !== 'offline') return true;
@@ -94,6 +78,8 @@ export interface SubSlot {
 
 export interface WallObjects {
   windows: Rect[];
+  /** 창문 사이사이 액자 (넓은 방에서 창 줄을 채운다) */
+  frames: Rect[];
   whiteboard: Rect;
   rack: Rect;
   panel: Rect;
@@ -114,6 +100,8 @@ export interface RoomLayout {
   rows: number;
   /** 책상 줄이 놓이는 바닥 영역 */
   floor: Rect;
+  /** 책상 그리드 (메인 책상 줄 포함, 비어 있는 줄도 포함). 옆 통로는 이 바로 바깥 */
+  grid: Rect;
   desks: DeskSlot[];
   subs: SubSlot[];
   objects: WallObjects;
@@ -142,11 +130,16 @@ export function wallObjects(width: number): WallObjects {
   const panel = { x: width - 5 * TILE + 4, y: y + 10, w: 12, h: 16 };
   // 두 번째 창 자리에는 git 게시판이 걸린다
   const windows: Rect[] = [{ x: TILE, y: y + 4, w: 2 * TILE, h: 26 }];
-  // 방이 넓어지면 라운지와 배전반 사이에 창문을 더 단다
-  for (let x = 18 * TILE; x + 3 * TILE <= panel.x - TILE; x += 5 * TILE) windows.push({ x, y: y + 4, w: 2 * TILE, h: 26 });
+  const frames: Rect[] = [];
+  // 방이 넓어지면 라운지와 배전반 사이에 창문을 더 단다 (세 칸마다 하나는 액자)
+  for (let x = 18 * TILE, k = 0; x + 3 * TILE <= panel.x - TILE; x += 5 * TILE, k++) {
+    if (k % 3 === 2) frames.push({ x: x + 6, y: y + 7, w: 20, h: 16 });
+    else windows.push({ x, y: y + 4, w: 2 * TILE, h: 26 });
+  }
   const rack = { x: 13 * TILE, y: y - 2, w: 2 * TILE, h: WALL_H - y + 6 };
   return {
     windows,
+    frames,
     whiteboard: { x: 4 * TILE, y: y + 2, w: 4 * TILE + 8, h: 30 },
     rack,
     panel,
@@ -158,15 +151,24 @@ export function wallObjects(width: number): WallObjects {
   };
 }
 
+export interface SeatPlan {
+  /** 메인 에이전트 (큰 책상) */
+  boss: string | undefined;
+  /** 일반 책상을 받는 에이전트 (순서대로) */
+  deskAgents: LayoutAgent[];
+  /** 부모 책상 옆 보조 의자에 앉는 서브에이전트 */
+  seated: { agent: LayoutAgent; parentId: string; seat: number }[];
+}
+
 /**
- * 에이전트 목록(이미 정렬됨) → 책상·보조 의자 좌표와 방 크기.
+ * 누가 책상을 받고 누가 보조 의자에 앉는지.
  * 서브에이전트는 부모가 목록에 있고 보조 의자가 남아 있으면 부모 옆에 앉고, 아니면 일반 책상을 받는다.
  */
-export function computeLayout(agents: readonly LayoutAgent[], cols: number = MIN_COLS, mainId?: string): RoomLayout {
+export function assignSeats(agents: readonly LayoutAgent[], mainId?: string): SeatPlan {
   const ids = new Set(agents.map((a) => a.id));
   const boss = mainId && ids.has(mainId) ? mainId : undefined;
   const seatCount = new Map<string, number>();
-  const seated: { agent: LayoutAgent; parentId: string; seat: number }[] = [];
+  const seated: SeatPlan['seated'] = [];
   const deskAgents: LayoutAgent[] = [];
 
   for (const a of agents) {
@@ -185,16 +187,46 @@ export function computeLayout(agents: readonly LayoutAgent[], cols: number = MIN
     }
     deskAgents.push(a);
   }
+  return { boss, deskAgents, seated };
+}
 
-  const width = roomWidth(cols);
+/** 책상 줄 수 (메인 책상 줄 포함, 최소 MIN_ROWS) */
+export function rowsFor(deskCount: number, cols: number, boss: boolean): number {
+  return Math.max(MIN_ROWS, Math.ceil(deskCount / cols) + (boss ? 1 : 0));
+}
+
+/** 책상 줄을 다 담는 방 높이 (논리 px) */
+export function contentHeight(rows: number): number {
+  return WALL_H + GAP_TOP + rows * CELL_H + MARGIN_BOTTOM;
+}
+
+/** 화면을 채우는 방 크기 (타일). roomForViewport가 고른다 */
+export interface RoomSize {
+  wTiles: number;
+  hTiles: number;
+}
+
+/**
+ * 에이전트 목록(이미 정렬됨) → 책상·보조 의자 좌표와 방 크기.
+ * room이 없으면 책상 수에 맞춘 상자 방, 있으면 그 크기(화면)를 채우는 방에 책상 그리드를 가운데 둔다.
+ * 책상 줄이 화면보다 길면 방이 아래로 늘어난다 (세로 스크롤).
+ */
+export function computeLayout(agents: readonly LayoutAgent[], cols: number = MIN_COLS, mainId?: string, room?: RoomSize): RoomLayout {
+  const { boss, deskAgents, seated } = assignSeats(agents, mainId);
+
+  const width = room ? Math.max(room.wTiles * TILE, roomWidth(cols)) : roomWidth(cols);
+  const gridW = cols * CELL_W;
+  // 그리드는 타일 단위로 가운데 (상자 방이면 왼쪽 여백 = MARGIN_X)
+  const gridX = room ? Math.max(MARGIN_X, Math.floor((width - gridW) / 2 / TILE) * TILE) : MARGIN_X;
+  const top = WALL_H + GAP_TOP;
   // 메인이 있으면 맨 앞 줄 가운데에 큰 책상, 나머지 그리드는 한 줄 아래부터
-  const gridTop = WALL_H + GAP_TOP + (boss ? CELL_H : 0);
+  const gridTop = top + (boss ? CELL_H : 0);
   const desks: DeskSlot[] = deskAgents.map((a, i) => {
     const col = i % cols;
     const row = Math.floor(i / cols);
-    return { agentId: a.id, col, row, x: MARGIN_X + col * CELL_W, y: gridTop + row * CELL_H };
+    return { agentId: a.id, col, row, x: gridX + col * CELL_W, y: gridTop + row * CELL_H };
   });
-  if (boss) desks.unshift({ agentId: boss, col: -1, row: -1, x: Math.floor((width - BOSS_W) / 2), y: WALL_H + GAP_TOP, boss: true });
+  if (boss) desks.unshift({ agentId: boss, col: -1, row: -1, x: gridX + Math.floor((gridW - BOSS_W) / 2), y: top, boss: true });
   const deskById = new Map(desks.map((d) => [d.agentId, d]));
 
   const subs: SubSlot[] = [];
@@ -208,15 +240,15 @@ export function computeLayout(agents: readonly LayoutAgent[], cols: number = MIN
     subs.push({ agentId: s.agent.id, parentId: s.parentId, seat: s.seat, x: d.x + off.x, y: d.y + off.y });
   }
 
-  const gridDesks = desks.length - (boss ? 1 : 0);
-  const rows = Math.max(MIN_ROWS, Math.ceil(gridDesks / cols) + (boss ? 1 : 0));
+  const rows = rowsFor(deskAgents.length, cols, !!boss);
   const floorTop = WALL_H;
-  const height = WALL_H + GAP_TOP + rows * CELL_H + MARGIN_BOTTOM;
+  const height = Math.max(contentHeight(rows), room ? room.hTiles * TILE : 0);
   return {
     width,
     height,
     rows,
     floor: { x: 0, y: floorTop, w: width, h: height - floorTop },
+    grid: { x: gridX, y: top, w: gridW, h: rows * CELL_H },
     desks,
     subs,
     objects: wallObjects(width),
@@ -236,54 +268,85 @@ export function routeInput(l: RoomLayout, d: DeskSlot, charX: number, slot: numb
     seat: { x: d.x + charX + 8, y: d.y + 32 },
     corridorY: d.y - 4,
     topY: WALK_TOP_Y,
-    aisleXs: [MARGIN_X / 2, l.width - MARGIN_X / 2],
+    aisleXs: [l.grid.x - MARGIN_X / 2, l.grid.x + l.grid.w + MARGIN_X / 2],
     lounge: { x: lounge.x + Math.floor(lounge.w / 2) + (slot - 1) * 10, y: WALK_TOP_Y },
   };
 }
 
+/** 방 논리 폭이 이보다 넓어질 화면이면 배율을 하나 올린다 (큰 모니터에서 책상이 너무 작아지지 않게) */
+export const MAX_ROOM_W = 1024;
+/** 방 크기는 이 타일 수 단위로만 바뀐다 (패널을 끄는 동안 장식이 매번 다시 배치되지 않게) */
+export const ROOM_BUCKET = 2;
+
 /**
- * 정수 배율과 가운데 정렬 오프셋.
- * 방 전체가 들어가는 배율을 쓰되, 그게 minScale보다 작으면 (가로가 허락하는 한) minScale을 지키고 세로는 스크롤한다.
+ * 화면 폭 → 정수 배율. 기본 PREFERRED_SCALE(책상 칸 160 CSS px),
+ * 그 배율로 MIN_COLS 방이 안 들어가면 1, 방이 MAX_ROOM_W보다 넓어지면 더 올린다.
  */
-export function fitScale(
-  viewW: number,
-  viewH: number,
-  roomW: number,
-  roomH: number,
-  minScale = PREFERRED_SCALE,
-): { scale: number; x: number; y: number } {
-  const byW = Math.floor(viewW / roomW);
-  const both = Math.min(byW, Math.floor(viewH / roomH));
-  const scale = Math.max(1, both, Math.min(minScale, byW));
-  return {
-    scale,
-    x: Math.max(0, Math.floor((viewW - roomW * scale) / 2)),
-    y: Math.max(0, Math.floor((viewH - roomH * scale) / 2)),
-  };
+export function chooseScale(availW: number): number {
+  if (availW / PREFERRED_SCALE < roomWidth(MIN_COLS)) return 1;
+  let s = PREFERRED_SCALE;
+  while (availW / s > MAX_ROOM_W) s++;
+  return s;
+}
+
+/** chooseScale + 히스테리시스: 올릴 때만 RESIZE_SLACK 여유가 있어야 올린다 (내릴 때는 바로) */
+export function chooseScaleStable(availW: number, prev: number): number {
+  const fresh = chooseScale(availW);
+  if (prev <= 0 || fresh <= prev) return fresh;
+  return Math.max(prev, chooseScale(availW - RESIZE_SLACK));
+}
+
+/** 방 폭(타일)에 들어가는 열 수 (MIN_COLS~MAX_COLS, 양옆 통로 MARGIN_X 포함) */
+export function colsForWidth(wTiles: number): number {
+  const fit = Math.floor((wTiles * TILE - MARGIN_X * 2) / CELL_W);
+  return Math.max(MIN_COLS, Math.min(MAX_COLS, fit));
+}
+
+/** 열 수 + 히스테리시스: 줄일 때는 바로, 늘릴 때는 ROOM_BUCKET 타일만큼 더 넓어야 늘린다 */
+export function colsForWidthStable(wTiles: number, prev: number): number {
+  const fresh = colsForWidth(wTiles);
+  if (prev <= 0 || fresh <= prev) return fresh;
+  return Math.max(prev, colsForWidth(wTiles - ROOM_BUCKET));
+}
+
+export interface RoomFit extends RoomSize {
+  scale: number;
+  cols: number;
+}
+
+/**
+ * 화면(CSS px)을 채우는 방: 배율을 먼저 고르고, 방 = 화면 / 배율 (ROOM_BUCKET 타일 단위로 내림).
+ * 열 수 = 책상 수 (MIN_COLS 이상, 폭이 허락하는 만큼까지). 책상 줄이 화면보다 길면 hTiles가 늘어난다 (스크롤).
+ * prev를 주면 배율·열 수에 히스테리시스.
+ */
+export function roomForViewport(
+  availW: number,
+  availH: number,
+  deskCount: number,
+  opts: { boss?: boolean; prev?: { scale: number; cols: number } } = {},
+): RoomFit {
+  const w = Math.max(1, availW);
+  const h = Math.max(1, availH);
+  const prev = opts.prev;
+  const scale = prev && prev.scale > 0 ? chooseScaleStable(w, prev.scale) : chooseScale(w);
+  const bucket = (n: number) => Math.floor(n / ROOM_BUCKET) * ROOM_BUCKET;
+  const viewW = bucket(Math.floor(w / scale / TILE));
+  // 배율이 바뀌면 이전 열 수는 의미가 없다
+  const fit = prev && prev.scale === scale ? colsForWidthStable(viewW, prev.cols) : colsForWidth(viewW);
+  // 책상이 적으면 그만큼만 (그리드가 방 가운데에 모이고 양옆은 장식 자리), 많으면 폭이 허락하는 만큼
+  const cols = Math.min(fit, Math.max(MIN_COLS, deskCount));
+  const wTiles = Math.max(viewW, Math.ceil(roomWidth(cols) / TILE));
+  const rows = rowsFor(deskCount, cols, !!opts.boss);
+  const hTiles = Math.max(bucket(Math.floor(h / scale / TILE)), Math.ceil(contentHeight(rows) / TILE));
+  return { scale, wTiles, hTiles, cols };
+}
+
+/** 방(논리 px)을 화면에 놓는 오프셋: 가로 가운데, 위는 붙인다. 남는 몇 px은 바닥·벽을 캔버스 끝까지 늘려 덮는다 */
+export function roomOffset(availW: number, roomW: number, scale: number): number {
+  return Math.max(0, Math.floor((availW - roomW * scale) / 2));
 }
 
 /** 레이아웃을 다시 만들어야 하는지 판단하는 키 (에이전트 집합·순서·offline 여부·부모) */
-/** fitScale + 히스테리시스: 배율을 올릴 때만 RESIZE_SLACK 여유가 있어야 올린다 (내릴 때는 바로) */
-export function fitScaleStable(
-  viewW: number,
-  viewH: number,
-  roomW: number,
-  roomH: number,
-  prevScale: number,
-  minScale = PREFERRED_SCALE,
-): { scale: number; x: number; y: number } {
-  const fresh = fitScale(viewW, viewH, roomW, roomH, minScale);
-  if (prevScale <= 0 || fresh.scale <= prevScale) return fresh;
-  const guarded = fitScale(viewW - RESIZE_SLACK, viewH - RESIZE_SLACK, roomW, roomH, minScale);
-  const scale = Math.max(prevScale, guarded.scale);
-  if (scale === fresh.scale) return fresh;
-  return {
-    scale,
-    x: Math.max(0, Math.floor((viewW - roomW * scale) / 2)),
-    y: Math.max(0, Math.floor((viewH - roomH * scale) / 2)),
-  };
-}
-
 export function layoutKey(agents: readonly LayoutAgent[], cols: number = MIN_COLS, mainId = ''): string {
   return `${cols}|${mainId}\n${agents.map((a) => `${a.id}|${a.offline ? 1 : 0}|${a.parent ?? ''}`).join('\n')}`;
 }

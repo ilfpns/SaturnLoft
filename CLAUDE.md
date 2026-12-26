@@ -12,7 +12,6 @@ Three Claude Code sessions split the work inside one herdr tab. Roles are identi
 | `oma-master` | left, large | this file | Talks with the user (in Korean), splits work, delegates to `dev`/`git`, reviews, reports. Doesn't edit code or run git writes. |
 | `oma-dev` | top right | `.claude/agents/developer.md` (`claude --agent developer`) | Implements and verifies one task. No git writes. |
 | `oma-git` | bottom right | `.claude/agents/git-keeper.md` (`claude --agent git-keeper`) | Repo, branches, local commits, merges. No code edits. Push only when the user asks. |
-
 | `oma-harness` | tab "Harness" | `.claude/agents/harness-architect.md` | Designs the harness with the user (Korean), writes `.herdr/harness/plan-<N>.md`, notifies master. No code. |
 | `oma-design` | tab "Design" | `.claude/agents/designer.md` | Discusses design with the user (Korean), writes `.herdr/design/brief-<N>.md` (+ static mockups), notifies master. No code. |
 

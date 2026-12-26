@@ -2,12 +2,19 @@ import { describe, expect, it } from 'vitest';
 import {
   CELL_H,
   CELL_W,
-  chooseCols,
-  chooseColsStable,
+  chooseScale,
+  chooseScaleStable,
+  colsForWidth,
+  colsForWidthStable,
   computeLayout,
-  fitScaleStable,
+  contentHeight,
+  MAX_ROOM_W,
   RESIZE_SLACK,
-  fitScale,
+  ROOM_BUCKET,
+  roomForViewport,
+  roomOffset,
+  routeInput,
+  TILE,
   GAP_TOP,
   layoutKey,
   MARGIN_BOTTOM,
@@ -70,24 +77,13 @@ describe('computeLayout', () => {
     const l = computeLayout([A('a')], cols);
     expect(l.width).toBe(MARGIN_X * 2 + cols * CELL_W);
     const o = l.objects;
-    const rects = [...o.windows, o.whiteboard, o.clock, o.gitBoard, o.rack, o.panel, o.door].sort((p, q) => p.x - q.x);
+    const rects = [...o.windows, ...o.frames, o.whiteboard, o.clock, o.gitBoard, o.rack, o.panel, o.door].sort((p, q) => p.x - q.x);
     for (let i = 0; i < rects.length; i++) {
       expect(rects[i]!.x).toBeGreaterThanOrEqual(0);
       expect(rects[i]!.x + rects[i]!.w).toBeLessThanOrEqual(l.width);
       if (i > 0) expect(rects[i]!.x).toBeGreaterThanOrEqual(rects[i - 1]!.x + rects[i - 1]!.w);
     }
-    if (cols >= 6) expect(o.windows.length).toBeGreaterThan(2);
-  });
-});
-
-describe('chooseCols', () => {
-  it('fits columns to the width at scale 2, clamped to 4..8', () => {
-    expect(chooseCols(400)).toBe(MIN_COLS);
-    expect(chooseCols(1280)).toBe(7); // 640 - 32 = 608 / 80
-    expect(chooseCols(1000)).toBe(5);
-    expect(chooseCols(4000)).toBe(MAX_COLS);
-    // 고른 열 수의 방은 배율 2로 가로에 들어간다
-    for (const w of [720, 1000, 1280, 1440]) expect(roomWidth(chooseCols(w)) * 2).toBeLessThanOrEqual(w);
+    if (cols >= 6) expect(o.windows.length + o.frames.length).toBeGreaterThan(2);
   });
 });
 
@@ -175,49 +171,118 @@ describe('orderAgents', () => {
   });
 });
 
-describe('fitScale', () => {
-  it('picks the largest integer scale that fits both ways, centered', () => {
-    expect(fitScale(1000, 600, 352, 208)).toEqual({ scale: 2, x: 148, y: 92 });
-    expect(fitScale(1500, 900, 352, 208)).toEqual({ scale: 4, x: 46, y: 34 });
+describe('roomForViewport', () => {
+  it('picks scale 2 for normal screens, 1 when 4 columns cannot fit, more on very wide screens', () => {
+    expect(chooseScale(1440)).toBe(2);
+    expect(chooseScale(1920)).toBe(2);
+    expect(chooseScale(1024)).toBe(2);
+    expect(chooseScale(700)).toBe(1); // 700/2 = 350 < roomWidth(4) = 352
+    expect(chooseScale(2560)).toBe(3);
+    expect(chooseScale(MAX_ROOM_W * 2)).toBe(2);
+    expect(chooseScale(MAX_ROOM_W * 2 + 1)).toBe(3);
   });
 
-  it('keeps scale 2 when only the height is short (vertical scroll instead of shrinking)', () => {
-    expect(fitScale(1280, 760, 592, 528)).toEqual({ scale: 2, x: 48, y: 0 });
+  it('the room is the viewport divided by the scale, rounded down to the bucket', () => {
+    const r = roomForViewport(1440, 860, 20);
+    expect(r).toMatchObject({ scale: 2, wTiles: 44, hTiles: 26, cols: 8 }); // 720/16 = 45 → 44, 430/16 = 26.9 → 26
+    for (const [w, h] of [[1440, 860], [1920, 1040], [1024, 660], [792, 860], [1113, 777]] as const) {
+      const f = roomForViewport(w, h, 3);
+      expect(f.wTiles % ROOM_BUCKET).toBe(0);
+      // 남는 폭·높이는 버킷 + 한 타일보다 작다 (그 틈은 BLEED로 덮는다)
+      expect(w - f.wTiles * TILE * f.scale).toBeGreaterThanOrEqual(0);
+      expect(w - f.wTiles * TILE * f.scale).toBeLessThan((ROOM_BUCKET + 1) * TILE * f.scale);
+      expect(h - f.hTiles * TILE * f.scale).toBeLessThan((ROOM_BUCKET + 1) * TILE * f.scale);
+      // 책상 칸은 160 CSS px 이상
+      expect(CELL_W * f.scale).toBeGreaterThanOrEqual(f.scale >= 2 ? 160 : 80);
+      // 그리드 + 옆 통로가 방에 들어간다
+      expect(roomWidth(f.cols)).toBeLessThanOrEqual(f.wTiles * TILE);
+    }
   });
 
-  it('drops to 1 only when the width cannot fit scale 2', () => {
-    expect(fitScale(500, 300, 352, 208)).toMatchObject({ scale: 1, x: 74 });
-    expect(fitScale(200, 100, 352, 208)).toMatchObject({ scale: 1, x: 0, y: 0 });
+  it('columns fill the width up to MAX_COLS', () => {
+    expect(colsForWidth(22)).toBe(MIN_COLS); // 352px = 4열 딱
+    expect(colsForWidth(32)).toBe(6); // 512 - 32 = 480 / 80
+    expect(colsForWidth(200)).toBe(MAX_COLS);
+    expect(roomForViewport(1024, 660, 30).cols).toBe(6);
+  });
+
+  it('few desks → only as many columns as desks (min 4), so the grid gathers in the middle', () => {
+    expect(roomForViewport(1920, 1040, 2).cols).toBe(MIN_COLS);
+    expect(roomForViewport(1920, 1040, 6).cols).toBe(6);
+    expect(roomForViewport(1920, 1040, 50).cols).toBe(MAX_COLS);
+    expect(roomForViewport(1024, 660, 7).cols).toBe(6); // 폭이 6열까지
+  });
+
+  it('many agents: the room grows downward (scroll) but still spans the full width', () => {
+    const r = roomForViewport(1440, 860, 40, { boss: true });
+    expect(r.wTiles).toBe(44);
+    const rows = 1 + Math.ceil(40 / r.cols);
+    expect(r.hTiles).toBe(Math.ceil(contentHeight(rows) / TILE));
+    expect(r.hTiles * TILE * r.scale).toBeGreaterThan(860);
+    const l = computeLayout(Array.from({ length: 40 }, (_, i) => A(`a${i}`)), r.cols, undefined, r);
+    expect(l.width).toBe(r.wTiles * TILE);
+    expect(l.height).toBeGreaterThanOrEqual(contentHeight(l.rows));
+  });
+
+  it('tiny screens keep the minimum 4-column room (overflow clipped, scale 1)', () => {
+    const r = roomForViewport(300, 200, 2);
+    expect(r).toMatchObject({ scale: 1, cols: MIN_COLS });
+    expect(r.wTiles * TILE).toBeGreaterThanOrEqual(roomWidth(MIN_COLS));
+  });
+
+  it('roomOffset centers horizontally, never negative', () => {
+    expect(roomOffset(1440, 704, 2)).toBe(16);
+    expect(roomOffset(300, 352, 1)).toBe(0);
+  });
+});
+
+describe('computeLayout in a viewport-sized room', () => {
+  it('centers the grid on tile boundaries, boss desk centered over it, aisles just outside the grid', () => {
+    const room = roomForViewport(1920, 1040, 3, { boss: true });
+    const l = computeLayout([A('m'), A('a'), A('b'), A('c')], room.cols, 'm', room);
+    expect(l.width).toBe(room.wTiles * TILE);
+    expect(l.height).toBe(room.hTiles * TILE);
+    expect(l.grid.x % TILE).toBe(0);
+    expect(Math.abs(l.grid.x - (l.width - l.grid.x - l.grid.w))).toBeLessThanOrEqual(TILE);
+    const boss = l.desks[0]!;
+    expect(boss.x + BOSS_W / 2).toBe(l.grid.x + Math.floor((l.grid.w - BOSS_W) / 2) + BOSS_W / 2);
+    expect(l.desks[1]).toMatchObject({ x: l.grid.x, y: WALL_H + GAP_TOP + CELL_H });
+    const r = routeInput(l, l.desks[1]!, 10, 0);
+    expect(r.aisleXs).toEqual([l.grid.x - MARGIN_X / 2, l.grid.x + l.grid.w + MARGIN_X / 2]);
   });
 });
 
 describe('resize hysteresis', () => {
-  it('cols shrink immediately but only grow with RESIZE_SLACK of room to spare', () => {
-    // 배율 2에서 5열 경계 = (2*16 + 5*80) * 2 = 864px
-    expect(chooseCols(864)).toBe(5);
-    expect(chooseColsStable(864, 4)).toBe(4); // 경계 딱 위에서는 아직 4열 유지
-    expect(chooseColsStable(864 + RESIZE_SLACK, 4)).toBe(5);
-    expect(chooseColsStable(863, 5)).toBe(4); // 줄일 때는 바로
-    expect(chooseColsStable(870, 5)).toBe(5);
-    expect(chooseColsStable(1280, 0)).toBe(chooseCols(1280)); // 처음
+  it('scale goes up only with slack, down immediately', () => {
+    const edge = MAX_ROOM_W * 2 + 1; // 여기서부터 3배
+    expect(chooseScaleStable(edge, 2)).toBe(2);
+    expect(chooseScaleStable(edge + RESIZE_SLACK, 2)).toBe(3);
+    expect(chooseScaleStable(edge - 1, 3)).toBe(2);
+    expect(chooseScaleStable(edge, 0)).toBe(3);
+  });
+
+  it('cols shrink immediately but only grow with one more bucket of width', () => {
+    expect(colsForWidth(28)).toBe(5); // 448 - 32 = 416 / 80
+    expect(colsForWidthStable(28, 4)).toBe(5 - 1); // 경계 바로 위에서는 아직 4열
+    expect(colsForWidthStable(28 + ROOM_BUCKET, 4)).toBe(5);
+    expect(colsForWidthStable(26, 5)).toBe(4);
   });
 
   it('a width that wobbles around a boundary never flips the column count back and forth', () => {
-    let cols = chooseColsStable(850, 0);
-    const seen = new Set([cols]);
-    for (const w of [860, 866, 862, 868, 861, 870, 865]) {
-      cols = chooseColsStable(w, cols);
-      seen.add(cols);
+    let prev = { scale: 0, cols: 0 };
+    const seen = new Set<number>();
+    for (const w of [880, 896, 900, 892, 904, 898, 906, 895]) {
+      const r = roomForViewport(w, 800, 5, prev.cols ? { prev } : {});
+      prev = { scale: r.scale, cols: r.cols };
+      seen.add(r.cols);
     }
-    expect(seen).toEqual(new Set([4]));
+    expect(seen.size).toBe(1);
   });
 
-  it('scale goes up only with slack, down immediately', () => {
-    const roomW = 352;
-    const roomH = 208;
-    expect(fitScaleStable(1056, 900, roomW, roomH, 2).scale).toBe(2); // 3배 경계 딱 위 → 유지
-    expect(fitScaleStable(1056 + RESIZE_SLACK, 900, roomW, roomH, 2).scale).toBe(3);
-    expect(fitScaleStable(1000, 900, roomW, roomH, 3).scale).toBe(2);
-    expect(fitScaleStable(1056, 900, roomW, roomH, 0).scale).toBe(3);
+  it('is idempotent: feeding the result back as prev gives the same room', () => {
+    for (const w of [700, 1000, 1440, 2100, 2600]) {
+      const a = roomForViewport(w, 800, 9, { prev: { scale: 2, cols: 5 } });
+      expect(roomForViewport(w, 800, 9, { prev: { scale: a.scale, cols: a.cols } })).toEqual(a);
+    }
   });
 });

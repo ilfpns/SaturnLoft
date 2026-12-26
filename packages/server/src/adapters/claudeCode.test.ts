@@ -149,6 +149,52 @@ describe('ClaudeCodeAdapter (fixture dir)', () => {
     await vi.waitFor(() => expect(events.map((e) => `${e.agentId}:${e.kind}`)).toEqual(['cc:old:thinking']));
   });
 
+  it('a session that ended (/exit, /clear → cost-state line) replays as offline, and only new lines revive it', async () => {
+    root = await mkdtemp(join(tmpdir(), 'oma-cc-'));
+    const proj = join(root, '-Users-me-Oh-my-Agents');
+    await mkdir(proj, { recursive: true });
+    const file = join(proj, 'gone.jsonl');
+    const cwd = '/Users/me/Oh-my-Agents';
+    await writeFile(
+      file,
+      jl({ ...user('커밋해 줘'), cwd }, { ...assistant([{ type: 'text', text: '커밋했습니다' }], { stop_reason: 'end_turn' }), cwd }, { type: 'stop_hook_summary', timestamp: TS }, { type: 'cost-state', totalCostUSD: 1 }, { type: 'last-prompt' }),
+    );
+    const events: AgentEvent[] = [];
+    let now = T + 8 * 60_000; // 8분 뒤 서버 재시작
+    adapter = new ClaudeCodeAdapter({ root, usePolling: true, now: () => now });
+    await adapter.start((e) => events.push(e));
+    expect(events.map((e) => e.kind)).toEqual(['thinking', 'done', 'offline']);
+    // 오래 전에 끝난 세션이 방금 나간 것처럼 보이지 않게: 마지막 활동 바로 뒤
+    expect(events[2]).toMatchObject({ agentId: 'cc:gone', ts: T + 1, name: 'Oh-my-Agents', detail: '세션 종료' });
+
+    // --resume: 새 줄이 붙으면 다시 산다
+    now += 1000;
+    await appendFile(file, jl({ ...user('다시'), timestamp: new Date(now).toISOString(), cwd }));
+    await vi.waitFor(() => expect(events.map((e) => e.kind)).toEqual(['thinking', 'done', 'offline', 'thinking']));
+    // 실시간으로 끝나면 지금 시각으로 offline
+    now += 1000;
+    await appendFile(file, jl({ type: 'cost-state', totalCostUSD: 2 }));
+    await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ kind: 'offline', ts: now }));
+  });
+
+  it('a session herdr reported as ended is not revived by replay, only by newly appended lines', async () => {
+    root = await mkdtemp(join(tmpdir(), 'oma-cc-'));
+    const proj = join(root, '-Users-me-Oh-my-Agents');
+    await mkdir(proj, { recursive: true });
+    const file = join(proj, 'old.jsonl');
+    await writeFile(file, jl(user('일해'), assistant([{ type: 'text', text: '끝' }], { stop_reason: 'end_turn' })));
+    const events: AgentEvent[] = [];
+    let now = T + 60_000;
+    adapter = new ClaudeCodeAdapter({ root, usePolling: true, now: () => now });
+    adapter.endSession('old');
+    adapter.endSession('../bad'); // 이상한 id는 무시
+    await adapter.start((e) => events.push(e));
+    expect(events).toEqual([]);
+    now += 1000;
+    await appendFile(file, jl({ ...user('다시'), timestamp: new Date(now).toISOString() }));
+    await vi.waitFor(() => expect(events.map((e) => `${e.agentId}:${e.kind}`)).toEqual(['cc:old:thinking']));
+  });
+
   it('detect() is false when the directory is missing', async () => {
     expect(await new ClaudeCodeAdapter({ root: join(tmpdir(), 'oma-nope-' + Date.now()) }).detect()).toBe(false);
   });
