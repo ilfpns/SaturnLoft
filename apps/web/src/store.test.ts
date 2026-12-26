@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import type { AgentEvent, AgentState } from '@oma/shared';
+import { EVENT_LIMIT, reduceMessage, type Data } from './store.ts';
+import { backoffDelay } from './ws.ts';
+import { relTime } from './time.ts';
+
+const agent = (id: string, status: AgentState['status'] = 'idle'): AgentState => ({
+  id,
+  name: id,
+  source: 'webhook',
+  status,
+  lastTs: 0,
+  tokens: { in: 0, out: 0 },
+  log: [],
+});
+const empty: Data = { agents: {}, tasks: [], events: [], firstSeen: [] };
+const apply = (d: Data, ...msgs: Parameters<typeof reduceMessage>[1][]) => msgs.reduce<Data>((s, m) => ({ ...s, ...reduceMessage(s, m) }), d);
+
+describe('reduceMessage', () => {
+  it('snapshot replaces agents and keeps the known order on reconnect', () => {
+    let d = apply(empty, { type: 'snapshot', agents: [agent('a'), agent('b')], tasks: [] });
+    expect(d.firstSeen).toEqual(['a', 'b']);
+    d = apply(d, { type: 'snapshot', agents: [agent('c'), agent('b')], tasks: [] });
+    expect(Object.keys(d.agents).sort()).toEqual(['b', 'c']);
+    expect(d.firstSeen).toEqual(['b', 'c']);
+  });
+
+  it('agent updates one agent and appends new ones to firstSeen', () => {
+    let d = apply(empty, { type: 'agent', agent: agent('a') }, { type: 'agent', agent: agent('b') });
+    d = apply(d, { type: 'agent', agent: agent('a', 'tool') });
+    expect(d.firstSeen).toEqual(['a', 'b']);
+    expect(d.agents.a!.status).toBe('tool');
+  });
+
+  it(`keeps only the last ${EVENT_LIMIT} events`, () => {
+    let d = empty;
+    for (let i = 0; i < EVENT_LIMIT + 5; i++) {
+      const e: AgentEvent = { agentId: 'a', source: 'webhook', kind: 'idle', ts: i };
+      d = apply(d, { type: 'event', event: e });
+    }
+    expect(d.events).toHaveLength(EVENT_LIMIT);
+    expect(d.events[0]!.ts).toBe(5);
+  });
+
+  it('tasks replaces tasks', () => {
+    const d = apply(empty, { type: 'tasks', tasks: [{ id: 't', title: 'T', deps: [], status: 'pending' }] });
+    expect(d.tasks).toHaveLength(1);
+  });
+});
+
+describe('backoffDelay', () => {
+  it('1s → 2s → 4s → 8s → capped at 10s', () => {
+    expect([0, 1, 2, 3, 4, 10].map(backoffDelay)).toEqual([1000, 2000, 4000, 8000, 10000, 10000]);
+  });
+});
+
+describe('relTime', () => {
+  it('formats relative times', () => {
+    expect(relTime(0, 2000)).toBe('방금');
+    expect(relTime(0, 12_000)).toBe('12초 전');
+    expect(relTime(0, 3 * 60_000)).toBe('3분 전');
+    expect(relTime(0, 2 * 3600_000)).toBe('2시간 전');
+    expect(relTime(0, 3 * 86400_000)).toBe('3일 전');
+  });
+});
