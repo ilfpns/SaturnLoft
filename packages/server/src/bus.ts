@@ -15,6 +15,8 @@ export interface BusOptions {
   idleAfterMs?: number;
   /** 어떤 상태든 이 시간 이상 이벤트가 없으면 offline (기본 30분) */
   offlineAfterMs?: number;
+  /** offline이 된 지 이 시간이 지나면 목록에서 지운다 (기본 2시간) */
+  pruneAfterMs?: number;
 }
 
 /** ts 오름차순을 유지하며 끼워 넣는다. 같은 ts는 들어온 순서대로. */
@@ -28,6 +30,7 @@ interface BusEvents {
   agent: [agent: AgentState];
   event: [event: AgentEvent];
   tasks: [tasks: Task[]];
+  removed: [id: string];
 }
 
 /**
@@ -42,6 +45,9 @@ export class Bus {
   private readonly sweepIntervalMs: number;
   private readonly idleAfterMs: number;
   private readonly offlineAfterMs: number;
+  private readonly pruneAfterMs: number;
+  /** agentId → offline이 된 시각 */
+  private readonly offlineSince = new Map<string, number>();
   private timer: NodeJS.Timeout | undefined;
 
   constructor(opts: BusOptions = {}) {
@@ -49,6 +55,7 @@ export class Bus {
     this.sweepIntervalMs = opts.sweepIntervalMs ?? 15_000;
     this.idleAfterMs = opts.idleAfterMs ?? 90_000;
     this.offlineAfterMs = opts.offlineAfterMs ?? 30 * 60_000;
+    this.pruneAfterMs = opts.pruneAfterMs ?? 2 * 60 * 60_000;
   }
 
   on<K extends keyof BusEvents>(name: K, listener: (...args: BusEvents[K]) => void): () => void {
@@ -78,6 +85,8 @@ export class Bus {
       agent.status = e.kind;
       agent.detail = e.detail;
       agent.lastTs = e.ts;
+      if (e.kind !== 'offline') this.offlineSince.delete(agent.id);
+      else if (!this.offlineSince.has(agent.id)) this.offlineSince.set(agent.id, e.ts);
     }
     if (e.tokens) {
       agent.tokens.in += e.tokens.in;
@@ -92,17 +101,31 @@ export class Bus {
     return agent;
   }
 
-  /** 조용한 에이전트를 idle/offline으로 내린다. 바뀐 에이전트마다 'agent' 발생. */
+  /**
+   * 조용한 에이전트를 idle/offline으로 내린다. 바뀐 에이전트마다 'agent' 발생.
+   * offline으로 pruneAfterMs가 지난 에이전트는 지우고 'removed' 발생.
+   * (done·waiting-user·error는 idle로 내리지 않는다 — 웹이 done을 idle처럼 그린다.)
+   */
   sweep(): void {
     const now = this.now();
-    for (const agent of this.agents.values()) {
+    for (const agent of [...this.agents.values()]) {
+      if (agent.status === 'offline') {
+        const since = this.offlineSince.get(agent.id) ?? agent.lastTs;
+        if (now - since >= this.pruneAfterMs) {
+          this.agents.delete(agent.id);
+          this.offlineSince.delete(agent.id);
+          this.emitter.emit('removed', agent.id);
+        }
+        continue;
+      }
       const quiet = now - agent.lastTs;
       let next: AgentKind | undefined;
-      if (agent.status !== 'offline' && quiet >= this.offlineAfterMs) next = 'offline';
+      if (quiet >= this.offlineAfterMs) next = 'offline';
       else if (BUSY_KINDS.has(agent.status) && quiet >= this.idleAfterMs) next = 'idle';
       if (!next) continue;
       agent.status = next;
       agent.detail = undefined;
+      if (next === 'offline') this.offlineSince.set(agent.id, now);
       this.emitter.emit('agent', agent);
     }
   }

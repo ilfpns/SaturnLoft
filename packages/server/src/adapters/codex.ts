@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import type { AgentEvent, AgentKind } from '@oma/shared';
 import type { Adapter } from './types.ts';
-import { isRecord } from './summary.ts';
+import { isRecord, plainLine } from './summary.ts';
 import { lineTs, num, parseJsonLine } from './transcript.ts';
 import { parseFirstLine, readHead, Tailer } from './tailer.ts';
 
@@ -13,9 +13,11 @@ type Parsed = Pick<AgentEvent, 'ts'> & Partial<Pick<AgentEvent, 'kind' | 'detail
 
 const EVENT_KINDS: Record<string, AgentKind> = {
   task_started: 'thinking',
-  task_complete: 'waiting-user',
+  task_complete: 'done',
   turn_aborted: 'idle',
 };
+
+const DETAIL_MAX = 80;
 
 const TOOL_CALLS = new Set(['function_call', 'custom_tool_call', 'local_shell_call']);
 
@@ -44,7 +46,11 @@ export function parseCodexLine(obj: unknown, now: number = Date.now()): Parsed |
       return tokens ? { ts, tokens } : null;
     }
     const kind = typeof p.type === 'string' ? EVENT_KINDS[p.type] : undefined;
-    return kind ? { kind, ts } : null;
+    if (!kind) return null;
+    if (p.type === 'task_complete' && typeof p.last_agent_message === 'string' && p.last_agent_message.trim()) {
+      return { kind, ts, detail: plainLine(p.last_agent_message, DETAIL_MAX) };
+    }
+    return { kind, ts };
   }
 
   if (obj.type === 'response_item') {

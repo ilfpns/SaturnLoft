@@ -1,7 +1,7 @@
 import { basename } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { AGENT_KINDS, AGENT_SOURCES, type AgentEvent, type AgentKind, type AgentSource } from '@oma/shared';
-import { isRecord, toolDetail } from './summary.ts';
+import { isRecord, plainLine, toolDetail } from './summary.ts';
 
 type Emit = (e: AgentEvent) => void;
 
@@ -47,7 +47,7 @@ const CLAUDE_HOOK_KINDS: Record<string, AgentKind> = {
   PreToolUse: 'tool',
   PostToolUse: 'thinking',
   Notification: 'waiting-user',
-  Stop: 'waiting-user',
+  Stop: 'done',
   SubagentStop: 'thinking',
   SessionEnd: 'offline',
 };
@@ -74,7 +74,10 @@ export function mapClaudeHook(payload: unknown, now: number = Date.now()): Agent
     const tool = typeof payload.tool_name === 'string' ? payload.tool_name : 'tool';
     e.detail = toolDetail(tool, payload.tool_input);
   } else if (hookName === 'Notification' && typeof payload.message === 'string') {
-    e.detail = payload.message;
+    e.detail = plainLine(payload.message, 80);
+  } else if (hookName === 'Stop' && typeof payload.last_assistant_message === 'string' && payload.last_assistant_message.trim()) {
+    // payload에 마지막 응답(last_assistant_message)이 있으면 detail로 쓴다
+    e.detail = plainLine(payload.last_assistant_message, 80);
   }
   return e;
 }

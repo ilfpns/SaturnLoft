@@ -14,11 +14,10 @@ import {
   type RoomLayout,
 } from './layout.ts';
 import { OFFICE, STATUS_COLORS } from './palette.ts';
+import { nameFont, PIXEL_FONT, UI_FONT } from './fonts.ts';
 import { DESK, drawDoor, drawFloor, drawPanel, drawPlant, drawRack, drawRackLeds, drawWall, drawWhiteboard, drawWindow } from './sprites.ts';
 
 const NAME_MAX = 14;
-const PIXEL_FONT = 'Silkscreen, system-ui, sans-serif';
-const UI_FONT = 'system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif';
 
 export interface SceneInput {
   agents: Record<string, AgentState>;
@@ -279,9 +278,12 @@ export class OfficeScene {
     const name = new Text({ text: '', style: { fontFamily: PIXEL_FONT, fontSize: 10, fill: 0xf0ebe0, stroke: { color: 0x1a1612, width: 3 } } });
     name.anchor.set(0, 0);
     const dot = new Graphics();
-    const away = new Text({ text: '자리 비움', style: { fontFamily: UI_FONT, fontSize: 11, fill: 0xf0ebe0 } });
+    const away = new Text({
+      text: '자리 비움',
+      style: { fontFamily: UI_FONT, fontSize: 10, fill: 0xf0ebe0, stroke: { color: 0x1a1612, width: 3 } },
+    });
     away.anchor.set(0.5);
-    away.alpha = 0.55;
+    away.alpha = 0.75;
     this.text.addChild(dot, name, away);
     return { name, dot, away, x, y };
   }
@@ -292,7 +294,15 @@ export class OfficeScene {
       const a = this.input.agents[id];
       if (!a) continue;
       const text = truncate(a.name, NAME_MAX);
-      if (l.name.text !== text) l.name.text = text;
+      if (l.name.text !== text) {
+        l.name.text = text;
+        const font = nameFont(text);
+        if (l.name.style.fontFamily !== font) {
+          l.name.style.fontFamily = font;
+          // system-ui는 같은 크기에서 더 커 보여서 조금 줄인다
+          l.name.style.fontSize = font === PIXEL_FONT ? 10 : 11;
+        }
+      }
       l.dot.clear();
       l.dot.rect(0, 0, 6, 6).fill(STATUS_COLORS[a.status]);
       l.away.visible = a.status === 'offline';
@@ -327,7 +337,8 @@ export class OfficeScene {
       const left = Math.round(p.x - total / 2);
       l.dot.position.set(left, Math.round(p.y + (l.name.height - 6) / 2));
       l.name.position.set(left + 10, Math.round(p.y));
-      const away = this.toScreen(l.x, l.y - 14);
+      // 빈 의자 위 (모니터와 겹치지 않게 캐릭터 자리 가운데)
+      const away = this.toScreen(l.x - DESK.labelX + DESK.charX + 8, l.y - DESK.labelY + DESK.charY + 12);
       l.away.position.set(Math.round(away.x), Math.round(away.y));
       // 배율이 작으면 이름표가 겹치므로 줄인다
       l.name.scale.set(s >= 2 ? 1 : 0.8);
@@ -351,7 +362,8 @@ export class OfficeScene {
       if (!a) continue;
       let s = this.since.get(id);
       if (!s || s.status !== a.status) {
-        s = { status: a.status, at: wall };
+        // 상태가 시작된 시각 = 그 상태를 만든 이벤트 시각. 새로고침 직후 오래된 done이 다시 반짝이지 않게.
+        s = { status: a.status, at: Math.min(wall, a.lastTs) };
         this.since.set(id, s);
       }
       v.update(a, now, s.at - wall + now);

@@ -23,6 +23,8 @@ try {
   app.log.error(err);
   process.exit(1);
 }
+// 로그에 묻히지 않게 열 주소를 따로 한 번 찍는다 (웹은 vite가 127.0.0.1:5173에 띄운다)
+console.log(`\n  Oh-my-Agents  웹: http://127.0.0.1:5173   API: http://${HOST}:${port}\n`);
 
 // 서버가 먼저 뜨고, 어댑터는 뒤에서 감지·시작한다 (초기 트랜스크립트 읽기가 걸릴 수 있음).
 void registry

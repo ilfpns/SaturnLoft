@@ -37,6 +37,11 @@ export function reduceMessage(d: Data, msg: ServerMessage): Partial<Data> {
     }
     case 'tasks':
       return { tasks: msg.tasks };
+    case 'agent-removed': {
+      if (!(msg.id in d.agents)) return {};
+      const { [msg.id]: _gone, ...agents } = d.agents;
+      return { agents, firstSeen: d.firstSeen.filter((id) => id !== msg.id) };
+    }
   }
 }
 
@@ -58,7 +63,13 @@ export const useStore = create<Store>((set) => ({
   connected: false,
   view: 'office',
   selectedAgentId: null,
-  apply: (msg) => set((s) => reduceMessage(s, msg)),
+  apply: (msg) =>
+    set((s) => {
+      const next: Partial<Store> = reduceMessage(s, msg);
+      // 열어 둔 에이전트가 지워지면 패널도 닫는다
+      if (msg.type === 'agent-removed' && s.selectedAgentId === msg.id) next.selectedAgentId = null;
+      return next;
+    }),
   setConnected: (connected) => set({ connected }),
   setView: (view) => set({ view }),
   select: (selectedAgentId) => set({ selectedAgentId }),

@@ -42,6 +42,14 @@ describe('reduceMessage', () => {
     expect(d.events[0]!.ts).toBe(5);
   });
 
+  it('agent-removed drops the agent and its order slot', () => {
+    let d = apply(empty, { type: 'snapshot', agents: [agent('a'), agent('b')], tasks: [] });
+    d = apply(d, { type: 'agent-removed', id: 'a' });
+    expect(Object.keys(d.agents)).toEqual(['b']);
+    expect(d.firstSeen).toEqual(['b']);
+    expect(apply(d, { type: 'agent-removed', id: 'zzz' })).toEqual(d);
+  });
+
   it('tasks replaces tasks', () => {
     const d = apply(empty, { type: 'tasks', tasks: [{ id: 't', title: 'T', deps: [], status: 'pending' }] });
     expect(d.tasks).toHaveLength(1);

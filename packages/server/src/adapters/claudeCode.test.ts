@@ -25,7 +25,8 @@ describe('parseClaudeLine', () => {
     ['assistant tool_use other → first string field', assistant([{ type: 'tool_use', name: 'Grep', input: { pattern: 'foo.*bar', path: '/src' } }]), { kind: 'tool', detail: 'Grep: foo.*bar' }],
     ['assistant tool_use without string input → name only', assistant([{ type: 'tool_use', name: 'TodoWrite', input: { todos: [] } }]), { kind: 'tool', detail: 'TodoWrite' }],
     ['assistant thinking → thinking', assistant([{ type: 'thinking', thinking: '...' }]), { kind: 'thinking' }],
-    ['assistant text + end_turn → waiting-user', assistant([{ type: 'text', text: '다 했습니다.\n확인해 주세요.' }], { stop_reason: 'end_turn' }), { kind: 'waiting-user', detail: '다 했습니다. 확인해 주세요.' }],
+    ['assistant text + end_turn → done', assistant([{ type: 'text', text: '다 했습니다.\n확인해 주세요.' }], { stop_reason: 'end_turn' }), { kind: 'done', detail: '다 했습니다. 확인해 주세요.' }],
+    ['end_turn detail drops markdown', assistant([{ type: 'text', text: '## 결과\n**네, 끝났습니다.** `pnpm test` 통과\n```ts\nconst a = 1\n```' }], { stop_reason: 'end_turn' }), { kind: 'done', detail: '결과 네, 끝났습니다. pnpm test 통과 const a = 1' }],
     ['assistant text otherwise → writing', assistant([{ type: 'text', text: '보겠습니다' }]), { kind: 'writing' }],
     ['assistant text + tool_use → tool', assistant([{ type: 'text', text: 'x' }, { type: 'tool_use', name: 'Bash', input: { command: 'ls' } }]), { kind: 'tool', detail: 'Bash: ls' }],
     ['user string → thinking', user('이거 해줘'), { kind: 'thinking', detail: '사용자 요청 처리 중' }],
@@ -123,7 +124,7 @@ describe('ClaudeCodeAdapter (fixture dir)', () => {
       jl({ type: 'ai-title', aiTitle: '버스 구현', sessionId: 'sess1' }, { ...assistant([{ type: 'text', text: '끝' }], { id: 'msg_2', stop_reason: 'end_turn' }), cwd }),
     );
     await vi.waitFor(() => expect(events).toHaveLength(5));
-    expect(events[4]).toMatchObject({ agentId: 'cc:sess1', kind: 'waiting-user', name: '버스 구현', tokens: { in: 1102, out: 50 } });
+    expect(events[4]).toMatchObject({ agentId: 'cc:sess1', kind: 'done', name: '버스 구현', tokens: { in: 1102, out: 50 } });
   });
 
   it('detect() is false when the directory is missing', async () => {
