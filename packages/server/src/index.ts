@@ -74,6 +74,7 @@ const { app } = await buildApp({
     });
     return gitActions;
   },
+  herdrPanes: () => adapters.herdr.currentPanes(),
   onRepo: (l) => {
     repoListeners.add(l);
     return () => repoListeners.delete(l);

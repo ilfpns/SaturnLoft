@@ -5,3 +5,4 @@ export * from './pricing.ts';
 export * from './git.ts';
 export * from './daily.ts';
 export * from './gitActions.ts';
+export * from './harness.ts';

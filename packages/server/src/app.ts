@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
 import type { WebSocket } from 'ws';
 import { freemem, loadavg, totalmem } from 'node:os';
-import { SNAPSHOT_LOG_LIMIT, type AgentState, type RepoState, type ServerMessage, type SourceStatus, type SystemStatus } from '@oma/shared';
+import { SNAPSHOT_LOG_LIMIT, type AgentOffice, type AgentState, type RepoState, type ServerMessage, type SourceStatus, type SystemStatus } from '@oma/shared';
 import { Bus } from './bus.ts';
 import { registerWebhookRoutes } from './adapters/webhook.ts';
 import { ApiKeyAdapter, LlmClient } from './adapters/apiKey.ts';
@@ -12,6 +12,10 @@ import { registerTaskRoutes } from './routes/tasks.ts';
 import { registerConnectionRoutes } from './routes/connections.ts';
 import { registerRepoRoutes, type RepoSource } from './routes/repos.ts';
 import { registerActionRoutes, type ActionRouteOptions, type ActionSource } from './routes/actions.ts';
+import { registerHarnessRoutes, type HarnessSource } from './routes/harness.ts';
+import { OmaService } from './harness/oma/service.ts';
+import type { NamedPane } from './harness/oma/prefix.ts';
+import { GitRunner } from './git/exec.ts';
 
 export interface AppOptions {
   bus?: Bus;
@@ -35,6 +39,10 @@ export interface AppOptions {
   actions?: ActionSource | ((llm: LlmClient, store: ConnectionStore) => ActionSource);
   /** 세션 토큰·허용 Origin (테스트용) */
   actionRoutes?: ActionRouteOptions;
+  /** 오피스 하네스 `.oma/` (기본: bus의 오피스 + 읽기 전용 GitRunner로 OmaService) */
+  harnessOffices?: HarnessSource;
+  /** herdr pane 목록 (접두사 중복 검사) */
+  herdrPanes?: () => readonly NamedPane[];
 }
 
 const NO_ACTIONS: ActionSource = {
@@ -101,7 +109,13 @@ export async function buildApp(
   registerConnectionRoutes(app, store, apiKey, emit, (id) => bus.remove(id));
   registerRepoRoutes(app, opts.repos ?? EMPTY_REPOS);
   const actions = typeof opts.actions === 'function' ? opts.actions(llm, store) : (opts.actions ?? NO_ACTIONS);
-  registerActionRoutes(app, actions, opts.actionRoutes);
+  const { guard } = registerActionRoutes(app, actions, opts.actionRoutes);
+  const offices = () => {
+    const map = new Map<string, AgentOffice>();
+    for (const a of bus.snapshot().agents) if (a.office) map.set(a.office.id, a.office);
+    return [...map.values()];
+  };
+  registerHarnessRoutes(app, opts.harnessOffices ?? new OmaService({ offices, runner: new GitRunner(), ...(opts.herdrPanes ? { panes: opts.herdrPanes } : {}) }), guard);
 
   const clients = new Set<WebSocket>();
   const send = (ws: WebSocket, msg: ServerMessage) => {

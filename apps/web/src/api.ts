@@ -1,4 +1,4 @@
-import type { ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, RepoCommitDetail, RepoDiff } from '@oma/shared';
+import type { ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff } from '@oma/shared';
 
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
@@ -68,4 +68,20 @@ export function draftCommit(officeId: string): Promise<CommitDraft> {
 
 export function setAutoFetch(officeId: string, on: boolean): Promise<{ autoFetch: boolean }> {
   return postJson(repoUrl(officeId, '/auto-fetch'), { on });
+}
+
+// ─── 오피스 하네스 (.oma/) ───────────────────────────────────
+
+const harnessUrl = (officeId: string, rest = '') => `/api/offices/${encodeURIComponent(officeId)}/harness${rest}`;
+
+export function fetchHarness(officeId: string): Promise<HarnessStatus> {
+  return getJson(harnessUrl(officeId));
+}
+
+export function checkHarnessPrefix(officeId: string, prefix: string): Promise<PrefixCheck> {
+  return getJson(harnessUrl(officeId, `/prefix-check?prefix=${encodeURIComponent(prefix)}`));
+}
+
+export function initHarness(officeId: string, req: HarnessInitRequest): Promise<HarnessInitResult> {
+  return postJson(harnessUrl(officeId, '/init'), req);
 }

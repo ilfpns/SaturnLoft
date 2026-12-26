@@ -89,7 +89,7 @@ Oh-my-Agents/
 | dev-12 | 오른쪽 패널 리사이즈 깜빡임·반응형·가시성 (dev-8 다음, dev-9 전에 진행) |
 | dev-13 | 오늘·이번 주 비용, 에이전트 기록 50→500 (dev-11 전에 진행) |
 | dev-14 | 화면을 꽉 채우는 오피스 (뷰포트 크기 방 + 남는 바닥 장식) — dev-13 다음, dev-11 전 |
-| dev-15~21 | 하네스 H1~H7 (.herdr/harness/impl-plan.md) — .oma 형식·온보딩 → 디스패처·감시·런타임 → 배정·재시도 → worktree·게이트 → 충돌 스캐너 → 역할 탭·스킬 → 혼합 오케스트레이터 |
-| dev-16 | (디자인 브리프 수신 시) 브리프 단위 구현 |
+| dev-15, 17~22 | 하네스 H1~H7 (.herdr/harness/impl-plan.md) — .oma 형식·온보딩 → 디스패처·감시·런타임 → 배정·재시도 → worktree·게이트 → 충돌 스캐너 → 역할 탭·스킬 → 혼합 오케스트레이터 |
+| dev-16 | 디자인 brief-2: 토성 로고·파비콘·헤더 (brief-1 홈 스튜디오는 보류, brief-3 우주정거장 오피스 예정) |
 
 herdr 탭: Developer(oma-master/dev/git) · Harness(oma-harness) · Design(oma-design)
