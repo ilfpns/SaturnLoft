@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { AgentEvent, AgentKind, AgentResources, AgentState, AgentUsage } from '@oma/shared';
 import { cssColor, STATUS_COLORS, STATUS_LABELS } from '../../office/palette.ts';
+import { costToday } from '@oma/shared';
 import { contextRatio, formatUsd, gaugeLevel } from '../../control.ts';
 import { compact } from '../../views/dashboardModel.ts';
 import { relTime } from '../../time.ts';
@@ -190,12 +191,15 @@ export function TokenStack({ usage, fallback }: { usage: AgentUsage | undefined;
   );
 }
 
-export function CostStat({ usd, sub }: { usd: number | undefined; sub?: ReactNode }) {
+/** 오늘 비용(큰 숫자) · 세션 누적(아래 줄). now는 날짜 경계용 */
+export function CostStat({ usage, now }: { usage: AgentUsage | undefined; now: number }) {
+  const total = usage?.costUsd;
+  const today = costToday(usage, now);
   return (
     <div className="stat" title={COST_TIP}>
-      <span className="stat-num">{formatUsd(usd)}</span>
-      {usd !== undefined && <span className="stat-unit">추정</span>}
-      <div className="stat-sub">{usd === undefined ? '단가를 모르는 모델' : (sub ?? '공개 단가 기준')}</div>
+      <span className="stat-num">{formatUsd(today)}</span>
+      {total !== undefined && <span className="stat-unit">오늘 · 추정</span>}
+      <div className="stat-sub">{total === undefined ? '단가를 모르는 모델' : `누적 ${formatUsd(total)}`}</div>
     </div>
   );
 }

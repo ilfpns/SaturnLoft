@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import type { AgentState } from '@oma/shared';
+import { costToday, type AgentState } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { useNow } from '../hooks.ts';
 import { herdrLine } from '../meta.ts';
@@ -12,13 +12,19 @@ import { ResizablePanel, usePanelMode } from './ResizablePanel.tsx';
 import { WorkSection } from './WorkSection.tsx';
 import { ContextMeter, CostStat, KV, PanelHeader, RecentLog, ResourceStat, Section, StatusBadge, TokenStack } from './panel/parts.tsx';
 
-const COL_LABEL: Record<TeamCol, string> = { name: '이름', status: '상태', model: '모델', context: '컨텍스트', tokens: '토큰', cost: '비용', resources: 'CPU·메모리' };
+const COL_LABEL: Record<TeamCol, string> = { name: '이름', status: '상태', model: '모델', context: '컨텍스트', tokens: '토큰', cost: '오늘 비용', resources: 'CPU·메모리' };
 const NUM_COLS: ReadonlySet<TeamCol> = new Set(['tokens', 'cost']);
 
 const shortModel = (m: string | undefined) => (m ? m.replace(/^claude-/, '').replace(/-\d{8}$/, '') : '—');
 const resText = (a: AgentState) => (a.resources ? `${a.resources.cpu.toFixed(1)}% · ${a.resources.rssMb}MB` : '—');
 
-function cell(a: AgentState, c: TeamCol, isMain: boolean, depth: number) {
+/** 팀 비용 칸: 오늘 비용, 툴팁에 누적 */
+function TodayCost({ a, now }: { a: AgentState; now: number }) {
+  const total = a.usage?.costUsd;
+  return <span title={total === undefined ? '단가를 모르는 모델' : `오늘 (추정) · 누적 ${formatUsd(total)}`}>{formatUsd(costToday(a.usage, now))}</span>;
+}
+
+function cell(a: AgentState, c: TeamCol, isMain: boolean, depth: number, now: number) {
   switch (c) {
     case 'name':
       return (
@@ -37,14 +43,14 @@ function cell(a: AgentState, c: TeamCol, isMain: boolean, depth: number) {
     case 'tokens':
       return compact(a.tokens.in + a.tokens.out);
     case 'cost':
-      return formatUsd(a.usage?.costUsd);
+      return <TodayCost a={a} now={now} />;
     case 'resources':
       return resText(a);
   }
 }
 
 /** 팀 목록: 좁으면 카드, 보통이면 핵심 열 + 행 펼치기, 넓으면 전체 열 */
-function Team({ rows, mainId, onOpen }: { rows: { agent: AgentState; depth: 0 | 1 }[]; mainId: string; onOpen: (id: string) => void }) {
+function Team({ rows, mainId, now, onOpen }: { rows: { agent: AgentState; depth: 0 | 1 }[]; mainId: string; now: number; onOpen: (id: string) => void }) {
   const mode = usePanelMode();
   const layout = teamLayout(mode);
   const hidden = hiddenColumns(layout);
@@ -71,8 +77,8 @@ function Team({ rows, mainId, onOpen }: { rows: { agent: AgentState; depth: 0 | 
                   {compact(a.tokens.in + a.tokens.out)}
                 </span>
                 <span>
-                  <small>비용</small>
-                  {formatUsd(a.usage?.costUsd)}
+                  <small>오늘 비용</small>
+                  <TodayCost a={a} now={now} />
                 </span>
                 <span>
                   <small>CPU</small>
@@ -111,7 +117,7 @@ function Team({ rows, mainId, onOpen }: { rows: { agent: AgentState; depth: 0 | 
               <tr className={isMain ? 'is-main' : ''} onClick={() => !isMain && onOpen(a.id)}>
                 {layout.columns.map((c) => (
                   <td key={c} className={NUM_COLS.has(c) ? 'num' : ''}>
-                    {cell(a, c, isMain, depth)}
+                    {cell(a, c, isMain, depth, now)}
                   </td>
                 ))}
                 {layout.expandable && (
@@ -141,7 +147,7 @@ function Team({ rows, mainId, onOpen }: { rows: { agent: AgentState; depth: 0 | 
                   <td colSpan={layout.columns.length + 1}>
                     {hidden.map((c) => (
                       <span key={c} className="tm-more-item">
-                        <small>{COL_LABEL[c]}</small> {cell(a, c, isMain, depth)}
+                        <small>{COL_LABEL[c]}</small> {cell(a, c, isMain, depth, now)}
                       </span>
                     ))}
                   </td>
@@ -176,9 +182,9 @@ export function ControlPanel({ agentId, officeId }: { agentId: string; officeId:
 
   const list = useMemo(() => Object.values(agents), [agents]);
   const rows = useMemo(() => teamRows(agents, agentId), [agents, agentId]);
-  const totals = useMemo(() => teamTotals(list), [list]);
+  const totals = useMemo(() => teamTotals(list, now), [list, now]);
   const alerts = useMemo(() => alertsFor(list), [list]);
-  const building = useMemo(() => teamTotals(Object.values(allAgents)), [allAgents]);
+  const building = useMemo(() => teamTotals(Object.values(allAgents), now), [allAgents, now]);
   if (!main) return null;
   const memUsed = sys ? (sys.usedMemMb ?? sys.totalMemMb - sys.freeMemMb) / sys.totalMemMb : undefined;
   const herdr = herdrLine(main.meta?.herdr);
@@ -220,7 +226,7 @@ export function ControlPanel({ agentId, officeId }: { agentId: string; officeId:
               </div>
               <div>
                 <div className="mini-label">비용</div>
-                <CostStat usd={u?.costUsd} />
+                <CostStat usage={u} now={now} />
               </div>
             </div>
             <KV
@@ -250,10 +256,13 @@ export function ControlPanel({ agentId, officeId }: { agentId: string; officeId:
               <span className="stat-unit">토큰</span>
               <div className="stat-sub">출력 {compact(totals.tokensOut)}</div>
             </div>
-            <div className="stat" title={COST_TIP}>
-              <span className="stat-num">{formatUsd(totals.costUsd)}</span>
-              <span className="stat-unit">추정</span>
-              <div className="stat-sub">{totals.unpriced > 0 ? `단가 모름 ${totals.unpriced}명 제외` : '공개 단가 기준'}</div>
+            <div className="stat" title={`${COST_TIP}${totals.unpriced > 0 ? ` 단가 모름 ${totals.unpriced}명 제외.` : ''}`}>
+              <span className="stat-num">{formatUsd(totals.costToday)}</span>
+              <span className="stat-unit">오늘 · 추정</span>
+              <div className="stat-sub">
+                누적 {formatUsd(totals.costUsd)}
+                {totals.unpriced > 0 && `, 단가 모름 ${totals.unpriced}명 제외`}
+              </div>
             </div>
             <div className="stat" title="claude/codex/ollama 프로세스와 그 자식(MCP 서버·도구 명령) 합계">
               <span className="stat-num">{sys ? `${sys.aiProcs.cpu.toFixed(0)}%` : '—'}</span>
@@ -264,12 +273,12 @@ export function ControlPanel({ agentId, officeId }: { agentId: string; officeId:
             </div>
           </div>
           <p className="building">
-            건물 전체: {building.agents} 에이전트, 일하는 중 {building.working}, 토큰 {compact(building.tokensIn + building.tokensOut)}, 비용 {formatUsd(building.costUsd)} (추정)
+            건물 전체: {building.agents} 에이전트, 일하는 중 {building.working}, 토큰 {compact(building.tokensIn + building.tokensOut)}, 비용 오늘 {formatUsd(building.costToday)} · 누적 {formatUsd(building.costUsd)} (추정)
           </p>
         </Section>
 
         <Section title={`팀 ${rows.length}명`} className="cp-team">
-          <Team rows={rows} mainId={agentId} onOpen={(id) => select(id)} />
+          <Team rows={rows} mainId={agentId} now={now} onOpen={(id) => select(id)} />
         </Section>
 
         <Section title="메인 에이전트 최근 로그" className="cp-log">

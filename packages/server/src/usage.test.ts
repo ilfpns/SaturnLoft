@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_PRICING, estimateCost, findPrice, normalizeModel, parsePricing, priceUsage, type AgentEvent } from '@oma/shared';
+import { dayKey, DEFAULT_PRICING, estimateCost, findPrice, normalizeModel, parsePricing, priceUsage, type AgentEvent } from '@oma/shared';
 import { ClaudeUsageAccumulator, readClaudeUsage, scanClaudeUsage } from './adapters/claudeUsage.ts';
 import { ClaudeCodeAdapter } from './adapters/claudeCode.ts';
 import { Bus } from './bus.ts';
@@ -68,7 +68,7 @@ describe('ClaudeUsageAccumulator', () => {
     acc.add(asst('m2', 3, { input_tokens: 5, cache_read_input_tokens: 2000, cache_creation_input_tokens: 70, output_tokens: 10 }, 'claude-sonnet-5'));
     acc.add(userLine('b', 4, [{ type: 'text', text: '다음' }]));
     acc.add(userLine('a', 0)); // 같은 줄을 다시 (스캔 + 재생 겹침)
-    expect(acc.snapshot()).toEqual({
+    expect(acc.snapshot(Date.parse(TS(5)))).toEqual({
       input: 8,
       cacheRead: 3000,
       cacheWrite5m: 200 + 70, // 나뉘어 있지 않으면 전부 5m
@@ -78,6 +78,7 @@ describe('ClaudeUsageAccumulator', () => {
       model: 'claude-sonnet-5',
       contextTokens: 5 + 2000 + 70,
       firstTs: Date.parse(TS(0)),
+      daily: { [dayKey(Date.parse(TS(1)))]: { input: 8, cacheRead: 3000, cacheWrite5m: 270, cacheWrite1h: 300, output: 70 } },
     });
   });
 

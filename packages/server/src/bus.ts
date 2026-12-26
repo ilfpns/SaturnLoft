@@ -1,7 +1,8 @@
 import { EventEmitter } from 'node:events';
 import { DEFAULT_PRICING, priceUsage, usageTokens, type AgentEvent, type AgentOffice, type AgentKind, type AgentResources, type AgentState, type AgentWork, type PricingTable, type Task } from '@oma/shared';
 
-export const LOG_LIMIT = 50;
+/** 에이전트당 보관하는 로그 개수 기본값 (WS로는 최근 SNAPSHOT_LOG_LIMIT개만 보낸다) */
+export const LOG_LIMIT = 500;
 
 /** 이 상태들은 일하는 중으로 보고, 오래 조용하면 idle로 내린다. */
 const BUSY_KINDS: ReadonlySet<AgentKind> = new Set(['thinking', 'tool', 'writing']);
@@ -19,6 +20,8 @@ export interface BusOptions {
   pruneAfterMs?: number;
   /** usage에 비용·컨텍스트 창을 붙일 단가표 (기본 DEFAULT_PRICING) */
   pricing?: PricingTable;
+  /** 에이전트당 보관할 로그 개수 (기본 LOG_LIMIT = 500) */
+  logLimit?: number;
   /** 에이전트의 오피스를 정한다 (name/meta가 바뀔 때마다). 없으면 office를 붙이지 않음 */
   office?: (agent: AgentState, lookup: (id: string) => AgentState | undefined) => AgentOffice;
 }
@@ -55,6 +58,7 @@ export class Bus {
   private readonly idleAfterMs: number;
   private readonly offlineAfterMs: number;
   private readonly pruneAfterMs: number;
+  private readonly logLimit: number;
   private pricing: PricingTable;
   private readonly officeOf: BusOptions['office'];
   /** 아직 없는 에이전트에 대한 name/meta 갱신 (생기면 적용) */
@@ -67,6 +71,7 @@ export class Bus {
     this.idleAfterMs = opts.idleAfterMs ?? 90_000;
     this.offlineAfterMs = opts.offlineAfterMs ?? 30 * 60_000;
     this.pruneAfterMs = opts.pruneAfterMs ?? 2 * 60 * 60_000;
+    this.logLimit = Math.max(1, opts.logLimit ?? LOG_LIMIT);
     this.pricing = opts.pricing ?? DEFAULT_PRICING;
     this.officeOf = opts.office;
   }
@@ -156,7 +161,7 @@ export class Bus {
       // 로그·타임라인에는 usage 스냅샷을 싣지 않는다 (에이전트 상태에 이미 있음)
       const logged: AgentEvent = e.usage ? withoutUsage(e) : e;
       insertByTs(agent.log, logged);
-      if (agent.log.length > LOG_LIMIT) agent.log.splice(0, agent.log.length - LOG_LIMIT);
+      if (agent.log.length > this.logLimit) agent.log.splice(0, agent.log.length - this.logLimit);
       this.emitter.emit('event', logged);
     }
     this.emitter.emit('agent', agent);
@@ -244,6 +249,13 @@ export class Bus {
   stopSweeper(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
+  }
+
+  /** 에이전트 하나의 보관 로그 (since 이상만, 오래된 것 → 최신). 없는 에이전트면 undefined */
+  log(id: string, since?: number): AgentEvent[] | undefined {
+    const a = this.agents.get(id);
+    if (!a) return undefined;
+    return since === undefined ? a.log.slice() : a.log.filter((e) => e.ts >= since);
   }
 
   snapshot(): { agents: AgentState[]; tasks: Task[] } {

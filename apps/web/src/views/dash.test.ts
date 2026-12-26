@@ -3,7 +3,8 @@ import type { AgentEvent, AgentOffice, AgentState } from '@oma/shared';
 import { compact } from './dashboardModel.ts';
 import { formatUsd } from '../control.ts';
 import { attentionItems, groupByOffice, lastActivity, matchesQuery, sortAgents } from './dashModel.ts';
-import { buildLanes, DONE_SHOW_MS, laneSegments, mergeEvents } from './swimlane.ts';
+import { buildLanes, DONE_SHOW_MS, fetchAgentLog, laneSegments, mergeEvents, needsFullLog } from './swimlane.ts';
+import { SNAPSHOT_LOG_LIMIT } from '@oma/shared';
 import { chordTarget } from '../shortcuts.ts';
 
 const M = 60_000;
@@ -133,6 +134,39 @@ describe('swimlane segments', () => {
     expect(lanes[0]!.segments.map((s) => s.kind)).toEqual(['tool', 'idle', 'writing']);
     expect(quiet).toBe(1);
     expect(buildLanes(agents, [], NOW, undefined, 1).quiet).toBe(2);
+  });
+});
+
+describe('swimlane full log', () => {
+  // WS로 온 로그는 최근 100개뿐: 10분 전부터 촘촘한 이벤트
+  const trimmed = Array.from({ length: SNAPSHOT_LOG_LIMIT }, (_, i) => ev(i % 2 ? 'tool' : 'thinking', 10 - (i * 10) / SNAPSHOT_LOG_LIMIT));
+
+  it('needsFullLog only when the wire log is full and does not reach the window start', () => {
+    expect(needsFullLog(A('a', { log: trimmed }), NOW)).toBe(true);
+    expect(needsFullLog(A('a', { log: trimmed.slice(1) }), NOW)).toBe(false); // 다 받음
+    expect(needsFullLog(A('a', { log: [ev('tool', 40), ...trimmed.slice(1)] }), NOW)).toBe(false); // 창 시작 전까지 닿음
+  });
+
+  it('fetchAgentLog asks /api/agents/:id/log?since and tolerates failures', async () => {
+    const urls: string[] = [];
+    const ok = (async (u: string) => {
+      urls.push(u);
+      return new Response(JSON.stringify({ log: [ev('tool', 25)] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    expect(await fetchAgentLog('cc:s1:x', NOW - 30 * M, ok)).toHaveLength(1);
+    expect(urls).toEqual([`/api/agents/cc%3As1%3Ax/log?since=${NOW - 30 * M}`]);
+    expect(await fetchAgentLog('a', 0, (async () => new Response('', { status: 404 })) as unknown as typeof fetch)).toBeUndefined();
+    expect(await fetchAgentLog('a', 0, (async () => { throw new Error('down'); }) as unknown as typeof fetch)).toBeUndefined();
+  });
+
+  it('buildLanes uses the fetched log to fill the window before the trimmed wire log', () => {
+    const agents = { a: A('a', { log: trimmed }) };
+    const before = buildLanes(agents, [], NOW).lanes[0]!.segments;
+    expect(before[0]!.start).toBe(NOW - 10 * M);
+    const fetched = [ev('writing', 25, { detail: 'older' }), ev('error', 18), ...trimmed];
+    const after = buildLanes(agents, fetched, NOW).lanes[0]!.segments;
+    expect(after[0]).toMatchObject({ kind: 'writing', start: NOW - 25 * M, detail: 'older' });
+    expect(after[1]).toMatchObject({ kind: 'error', start: NOW - 18 * M, end: NOW - 10 * M });
   });
 });
 

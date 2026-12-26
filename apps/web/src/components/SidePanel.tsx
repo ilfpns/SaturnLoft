@@ -61,7 +61,7 @@ export function SidePanel({ agentId }: { agentId: string }) {
               </div>
               <div>
                 <div className="mini-label">비용</div>
-                <CostStat usd={u?.costUsd} />
+                <CostStat usage={u} now={now} />
               </div>
             </div>
           </Section>

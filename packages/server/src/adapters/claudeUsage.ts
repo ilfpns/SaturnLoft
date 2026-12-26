@@ -1,6 +1,6 @@
 import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
-import type { AgentUsage } from '@oma/shared';
+import { dayKey, emptyDay, trimDaily, type AgentUsage, type DailyUsage } from '@oma/shared';
 import { isRecord } from './summary.ts';
 import { num, parseJsonLine } from './transcript.ts';
 
@@ -54,6 +54,10 @@ function isUserTurn(obj: Record<string, unknown>): boolean {
  */
 export class ClaudeUsageAccumulator {
   private readonly byMsg = new Map<string, Counted>();
+  /** message.id → 처음 본 줄의 로컬 날짜 (같은 응답의 뒷줄도 같은 날에 센다) */
+  private readonly msgDay = new Map<string, string>();
+  /** 로컬 날짜 → 그날 토큰 (스냅샷 때 최근 14일만 내보낸다) */
+  private readonly daily = new Map<string, DailyUsage>();
   private readonly turnIds = new Set<string>();
   private readonly total: Counted = { input: 0, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0, output: 0 };
   private model: string | undefined;
@@ -79,10 +83,20 @@ export class ClaudeUsageAccumulator {
     const id = typeof msg.id === 'string' ? msg.id : typeof obj.uuid === 'string' ? obj.uuid : undefined;
     const prev = id ? this.byMsg.get(id) : undefined;
     const next: Counted = { ...u };
+    // 날짜 버킷: 메시지 시각(없으면 마지막 assistant 시각)의 로컬 날짜
+    const at0 = ts ?? (Number.isFinite(this.lastTs) ? this.lastTs : undefined);
+    let day = id ? this.msgDay.get(id) : undefined;
+    if (!day && at0 !== undefined) {
+      day = dayKey(at0);
+      if (id) this.msgDay.set(id, day);
+    }
+    let bucket = day ? this.daily.get(day) : undefined;
+    if (day && !bucket) this.daily.set(day, (bucket = emptyDay()));
     for (const f of FIELDS) {
       const before = prev?.[f] ?? 0;
       next[f] = Math.max(before, u[f]);
       this.total[f] += next[f] - before;
+      if (bucket) bucket[f] += next[f] - before;
     }
     if (id) this.byMsg.set(id, next);
 
@@ -99,11 +113,14 @@ export class ClaudeUsageAccumulator {
     return this.byMsg.size > 0 || this.turnIds.size > 0;
   }
 
-  snapshot(): AgentUsage {
+  /** now = 날짜 버킷을 최근 14일로 자르는 기준 */
+  snapshot(now: number = Date.now()): AgentUsage {
     const s: AgentUsage = { ...this.total, turns: this.turnIds.size };
     if (this.model) s.model = this.model;
     if (this.contextTokens !== undefined) s.contextTokens = this.contextTokens;
     if (this.firstTs !== undefined) s.firstTs = this.firstTs;
+    const daily = trimDaily(Object.fromEntries(this.daily), now);
+    if (daily) s.daily = daily;
     return s;
   }
 }
@@ -122,18 +139,27 @@ export async function scanClaudeUsage(
   acc: ClaudeUsageAccumulator,
   opts: { skipSidechain?: boolean; onLine?: (obj: Record<string, unknown>) => void } = {},
 ): Promise<number> {
+  return scanJsonl(
+    file,
+    (obj) => {
+      acc.add(obj, opts);
+      opts.onLine?.(obj);
+    },
+    mayMatter,
+  );
+}
+
+/** jsonl 파일 전체를 줄 단위 스트리밍으로 읽어 객체마다 onObj. keep으로 JSON.parse 전에 거른다. 읽은 바이트 수(실패면 0). */
+export async function scanJsonl(file: string, onObj: (obj: Record<string, unknown>) => void, keep: (line: string) => boolean = () => true): Promise<number> {
   let bytes = 0;
   try {
     const rl = createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
     let n = 0;
     for await (const line of rl) {
       bytes += Buffer.byteLength(line) + 1;
-      if (!mayMatter(line)) continue;
+      if (!keep(line)) continue;
       const obj = parseJsonLine(line);
-      if (obj) {
-        acc.add(obj, opts);
-        opts.onLine?.(obj);
-      }
+      if (obj) onObj(obj);
       // 아주 긴 파일에서 다른 작업에 숨 쉴 틈을 준다
       if (++n % 2000 === 0) await new Promise((r) => setImmediate(r));
     }

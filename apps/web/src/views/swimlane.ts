@@ -1,5 +1,5 @@
 import type { AgentEvent, AgentKind, AgentOffice, AgentState } from '@oma/shared';
-import { LOUNGE_OFFICE } from '@oma/shared';
+import { LOUNGE_OFFICE, SNAPSHOT_LOG_LIMIT } from '@oma/shared';
 
 export const LANE_WINDOW_MS = 30 * 60_000;
 /** done은 잠깐 표시하고 쉬는 상태로 본다 (오피스와 같은 규칙) */
@@ -70,6 +70,26 @@ export function mergeEvents(log: readonly AgentEvent[], extra: readonly AgentEve
     out.push(e);
   }
   return out;
+}
+
+/**
+ * WS로 받은 로그(최근 SNAPSHOT_LOG_LIMIT개)가 창 시작까지 닿지 않는지: 잘려서 왔고(꽉 참) 가장 오래된 것도 창 안이면
+ * 서버에 더 있을 수 있으니 GET /api/agents/:id/log로 받아 온다.
+ */
+export function needsFullLog(a: AgentState, now: number, windowMs = LANE_WINDOW_MS, wireLimit = SNAPSHOT_LOG_LIMIT): boolean {
+  return a.log.length >= wireLimit && a.log[0]!.ts > now - windowMs;
+}
+
+/** 서버의 보관 로그(최대 500개) 중 since 이후. 실패하면 undefined */
+export async function fetchAgentLog(id: string, since: number, fetchFn: typeof fetch = fetch): Promise<AgentEvent[] | undefined> {
+  try {
+    const res = await fetchFn(`/api/agents/${encodeURIComponent(id)}/log?since=${Math.floor(since)}`);
+    if (!res.ok) return undefined;
+    const body = (await res.json()) as { log?: unknown };
+    return Array.isArray(body.log) ? (body.log as AgentEvent[]) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
