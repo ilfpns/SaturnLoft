@@ -974,7 +974,7 @@ table.team {
 /* ─── 로비 ────────────────────────────────────────────── */
 .office-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr));
   gap: 12px;
 }
 .office-card {
@@ -1002,6 +1002,8 @@ table.team {
   image-rendering: pixelated;
   border: 1px solid #000;
   align-self: center;
+  max-width: 100%;
+  height: auto !important;
 }
 .avatar {
   width: 16px;

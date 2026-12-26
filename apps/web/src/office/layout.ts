@@ -1,4 +1,5 @@
 /** 방 레이아웃 계산 (순수 함수). 모든 좌표는 논리 픽셀(타일 16px). */
+import type { RouteInput } from './walk.ts';
 
 export const TILE = 16;
 /** 열 수: 컨테이너 너비에 맞춰 MIN_COLS~MAX_COLS */
@@ -97,6 +98,12 @@ export interface WallObjects {
   rack: Rect;
   panel: Rect;
   door: Rect;
+  /** 벽시계 (실제 시각) */
+  clock: Rect;
+  /** 책장 (창문과 화이트보드 사이, 바닥에 섬) */
+  shelf: Rect;
+  /** 라운지 코너: 정수기 + 커피머신 (랙 오른쪽, 바닥에 섬). 쉬는 캐릭터가 여기로 간다 */
+  lounge: Rect;
 }
 
 export interface RoomLayout {
@@ -135,14 +142,18 @@ export function wallObjects(width: number): WallObjects {
     { x: TILE, y: y + 4, w: 2 * TILE, h: 26 },
     { x: 10 * TILE, y: y + 4, w: 2 * TILE, h: 26 },
   ];
-  // 방이 넓어지면 랙과 배전반 사이에 창문을 더 단다
-  for (let x = 17 * TILE; x + 3 * TILE <= panel.x - TILE; x += 5 * TILE) windows.push({ x, y: y + 4, w: 2 * TILE, h: 26 });
+  // 방이 넓어지면 라운지와 배전반 사이에 창문을 더 단다
+  for (let x = 18 * TILE; x + 3 * TILE <= panel.x - TILE; x += 5 * TILE) windows.push({ x, y: y + 4, w: 2 * TILE, h: 26 });
+  const rack = { x: 13 * TILE, y: y - 2, w: 2 * TILE, h: WALL_H - y + 6 };
   return {
     windows,
     whiteboard: { x: 4 * TILE, y: y + 2, w: 4 * TILE + 8, h: 30 },
-    rack: { x: 13 * TILE, y: y - 2, w: 2 * TILE, h: WALL_H - y + 6 },
+    rack,
     panel,
     door: { x: width - 3 * TILE, y: y - 2, w: 2 * TILE, h: WALL_H - y + 2 },
+    clock: { x: 8 * TILE + 13, y: y + 6, w: 11, h: 11 },
+    shelf: { x: 3 * TILE + 1, y: WALL_H - 26, w: 13, h: 28 },
+    lounge: { x: rack.x + rack.w + 4, y: WALL_H - 24, w: 30, h: 28 },
   };
 }
 
@@ -208,6 +219,24 @@ export function computeLayout(agents: readonly LayoutAgent[], cols: number = MIN
     desks,
     subs,
     objects: wallObjects(width),
+  };
+}
+
+/** 벽 앞 통로 (걷는 캐릭터의 발 y) */
+export const WALK_TOP_Y = WALL_H + GAP_TOP - 4;
+
+/**
+ * 책상 자리 → 라운지 길의 입력. charX는 그 책상의 캐릭터 x (DeskGeom.charX), slot은 라운지에서 설 자리 번호.
+ * 일어선 자리는 책상 윗면 바로 위(몸이 책상에 가리지 않게), 통로는 이 줄 칸 바로 위다.
+ */
+export function routeInput(l: RoomLayout, d: DeskSlot, charX: number, slot: number): RouteInput {
+  const lounge = l.objects.lounge;
+  return {
+    seat: { x: d.x + charX + 8, y: d.y + 32 },
+    corridorY: d.y - 4,
+    topY: WALK_TOP_Y,
+    aisleXs: [MARGIN_X / 2, l.width - MARGIN_X / 2],
+    lounge: { x: lounge.x + Math.floor(lounge.w / 2) + (slot - 1) * 10, y: WALK_TOP_Y },
   };
 }
 

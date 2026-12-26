@@ -3,64 +3,187 @@ import type { AgentState } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { buildOffices, type OfficeSummary } from '../offices.ts';
 import { lookFor, OFFICE, STATUS_COLORS, cssColor } from '../office/palette.ts';
+import { shade } from '../office/people.ts';
 import { useNow } from '../hooks.ts';
 
-const MINI_W = 88;
-const MINI_H = 52;
+const MINI_W = 128;
+const MINI_H = 80;
 const MINI_SCALE = 3;
+/** 미니어처 책상 칸 */
+const CELL_W = 20;
+const CELL_H = 16;
+const COLS = 6;
 
-function rect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, c: number) {
+function rect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, c: number, alpha = 1) {
+  ctx.globalAlpha = alpha;
   ctx.fillStyle = cssColor(c);
   ctx.fillRect(x, y, w, h);
+  ctx.globalAlpha = 1;
 }
 
-/** 오피스 미니어처: 벽·창문·바닥, 책상마다 상태색 모니터와 머리, 메인은 앞쪽 큰 책상 + 왕관 */
+/** 미니어처 화면 색: 쉬는 화면은 어두운 푸른빛, 빈자리는 꺼짐 */
+function screenColor(a: AgentState): number {
+  if (a.status === 'offline') return OFFICE.screenOff;
+  if (a.status === 'idle') return 0x56607a;
+  return STATUS_COLORS[a.status];
+}
+
+/** 미니어처 사람: 외곽선 + 머리(5×4) + 몸(7×3) + source 소품. (x, y)는 머리 왼쪽 위 */
+function miniPerson(ctx: CanvasRenderingContext2D, x: number, y: number, a: AgentState) {
+  const look = lookFor(a.id, a.source);
+  rect(ctx, x - 1, y - 1, 7, 6, OFFICE.outline);
+  rect(ctx, x - 2, y + 3, 9, 5, OFFICE.outline);
+  rect(ctx, x, y, 5, 4, look.skin);
+  rect(ctx, x, y, 5, 1, look.hair);
+  if (look.hairStyle === 'long' || look.hairStyle === 'bob' || look.hairStyle === 'curly') {
+    rect(ctx, x, y + 1, 1, 2, look.hair);
+    rect(ctx, x + 4, y + 1, 1, 2, look.hair);
+  }
+  rect(ctx, x + 1, y + 2, 1, 1, OFFICE.eye);
+  rect(ctx, x + 3, y + 2, 1, 1, OFFICE.eye);
+  rect(ctx, x - 1, y + 4, 7, 3, look.shirt);
+  rect(ctx, x + 5, y + 4, 1, 3, shade(look.shirt, 0.74));
+  if (look.prop === 'headset') {
+    rect(ctx, x - 1, y + 1, 1, 2, OFFICE.headsetCup);
+    rect(ctx, x + 5, y + 1, 1, 2, OFFICE.headsetCup);
+  } else if (look.prop === 'cap') {
+    rect(ctx, x, y - 1, 5, 2, OFFICE.capTop);
+    rect(ctx, x - 1, y + 1, 7, 1, OFFICE.capBrim);
+  } else if (look.prop === 'glasses') {
+    rect(ctx, x, y + 2, 5, 1, OFFICE.glassFrame);
+    rect(ctx, x + 1, y + 2, 1, 1, OFFICE.glassLens);
+    rect(ctx, x + 3, y + 2, 1, 1, OFFICE.glassLens);
+  } else if (look.prop === 'tie') {
+    rect(ctx, x + 2, y + 4, 1, 3, OFFICE.tieRed);
+  } else {
+    rect(ctx, x + 3, y + 5, 1, 1, OFFICE.badgeCard);
+  }
+}
+
+/** 상태 표시 작은 풍선 (대기·오류·완료를 상태 색으로) */
+function miniBubble(ctx: CanvasRenderingContext2D, x: number, y: number, a: AgentState) {
+  const c = a.status === 'waiting-user' || a.status === 'error' || a.status === 'done' ? STATUS_COLORS[a.status] : undefined;
+  if (c === undefined) return;
+  rect(ctx, x - 1, y - 1, 5, 5, OFFICE.outline);
+  rect(ctx, x, y, 3, 3, c);
+  rect(ctx, x, y, 1, 1, OFFICE.white, 0.5);
+}
+
+/** 오피스 미니어처: 오피스와 같은 밤 팔레트 — 판자 바닥, 몰딩 벽, 창밖 별, 라운지, 책상마다 러그·모니터 빛·사람 */
 function drawMini(canvas: HTMLCanvasElement, office: OfficeSummary, agents: Record<string, AgentState>) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   ctx.imageSmoothingEnabled = false;
-  rect(ctx, 0, 0, MINI_W, MINI_H, OFFICE.floorA);
-  for (let y = 10; y < MINI_H; y += 4) for (let x = (y / 4) % 2 ? 0 : 4; x < MINI_W; x += 8) rect(ctx, x, y, 4, 4, OFFICE.floorB);
-  rect(ctx, 0, 0, MINI_W, 10, OFFICE.wall);
-  rect(ctx, 0, 9, MINI_W, 1, OFFICE.baseboard);
-  for (const x of [6, 30, 62]) {
-    rect(ctx, x, 2, 8, 5, OFFICE.windowFrame);
-    rect(ctx, x + 1, 3, 6, 3, OFFICE.windowSky);
+  ctx.clearRect(0, 0, MINI_W, MINI_H);
+  // 바닥: 판자 4px, 줄마다 이음매를 어긋나게
+  rect(ctx, 0, 12, MINI_W, MINI_H - 12, OFFICE.plank[0]);
+  for (let j = 0, y = 12; y < MINI_H; j++, y += 4) {
+    for (let x = -((j * 13) % 24), k = 0; x < MINI_W; k++) {
+      const len = 20 + ((j * 7 + k * 5) % 3) * 6;
+      rect(ctx, Math.max(0, x), y, len, 4, OFFICE.plank[(j + k) % OFFICE.plank.length]!);
+      if (x > 0) rect(ctx, x, y, 1, 4, OFFICE.plankSeam, 0.8);
+      x += len;
+    }
+    rect(ctx, 0, y, MINI_W, 1, OFFICE.plankSeam, 0.5);
   }
-  rect(ctx, 76, 2, 6, 8, OFFICE.door);
+  // 벽: 몰딩, 징두리, 걸레받이
+  rect(ctx, 0, 0, MINI_W, 12, OFFICE.wall);
+  rect(ctx, 0, 0, MINI_W, 1, OFFICE.molding);
+  rect(ctx, 0, 8, MINI_W, 1, OFFICE.molding);
+  rect(ctx, 0, 9, MINI_W, 2, OFFICE.wallLow);
+  rect(ctx, 0, 11, MINI_W, 1, OFFICE.baseboard);
+  for (const [i, x] of [6, 36, 84].entries()) {
+    rect(ctx, x - 1, 1, 12, 7, OFFICE.windowFrame);
+    rect(ctx, x, 2, 10, 5, OFFICE.skyTop);
+    rect(ctx, x, 5, 10, 2, OFFICE.skyLow);
+    rect(ctx, x + 2 + i, 3, 1, 1, OFFICE.windowStar);
+    rect(ctx, x + 7 - i, 4, 1, 1, OFFICE.starDim);
+    rect(ctx, x + 4, 2, 1, 5, OFFICE.windowFrame);
+  }
+  rect(ctx, 19, 1, 14, 7, OFFICE.whiteboardFrame);
+  rect(ctx, 20, 2, 12, 5, OFFICE.whiteboard);
+  rect(ctx, 21, 3, 4, 1, OFFICE.ink[0]);
+  rect(ctx, 26, 5, 4, 1, OFFICE.ink[2]);
+  // 서버랙: 일하는 수만큼 LED
+  rect(ctx, 50, 1, 7, 12, OFFICE.rack);
+  for (let i = 0; i < 6; i++) rect(ctx, 51 + (i % 2) * 3, 4 + Math.floor(i / 2) * 3, 2, 1, i < office.working ? OFFICE.rackLed : OFFICE.rackLedOff);
+  // 라운지: 정수기 + 커피 카운터, 화분
+  rect(ctx, 60, 4, 3, 3, OFFICE.water);
+  rect(ctx, 60, 7, 3, 6, OFFICE.metalLight);
+  rect(ctx, 64, 9, 7, 4, OFFICE.shelf);
+  rect(ctx, 64, 9, 7, 1, OFFICE.deskTop);
+  rect(ctx, 65, 5, 4, 4, OFFICE.metalDark);
+  rect(ctx, 68, 6, 1, 1, STATUS_COLORS.error);
+  rect(ctx, 73, 9, 3, 4, OFFICE.potA);
+  rect(ctx, 72, 6, 5, 3, OFFICE.leaf);
+  // 문
+  rect(ctx, 115, 1, 10, 12, OFFICE.wallTrim);
+  rect(ctx, 116, 2, 8, 11, OFFICE.door);
+  rect(ctx, 122, 7, 1, 1, OFFICE.doorKnob);
 
-  const desk = (x: number, y: number, a: AgentState, wide = false) => {
-    const w = wide ? 18 : 10;
-    rect(ctx, x, y + 4, w, 3, OFFICE.desk);
-    rect(ctx, x, y + 4, w, 1, OFFICE.deskTop);
+  const desk = (cx: number, cy: number, a: AgentState) => {
     const look = lookFor(a.id, a.source);
     const offline = a.status === 'offline';
-    // 모니터(상태색) + 사람 머리
-    rect(ctx, x + 1, y + 1, 3, 3, offline ? OFFICE.screenOff : STATUS_COLORS[a.status]);
-    if (wide) rect(ctx, x + w - 4, y + 1, 3, 3, offline ? OFFICE.screenOff : STATUS_COLORS[a.status]);
+    rect(ctx, cx + 1, cy + 1, 18, 14, shade(OFFICE.rugs[look.rug]!, 0.75));
+    rect(ctx, cx + 2, cy + 2, 16, 12, OFFICE.rugs[look.rug]!);
     if (!offline) {
-      const hx = wide ? x + 7 : x + 5;
-      rect(ctx, hx, y + 1, 3, 3, look.skin);
-      rect(ctx, hx, y + 1, 3, 1, look.hair);
-      rect(ctx, hx, y + 4, 3, 1, look.shirt);
-      if (wide) {
-        rect(ctx, hx, y - 1, 3, 1, 0xf2c14e); // 왕관
-        rect(ctx, hx, y - 2, 1, 1, 0xf2c14e);
-        rect(ctx, hx + 2, y - 2, 1, 1, 0xf2c14e);
-      }
+      // 모니터 빛 (상태 색)
+      rect(ctx, cx + 2, cy + 13, 16, 2, screenColor(a), 0.35);
+      rect(ctx, cx + 3, cy + 3, 8, 7, screenColor(a), 0.25);
     }
+    rect(ctx, cx + 11, cy + 3, 7, 7, OFFICE.chair);
+    const rise = a.status === 'waiting-user' ? 1 : 0;
+    if (!offline) miniPerson(ctx, cx + 12, cy + 3 - rise, a);
+    rect(ctx, cx + 4, cy + 4, 6, 5, OFFICE.monitorFrame);
+    rect(ctx, cx + 5, cy + 5, 4, 3, screenColor(a));
+    rect(ctx, cx + 2, cy + 9, 17, 4, OFFICE.desk);
+    rect(ctx, cx + 2, cy + 9, 17, 1, OFFICE.deskTop);
+    rect(ctx, cx + 3, cy + 13, 1, 1, OFFICE.deskDark);
+    rect(ctx, cx + 17, cy + 13, 1, 1, OFFICE.deskDark);
+    if (!offline) miniBubble(ctx, cx + 17, cy - rise, a);
+  };
+  const bossDesk = (cx: number, cy: number, a: AgentState) => {
+    const offline = a.status === 'offline';
+    rect(ctx, cx, cy + 1, 36, 15, shade(OFFICE.rugs[1], 0.75));
+    rect(ctx, cx + 1, cy + 2, 34, 13, OFFICE.rugs[1]);
+    if (!offline) rect(ctx, cx + 2, cy + 13, 32, 2, screenColor(a), 0.35);
+    rect(ctx, cx + 14, cy, 9, 10, OFFICE.bossChair);
+    rect(ctx, cx + 15, cy, 7, 1, OFFICE.bossTrim);
+    if (!offline) {
+      miniPerson(ctx, cx + 16, cy + 4, a);
+      // 왕관 + 후광
+      rect(ctx, cx + 14, cy - 1, 9, 4, OFFICE.crown, 0.3);
+      rect(ctx, cx + 16, cy + 1, 5, 2, OFFICE.crown);
+      rect(ctx, cx + 16, cy, 1, 1, OFFICE.crown);
+      rect(ctx, cx + 18, cy, 1, 1, OFFICE.crown);
+      rect(ctx, cx + 20, cy, 1, 1, OFFICE.crown);
+      rect(ctx, cx + 18, cy + 2, 1, 1, OFFICE.gem);
+    }
+    for (const mx of [cx + 3, cx + 27]) {
+      rect(ctx, mx, cy + 4, 6, 5, OFFICE.monitorFrame);
+      rect(ctx, mx + 1, cy + 5, 4, 3, screenColor(a));
+    }
+    rect(ctx, cx + 1, cy + 9, 34, 4, OFFICE.bossDesk);
+    rect(ctx, cx + 1, cy + 9, 34, 1, OFFICE.bossDeskTop);
+    rect(ctx, cx + 1, cy + 10, 34, 1, OFFICE.bossTrim);
+    if (!offline) miniBubble(ctx, cx + 24, cy, a);
   };
   const ids = office.agentIds.filter((id) => id !== office.mainId);
-  if (office.mainId && agents[office.mainId]) desk(35, 12, agents[office.mainId]!, true);
-  const top = office.mainId ? 22 : 13;
-  ids.slice(0, 18).forEach((id, i) => {
+  const main = office.mainId ? agents[office.mainId] : undefined;
+  if (main) bossDesk(Math.floor((MINI_W - 36) / 2), 14, main);
+  const top = main ? 31 : 15;
+  const rows = Math.floor((MINI_H - top) / CELL_H);
+  const max = rows * COLS;
+  const left = Math.floor((MINI_W - COLS * CELL_W) / 2);
+  ids.slice(0, max).forEach((id, i) => {
     const a = agents[id];
-    if (a) desk(4 + (i % 6) * 14, top + Math.floor(i / 6) * 10, a);
+    if (a) desk(left + (i % COLS) * CELL_W, top + Math.floor(i / COLS) * CELL_H, a);
   });
-  if (ids.length > 18) {
+  if (ids.length > max) {
+    rect(ctx, MINI_W - 18, MINI_H - 8, 17, 7, OFFICE.outline, 0.8);
     ctx.fillStyle = '#fff6d8';
     ctx.font = '6px sans-serif';
-    ctx.fillText(`+${ids.length - 18}`, MINI_W - 14, MINI_H - 2);
+    ctx.fillText(`+${ids.length - max}`, MINI_W - 16, MINI_H - 2);
   }
 }
 
@@ -80,9 +203,9 @@ function Avatar({ agent }: { agent: AgentState }) {
     if (!ctx) return;
     const look = lookFor(agent.id, agent.source);
     ctx.clearRect(0, 0, 8, 8);
-    rect(ctx, 2, 0, 1, 1, 0xf2c14e);
-    rect(ctx, 4, 0, 1, 1, 0xf2c14e);
-    rect(ctx, 2, 1, 4, 1, 0xf2c14e);
+    rect(ctx, 2, 0, 1, 1, OFFICE.crown);
+    rect(ctx, 5, 0, 1, 1, OFFICE.crown);
+    rect(ctx, 2, 1, 4, 1, OFFICE.crown);
     rect(ctx, 1, 2, 6, 2, look.hair);
     rect(ctx, 2, 3, 4, 3, look.skin);
     rect(ctx, 3, 4, 1, 1, OFFICE.eye);

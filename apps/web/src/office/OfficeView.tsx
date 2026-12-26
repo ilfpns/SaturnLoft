@@ -1,8 +1,38 @@
 import { useEffect, useRef } from 'react';
 import { useStore } from '../store.ts';
-import { OfficeScene } from './OfficeScene.ts';
+import { OfficeScene, type Ambient } from './OfficeScene.ts';
 import { pickMainAgent } from '../control.ts';
 import { agentsInOffice } from '../offices.ts';
+import { WORKING_KINDS } from '../views/dashboardModel.ts';
+import type { AgentState, Task } from '@oma/shared';
+
+/** 방 분위기 숫자: 이 오피스의 일하는/대기 수와 작업 진행, 건물 전체 활동량과 연결된 source 수 */
+export function ambientFor(all: Record<string, AgentState>, scoped: Record<string, AgentState>, tasks: readonly Task[]): Ambient {
+  let buildingWorking = 0;
+  let buildingTotal = 0;
+  const sources = new Set<string>();
+  for (const a of Object.values(all)) {
+    if (a.status === 'offline') continue;
+    buildingTotal++;
+    sources.add(a.source);
+    if (WORKING_KINDS.has(a.status)) buildingWorking++;
+  }
+  let working = 0;
+  let waiting = 0;
+  for (const a of Object.values(scoped)) {
+    if (WORKING_KINDS.has(a.status)) working++;
+    if (a.status === 'waiting-user') waiting++;
+  }
+  return {
+    tasksDone: tasks.filter((t) => t.status === 'done').length,
+    tasksTotal: tasks.length,
+    working,
+    waiting,
+    buildingWorking,
+    buildingTotal,
+    sources: sources.size,
+  };
+}
 
 const FONT_WAIT_MS = 1500;
 
@@ -34,18 +64,23 @@ export function OfficeView({ active }: { active: boolean }) {
         // 지금 오피스의 에이전트만 그린다 (오피스를 고르기 전에는 비워 둔다)
         let lastAll: unknown;
         let lastOffice: string | null = null;
+        let lastTasks: unknown;
         let scoped: ReturnType<typeof agentsInOffice> = {};
+        let ambient: Ambient | undefined;
         const push = (s: ReturnType<typeof useStore.getState>) => {
-          if (s.agents !== lastAll || s.officeId !== lastOffice) {
+          if (s.agents !== lastAll || s.officeId !== lastOffice || s.tasks !== lastTasks) {
             lastAll = s.agents;
             lastOffice = s.officeId;
+            lastTasks = s.tasks;
             scoped = s.officeId ? agentsInOffice(s.agents, s.officeId) : {};
+            ambient = ambientFor(s.agents, scoped, s.tasks);
           }
           scene.setInput({
             agents: scoped,
             firstSeen: s.firstSeen,
             selectedAgentId: s.selectedAgentId,
             mainId: pickMainAgent(scoped, s.mainPinned),
+            ambient,
           });
         };
         push(useStore.getState());

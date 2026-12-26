@@ -2,6 +2,7 @@ import { Application, Container, Graphics, Rectangle, Text, TextureStyle, type T
 import type { AgentState } from '@oma/shared';
 import type { View } from '../store.ts';
 import { DeskView, SubView } from './Character.ts';
+import { canTakeBreak } from './anim.ts';
 import {
   chooseColsStable,
   computeLayout,
@@ -9,15 +10,37 @@ import {
   layoutKey,
   visibleInOffice,
   orderAgents,
-  TILE,
+  routeInput,
   WALL_H,
   type LayoutAgent,
   type Rect,
   type RoomLayout,
 } from './layout.ts';
-import { OFFICE, STATUS_COLORS } from './palette.ts';
+import { hashString, OFFICE, STATUS_COLORS } from './palette.ts';
 import { nameFont, PIXEL_FONT, UI_FONT } from './fonts.ts';
-import { BOSS_DESK, DESK, drawDoor, drawFloor, drawPanel, drawPlant, drawRack, drawRackLeds, drawWall, drawWhiteboard, drawWindow } from './sprites.ts';
+import {
+  BOSS_DESK,
+  DESK,
+  drawBoardInfo,
+  drawCables,
+  drawClockFace,
+  drawClockHands,
+  drawDoor,
+  drawFloor,
+  drawLounge,
+  drawPanel,
+  drawPanelLamps,
+  drawPlant,
+  drawRack,
+  drawRackLeds,
+  drawShelf,
+  drawSky,
+  drawWall,
+  drawWhiteboard,
+  drawWindowFrame,
+  type BoardInfo,
+} from './sprites.ts';
+import { breakDelay, canStartTrip, pathLength, RETRY_MS, stayDelay, tripState, walkPath, type Trip, type TripState } from './walk.ts';
 
 const NAME_MAX = 14;
 
@@ -27,6 +50,21 @@ export interface SceneInput {
   selectedAgentId: string | null;
   /** 메인 에이전트 (큰 책상·왕관) */
   mainId?: string | undefined;
+  /** 방 분위기: 서버랙 LED·배전반 램프·화이트보드 숫자 */
+  ambient?: Ambient | undefined;
+}
+
+export interface Ambient extends BoardInfo {
+  /** 건물 전체에서 일하는 에이전트 / 전체 (랙 LED) */
+  buildingWorking: number;
+  buildingTotal: number;
+  /** 연결된(살아 있는 에이전트가 있는) source 종류 수 (배전반 램프) */
+  sources: number;
+}
+
+/** prefers-reduced-motion: 걷기·손짓·반짝임을 끄고 정적 포즈로 */
+export function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 export interface SceneCallbacks {
@@ -46,6 +84,9 @@ function parentOf(a: AgentState): string | undefined {
 interface Label {
   name: Text;
   dot: Graphics;
+  /** 책상 앞 명패 (글자 크기에 맞춰 그린다) */
+  plate: Graphics;
+  boss: boolean;
   away: Text;
   /** 방 좌표 (이름표 가운데 위) */
   x: number;
@@ -77,6 +118,22 @@ export class OfficeScene {
   private emptyText: Text | undefined;
   private leds = new Graphics();
   private ledRect: Rect | undefined;
+  private sky = new Graphics();
+  private clockHands = new Graphics();
+  private lamps = new Graphics();
+  private board = new Graphics();
+  private walkers = new Container();
+  /** 애니메이션 레이어를 마지막으로 그린 키 (바뀔 때만 다시 그린다) */
+  private drawn = { sky: '', clock: '', leds: '', lamps: '', board: '' };
+  /** 라운지 휴식: 다음 휴식 시각과 회차, 다녀오는 중인 길 */
+  private breaks = new Map<string, { n: number; at: number }>();
+  private trips = new Map<string, Trip & { slot: number }>();
+  private reduced = prefersReducedMotion();
+  private motionQuery: MediaQueryList | undefined;
+  private readonly onMotion = (e: MediaQueryListEvent) => {
+    this.reduced = e.matches;
+    if (e.matches) this.trips.clear();
+  };
   private input: SceneInput = { agents: {}, firstSeen: [], selectedAgentId: null };
   /** agentId → 현재 상태가 시작된 시각 (done 반짝임용) */
   private since = new Map<string, { status: string; at: number }>();
@@ -126,6 +183,10 @@ export class OfficeScene {
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(this.host);
     this.host.addEventListener('wheel', this.onWheel, { passive: false });
+    if (typeof window.matchMedia === 'function') {
+      this.motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+      this.motionQuery.addEventListener('change', this.onMotion);
+    }
     this.rebuild(true);
   }
 
@@ -150,6 +211,7 @@ export class OfficeScene {
     this.destroyed = true;
     this.observer?.disconnect();
     this.host.removeEventListener('wheel', this.onWheel);
+    this.motionQuery?.removeEventListener('change', this.onMotion);
     this.app?.destroy({ removeView: true }, { children: true });
     this.app = undefined;
   }
@@ -170,6 +232,27 @@ export class OfficeScene {
   hotspotPoint(view: View): { x: number; y: number } | null {
     const h = this.hotspots.find((s) => s.view === view);
     return h ? this.toScreen(h.rect.x + h.rect.w / 2, h.rect.y + h.rect.h / 2) : null;
+  }
+
+  /** 디버그·스크린샷용: 지금 라운지에 다녀오는 인원 */
+  walkingCount(): number {
+    return this.trips.size;
+  }
+
+  /** 디버그·스크린샷용: reduced-motion 적용 여부 */
+  reducedMotion(): boolean {
+    return this.reduced;
+  }
+
+  /** 디버그·스크린샷용: 쉬는 에이전트를 지금 바로 라운지로 보낸다 (경과 시간 ms만큼 이미 걸은 상태로) */
+  startBreakNow(id: string, elapsedMs = 0): boolean {
+    const b = this.breaks.get(id);
+    if (!b || this.trips.has(id)) return false;
+    b.at = performance.now() - elapsedMs;
+    this.tick();
+    const t = this.trips.get(id);
+    if (t) t.startedAt = performance.now() - elapsedMs;
+    return !!t;
   }
 
   private ordered(): (LayoutAgent & { agent: AgentState })[] {
@@ -199,6 +282,9 @@ export class OfficeScene {
     this.labels.clear();
     this.hotspots = [];
     this.emptyText = undefined;
+    // 자리가 바뀌면 다녀오던 길도 의미가 없다 → 모두 자리로
+    this.trips.clear();
+    this.drawn = { sky: '', clock: '', leds: '', lamps: '', board: '' };
 
     const layout = computeLayout(ordered, cols, mainId);
     this.layout = layout;
@@ -213,7 +299,7 @@ export class OfficeScene {
       this.room.addChild(view.root);
       this.views.set(d.agentId, view);
       const g = d.boss ? BOSS_DESK : DESK;
-      this.labels.set(d.agentId, this.makeLabel(d.x + g.labelX, d.y + g.labelY, d.x + g.charX + 8, d.y + g.charY + 12));
+      this.labels.set(d.agentId, this.makeLabel(d.x + g.labelX, d.y + g.labelY, d.x + g.charX + 8, d.y + g.charY + 14, !!d.boss));
     }
     for (const s of layout.subs) {
       const view = new SubView(s.agentId, byId.get(s.agentId)!, onSelect);
@@ -221,6 +307,11 @@ export class OfficeScene {
       this.room.addChild(view.root);
       this.views.set(s.agentId, view);
     }
+    // 걷는 사람은 모든 책상 위에 (통로는 윗줄 책상 앞이라 앞에 그려져야 맞다)
+    this.walkers = new Container();
+    this.walkers.eventMode = 'none';
+    for (const v of this.views.values()) if (v instanceof DeskView) this.walkers.addChild(v.walker);
+    this.room.addChild(this.walkers);
     if (ordered.length === 0) {
       this.emptyText = new Text({
         text: '연결된 AI가 없습니다 — 배전반을 눌러 연결하세요',
@@ -235,13 +326,27 @@ export class OfficeScene {
   }
 
   private drawRoom(l: RoomLayout): void {
-    const bg = new Graphics();
-    drawFloor(bg, l.floor, TILE);
-    drawWall(bg, l.width, WALL_H);
     const o = l.objects;
-    o.windows.forEach((w, i) => drawWindow(bg, w, i + 3));
-    drawPlant(bg, o.windows[1]!.x + o.windows[1]!.w + 2, WALL_H - 10);
+    const bg = new Graphics();
+    drawFloor(bg, l.floor);
+    drawWall(bg, l.width, WALL_H);
+    drawCables(bg, o.rack.x + o.rack.w, o.panel.x + o.panel.w / 2, WALL_H - 3);
     this.room.addChild(bg);
+    // 창밖 하늘은 따로 (별·구름 애니메이션), 창틀은 그 위에
+    this.sky = new Graphics();
+    this.room.addChild(this.sky);
+    const fg = new Graphics();
+    for (const w of o.windows) drawWindowFrame(fg, w);
+    drawClockFace(fg, o.clock);
+    drawShelf(fg, o.shelf);
+    drawPlant(fg, o.windows[1]!.x + o.windows[1]!.w + 1, WALL_H - 14, 0);
+    drawPlant(fg, o.panel.x + o.panel.w + 1, WALL_H - 14, 1);
+    drawLounge(fg, o.lounge);
+    drawPlant(fg, o.lounge.x + o.lounge.w + 1, WALL_H - 14, 2);
+    this.room.addChild(fg);
+    this.clockHands = new Graphics();
+    this.clockHands.eventMode = 'none';
+    this.room.addChild(this.clockHands);
 
     const spot = (rect: Rect, label: string, view: View, draw: (g: Graphics, r: Rect) => void) => {
       const g = new Graphics();
@@ -272,6 +377,9 @@ export class OfficeScene {
       return c;
     };
     spot(o.whiteboard, 'TASK GRAPH', 'graph', drawWhiteboard);
+    this.board = new Graphics();
+    this.board.eventMode = 'none';
+    this.room.addChild(this.board);
     spot(o.rack, 'DASHBOARD', 'dashboard', drawRack);
     this.ledRect = o.rack;
     this.leds = new Graphics();
@@ -279,6 +387,9 @@ export class OfficeScene {
     this.room.addChild(this.leds);
     spot(o.door, 'LOBBY', 'lobby', drawDoor); // 문 = 로비(건물 지도)로
     spot(o.panel, 'CONNECTIONS', 'connections', drawPanel);
+    this.lamps = new Graphics();
+    this.lamps.eventMode = 'none';
+    this.room.addChild(this.lamps);
   }
 
   private tagStyle(): TextStyleOptions {
@@ -290,7 +401,7 @@ export class OfficeScene {
     };
   }
 
-  private makeLabel(x: number, y: number, awayX: number, awayY: number): Label {
+  private makeLabel(x: number, y: number, awayX: number, awayY: number, boss: boolean): Label {
     const name = new Text({ text: '', style: { fontFamily: PIXEL_FONT, fontSize: 10, fill: 0xf0ebe0, stroke: { color: 0x1a1612, width: 3 } } });
     name.anchor.set(0, 0);
     const dot = new Graphics();
@@ -300,8 +411,9 @@ export class OfficeScene {
     });
     away.anchor.set(0.5);
     away.alpha = 0.75;
-    this.text.addChild(dot, name, away);
-    return { name, dot, away, x, y, awayX, awayY };
+    const plate = new Graphics();
+    this.text.addChild(plate, dot, name, away);
+    return { name, dot, plate, boss, away, x, y, awayX, awayY };
   }
 
   /** 이름·상태 점 내용 갱신 (위치는 resize에서) */
@@ -321,6 +433,7 @@ export class OfficeScene {
       }
       l.dot.clear();
       l.dot.rect(0, 0, 6, 6).fill(STATUS_COLORS[a.status]);
+      l.dot.rect(0, 0, 6, 1).fill({ color: OFFICE.white, alpha: 0.35 });
       l.away.visible = a.status === 'offline';
     }
     this.placeText();
@@ -356,16 +469,25 @@ export class OfficeScene {
   private placeText(): void {
     const s = this.fit.scale;
     for (const l of this.labels.values()) {
+      // 배율이 작으면 이름표가 겹치므로 줄인다
+      l.name.scale.set(s >= 2 ? 1 : 0.8);
       const p = this.toScreen(l.x, l.y);
-      const total = 6 + 4 + l.name.width;
+      const nameW = Math.ceil(l.name.width);
+      const nameH = Math.ceil(l.name.height);
+      const total = 6 + 4 + nameW;
       const left = Math.round(p.x - total / 2);
-      l.dot.position.set(left, Math.round(p.y + (l.name.height - 6) / 2));
-      l.name.position.set(left + 10, Math.round(p.y));
+      const top = Math.round(p.y - nameH / 2);
+      l.dot.position.set(left, Math.round(top + (nameH - 6) / 2));
+      l.name.position.set(left + 10, top);
+      // 명패: 상태 점이 왼쪽에 들어간 작은 판 (메인은 금테)
+      const pad = s >= 2 ? 4 : 2;
+      l.plate.clear();
+      l.plate.rect(left - pad - 1, top - 2, total + pad * 2 + 2, nameH + 3).fill(l.boss ? OFFICE.bossTrim : OFFICE.plateEdge);
+      l.plate.rect(left - pad, top - 1, total + pad * 2, nameH + 1).fill(l.boss ? OFFICE.plateBoss : OFFICE.plate);
+      l.plate.rect(left - pad, top + nameH, total + pad * 2, 1).fill({ color: OFFICE.outline, alpha: 0.5 });
       // 빈 의자 위 (모니터와 겹치지 않게 캐릭터 자리 가운데)
       const away = this.toScreen(l.awayX, l.awayY);
       l.away.position.set(Math.round(away.x), Math.round(away.y));
-      // 배율이 작으면 이름표가 겹치므로 줄인다
-      l.name.scale.set(s >= 2 ? 1 : 0.8);
     }
     for (const h of this.hotspots) {
       const p = this.toScreen(h.rect.x + h.rect.w / 2, h.rect.y + h.rect.h + 3);
@@ -385,6 +507,8 @@ export class OfficeScene {
       this.lastRecheck = now;
       this.rebuild(false);
     }
+    const reduced = this.reduced;
+    const deskById = new Map(this.layout?.desks.map((d) => [d.agentId, d]));
     for (const [id, v] of this.views) {
       const a = this.input.agents[id];
       if (!a) continue;
@@ -394,14 +518,86 @@ export class OfficeScene {
         s = { status: a.status, at: Math.min(wall, a.statusSince ?? a.lastTs) };
         this.since.set(id, s);
       }
-      v.update(a, now, s.at - wall + now);
+      const since = s.at - wall + now;
+      if (v instanceof DeskView) v.update(a, now, since, { reduced, trip: this.tripFor(id, a, now, since, deskById.get(id)) });
+      else v.update(a, now, since, { reduced, trip: null });
+    }
+    this.tickAmbient(now, wall, reduced);
+  }
+
+  /** 라운지 휴식 일정: 쉬는 동안 30~90초마다 한 번, 동시에 MAX_WALKERS명까지. 일이 생기면 즉시 자리로. */
+  private tripFor(id: string, a: AgentState, now: number, since: number, desk: RoomLayout['desks'][number] | undefined): TripState | null {
+    const free = !!desk && canTakeBreak(a.status, now, since);
+    const trip = this.trips.get(id);
+    if (!free || this.reduced) {
+      this.trips.delete(id);
+      if (!free) this.breaks.delete(id);
+      return null;
+    }
+    const seed = hashString(id);
+    let b = this.breaks.get(id);
+    if (!b) {
+      b = { n: 0, at: now + breakDelay(seed, 0) };
+      this.breaks.set(id, b);
+    }
+    if (trip) {
+      const st = tripState(trip, now);
+      if (st.phase !== 'over') return st;
+      this.trips.delete(id);
+      b.n++;
+      b.at = now + breakDelay(seed, b.n);
+      return null;
+    }
+    if (now < b.at || !this.layout || !desk) return null;
+    if (!canStartTrip(this.trips.size, this.reduced)) {
+      b.at = now + RETRY_MS;
+      return null;
+    }
+    const used = new Set([...this.trips.values()].map((t) => t.slot));
+    const slot = [0, 1, 2].find((n) => !used.has(n)) ?? 0;
+    const path = walkPath(routeInput(this.layout, desk, (desk.boss ? BOSS_DESK : DESK).charX, slot));
+    const t = { path, length: pathLength(path), startedAt: now, stayMs: stayDelay(seed, b.n), slot };
+    this.trips.set(id, t);
+    return tripState(t, now);
+  }
+
+  /** 하늘·시계·랙 LED·배전반·화이트보드: 키가 바뀔 때만 다시 그린다 */
+  private tickAmbient(now: number, wall: number, reduced: boolean): void {
+    const l = this.layout;
+    if (!l) return;
+    const amb = this.input.ambient;
+    const skyKey = reduced ? 'still' : String(Math.floor(now / 400));
+    if (skyKey !== this.drawn.sky) {
+      this.drawn.sky = skyKey;
+      drawSky(this.sky, l.objects.windows, wall, reduced);
+    }
+    const date = new Date(wall);
+    const clockKey = reduced ? `${date.getHours()}:${date.getMinutes()}` : String(Math.floor(wall / 1000));
+    if (clockKey !== this.drawn.clock) {
+      this.drawn.clock = clockKey;
+      drawClockHands(this.clockHands, l.objects.clock, date, !reduced);
     }
     if (this.ledRect) {
-      const frame = Math.floor(now / 500);
-      if (this.leds.label !== String(frame)) {
-        this.leds.label = String(frame);
-        drawRackLeds(this.leds, this.ledRect, frame);
+      const activity = amb && amb.buildingTotal > 0 ? amb.buildingWorking / amb.buildingTotal : 0;
+      // 바쁠수록 빨리 깜빡인다 (700ms → 250ms)
+      const period = 700 - 450 * activity;
+      const frame = reduced ? 0 : Math.floor(now / period);
+      const ledKey = `${frame}|${activity.toFixed(2)}`;
+      if (ledKey !== this.drawn.leds) {
+        this.drawn.leds = ledKey;
+        drawRackLeds(this.leds, this.ledRect, frame, activity);
       }
+    }
+    const lampKey = String(amb?.sources ?? 0);
+    if (lampKey !== this.drawn.lamps) {
+      this.drawn.lamps = lampKey;
+      drawPanelLamps(this.lamps, l.objects.panel, amb?.sources ?? 0);
+    }
+    const info: BoardInfo = { tasksDone: amb?.tasksDone ?? 0, tasksTotal: amb?.tasksTotal ?? 0, working: amb?.working ?? 0, waiting: amb?.waiting ?? 0 };
+    const boardKey = `${info.tasksDone}/${info.tasksTotal}|${info.working}|${info.waiting}`;
+    if (boardKey !== this.drawn.board) {
+      this.drawn.board = boardKey;
+      drawBoardInfo(this.board, l.objects.whiteboard, info);
     }
   }
 }
