@@ -17,7 +17,7 @@ import {
 } from './layout.ts';
 import { OFFICE, STATUS_COLORS } from './palette.ts';
 import { nameFont, PIXEL_FONT, UI_FONT } from './fonts.ts';
-import { DESK, drawDoor, drawFloor, drawPanel, drawPlant, drawRack, drawRackLeds, drawWall, drawWhiteboard, drawWindow } from './sprites.ts';
+import { BOSS_DESK, DESK, drawDoor, drawFloor, drawPanel, drawPlant, drawRack, drawRackLeds, drawWall, drawWhiteboard, drawWindow } from './sprites.ts';
 
 const NAME_MAX = 14;
 
@@ -25,6 +25,8 @@ export interface SceneInput {
   agents: Record<string, AgentState>;
   firstSeen: readonly string[];
   selectedAgentId: string | null;
+  /** 메인 에이전트 (큰 책상·왕관) */
+  mainId?: string | undefined;
 }
 
 export interface SceneCallbacks {
@@ -48,6 +50,9 @@ interface Label {
   /** 방 좌표 (이름표 가운데 위) */
   x: number;
   y: number;
+  /** "자리 비움" 위치 (방 좌표, 빈 의자 위) */
+  awayX: number;
+  awayY: number;
 }
 
 interface Hotspot {
@@ -155,7 +160,8 @@ export class OfficeScene {
     if (!l) return null;
     const d = l.desks.find((s) => s.agentId === id);
     const s = l.subs.find((s) => s.agentId === id);
-    const p = d ? { x: d.x + DESK.charX + 8, y: d.y + 30 } : s ? { x: s.x + 5, y: s.y + 6 } : null;
+    const geom = d?.boss ? BOSS_DESK : DESK;
+    const p = d ? { x: d.x + geom.charX + 8, y: d.y + 30 } : s ? { x: s.x + 5, y: s.y + 6 } : null;
     if (!p) return null;
     return this.toScreen(p.x, p.y);
   }
@@ -180,7 +186,8 @@ export class OfficeScene {
   private rebuild(force: boolean): void {
     const ordered = this.ordered();
     const cols = chooseCols(Math.max(1, this.host.clientWidth));
-    const key = layoutKey(ordered, cols);
+    const mainId = this.input.mainId && ordered.some((o) => o.id === this.input.mainId) ? this.input.mainId : undefined;
+    const key = layoutKey(ordered, cols, mainId);
     if (!force && key === this.key) return;
     this.key = key;
     this.cols = cols;
@@ -193,7 +200,7 @@ export class OfficeScene {
     this.hotspots = [];
     this.emptyText = undefined;
 
-    const layout = computeLayout(ordered, cols);
+    const layout = computeLayout(ordered, cols, mainId);
     this.layout = layout;
     this.drawRoom(layout);
 
@@ -201,11 +208,12 @@ export class OfficeScene {
     const onSelect = (id: string) => this.cb.onSelect(id);
     for (const d of layout.desks) {
       const agent = byId.get(d.agentId)!;
-      const view = new DeskView(d.agentId, agent, onSelect);
+      const view = new DeskView(d.agentId, agent, onSelect, !!d.boss);
       view.root.position.set(d.x, d.y);
       this.room.addChild(view.root);
       this.views.set(d.agentId, view);
-      this.labels.set(d.agentId, this.makeLabel(d.x + DESK.labelX, d.y + DESK.labelY));
+      const g = d.boss ? BOSS_DESK : DESK;
+      this.labels.set(d.agentId, this.makeLabel(d.x + g.labelX, d.y + g.labelY, d.x + g.charX + 8, d.y + g.charY + 12));
     }
     for (const s of layout.subs) {
       const view = new SubView(s.agentId, byId.get(s.agentId)!, onSelect);
@@ -284,7 +292,7 @@ export class OfficeScene {
     };
   }
 
-  private makeLabel(x: number, y: number): Label {
+  private makeLabel(x: number, y: number, awayX: number, awayY: number): Label {
     const name = new Text({ text: '', style: { fontFamily: PIXEL_FONT, fontSize: 10, fill: 0xf0ebe0, stroke: { color: 0x1a1612, width: 3 } } });
     name.anchor.set(0, 0);
     const dot = new Graphics();
@@ -295,7 +303,7 @@ export class OfficeScene {
     away.anchor.set(0.5);
     away.alpha = 0.75;
     this.text.addChild(dot, name, away);
-    return { name, dot, away, x, y };
+    return { name, dot, away, x, y, awayX, awayY };
   }
 
   /** 이름·상태 점 내용 갱신 (위치는 resize에서) */
@@ -352,7 +360,7 @@ export class OfficeScene {
       l.dot.position.set(left, Math.round(p.y + (l.name.height - 6) / 2));
       l.name.position.set(left + 10, Math.round(p.y));
       // 빈 의자 위 (모니터와 겹치지 않게 캐릭터 자리 가운데)
-      const away = this.toScreen(l.x - DESK.labelX + DESK.charX + 8, l.y - DESK.labelY + DESK.charY + 12);
+      const away = this.toScreen(l.awayX, l.awayY);
       l.away.position.set(Math.round(away.x), Math.round(away.y));
       // 배율이 작으면 이름표가 겹치므로 줄인다
       l.name.scale.set(s >= 2 ? 1 : 0.8);

@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join, relative, sep } from 'node:path';
 import type { AgentEvent } from '@oma/shared';
@@ -7,6 +8,7 @@ import { isRecord, oneLine, plainLine, toolDetail } from './summary.ts';
 import { lineTs, num, parseJsonLine } from './transcript.ts';
 import { parseFirstLine, readHead, Tailer } from './tailer.ts';
 import { DEFAULT_MAX_AGE_MS, emitFresh } from './transcript.ts';
+import { ClaudeUsageAccumulator, scanClaudeUsage } from './claudeUsage.ts';
 
 type Emit = (e: AgentEvent) => void;
 type Parsed = Pick<AgentEvent, 'kind' | 'ts'> & Partial<Pick<AgentEvent, 'detail' | 'tokens'>>;
@@ -108,11 +110,9 @@ interface FileInfo {
   title?: string;
   cwd?: string;
   subagentName?: string;
-  /** message.id별로 이미 센 토큰 (같은 응답이 블록마다 여러 줄로 나뉘어 usage가 반복된다) */
-  counted: Map<string, { in: number; out: number }>;
+  /** 세션 누적 사용량 (처음 볼 때 파일 전체를 스캔, 이후 증분) */
+  acc: ClaudeUsageAccumulator;
 }
-
-const COUNTED_KEEP = 200;
 
 export interface ClaudeCodeOptions {
   /** 기본 ~/.claude/projects */
@@ -131,6 +131,12 @@ export class ClaudeCodeAdapter implements Adapter {
   private readonly files = new Map<string, FileInfo>();
   private readonly maxAgeMs: number;
   private tailer: Tailer | undefined;
+  /** herdr 등이 살아 있다고 알려 준 세션 파일 — 30분 규칙과 무관하게 따라간다 */
+  private readonly forced = new Set<string>();
+  /** 시작 재생이 오래돼서 버려진 파일 */
+  private readonly dropped = new Set<string>();
+  /** start 전에 들어온 ensureSession 요청 */
+  private readonly pendingSessions = new Set<string>();
 
   constructor(private readonly opts: ClaudeCodeOptions = {}) {
     this.root = opts.root ?? join(homedir(), '.claude', 'projects');
@@ -157,13 +163,49 @@ export class ClaudeCodeAdapter implements Adapter {
       ...(this.opts.usePolling !== undefined ? { usePolling: this.opts.usePolling } : {}),
     });
     await this.tailer.start();
+    const pending = [...this.pendingSessions];
+    this.pendingSessions.clear();
+    await Promise.all(pending.map((id) => this.ensureSession(id)));
   }
 
   async stop(): Promise<void> {
     const t = this.tailer;
     this.tailer = undefined;
     this.files.clear();
+    this.forced.clear();
+    this.dropped.clear();
     await t?.stop();
+  }
+
+  /**
+   * 이 세션이 살아 있다(herdr pane 등)고 알려 준다: 트랜스크립트가 30분보다 오래됐어도 읽어서
+   * 이름·meta·사용량을 채운다. 파일은 ~/.claude/projects/<프로젝트>/<sessionId>.jsonl.
+   */
+  async ensureSession(sessionId: string): Promise<boolean> {
+    if (!/^[\w-]+$/.test(sessionId)) return false;
+    if (!this.tailer) {
+      this.pendingSessions.add(sessionId);
+      return false;
+    }
+    const file = await this.findSessionFile(sessionId);
+    if (!file || this.forced.has(file)) return !!file;
+    this.forced.add(file);
+    const wasDropped = this.dropped.delete(file);
+    await this.tailer.follow(file, { reset: wasDropped });
+    return true;
+  }
+
+  private async findSessionFile(sessionId: string): Promise<string | undefined> {
+    try {
+      for (const d of await readdir(this.root, { withFileTypes: true })) {
+        if (!d.isDirectory()) continue;
+        const f = join(this.root, d.name, `${sessionId}.jsonl`);
+        if (existsSync(f)) return f;
+      }
+    } catch {
+      // 루트가 없으면 찾을 것도 없다
+    }
+    return undefined;
   }
 
   private async info(file: string): Promise<FileInfo | undefined> {
@@ -174,8 +216,10 @@ export class ClaudeCodeAdapter implements Adapter {
     if (!where) return undefined;
     const main = `cc:${where.sessionId}`;
     const info: FileInfo = where.subagentId
-      ? { agentId: `${main}:${where.subagentId}`, parent: main, counted: new Map() }
-      : { agentId: main, counted: new Map() };
+      ? { agentId: `${main}:${where.subagentId}`, parent: main, acc: new ClaudeUsageAccumulator() }
+      : { agentId: main, acc: new ClaudeUsageAccumulator() };
+    // 세션 전체 사용량: 파일 전체를 한 번 스트리밍으로 읽는다 (상태 재생은 tailer가 끝 64KB로)
+    await scanClaudeUsage(file, info.acc, { skipSidechain: !where.subagentId });
     if (where.subagentId) {
       // 이름은 첫 user 메시지. 끝 64KB만 읽으므로 파일 앞을 따로 본다.
       const text = userText(parseFirstLine(await readHead(file)));
@@ -199,15 +243,13 @@ export class ClaudeCodeAdapter implements Adapter {
         info.agentId = `${info.parent}:${obj.agentId}`;
       }
 
+      info.acc.add(obj, { skipSidechain: !info.parent }); // 스캔과 겹친 줄은 누적기가 걸러 낸다
       const parsed = parseClaudeLine(obj, this.now());
       if (!parsed) continue;
-      if (parsed.tokens) {
-        const delta = this.tokenDelta(info, obj, parsed.tokens);
-        if (delta.in || delta.out) parsed.tokens = delta;
-        else delete parsed.tokens;
-      }
+      delete parsed.tokens; // 토큰은 usage 스냅샷으로 (Bus가 tokens를 다시 계산)
 
       const e: AgentEvent = { agentId: info.agentId, source: 'claude-code', ...parsed };
+      if (info.acc.hasData()) e.usage = info.acc.snapshot();
       const name = info.parent ? info.subagentName : (info.title ?? (info.cwd ? basename(info.cwd) : undefined));
       if (name) e.name = name;
       const meta: Record<string, unknown> = { transcript: file };
@@ -216,19 +258,7 @@ export class ClaudeCodeAdapter implements Adapter {
       e.meta = meta;
       out.push(e);
     }
-    emitFresh(out, replay, this.now() - this.maxAgeMs, emit);
-  }
-
-  /** 같은 message.id의 usage는 한 번만 (늘어난 만큼만) 센다. */
-  private tokenDelta(info: FileInfo, obj: Record<string, unknown>, usage: { in: number; out: number }) {
-    const msg = obj.message;
-    const id = isRecord(msg) && typeof msg.id === 'string' ? msg.id : undefined;
-    if (!id) return usage;
-    const prev = info.counted.get(id) ?? { in: 0, out: 0 };
-    const delta = { in: Math.max(0, usage.in - prev.in), out: Math.max(0, usage.out - prev.out) };
-    info.counted.delete(id);
-    info.counted.set(id, { in: Math.max(prev.in, usage.in), out: Math.max(prev.out, usage.out) });
-    if (info.counted.size > COUNTED_KEEP) info.counted.delete(info.counted.keys().next().value!);
-    return delta;
+    const fresh = emitFresh(out, replay && !this.forced.has(file), this.now() - this.maxAgeMs, emit);
+    if (!fresh) this.dropped.add(file);
   }
 }

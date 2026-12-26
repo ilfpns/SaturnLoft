@@ -58,7 +58,17 @@ export interface DeskSlot {
   /** 칸 왼쪽 위 */
   x: number;
   y: number;
+  /** 메인 에이전트의 큰 책상 (방 앞쪽 가운데, col/row = -1) */
+  boss?: boolean;
 }
+
+/** 메인 에이전트 책상 칸 (모니터 2대 + 보조 의자 2개) */
+export const BOSS_W = 7 * TILE;
+/** 큰 책상 칸 안에서 보조 의자 위치 */
+export const BOSS_SUB_SEAT_OFFSETS: readonly { x: number; y: number }[] = [
+  { x: 91, y: 22 },
+  { x: 101, y: 22 },
+];
 
 export interface SubSlot {
   agentId: string;
@@ -128,18 +138,20 @@ export function wallObjects(width: number): WallObjects {
  * 에이전트 목록(이미 정렬됨) → 책상·보조 의자 좌표와 방 크기.
  * 서브에이전트는 부모가 목록에 있고 보조 의자가 남아 있으면 부모 옆에 앉고, 아니면 일반 책상을 받는다.
  */
-export function computeLayout(agents: readonly LayoutAgent[], cols: number = MIN_COLS): RoomLayout {
+export function computeLayout(agents: readonly LayoutAgent[], cols: number = MIN_COLS, mainId?: string): RoomLayout {
   const ids = new Set(agents.map((a) => a.id));
+  const boss = mainId && ids.has(mainId) ? mainId : undefined;
   const seatCount = new Map<string, number>();
   const seated: { agent: LayoutAgent; parentId: string; seat: number }[] = [];
   const deskAgents: LayoutAgent[] = [];
 
   for (const a of agents) {
+    if (a.id === boss) continue; // 메인은 앞쪽 큰 책상
     const parent = a.parent;
     if (parent && parent !== a.id && ids.has(parent)) {
       const parentAgent = agents.find((p) => p.id === parent);
       // 부모 자신이 보조 의자에 앉은 서브에이전트면 책상이 없으므로 제외
-      const parentHasDesk = parentAgent && !(parentAgent.parent && ids.has(parentAgent.parent));
+      const parentHasDesk = parentAgent && (parentAgent.id === boss || !(parentAgent.parent && ids.has(parentAgent.parent)));
       const used = seatCount.get(parent) ?? 0;
       if (parentHasDesk && used < SUB_SEATS) {
         seatCount.set(parent, used + 1);
@@ -150,11 +162,15 @@ export function computeLayout(agents: readonly LayoutAgent[], cols: number = MIN
     deskAgents.push(a);
   }
 
+  const width = roomWidth(cols);
+  // 메인이 있으면 맨 앞 줄 가운데에 큰 책상, 나머지 그리드는 한 줄 아래부터
+  const gridTop = WALL_H + GAP_TOP + (boss ? CELL_H : 0);
   const desks: DeskSlot[] = deskAgents.map((a, i) => {
     const col = i % cols;
     const row = Math.floor(i / cols);
-    return { agentId: a.id, col, row, x: MARGIN_X + col * CELL_W, y: WALL_H + GAP_TOP + row * CELL_H };
+    return { agentId: a.id, col, row, x: MARGIN_X + col * CELL_W, y: gridTop + row * CELL_H };
   });
+  if (boss) desks.unshift({ agentId: boss, col: -1, row: -1, x: Math.floor((width - BOSS_W) / 2), y: WALL_H + GAP_TOP, boss: true });
   const deskById = new Map(desks.map((d) => [d.agentId, d]));
 
   const subs: SubSlot[] = [];
@@ -164,12 +180,12 @@ export function computeLayout(agents: readonly LayoutAgent[], cols: number = MIN
       // 부모가 보조 의자에 앉게 된 경우 등 — 위 검사로 생기지 않지만 방어적으로
       continue;
     }
-    const off = SUB_SEAT_OFFSETS[s.seat]!;
+    const off = (d.boss ? BOSS_SUB_SEAT_OFFSETS : SUB_SEAT_OFFSETS)[s.seat]!;
     subs.push({ agentId: s.agent.id, parentId: s.parentId, seat: s.seat, x: d.x + off.x, y: d.y + off.y });
   }
 
-  const rows = Math.max(MIN_ROWS, Math.ceil(desks.length / cols));
-  const width = roomWidth(cols);
+  const gridDesks = desks.length - (boss ? 1 : 0);
+  const rows = Math.max(MIN_ROWS, Math.ceil(gridDesks / cols) + (boss ? 1 : 0));
   const floorTop = WALL_H;
   const height = WALL_H + GAP_TOP + rows * CELL_H + MARGIN_BOTTOM;
   return {
@@ -205,6 +221,6 @@ export function fitScale(
 }
 
 /** 레이아웃을 다시 만들어야 하는지 판단하는 키 (에이전트 집합·순서·offline 여부·부모) */
-export function layoutKey(agents: readonly LayoutAgent[], cols: number = MIN_COLS): string {
-  return `${cols}\n${agents.map((a) => `${a.id}|${a.offline ? 1 : 0}|${a.parent ?? ''}`).join('\n')}`;
+export function layoutKey(agents: readonly LayoutAgent[], cols: number = MIN_COLS, mainId = ''): string {
+  return `${cols}|${mainId}\n${agents.map((a) => `${a.id}|${a.offline ? 1 : 0}|${a.parent ?? ''}`).join('\n')}`;
 }

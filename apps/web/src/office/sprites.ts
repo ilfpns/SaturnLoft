@@ -144,15 +144,50 @@ export function drawPlant(g: Graphics, x: number, y: number): void {
 
 // ─── 책상 ────────────────────────────────────────────────────────
 
-/** 칸 기준 좌표 */
-export const DESK = {
+/** 책상 칸 안의 배치 (칸 기준 좌표) */
+export interface DeskGeom {
+  charX: number;
+  charY: number;
+  deskX: number;
+  deskW: number;
+  monitors: readonly Rect[];
+  screens: readonly Rect[];
+  labelX: number;
+  labelY: number;
+  /** 클릭 영역 너비 (보조 의자와 겹치지 않게) */
+  hitW: number;
+}
+
+export const DESK: DeskGeom = {
   charX: 26,
   charY: 12,
-  monitor: { x: 6, y: 16, w: 18, h: 13 },
-  screen: { x: 8, y: 18, w: 14, h: 9 },
+  deskX: 4,
+  deskW: 48,
+  monitors: [{ x: 6, y: 16, w: 18, h: 13 }],
+  screens: [{ x: 8, y: 18, w: 14, h: 9 }],
   labelX: 28,
   labelY: 50,
-} as const;
+  hitW: 56,
+};
+
+/** 메인 에이전트의 큰 책상: 가운데 캐릭터, 양옆 모니터 2대 (칸 너비 BOSS_W = 112) */
+export const BOSS_DESK: DeskGeom = {
+  charX: 40,
+  charY: 12,
+  deskX: 4,
+  deskW: 84,
+  monitors: [
+    { x: 9, y: 16, w: 18, h: 13 },
+    { x: 65, y: 16, w: 18, h: 13 },
+  ],
+  screens: [
+    { x: 11, y: 18, w: 14, h: 9 },
+    { x: 67, y: 18, w: 14, h: 9 },
+  ],
+  labelX: 46,
+  labelY: 50,
+  hitW: 90,
+};
 
 export function drawChair(g: Graphics, x: number, y: number): void {
   px(g, x + 1, y + 8, 14, 13, OFFICE.chair);
@@ -160,35 +195,47 @@ export function drawChair(g: Graphics, x: number, y: number): void {
   px(g, x + 7, y + 21, 2, 4, OFFICE.chair);
 }
 
-export function drawDesk(g: Graphics): void {
-  px(g, 3, 29, 50, 1, OFFICE.outline, 0.35); // 그림자
-  px(g, 4, 30, 48, 4, OFFICE.deskTop);
-  px(g, 4, 34, 48, 10, OFFICE.desk);
-  px(g, 4, 34, 48, 1, OFFICE.deskDark);
-  px(g, 40, 38, 6, 1, OFFICE.deskDark); // 서랍 손잡이
-  px(g, 5, 44, 3, 4, OFFICE.deskDark);
-  px(g, 48, 44, 3, 4, OFFICE.deskDark);
-  // 키보드·머그
-  px(g, 27, 31, 13, 2, 0x9aa0a8);
-  px(g, 28, 31, 11, 1, 0xc4c9cf);
-  px(g, 45, 29, 3, 4, 0xe8e4da);
-  px(g, 48, 30, 1, 2, 0xe8e4da);
+export function drawDesk(g: Graphics, d: DeskGeom = DESK): void {
+  const x = d.deskX;
+  const w = d.deskW;
+  px(g, x - 1, 29, w + 2, 1, OFFICE.outline, 0.35); // 그림자
+  px(g, x, 30, w, 4, OFFICE.deskTop);
+  px(g, x, 34, w, 10, OFFICE.desk);
+  px(g, x, 34, w, 1, OFFICE.deskDark);
+  px(g, x + w - 12, 38, 6, 1, OFFICE.deskDark); // 서랍 손잡이
+  if (w > 60) px(g, x + 6, 38, 6, 1, OFFICE.deskDark);
+  px(g, x + 1, 44, 3, 4, OFFICE.deskDark);
+  px(g, x + w - 4, 44, 3, 4, OFFICE.deskDark);
+  // 키보드(캐릭터 앞)·머그
+  px(g, d.charX + 1, 31, 13, 2, 0x9aa0a8);
+  px(g, d.charX + 2, 31, 11, 1, 0xc4c9cf);
+  const mug = w > 60 ? d.charX + 17 : x + w - 7;
+  px(g, mug, 29, 3, 4, 0xe8e4da);
+  px(g, mug + 3, 30, 1, 2, 0xe8e4da);
 }
 
-export function drawMonitorFrame(g: Graphics): void {
-  const m = DESK.monitor;
+export function drawMonitorFrame(g: Graphics, m: Rect = DESK.monitors[0]!): void {
   px(g, m.x, m.y, m.w, m.h, OFFICE.monitorFrame);
   px(g, m.x + 7, m.y + m.h, 4, 2, OFFICE.monitorFrame);
   px(g, m.x + 5, m.y + m.h + 1, 8, 1, OFFICE.monitorFrame);
+}
+
+/** 메인 에이전트 머리 위 작은 왕관 (7×4). (x, y)는 왕관 왼쪽 위 */
+export function drawCrown(g: Graphics, x: number, y: number): void {
+  g.clear();
+  const gold = 0xf2c14e;
+  const dark = 0xb8862a;
+  bitmap(g, x, y, ['#..#..#', '##.#.##', '#######'], gold);
+  px(g, x + 1, y + 3, 5, 1, dark);
+  px(g, x + 3, y + 2, 1, 1, 0xe0533f); // 보석
 }
 
 /**
  * 모니터 화면: 상태별 색과 애니메이션.
  * frame은 상태별 주기로 올라가는 정수.
  */
-export function drawScreen(g: Graphics, kind: AgentKind | 'off', frame: number): void {
-  g.clear();
-  const s = DESK.screen;
+export function drawScreen(g: Graphics, kind: AgentKind | 'off', frame: number, s: Rect = DESK.screens[0]!, clear = true): void {
+  if (clear) g.clear();
   const fill = (c: number, a = 1) => px(g, s.x, s.y, s.w, s.h, c, a);
   switch (kind) {
     case 'off':

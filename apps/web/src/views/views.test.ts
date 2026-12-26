@@ -45,7 +45,9 @@ describe('kpis / presentSources / compact', () => {
       agent('c', 'offline'),
       agent('d', 'error'),
     ]);
-    expect(k).toEqual({ connected: 3, working: 1, waiting: 1, errors: 1, tokensIn: 15, tokensOut: 3 });
+    expect(k).toEqual({ connected: 3, working: 1, waiting: 1, errors: 1, tokensIn: 15, tokensOut: 3, costUsd: 0 });
+    const withCost = kpis([agent('x', 'idle', 0, { usage: { input: 0, output: 0, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0, turns: 0, costUsd: 1.5 } })]);
+    expect(withCost.costUsd).toBe(1.5);
   });
 
   it('sources in fixed order', () => {
@@ -57,7 +59,7 @@ describe('kpis / presentSources / compact', () => {
   });
 
   it('compact numbers', () => {
-    expect([999, 1234, 12345, 1_234_567].map(compact)).toEqual(['999', '1.23k', '12.3k', '1.23M']);
+    expect([999, 1234, 12345, 1_234_567, 402_480_000, 2_255_510_000].map(compact)).toEqual(['999', '1.23k', '12.3k', '1.23M', '402.5M', '2.26B']);
   });
 });
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useStore } from '../store.ts';
 import { OfficeScene } from './OfficeScene.ts';
+import { pickMainAgent } from '../control.ts';
 
 const FONT_WAIT_MS = 1500;
 
@@ -30,7 +31,12 @@ export function OfficeView({ active }: { active: boolean }) {
       .then(() => {
         if (disposed) return;
         const push = (s: ReturnType<typeof useStore.getState>) =>
-          scene.setInput({ agents: s.agents, firstSeen: s.firstSeen, selectedAgentId: s.selectedAgentId });
+          scene.setInput({
+            agents: s.agents,
+            firstSeen: s.firstSeen,
+            selectedAgentId: s.selectedAgentId,
+            mainId: pickMainAgent(s.agents, s.mainPinned),
+          });
         push(useStore.getState());
         unsub = useStore.subscribe(push);
         if (import.meta.env.DEV) (window as unknown as { __omaScene: unknown }).__omaScene = scene;

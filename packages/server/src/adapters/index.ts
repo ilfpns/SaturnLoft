@@ -7,9 +7,33 @@ import { OllamaAdapter } from './ollama.ts';
 
 export type { SourceStatus } from '@oma/shared';
 
-/** 기본 어댑터 목록. 새 연결 방식은 여기에 하나 추가한다. (API 키 어댑터는 연결 저장소가 필요해 index.ts에서 붙인다) */
+export interface DefaultAdapters {
+  claude: ClaudeCodeAdapter;
+  codex: CodexAdapter;
+  herdr: HerdrAdapter;
+  ollama: OllamaAdapter;
+  list: Adapter[];
+}
+
+/**
+ * 기본 어댑터들. 새 연결 방식은 여기에 하나 추가한다. (API 키 어댑터는 연결 저장소가 필요해 index.ts에서 붙인다)
+ * herdr가 살아 있는 세션을 보면 트랜스크립트 어댑터에게 그 세션 파일을 읽으라고 알린다 (서로 import하지 않게 여기서 연결).
+ */
+export function createDefaultAdapters(): DefaultAdapters {
+  const claude = new ClaudeCodeAdapter();
+  const codex = new CodexAdapter();
+  const herdr = new HerdrAdapter({
+    onSession: (agent, sessionId) => {
+      if (agent === 'claude') void claude.ensureSession(sessionId);
+      else if (agent === 'codex') void codex.ensureSession(sessionId);
+    },
+  });
+  const ollama = new OllamaAdapter();
+  return { claude, codex, herdr, ollama, list: [claude, codex, herdr, ollama] };
+}
+
 export function defaultAdapters(): Adapter[] {
-  return [new ClaudeCodeAdapter(), new CodexAdapter(), new HerdrAdapter(), new OllamaAdapter()];
+  return createDefaultAdapters().list;
 }
 
 /** 어댑터들을 감지·시작·종료하고 상태를 알려 준다. */

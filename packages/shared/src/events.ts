@@ -27,6 +27,43 @@ export const AGENT_KINDS: readonly AgentKind[] = [
   'done',
 ];
 
+/** 세션 전체 누적 사용량 (어댑터가 계산한 절대값 스냅샷) */
+export interface AgentUsage {
+  model?: string;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite5m: number;
+  cacheWrite1h: number;
+  /** 추정 비용 (공개 단가 기준). 모르는 모델이면 없음 */
+  costUsd?: number;
+  /** 마지막 요청의 컨텍스트 크기 */
+  contextTokens?: number;
+  contextWindow?: number;
+  /** 사용자 요청 수 */
+  turns: number;
+  /** 세션 첫 기록 시각 */
+  firstTs?: number;
+}
+
+/** 에이전트 프로세스 자원 사용 */
+export interface AgentResources {
+  pid?: number;
+  /** CPU % (100 = 코어 하나) */
+  cpu: number;
+  rssMb: number;
+  ts: number;
+}
+
+/** GET /api/system */
+export interface SystemStatus {
+  aiProcs: { count: number; cpu: number; rssMb: number };
+  loadavg: number[];
+  totalMemMb: number;
+  freeMemMb: number;
+  ts: number;
+}
+
 /** 어댑터가 만들어 내는 통합 이벤트. 캐릭터와 대시보드는 이것만 본다. */
 export interface AgentEvent {
   agentId: string;
@@ -45,6 +82,8 @@ export interface AgentEvent {
    * - 'meta': 상태·로그는 그대로 두고 name/meta만 갱신한다. 아직 없는 에이전트면 생길 때 적용한다.
    */
   mode?: 'normal' | 'weak' | 'meta';
+  /** 세션 누적 사용량 스냅샷. 있으면 에이전트 usage를 통째로 바꾸고, tokens는 여기서 다시 계산한다(e.tokens 무시). */
+  usage?: AgentUsage;
 }
 
 /** 버스가 이벤트를 모아 만든 에이전트 현재 상태. */
@@ -57,8 +96,10 @@ export interface AgentState {
   lastTs: number;
   /** 지금 상태가 시작된 시각 (epoch ms) */
   statusSince?: number;
-  /** 누적 토큰 */
+  /** 누적 토큰 (호환용: usage가 있으면 in = input+cacheRead+cacheWrite, out = output) */
   tokens: { in: number; out: number };
+  usage?: AgentUsage;
+  resources?: AgentResources;
   /** 최근 50개 */
   log: AgentEvent[];
   /** meta.displayName(문자열)이 있으면 name보다 우선한다 (예: herdr pane 이름) */

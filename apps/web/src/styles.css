@@ -412,7 +412,7 @@ code {
 /* ─── 대시보드 ────────────────────────────────────────── */
 .kpis {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   gap: 8px;
   flex: none;
 }
@@ -754,4 +754,178 @@ table.fields {
 }
 .keys td {
   vertical-align: middle;
+}
+
+/* ─── 사용량·관제 패널 ─────────────────────────────────── */
+.gauge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.gauge-bar {
+  display: inline-block;
+  width: 90px;
+  height: 8px;
+  background: #2a2d35;
+  border: 1px solid var(--line);
+  position: relative;
+  flex: none;
+}
+.gauge.small .gauge-bar {
+  width: 44px;
+  height: 6px;
+}
+.gauge-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: #4fc06a;
+}
+.gauge.warn .gauge-fill {
+  background: var(--accent);
+}
+.gauge.danger .gauge-fill {
+  background: #e0533f;
+}
+.gauge.warn .gauge-text {
+  color: var(--accent);
+}
+.gauge.danger .gauge-text {
+  color: #ef7a68;
+}
+.gauge-text {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.cost sup {
+  font-size: 9px;
+  margin-left: 2px;
+}
+.side-actions {
+  margin: 4px 0 8px;
+}
+
+.side.control {
+  width: min(760px, 55vw);
+  max-width: 96%;
+  gap: 10px;
+  overflow-y: auto;
+}
+.control-kicker {
+  font-family: var(--pixel);
+  font-size: 11px;
+  color: var(--accent);
+  margin-bottom: 2px;
+}
+.alerts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.alert {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  cursor: pointer;
+  font-size: 13px;
+}
+.alert.waiting {
+  border-color: #8a6d24;
+  background: #2b2413;
+}
+.alert.error {
+  border-color: #7a2c22;
+  background: #2a1714;
+}
+.alert.context {
+  border-color: #6b5a2c;
+}
+.control-main {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 4px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  padding: 10px 12px;
+}
+.cm-row {
+  display: grid;
+  grid-template-columns: 86px 1fr;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+.cm-label {
+  color: var(--muted);
+}
+.control-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+.control-totals b {
+  font-family: var(--pixel);
+  font-weight: normal;
+}
+.control-totals b.warn {
+  color: var(--accent);
+}
+.team-wrap {
+  overflow: auto;
+  flex: 1;
+  min-height: 120px;
+}
+table.team {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.team th {
+  text-align: left;
+  color: var(--muted);
+  font-weight: normal;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--line);
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  white-space: nowrap;
+}
+.team td {
+  padding: 5px 6px;
+  border-bottom: 1px solid #22252d;
+  vertical-align: middle;
+}
+.team tbody tr {
+  cursor: pointer;
+}
+.team tbody tr:hover {
+  background: var(--panel-2);
+}
+.team tr.is-main {
+  background: #2b2413;
+  cursor: default;
+}
+.team-name {
+  font-weight: 600;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-name.depth-1 {
+  padding-left: 18px;
+  font-weight: normal;
+}
+
+.facts .gauge {
+  flex-wrap: wrap;
+}
+.facts .gauge-bar {
+  width: 70px;
 }

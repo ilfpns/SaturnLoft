@@ -55,6 +55,18 @@ describe('ConnectionStore', () => {
     expect(defaultConfigPath({})).toMatch(/\.oh-my-agents\/config\.json$/);
   });
 
+  it('reads pricing overrides from config.json and keeps them when saving connections', async () => {
+    const path = join(dir, 'config.json');
+    const { writeFile } = await import('node:fs/promises');
+    await writeFile(path, JSON.stringify({ connections: [], pricing: { 'claude-opus-5-5': { input: 3, output: 15, cacheRead: 0.3, context: 1000000 } } }));
+    const store = new ConnectionStore(path);
+    expect(await store.pricing()).toEqual({ 'claude-opus-5-5': { input: 3, output: 15, cacheRead: 0.3, context: 1000000 } });
+    await store.add({ provider: 'openai', name: 'o', apiKey: 'sk-1234567890abcd', model: 'gpt' });
+    const onDisk = JSON.parse(await readFile(path, 'utf8')) as { pricing?: unknown };
+    expect(onDisk.pricing).toBeTruthy();
+    expect(await new ConnectionStore(join(dir, 'none.json')).pricing()).toEqual({});
+  });
+
   it('maskKey hides short keys entirely', () => {
     expect(maskKey('short')).toBe('••••');
     expect(maskKey('sk-proj-1234567890wxyz')).toBe('sk-...wxyz');

@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect } from 'react';
 import { useStore } from './store.ts';
 import { TopBar } from './components/TopBar.tsx';
 import { SidePanel } from './components/SidePanel.tsx';
+import { ControlPanel } from './components/ControlPanel.tsx';
+import { pickMainAgent } from './control.ts';
 import { OfficeView } from './office/OfficeView.tsx';
 // 오피스 외 뷰는 열 때 불러온다 (작업 그래프의 xyflow 등으로 첫 화면이 무거워지지 않게)
 const Dashboard = lazy(() => import('./views/Dashboard.tsx').then((m) => ({ default: m.Dashboard })));
@@ -11,6 +13,7 @@ const Connections = lazy(() => import('./views/Connections.tsx').then((m) => ({ 
 export function App() {
   const view = useStore((s) => s.view);
   const selected = useStore((s) => s.selectedAgentId);
+  const mainId = useStore((s) => pickMainAgent(s.agents, s.mainPinned));
 
   // 다른 뷰에서 Esc → 오피스 (입력창에서 누른 Esc는 입력 취소로 둔다)
   useEffect(() => {
@@ -39,7 +42,7 @@ export function App() {
           {view === 'graph' && <TaskGraph />}
           {view === 'connections' && <Connections />}
         </Suspense>
-        {view === 'office' && selected && <SidePanel agentId={selected} />}
+        {view === 'office' && selected && (selected === mainId ? <ControlPanel agentId={selected} /> : <SidePanel agentId={selected} />)}
       </main>
     </div>
   );

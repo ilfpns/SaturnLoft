@@ -6,6 +6,8 @@ import { cssColor, STATUS_COLORS, STATUS_LABELS } from '../office/palette.ts';
 import { clock, relTime } from '../time.ts';
 import { useNow } from '../hooks.ts';
 import { compact, kpis, presentSources, sortForDashboard } from './dashboardModel.ts';
+import { formatUsd } from '../control.ts';
+import { COST_TIP } from '../components/Usage.tsx';
 
 function Dot({ color }: { color: number }) {
   return <span className="dot" style={{ background: cssColor(color) }} />;
@@ -70,6 +72,10 @@ export function Dashboard() {
             {compact(k.tokensIn)} <span className="kpi-sep">/</span> {compact(k.tokensOut)}
           </div>
           <div className="kpi-label">토큰 in / out</div>
+        </div>
+        <div className="kpi" title={COST_TIP}>
+          <div className="kpi-num">{formatUsd(k.costUsd)}</div>
+          <div className="kpi-label">총 추정 비용 · 공개 단가 기준</div>
         </div>
       </div>
 

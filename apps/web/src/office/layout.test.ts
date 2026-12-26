@@ -16,6 +16,8 @@ import {
   orderAgents,
   roomWidth,
   SUB_SEAT_OFFSETS,
+  BOSS_SUB_SEAT_OFFSETS,
+  BOSS_W,
   visibleInOffice,
   WALL_H,
   type LayoutAgent,
@@ -95,6 +97,27 @@ describe('visibleInOffice', () => {
     // statusSince가 없으면 lastTs 기준
     expect(visibleInOffice({ status: 'offline', lastTs: now - 60_000 }, now)).toBe(true);
     expect(visibleInOffice({ status: 'offline', lastTs: 0 }, now)).toBe(false);
+  });
+});
+
+describe('main agent desk', () => {
+  it('puts the main agent at a big desk front-center; the grid starts one row lower', () => {
+    const l = computeLayout([A('a'), A('m'), A('b'), A('m:s', { parent: 'm' })], 4, 'm');
+    const boss = l.desks[0]!;
+    expect(boss).toMatchObject({ agentId: 'm', boss: true, y: WALL_H + GAP_TOP, x: Math.floor((l.width - BOSS_W) / 2) });
+    expect(l.desks.slice(1).map((d) => [d.agentId, d.col, d.row, d.y])).toEqual([
+      ['a', 0, 0, WALL_H + GAP_TOP + CELL_H],
+      ['b', 1, 0, WALL_H + GAP_TOP + CELL_H],
+    ]);
+    expect(l.subs).toEqual([{ agentId: 'm:s', parentId: 'm', seat: 0, x: boss.x + BOSS_SUB_SEAT_OFFSETS[0]!.x, y: boss.y + BOSS_SUB_SEAT_OFFSETS[0]!.y }]);
+    expect(boss.x + BOSS_W).toBeLessThanOrEqual(l.width);
+    expect(l.rows).toBe(MIN_ROWS);
+    expect(computeLayout(Array.from({ length: 9 }, (_, i) => A(`a${i}`)), 4, 'a0').rows).toBe(3); // 1(메인) + ceil(8/4)
+  });
+
+  it('unknown main id → normal grid', () => {
+    expect(computeLayout([A('a')], 4, 'ghost').desks.every((d) => !d.boss)).toBe(true);
+    expect(layoutKey([A('a')], 4, 'a')).not.toBe(layoutKey([A('a')], 4));
   });
 });
 
