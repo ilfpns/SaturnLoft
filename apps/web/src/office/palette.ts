@@ -103,6 +103,17 @@ export const OFFICE = {
   monitorFrame: 0x24272d,
   screenOff: 0x121418,
   screenIdle: 0x18202d,
+  // git 게시판 (코르크판 + 메모)
+  corkFrame: 0x5a3d26,
+  corkFrameLight: 0x7d5735,
+  cork: 0xb98a55,
+  corkDot: 0x9c7142,
+  paper: 0xf1ead8,
+  memoYellow: 0xf2d45c,
+  memoRed: 0xe0624f,
+  memoGreen: 0x7cc47f,
+  memoAmber: 0xe9a23b,
+  pin: 0xc0392b,
   // 명패
   plate: 0x2a211b,
   plateEdge: 0x8a6a48,

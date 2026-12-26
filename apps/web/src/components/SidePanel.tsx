@@ -5,6 +5,7 @@ import { useNow } from '../hooks.ts';
 import { herdrLine } from '../meta.ts';
 import { formatDuration } from '../control.ts';
 import { ResizablePanel } from './ResizablePanel.tsx';
+import { WorkSection } from './WorkSection.tsx';
 import { AgentAlert, ContextMeter, CostStat, KV, PanelHeader, RecentLog, ResourceStat, Section, TokenStack } from './panel/parts.tsx';
 
 /** 일반 에이전트 패널: 이름·상태 → 지금 하는 일 → 상태 / 사용량 / 리소스 / 최근 로그 */
@@ -68,6 +69,8 @@ export function SidePanel({ agentId }: { agentId: string }) {
           <Section title="리소스">
             <ResourceStat r={agent.resources} />
           </Section>
+
+          <WorkSection agent={agent} now={now} />
         </div>
 
         <Section title="최근 로그" className="side-log">

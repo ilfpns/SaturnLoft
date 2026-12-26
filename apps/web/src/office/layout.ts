@@ -104,6 +104,8 @@ export interface WallObjects {
   shelf: Rect;
   /** 라운지 코너: 정수기 + 커피머신 (랙 오른쪽, 바닥에 섬). 쉬는 캐릭터가 여기로 간다 */
   lounge: Rect;
+  /** git 게시판 (시계와 랙 사이 벽) → 저장소 패널 */
+  gitBoard: Rect;
 }
 
 export interface RoomLayout {
@@ -138,10 +140,8 @@ export function orderAgents<T extends LayoutAgent>(agents: T[], firstSeen: reado
 export function wallObjects(width: number): WallObjects {
   const y = 6;
   const panel = { x: width - 5 * TILE + 4, y: y + 10, w: 12, h: 16 };
-  const windows: Rect[] = [
-    { x: TILE, y: y + 4, w: 2 * TILE, h: 26 },
-    { x: 10 * TILE, y: y + 4, w: 2 * TILE, h: 26 },
-  ];
+  // 두 번째 창 자리에는 git 게시판이 걸린다
+  const windows: Rect[] = [{ x: TILE, y: y + 4, w: 2 * TILE, h: 26 }];
   // 방이 넓어지면 라운지와 배전반 사이에 창문을 더 단다
   for (let x = 18 * TILE; x + 3 * TILE <= panel.x - TILE; x += 5 * TILE) windows.push({ x, y: y + 4, w: 2 * TILE, h: 26 });
   const rack = { x: 13 * TILE, y: y - 2, w: 2 * TILE, h: WALL_H - y + 6 };
@@ -154,6 +154,7 @@ export function wallObjects(width: number): WallObjects {
     clock: { x: 8 * TILE + 13, y: y + 6, w: 11, h: 11 },
     shelf: { x: 3 * TILE + 1, y: WALL_H - 26, w: 13, h: 28 },
     lounge: { x: rack.x + rack.w + 4, y: WALL_H - 24, w: 30, h: 28 },
+    gitBoard: { x: 10 * TILE - 4, y: y + 3, w: 38, h: 26 },
   };
 }
 

@@ -9,6 +9,7 @@ import { agentsInOffice } from '../offices.ts';
 import { hiddenColumns, teamLayout, type TeamCol } from '../panelLayout.ts';
 import { ContextGauge, COST_TIP, useSystem } from './Usage.tsx';
 import { ResizablePanel, usePanelMode } from './ResizablePanel.tsx';
+import { WorkSection } from './WorkSection.tsx';
 import { ContextMeter, CostStat, KV, PanelHeader, RecentLog, ResourceStat, Section, StatusBadge, TokenStack } from './panel/parts.tsx';
 
 const COL_LABEL: Record<TeamCol, string> = { name: '이름', status: '상태', model: '모델', context: '컨텍스트', tokens: '토큰', cost: '비용', resources: 'CPU·메모리' };
@@ -232,6 +233,7 @@ export function ControlPanel({ agentId, officeId }: { agentId: string; officeId:
           <Section title="리소스">
             <ResourceStat r={main.resources} />
           </Section>
+          <WorkSection agent={main} now={now} title="메인 세션의 개발물" />
         </div>
 
         <Section title={officeName ? `${officeName} 오피스` : '오피스'} className="cp-summary">

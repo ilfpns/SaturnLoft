@@ -70,7 +70,7 @@ describe('computeLayout', () => {
     const l = computeLayout([A('a')], cols);
     expect(l.width).toBe(MARGIN_X * 2 + cols * CELL_W);
     const o = l.objects;
-    const rects = [...o.windows, o.whiteboard, o.rack, o.panel, o.door].sort((p, q) => p.x - q.x);
+    const rects = [...o.windows, o.whiteboard, o.clock, o.gitBoard, o.rack, o.panel, o.door].sort((p, q) => p.x - q.x);
     for (let i = 0; i < rects.length; i++) {
       expect(rects[i]!.x).toBeGreaterThanOrEqual(0);
       expect(rects[i]!.x + rects[i]!.w).toBeLessThanOrEqual(l.width);

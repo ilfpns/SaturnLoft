@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
 import type { WebSocket } from 'ws';
 import { freemem, loadavg, totalmem } from 'node:os';
-import type { ServerMessage, SourceStatus, SystemStatus } from '@oma/shared';
+import type { RepoState, ServerMessage, SourceStatus, SystemStatus } from '@oma/shared';
 import { Bus } from './bus.ts';
 import { registerWebhookRoutes } from './adapters/webhook.ts';
 import { ApiKeyAdapter, LlmClient } from './adapters/apiKey.ts';
@@ -10,6 +10,7 @@ import { ConnectionStore } from './connections.ts';
 import { noopHarness, type Harness, type HarnessContext } from './harness/index.ts';
 import { registerTaskRoutes } from './routes/tasks.ts';
 import { registerConnectionRoutes } from './routes/connections.ts';
+import { registerRepoRoutes, type RepoSource } from './routes/repos.ts';
 
 export interface AppOptions {
   bus?: Bus;
@@ -25,7 +26,18 @@ export interface AppOptions {
   fetch?: typeof fetch;
   /** GET /api/system (ResourceMonitor). 없으면 OS 값만 */
   system?: () => SystemStatus;
+  /** 오피스 저장소 상태 (RepoWatcher). 없으면 /api/repos는 빈 목록 */
+  repos?: RepoSource;
+  /** 저장소 갱신 구독 → WS {type:'repo'} 브로드캐스트. 해제 함수를 돌려준다 */
+  onRepo?: (listener: (repo: RepoState) => void) => () => void;
 }
+
+const EMPTY_REPOS: RepoSource = {
+  list: () => [],
+  get: () => undefined,
+  diff: async () => ({ error: 'unknown repo', status: 404 }),
+  commit: async () => ({ error: 'unknown repo', status: 404 }),
+};
 
 /** webhook은 라우트라서 항상 켜져 있다. */
 const WEBHOOK_SOURCE: SourceStatus = { id: 'webhook', detected: true, running: true };
@@ -61,6 +73,7 @@ export async function buildApp(
   const ctx: HarnessContext = { bus, agents: () => bus.snapshot().agents, llm };
   registerTaskRoutes(app, bus, harness, ctx);
   registerConnectionRoutes(app, store, apiKey, emit, (id) => bus.remove(id));
+  registerRepoRoutes(app, opts.repos ?? EMPTY_REPOS);
 
   const clients = new Set<WebSocket>();
   const send = (ws: WebSocket, msg: ServerMessage) => {
@@ -73,7 +86,7 @@ export async function buildApp(
   app.get('/ws', { websocket: true }, (socket) => {
     clients.add(socket);
     socket.on('close', () => clients.delete(socket));
-    send(socket, { type: 'snapshot', ...bus.snapshot() });
+    send(socket, { type: 'snapshot', ...bus.snapshot(), repos: opts.repos?.list() ?? [] });
   });
 
   const offs = [
@@ -81,6 +94,7 @@ export async function buildApp(
     bus.on('event', (event) => broadcast({ type: 'event', event })),
     bus.on('tasks', (tasks) => broadcast({ type: 'tasks', tasks })),
     bus.on('removed', (id) => broadcast({ type: 'agent-removed', id })),
+    ...(opts.onRepo ? [opts.onRepo((repo) => broadcast({ type: 'repo', officeId: repo.officeId, repo }))] : []),
     bus.on('event', (e) => {
       try {
         harness.onEvent?.(e, ctx);

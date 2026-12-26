@@ -9,6 +9,7 @@ import { lineTs, num, parseJsonLine } from './transcript.ts';
 import { parseFirstLine, readHead, Tailer } from './tailer.ts';
 import { DEFAULT_MAX_AGE_MS, emitFresh } from './transcript.ts';
 import { ClaudeUsageAccumulator, scanClaudeUsage } from './claudeUsage.ts';
+import { WorkAccumulator, type SessionActivity } from '../git/sessionWork.ts';
 
 type Emit = (e: AgentEvent) => void;
 type Parsed = Pick<AgentEvent, 'kind' | 'ts'> & Partial<Pick<AgentEvent, 'detail' | 'tokens'>>;
@@ -124,6 +125,10 @@ interface FileInfo {
   subagentName?: string;
   /** 세션 누적 사용량 (처음 볼 때 파일 전체를 스캔, 이후 증분) */
   acc: ClaudeUsageAccumulator;
+  /** 세션이 건드린 파일·git 동작 (사용량과 같은 스캔에서) */
+  work: WorkAccumulator;
+  /** 마지막으로 알린 work.rev */
+  workRev: number;
 }
 
 export interface ClaudeCodeOptions {
@@ -133,6 +138,8 @@ export interface ClaudeCodeOptions {
   maxAgeMs?: number;
   initialBytes?: number;
   usePolling?: boolean;
+  /** 세션 활동(편집한 파일, git commit 등)이 바뀌면 (세션 ↔ 개발물 연결용) */
+  onWork?: (agentId: string, activity: SessionActivity, cwd: string | undefined) => void;
 }
 
 /** ~/.claude/projects 의 트랜스크립트를 tail 해서 세션마다 에이전트 하나로 보여준다. */
@@ -227,14 +234,14 @@ export class ClaudeCodeAdapter implements Adapter {
     const where = classifyClaudePath(rel);
     if (!where) return undefined;
     const main = `cc:${where.sessionId}`;
-    const info: FileInfo = where.subagentId
-      ? { agentId: `${main}:${where.subagentId}`, parent: main, acc: new ClaudeUsageAccumulator() }
-      : { agentId: main, acc: new ClaudeUsageAccumulator() };
+    const fresh = () => ({ acc: new ClaudeUsageAccumulator(), work: new WorkAccumulator(), workRev: 0 });
+    const info: FileInfo = where.subagentId ? { agentId: `${main}:${where.subagentId}`, parent: main, ...fresh() } : { agentId: main, ...fresh() };
     // 세션을 시작한 폴더 = 파일 앞쪽의 첫 cwd (끝 64KB만 재생하므로 앞을 따로 본다)
     const startCwd = firstCwd(await readHead(file));
     if (startCwd) info.cwd = startCwd;
     // 세션 전체 사용량: 파일 전체를 한 번 스트리밍으로 읽는다 (상태 재생은 tailer가 끝 64KB로)
-    await scanClaudeUsage(file, info.acc, { skipSidechain: !where.subagentId });
+    const skipSidechain = !where.subagentId;
+    await scanClaudeUsage(file, info.acc, { skipSidechain, onLine: (obj) => info.work.add(obj, { skipSidechain }) });
     if (where.subagentId) {
       // 이름은 첫 user 메시지. 끝 64KB만 읽으므로 파일 앞을 따로 본다.
       const text = userText(parseFirstLine(await readHead(file)));
@@ -260,6 +267,7 @@ export class ClaudeCodeAdapter implements Adapter {
       }
 
       info.acc.add(obj, { skipSidechain: !info.parent }); // 스캔과 겹친 줄은 누적기가 걸러 낸다
+      info.work.add(obj, { skipSidechain: !info.parent });
       const parsed = parseClaudeLine(obj, this.now());
       if (!parsed) continue;
       delete parsed.tokens; // 토큰은 usage 스냅샷으로 (Bus가 tokens를 다시 계산)
@@ -276,5 +284,9 @@ export class ClaudeCodeAdapter implements Adapter {
     }
     const fresh = emitFresh(out, replay && !this.forced.has(file), this.now() - this.maxAgeMs, emit);
     if (!fresh) this.dropped.add(file);
+    else if (this.opts.onWork && info.work.hasData() && info.work.rev !== info.workRev) {
+      info.workRev = info.work.rev;
+      this.opts.onWork(info.agentId, info.work.snapshot(), info.cwd);
+    }
   }
 }

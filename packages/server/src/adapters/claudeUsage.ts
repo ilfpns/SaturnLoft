@@ -117,7 +117,11 @@ function mayMatter(line: string): boolean {
  * 파일 전체를 스트리밍으로 한 번 읽어 누적기에 넣는다 (큰 파일도 이벤트 루프를 오래 막지 않게 줄 단위).
  * 읽은 바이트 수를 돌려준다. 파일이 없거나 읽기 실패면 0.
  */
-export async function scanClaudeUsage(file: string, acc: ClaudeUsageAccumulator, opts: { skipSidechain?: boolean } = {}): Promise<number> {
+export async function scanClaudeUsage(
+  file: string,
+  acc: ClaudeUsageAccumulator,
+  opts: { skipSidechain?: boolean; onLine?: (obj: Record<string, unknown>) => void } = {},
+): Promise<number> {
   let bytes = 0;
   try {
     const rl = createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
@@ -126,7 +130,10 @@ export async function scanClaudeUsage(file: string, acc: ClaudeUsageAccumulator,
       bytes += Buffer.byteLength(line) + 1;
       if (!mayMatter(line)) continue;
       const obj = parseJsonLine(line);
-      if (obj) acc.add(obj, opts);
+      if (obj) {
+        acc.add(obj, opts);
+        opts.onLine?.(obj);
+      }
       // 아주 긴 파일에서 다른 작업에 숨 쉴 틈을 준다
       if (++n % 2000 === 0) await new Promise((r) => setImmediate(r));
     }

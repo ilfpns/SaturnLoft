@@ -1,0 +1,37 @@
+[
+  {
+    "author": { "id": "U_1", "is_bot": false, "login": "ilfpns", "name": "" },
+    "baseRefName": "main",
+    "createdAt": "2026-12-20T03:00:00Z",
+    "headRefName": "feat/login",
+    "isDraft": false,
+    "number": 42,
+    "reviewDecision": "APPROVED",
+    "state": "OPEN",
+    "statusCheckRollup": [
+      { "__typename": "CheckRun", "name": "test", "status": "COMPLETED", "conclusion": "SUCCESS", "workflowName": "CI" },
+      { "__typename": "CheckRun", "name": "lint", "status": "COMPLETED", "conclusion": "FAILURE", "workflowName": "CI" },
+      { "__typename": "CheckRun", "name": "build", "status": "IN_PROGRESS", "conclusion": "", "workflowName": "CI" },
+      { "__typename": "StatusContext", "context": "vercel", "state": "SUCCESS" },
+      { "__typename": "CheckRun", "name": "docs", "status": "COMPLETED", "conclusion": "SKIPPED" }
+    ],
+    "title": "로그인 화면",
+    "updatedAt": "2026-12-21T05:30:00Z",
+    "url": "https://github.com/acme/app/pull/42"
+  },
+  {
+    "author": { "login": "bot" },
+    "baseRefName": "main",
+    "createdAt": "2026-12-22T00:00:00Z",
+    "headRefName": "deps",
+    "isDraft": true,
+    "number": 43,
+    "reviewDecision": "",
+    "state": "OPEN",
+    "statusCheckRollup": [],
+    "title": "deps",
+    "updatedAt": "2026-12-22T00:00:00Z",
+    "url": "https://github.com/acme/app/pull/43"
+  },
+  { "title": "번호 없는 깨진 항목" }
+]
