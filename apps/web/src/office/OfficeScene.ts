@@ -3,9 +3,9 @@ import type { AgentState } from '@oma/shared';
 import type { View } from '../store.ts';
 import { DeskView, SubView } from './Character.ts';
 import {
-  chooseCols,
+  chooseColsStable,
   computeLayout,
-  fitScale,
+  fitScaleStable,
   layoutKey,
   visibleInOffice,
   orderAgents,
@@ -185,7 +185,7 @@ export class OfficeScene {
 
   private rebuild(force: boolean): void {
     const ordered = this.ordered();
-    const cols = chooseCols(Math.max(1, this.host.clientWidth));
+    const cols = chooseColsStable(Math.max(1, this.host.clientWidth), this.cols);
     const mainId = this.input.mainId && ordered.some((o) => o.id === this.input.mainId) ? this.input.mainId : undefined;
     const key = layoutKey(ordered, cols, mainId);
     if (!force && key === this.key) return;
@@ -332,17 +332,21 @@ export class OfficeScene {
     if (!app || !l) return;
     const w = Math.max(1, this.host.clientWidth);
     const h = Math.max(1, this.host.clientHeight);
-    if (chooseCols(w) !== this.cols) {
+    if (chooseColsStable(w, this.cols) !== this.cols) {
       this.rebuild(false); // 열 수가 바뀌면 다시 배치 (그 안에서 resize를 다시 부른다)
       return;
     }
-    if (app.renderer.width !== w || app.renderer.height !== h) app.renderer.resize(w, h);
-    this.fit = fitScale(w, h, l.width, l.height);
+    const resized = app.renderer.width !== w || app.renderer.height !== h;
+    if (resized) app.renderer.resize(w, h);
+    this.fit = fitScaleStable(w, h, l.width, l.height, this.fit.scale);
     this.maxScroll = Math.max(0, l.height * this.fit.scale - h);
     this.scrollY = Math.min(this.scrollY, this.maxScroll);
     this.room.scale.set(this.fit.scale);
     this.room.position.set(this.fit.x, this.fit.y - this.scrollY);
     this.placeText();
+    // renderer.resize()는 캔버스를 비운다. 다음 프레임의 ticker를 기다리면 빈 캔버스가 한 번 화면에 나가 깜빡이므로
+    // (ResizeObserver는 rAF 뒤·그리기 전에 불린다) 같은 프레임 안에서 바로 다시 그린다.
+    if (resized) app.render();
   }
 
   private toScreen(x: number, y: number): { x: number; y: number } {

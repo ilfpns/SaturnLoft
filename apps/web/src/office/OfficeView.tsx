@@ -65,7 +65,7 @@ export function OfficeView({ active }: { active: boolean }) {
     sceneRef.current?.setActive(active);
   }, [active]);
 
-  const inset = useStore((s) => s.panelInset);
-  // 오른쪽 패널이 열려 있으면 캔버스가 남은 폭에 맞춰 줄어든다 (ResizeObserver가 다시 배치)
-  return <div ref={host} className="office" style={{ visibility: active ? 'visible' : 'hidden', right: active ? inset : 0 }} />;
+  // 오른쪽 패널이 열려 있으면 캔버스가 남은 폭에 맞춰 줄어든다 (ResizeObserver가 다시 배치).
+  // 폭은 ResizablePanel이 CSS 변수(--panel-inset)로 직접 바꾼다 → 드래그 중 React 리렌더 없음
+  return <div ref={host} className="office" style={{ visibility: active ? 'visible' : 'hidden', right: active ? 'var(--panel-inset, 0px)' : 0 }} />;
 }

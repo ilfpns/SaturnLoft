@@ -1,15 +1,13 @@
 import { useEffect } from 'react';
 import { useStore } from '../store.ts';
-import { cssColor, STATUS_COLORS, STATUS_LABELS } from '../office/palette.ts';
-import { clock, relTime } from '../time.ts';
+import { relTime } from '../time.ts';
 import { useNow } from '../hooks.ts';
 import { herdrLine } from '../meta.ts';
 import { formatDuration } from '../control.ts';
-import { ContextGauge, Cost, Resources, TokenBreakdown } from './Usage.tsx';
 import { ResizablePanel } from './ResizablePanel.tsx';
+import { AgentAlert, ContextMeter, CostStat, KV, PanelHeader, RecentLog, ResourceStat, Section, TokenStack } from './panel/parts.tsx';
 
-const LOG_SHOWN = 20;
-
+/** 일반 에이전트 패널: 이름·상태 → 지금 하는 일 → 상태 / 사용량 / 리소스 / 최근 로그 */
 export function SidePanel({ agentId }: { agentId: string }) {
   const agent = useStore((s) => s.agents[agentId]);
   const select = useStore((s) => s.select);
@@ -26,71 +24,58 @@ export function SidePanel({ agentId }: { agentId: string }) {
   }, [select]);
 
   if (!agent) return null;
-  const log = agent.log.slice(-LOG_SHOWN).reverse();
   const parent = typeof agent.meta?.parent === 'string' ? agent.meta.parent : undefined;
   const herdr = herdrLine(agent.meta?.herdr);
+  const u = agent.usage;
 
   return (
     <ResizablePanel kind="side" className="side" label="에이전트 상세">
-      <header className="side-head">
-        <div>
-          <h2 className="side-name" title={agent.name}>
-            {agent.name}
-          </h2>
-          <div className="side-id" title={agent.id}>
-            {agent.id}
-          </div>
-        </div>
-        <button className="close" onClick={() => select(null)} aria-label="닫기 (Esc)" title="닫기 (Esc)">
-          ×
-        </button>
-      </header>
+      <PanelHeader agent={agent} onClose={() => select(null)} meta={herdr && <span className="ph-chip">herdr {herdr}</span>} />
+      <AgentAlert agent={agent} />
 
-      <dl className="facts">
-        <dt>상태</dt>
-        <dd>
-          <span className="dot" style={{ background: cssColor(STATUS_COLORS[agent.status]) }} />
-          {STATUS_LABELS[agent.status]} <span className="muted">({agent.status})</span>
-        </dd>
-        <dt>출처</dt>
-        <dd>{agent.source}</dd>
-        {herdr && (
-          <>
-            <dt>herdr</dt>
-            <dd className="mono">{herdr}</dd>
-          </>
-        )}
-        {parent && (
-          <>
-            <dt>상위</dt>
-            <dd className="mono">{parent}</dd>
-          </>
-        )}
-        <dt>내용</dt>
-        <dd className="detail">{agent.detail || <span className="muted">—</span>}</dd>
-        <dt>모델</dt>
-        <dd className="mono">{agent.usage?.model ?? <span className="muted">—</span>}</dd>
-        <dt>컨텍스트</dt>
-        <dd>
-          <ContextGauge usage={agent.usage} />
-        </dd>
-        <dt>누적 토큰</dt>
-        <dd>
-          <TokenBreakdown usage={agent.usage} fallback={agent.tokens} />
-        </dd>
-        <dt>비용</dt>
-        <dd>
-          <Cost usd={agent.usage?.costUsd} />
-          {agent.usage?.firstTs !== undefined && <span className="muted"> · 세션 {formatDuration(now - agent.usage.firstTs)}</span>}
-        </dd>
-        <dt>CPU·메모리</dt>
-        <dd>
-          <Resources r={agent.resources} />
-        </dd>
-        <dt>마지막 활동</dt>
-        <dd title={new Date(agent.lastTs).toLocaleString()}>{relTime(agent.lastTs, now)}</dd>
-      </dl>
-      <div className="side-actions">
+      <div className="side-grid">
+        <div className="side-main">
+          <Section title="상태">
+            <KV
+              items={[
+                ['오피스', agent.office?.name ?? '공용 라운지'],
+                ['출처', agent.source],
+                ['모델', u?.model ?? '—'],
+                ...(parent ? ([['상위', <span className="mono-sm">{parent}</span>]] as [string, React.ReactNode][]) : []),
+                ['마지막 활동', <span title={new Date(agent.lastTs).toLocaleString()}>{relTime(agent.lastTs, now)}</span>],
+                ['세션', u?.firstTs !== undefined ? `${formatDuration(now - u.firstTs)}, 요청 ${u.turns}회` : '—'],
+              ]}
+            />
+          </Section>
+
+          <Section title="사용량">
+            <div className="usage-grid">
+              <div className="usage-ctx">
+                <div className="mini-label">컨텍스트</div>
+                <ContextMeter usage={u} />
+              </div>
+              <div>
+                <div className="mini-label">누적 토큰</div>
+                <TokenStack usage={u} fallback={agent.tokens} />
+              </div>
+              <div>
+                <div className="mini-label">비용</div>
+                <CostStat usd={u?.costUsd} />
+              </div>
+            </div>
+          </Section>
+
+          <Section title="리소스">
+            <ResourceStat r={agent.resources} />
+          </Section>
+        </div>
+
+        <Section title="최근 로그" className="side-log">
+          <RecentLog log={agent.log} now={now} />
+        </Section>
+      </div>
+
+      <div className="panel-actions">
         {pinned === agent.id ? (
           <button className="btn ghost small-btn" onClick={() => setMainPinned(null)}>
             메인 지정 해제
@@ -101,20 +86,6 @@ export function SidePanel({ agentId }: { agentId: string }) {
           </button>
         )}
       </div>
-
-      <h3 className="log-title">최근 로그</h3>
-      <ol className="log">
-        {log.map((e, i) => (
-          <li key={`${e.ts}-${i}`}>
-            <span className="log-time mono">{clock(e.ts)}</span>
-            <span className="log-kind" style={{ color: cssColor(STATUS_COLORS[e.kind]) }}>
-              {e.kind}
-            </span>
-            <span className="log-detail">{e.detail ?? ''}</span>
-          </li>
-        ))}
-        {log.length === 0 && <li className="muted">로그가 없습니다</li>}
-      </ol>
     </ResizablePanel>
   );
 }

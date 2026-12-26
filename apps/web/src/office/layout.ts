@@ -6,6 +6,8 @@ export const MIN_COLS = 4;
 export const MAX_COLS = 8;
 /** 이 배율을 지키도록 열 수를 고른다. 화면이 아주 작을 때만 1로 내려간다. */
 export const PREFERRED_SCALE = 2;
+/** 열 수·배율이 경계에서 왔다 갔다 하지 않게 늘릴 때만 두는 여유 (px) */
+export const RESIZE_SLACK = 16;
 /** offline이 된 지 이 시간 안이면 오피스에 "자리 비움" 책상으로 남긴다 */
 export const OFFLINE_SHOW_MS = 10 * 60_000;
 /** 책상 칸: 책상 + 옆 보조 의자 2개 + 이름표 자리 */
@@ -29,6 +31,16 @@ export function roomWidth(cols: number): number {
 export function chooseCols(viewW: number, scale = PREFERRED_SCALE): number {
   const fit = Math.floor((viewW / scale - MARGIN_X * 2) / CELL_W);
   return Math.max(MIN_COLS, Math.min(MAX_COLS, fit));
+}
+
+/**
+ * 히스테리시스가 있는 열 수: 줄일 때는 바로, 늘릴 때는 RESIZE_SLACK만큼 더 넓어야 늘린다.
+ * 패널을 끌어 폭이 경계 근처에서 흔들려도 열 수(=레이아웃 재생성)가 왕복하지 않는다.
+ */
+export function chooseColsStable(viewW: number, current: number, scale = PREFERRED_SCALE): number {
+  const fresh = chooseCols(viewW, scale);
+  if (current <= 0 || fresh <= current) return fresh;
+  return Math.max(current, chooseCols(viewW - RESIZE_SLACK, scale));
 }
 
 /** 오피스에 그릴 에이전트인가: 오래된 offline(OFFLINE_SHOW_MS 초과)은 숨긴다. 대시보드에는 남는다. */
@@ -221,6 +233,27 @@ export function fitScale(
 }
 
 /** 레이아웃을 다시 만들어야 하는지 판단하는 키 (에이전트 집합·순서·offline 여부·부모) */
+/** fitScale + 히스테리시스: 배율을 올릴 때만 RESIZE_SLACK 여유가 있어야 올린다 (내릴 때는 바로) */
+export function fitScaleStable(
+  viewW: number,
+  viewH: number,
+  roomW: number,
+  roomH: number,
+  prevScale: number,
+  minScale = PREFERRED_SCALE,
+): { scale: number; x: number; y: number } {
+  const fresh = fitScale(viewW, viewH, roomW, roomH, minScale);
+  if (prevScale <= 0 || fresh.scale <= prevScale) return fresh;
+  const guarded = fitScale(viewW - RESIZE_SLACK, viewH - RESIZE_SLACK, roomW, roomH, minScale);
+  const scale = Math.max(prevScale, guarded.scale);
+  if (scale === fresh.scale) return fresh;
+  return {
+    scale,
+    x: Math.max(0, Math.floor((viewW - roomW * scale) / 2)),
+    y: Math.max(0, Math.floor((viewH - roomH * scale) / 2)),
+  };
+}
+
 export function layoutKey(agents: readonly LayoutAgent[], cols: number = MIN_COLS, mainId = ''): string {
   return `${cols}|${mainId}\n${agents.map((a) => `${a.id}|${a.offline ? 1 : 0}|${a.parent ?? ''}`).join('\n')}`;
 }
