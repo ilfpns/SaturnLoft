@@ -4,6 +4,7 @@ import { ClaudeCodeAdapter } from './claudeCode.ts';
 import { CodexAdapter } from './codex.ts';
 import { HerdrAdapter } from './herdr.ts';
 import { OllamaAdapter } from './ollama.ts';
+import type { SessionActivity } from '../git/sessionWork.ts';
 
 export type { SourceStatus } from '@oma/shared';
 
@@ -19,8 +20,8 @@ export interface DefaultAdapters {
  * 기본 어댑터들. 새 연결 방식은 여기에 하나 추가한다. (API 키 어댑터는 연결 저장소가 필요해 index.ts에서 붙인다)
  * herdr가 살아 있는 세션을 보면 트랜스크립트 어댑터에게 그 세션 파일을 읽으라고 알린다 (서로 import하지 않게 여기서 연결).
  */
-export function createDefaultAdapters(): DefaultAdapters {
-  const claude = new ClaudeCodeAdapter();
+export function createDefaultAdapters(opts: { onWork?: (agentId: string, activity: SessionActivity, cwd: string | undefined) => void } = {}): DefaultAdapters {
+  const claude = new ClaudeCodeAdapter(opts.onWork ? { onWork: opts.onWork } : {});
   const codex = new CodexAdapter();
   const herdr = new HerdrAdapter({
     onSession: (agent, sessionId) => {

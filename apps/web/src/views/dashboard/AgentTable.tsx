@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import type { AgentState } from '@oma/shared';
+import type { AgentState, RepoState } from '@oma/shared';
+import { useStore } from '../../store.ts';
+import { CI_LABEL, repoSummary, workSummary } from '../../repo.ts';
 import { cssColor, STATUS_COLORS, STATUS_LABELS } from '../../office/palette.ts';
 import { relTime } from '../../time.ts';
 import { compact } from '../dashboardModel.ts';
@@ -14,6 +16,7 @@ const COLUMNS: { key: SortKey | null; label: string; className?: string }[] = [
   { key: 'context', label: '컨텍스트' },
   { key: 'tokens', label: '토큰', className: 'num' },
   { key: 'cost', label: '비용', className: 'num' },
+  { key: null, label: '저장소', className: 'col-repo' },
   { key: 'activity', label: '마지막 활동', className: 'num' },
 ];
 
@@ -49,10 +52,44 @@ function Row({ a, now, onOpen }: { a: AgentState; now: number; onOpen: (id: stri
       <td className="num" title={a.usage?.costUsd !== undefined ? COST_TIP : '단가를 모르는 모델'}>
         {formatUsd(a.usage?.costUsd)}
       </td>
+      <td className="col-repo">
+        <WorkCell a={a} />
+      </td>
       <td className="num muted" title={new Date(last).toLocaleString()}>
         {relTime(last, now)}
       </td>
     </tr>
+  );
+}
+
+/** 에이전트 행의 저장소 칸: 이 세션의 커밋 안 된 파일 · 만든 커밋 */
+function WorkCell({ a }: { a: AgentState }) {
+  if (!a.work) return <span className="muted">—</span>;
+  const w = workSummary(a.work);
+  if (w.touched + w.commits + w.prs === 0) return <span className="muted">—</span>;
+  return (
+    <span className="work-cell" title={`건드린 파일 ${w.touched}, 커밋 안 됨 ${w.uncommitted}, 커밋 ${w.commits}, PR ${w.prs}`}>
+      {w.uncommitted > 0 && <span className="warn-text">미커밋 {w.uncommitted}</span>}
+      {w.commits > 0 && <span>커밋 {w.commits}</span>}
+      {w.uncommitted === 0 && w.commits === 0 && <span className="muted">파일 {w.touched}</span>}
+    </span>
+  );
+}
+
+/** 오피스 머리 줄의 저장소 요약: 브랜치 · 변경 수 · CI */
+function RepoChip({ repo }: { repo: RepoState | undefined }) {
+  const s = repoSummary(repo);
+  if (!s) return null;
+  return (
+    <span className="grp-repo">
+      <span className="mono-sm">⎇ {s.branch}</span>
+      <span className={s.changes ? 'warn-text' : 'muted'}>변경 {s.changes}</span>
+      {s.ci !== 'none' && (
+        <span title={CI_LABEL[s.ci]}>
+          <span className={`ci-dot ci-${s.ci}`} aria-hidden /> {CI_LABEL[s.ci]}
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -62,6 +99,7 @@ export function AgentTable({ agents, now, onOpen }: { agents: AgentState[]; now:
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [showAway, setShowAway] = useState<Set<string>>(new Set());
   const groups = groupByOffice(agents, sort.key, sort.dir);
+  const repos = useStore((s) => s.repos);
 
   const toggle = (set: Set<string>, id: string) => {
     const next = new Set(set);
@@ -122,6 +160,7 @@ export function AgentTable({ agents, now, onOpen }: { agents: AgentState[]; now:
                   </span>
                   {g.waiting > 0 && <span className="pill warn">대기 {g.waiting}</span>}
                   {g.errors > 0 && <span className="pill err">오류 {g.errors}</span>}
+                  <RepoChip repo={repos[g.office.id]} />
                 </td>
               </tr>
               {!isCollapsed && g.active.map((a) => <Row key={a.id} a={a} now={now} onOpen={onOpen} />)}

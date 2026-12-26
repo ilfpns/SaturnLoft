@@ -5,6 +5,7 @@ import { buildOffices, type OfficeSummary } from '../offices.ts';
 import { lookFor, OFFICE, STATUS_COLORS, cssColor } from '../office/palette.ts';
 import { shade } from '../office/people.ts';
 import { useNow } from '../hooks.ts';
+import { CI_LABEL, repoSummary } from '../repo.ts';
 
 const MINI_W = 128;
 const MINI_H = 80;
@@ -221,6 +222,7 @@ export function Lobby() {
   const pinned = useStore((s) => s.mainPinned);
   const current = useStore((s) => s.officeId);
   const enterOffice = useStore((s) => s.enterOffice);
+  const repos = useStore((s) => s.repos);
   const now = useNow(5000);
   const offices = useMemo(() => buildOffices(agents, now, pinned), [agents, now, pinned]);
 
@@ -233,6 +235,7 @@ export function Lobby() {
       <div className="office-cards">
         {offices.map((o) => {
           const main = o.mainId ? agents[o.mainId] : undefined;
+          const git = repoSummary(repos[o.id]);
           return (
             <button key={o.id} className={`office-card ${o.id === current ? 'current' : ''} ${o.waiting + o.errors > 0 ? 'attention' : ''}`} onClick={() => enterOffice(o.id)} title={o.path || o.name}>
               <MiniOffice office={o} agents={agents} />
@@ -252,6 +255,20 @@ export function Lobby() {
                   </span>
                 )}
               </div>
+              {git && (
+                <div className="oc-repo">
+                  <span className="mono-sm oc-branch" title="현재 브랜치">
+                    ⎇ {git.branch}
+                  </span>
+                  <span className={git.changes ? 'warn-text' : 'muted'}>변경 {git.changes}</span>
+                  {git.ci !== 'none' && (
+                    <span className="oc-ci" title={CI_LABEL[git.ci]}>
+                      <span className={`ci-dot ci-${git.ci}`} aria-hidden />
+                      {CI_LABEL[git.ci]}
+                    </span>
+                  )}
+                </div>
+              )}
               {o.path && <div className="oc-path mono">{o.path}</div>}
             </button>
           );

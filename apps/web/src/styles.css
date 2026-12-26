@@ -1412,6 +1412,9 @@ table.agents2 {
   width: 80px;
 }
 .agents2 th:nth-child(7) {
+  width: 96px;
+}
+.agents2 th:nth-child(8) {
   width: 84px;
 }
 .agents2 th.num,
@@ -1682,6 +1685,8 @@ table.agents2 {
 .panel-body {
   /* 패널 내용 변화가 오피스·페이지 레이아웃으로 번지지 않게 */
   contain: layout paint;
+  /* 패널(flex) 높이로 줄어들면 contain: paint가 아래를 잘라 스크롤이 안 된다 → 내용 높이대로 */
+  flex: none;
   padding: 16px;
   display: flex;
   flex-direction: column;
@@ -2337,4 +2342,623 @@ table.team2 {
   .cp-main .usage-grid .usage-ctx {
     grid-column: 1 / -1;
   }
+}
+
+/* ── 저장소 (dev-10) ─────────────────────────────────── */
+/* flex 안에서 쓰는 말줄임 (.ellipsis는 표 칸용으로 max-width: 0) */
+.trunc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.ci-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  padding: 0 6px;
+  border: 1px solid var(--p-line, var(--line));
+  white-space: nowrap;
+}
+.ci-badge.ci-failed {
+  color: #f6b9ad;
+  border-color: #7a3328;
+  background: #2a1714;
+}
+.ci-badge.ci-pending {
+  color: #f1cf86;
+  border-color: #6b5422;
+  background: #2b2413;
+}
+.ci-badge.ci-passed {
+  color: #8fe0a4;
+  border-color: #2f5a3a;
+  background: #17271c;
+}
+.ci-badge.ci-none {
+  color: var(--muted);
+}
+.ci-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  vertical-align: 0;
+  background: #5c5a55;
+}
+.ci-dot.ci-failed {
+  background: #e0533f;
+}
+.ci-dot.ci-pending {
+  background: #e9a23b;
+}
+.ci-dot.ci-passed {
+  background: #5fc27a;
+}
+.err-text {
+  color: #f08a78;
+}
+.row-gap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+}
+.agent-avatar {
+  image-rendering: pixelated;
+  border: 1px solid #0c0d10;
+  background: #2a2d36;
+  flex: none;
+}
+.avatars {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+  flex: none;
+}
+
+/* 패널 머리 칩 */
+.repo-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.chip {
+  font-size: 12px;
+  padding: 1px 8px;
+  border: 1px solid var(--p-line);
+  background: #15171c;
+  color: var(--p-text-2);
+  white-space: nowrap;
+}
+.chip.mono-sm {
+  color: var(--p-text);
+  font-weight: 600;
+}
+.chip-warn {
+  color: #f6dc97;
+  border-color: #6b5422;
+  background: #2b2413;
+}
+
+/* 패널 안 탭 */
+.ptabs {
+  /* 긴 diff를 내려 봐도 탭이 위에 남는다 */
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--panel);
+  /* overflow-x가 있는 flex 항목은 최소 높이가 0이라 내용이 길면 납작해진다 */
+  flex: none;
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--p-line);
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-top: -4px;
+}
+.ptab {
+  font: inherit;
+  font-size: 13px;
+  color: var(--p-text-2);
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 8px 10px 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.ptab:hover {
+  color: var(--p-text);
+}
+.ptab.active {
+  color: var(--p-text);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+.ptab-n {
+  font-size: 11px;
+  padding: 0 5px;
+  background: #3a3218;
+  color: #f6dc97;
+}
+.ptab-n.err {
+  background: #4a1f18;
+  color: #f6b9ad;
+}
+.ptab-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* 변경 탭 */
+.changes {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.chg-title {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--p-label);
+}
+.chg-list,
+.commits,
+.prs,
+.runs,
+.worktrees,
+.commit-files,
+.work-files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.chg-list {
+  border: 1px solid var(--p-line);
+  background: var(--p-card);
+}
+.chg-list > li + li {
+  border-top: 1px solid var(--p-line);
+}
+.chg-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  font: inherit;
+  font-size: 13px;
+  color: var(--p-text);
+  background: none;
+  border: 0;
+  padding: 6px 10px;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+.chg-row:hover,
+.chg-list li.open > .chg-row {
+  background: #272a33;
+}
+.chg-st {
+  flex: none;
+  width: 18px;
+  text-align: center;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 700;
+  color: #e9cf93;
+}
+.chg-st.st-A,
+.chg-st.st-new {
+  color: #8fe0a4;
+}
+.chg-st.st-D {
+  color: #f08a78;
+}
+.chg-st.st-R,
+.chg-st.st-C {
+  color: #9cc0f2;
+}
+.chg-st.st-U {
+  color: #ff6a55;
+}
+.chg-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+.pm {
+  flex: none;
+  display: inline-flex;
+  gap: 6px;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.pm-add {
+  color: #7fd492;
+}
+.pm-del {
+  color: #f08a78;
+}
+
+/* diff */
+.diff-wrap {
+  overflow-x: auto;
+  background: #14161b;
+  border-top: 1px solid var(--p-line);
+  max-height: 60vh;
+  overflow-y: auto;
+}
+table.diff {
+  border-collapse: collapse;
+  width: 100%;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.dl td {
+  padding: 0 6px;
+  vertical-align: top;
+}
+.dl-no {
+  width: 1%;
+  min-width: 32px;
+  text-align: right;
+  color: #6f6c66;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.dl-sign {
+  width: 1%;
+  user-select: none;
+  color: #8d8a83;
+}
+.dl-text {
+  white-space: pre;
+  color: #d6d1c6;
+}
+.dl-add {
+  background: #15301d;
+}
+.dl-add .dl-text,
+.dl-add .dl-sign {
+  color: #b5f0c2;
+}
+.dl-del {
+  background: #3a1a16;
+}
+.dl-del .dl-text,
+.dl-del .dl-sign {
+  color: #f8c1b7;
+}
+.dl-hunk td {
+  background: #1b2433;
+  color: #8fb1e0;
+}
+.dl-hunk td,
+.dl-meta td {
+  white-space: pre;
+}
+.dl-meta td {
+  color: #8d8a83;
+  background: #191b21;
+}
+.dl-fold td {
+  background: #191b21;
+  text-align: center;
+  padding: 2px;
+}
+
+/* 커밋 탭 */
+.commits {
+  border: 1px solid var(--p-line);
+  background: var(--p-card);
+}
+.commits > li + li .cm-row {
+  border-top: 1px solid #2a2d36;
+}
+.cm-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+  font: inherit;
+  color: var(--p-text);
+  background: none;
+  border: 0;
+  padding: 0 10px 0 4px;
+  text-align: left;
+  cursor: pointer;
+  min-height: 44px;
+}
+.cm-row:hover,
+.commits li.open > .cm-row {
+  background: #272a33;
+}
+.cm-row .avatars {
+  align-self: center;
+}
+.graph {
+  flex: none;
+  min-width: 10px;
+}
+.g-line {
+  stroke: #5a6b88;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.g-dot {
+  fill: var(--accent);
+}
+.cm-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 0;
+}
+.cm-subject {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cm-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: 12px;
+  color: var(--p-text-2);
+  align-items: center;
+}
+.ref {
+  display: inline-block;
+  font-size: 11px;
+  padding: 0 5px;
+  margin-right: 6px;
+  border: 1px solid #3c4a63;
+  color: #9cc0f2;
+  background: #18202d;
+  font-family: ui-monospace, Menlo, monospace;
+}
+.ref-head {
+  border-color: #6b5422;
+  color: #f6dc97;
+  background: #2b2413;
+}
+.ref-tag {
+  border-color: #3f5a3a;
+  color: #a9dcb0;
+  background: #17271c;
+}
+.claude-badge {
+  color: #f0b27a;
+  font-weight: 600;
+}
+.commit-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-top: 1px solid var(--p-line);
+  background: #1a1c22;
+}
+.commit-body {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 12px;
+  color: var(--p-text-2);
+  overflow-wrap: anywhere;
+}
+.commit-files li,
+.worktrees li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0;
+  min-width: 0;
+}
+.commit-files .trunc,
+.worktrees .trunc {
+  flex: 1;
+}
+
+/* 브랜치 */
+table.branches {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.branches th {
+  text-align: left;
+  font-weight: normal;
+  font-size: 12px;
+  color: var(--p-label);
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--p-line);
+}
+.branches td {
+  padding: 6px;
+  border-bottom: 1px solid #2a2d36;
+  vertical-align: top;
+}
+.branches .num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.branches tr.is-current td:first-child {
+  color: var(--accent);
+}
+
+/* GitHub */
+.prs,
+.runs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pr-row,
+.run-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--p-line);
+  background: #1a1c22;
+  color: var(--p-text);
+  text-decoration: none;
+  min-width: 0;
+}
+.pr-row:hover,
+.run-row:hover {
+  border-color: var(--p-label);
+}
+.pr-num {
+  font-weight: 700;
+  color: var(--accent);
+  flex: none;
+}
+.pr-main,
+.run-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pr-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pr-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex: none;
+}
+.review {
+  font-size: 11px;
+  color: var(--p-text-2);
+}
+.review.r-APPROVED {
+  color: #8fe0a4;
+}
+.review.r-CHANGES_REQUESTED {
+  color: #f6b9ad;
+}
+.repo-panel a,
+.work-sec a {
+  color: #9cc0f2;
+}
+
+/* 이 세션의 개발물 */
+.work-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 13px;
+  color: var(--p-text-2);
+}
+.work-stats b {
+  color: var(--p-text);
+  font-size: 16px;
+  margin-right: 2px;
+}
+.work-stats .warn-text b {
+  color: inherit;
+}
+.work-files li + li {
+  border-top: 1px solid #2a2d36;
+}
+.work-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  font: inherit;
+  font-size: 13px;
+  color: var(--p-text);
+  background: none;
+  border: 0;
+  padding: 4px 2px;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+.work-file:hover {
+  background: #272a33;
+}
+.work-file .trunc {
+  flex: 1;
+}
+.work-file .sha {
+  color: var(--accent);
+  flex: none;
+}
+.work-prs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: baseline;
+}
+
+/* 로비 카드·대시보드 */
+.oc-repo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-size: 12px;
+  align-items: center;
+  min-width: 0;
+}
+.oc-branch {
+  color: var(--text);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.oc-ci {
+  color: var(--muted);
+}
+.grp-repo {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin-left: 12px;
+  font-size: 12px;
+  color: var(--muted);
+  align-items: center;
+}
+.grp-repo .mono-sm {
+  color: var(--text);
+}
+.col-repo {
+  font-size: 12px;
+}
+.work-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
 }

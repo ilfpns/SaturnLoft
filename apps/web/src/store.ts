@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { AgentEvent, AgentState, ServerMessage, Task } from '@oma/shared';
+import type { AgentEvent, AgentState, RepoState, ServerMessage, Task } from '@oma/shared';
 
 export type View = 'lobby' | 'office' | 'dashboard' | 'graph' | 'connections';
 
@@ -28,6 +28,15 @@ function readPinned(): string | null {
   return storageGet(MAIN_STORAGE_KEY);
 }
 
+export type RepoTab = 'overview' | 'changes' | 'commits' | 'branches' | 'github';
+
+/** 저장소 패널을 열 때 바로 보여 줄 것 (다른 패널에서 파일·커밋을 눌렀을 때) */
+export interface RepoFocus {
+  tab: RepoTab;
+  path?: string;
+  sha?: string;
+}
+
 export interface Data {
   agents: Record<string, AgentState>;
   tasks: Task[];
@@ -35,6 +44,8 @@ export interface Data {
   events: AgentEvent[];
   /** 에이전트를 처음 본 순서 (오피스 자리 배치용) */
   firstSeen: string[];
+  /** 오피스 id → 저장소 상태 (git 저장소인 오피스만) */
+  repos: Record<string, RepoState>;
 }
 
 /** 서버 메시지를 데이터에 반영한다 (순수 함수). */
@@ -46,7 +57,9 @@ export function reduceMessage(d: Data, msg: ServerMessage): Partial<Data> {
       const kept = d.firstSeen.filter((id) => id in agents);
       const known = new Set(kept);
       const fresh = msg.agents.map((a) => a.id).filter((id) => !known.has(id));
-      return { agents, tasks: msg.tasks, firstSeen: [...kept, ...fresh] };
+      const next: Partial<Data> = { agents, tasks: msg.tasks, firstSeen: [...kept, ...fresh] };
+      if (msg.repos) next.repos = Object.fromEntries(msg.repos.map((r) => [r.officeId, r]));
+      return next;
     }
     case 'agent': {
       const a = msg.agent;
@@ -60,6 +73,8 @@ export function reduceMessage(d: Data, msg: ServerMessage): Partial<Data> {
     }
     case 'tasks':
       return { tasks: msg.tasks };
+    case 'repo':
+      return { repos: { ...d.repos, [msg.officeId]: msg.repo } };
     case 'agent-removed': {
       if (!(msg.id in d.agents)) return {};
       const { [msg.id]: _gone, ...agents } = d.agents;
@@ -93,6 +108,10 @@ export interface Store extends Data {
   setConnected: (on: boolean) => void;
   setView: (view: View) => void;
   select: (id: string | null) => void;
+  /** 저장소 패널 (지금 오피스) — 에이전트 패널과 번갈아 연다 */
+  repoOpen: boolean;
+  repoFocus: RepoFocus | null;
+  setRepoOpen: (open: boolean, focus?: RepoFocus) => void;
 }
 
 export const useStore = create<Store>((set) => ({
@@ -100,6 +119,7 @@ export const useStore = create<Store>((set) => ({
   tasks: [],
   events: [],
   firstSeen: [],
+  repos: {},
   connected: false,
   loaded: false,
   helpOpen: false,
@@ -116,7 +136,13 @@ export const useStore = create<Store>((set) => ({
   enterOffice: (id) => {
     storageSet(LAST_OFFICE_KEY, id);
     // 다른 오피스로 가면 열려 있던 패널은 닫는다
-    set((s) => ({ officeId: id, lastOfficeId: id, view: 'office', selectedAgentId: s.officeId === id ? s.selectedAgentId : null }));
+    set((s) => ({
+      officeId: id,
+      lastOfficeId: id,
+      view: 'office',
+      selectedAgentId: s.officeId === id ? s.selectedAgentId : null,
+      repoOpen: s.officeId === id ? s.repoOpen : false,
+    }));
   },
   panelInset: 0,
   setPanelInset: (panelInset) => set({ panelInset }),
@@ -130,5 +156,8 @@ export const useStore = create<Store>((set) => ({
     }),
   setConnected: (connected) => set({ connected }),
   setView: (view) => set({ view }),
-  select: (selectedAgentId) => set({ selectedAgentId }),
+  select: (selectedAgentId) => set((s) => ({ selectedAgentId, repoOpen: selectedAgentId ? false : s.repoOpen })),
+  repoOpen: false,
+  repoFocus: null,
+  setRepoOpen: (repoOpen, focus) => set((s) => ({ repoOpen, repoFocus: focus ?? null, selectedAgentId: repoOpen ? null : s.selectedAgentId })),
 }));

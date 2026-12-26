@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { DEFAULT_PRICING, priceUsage, usageTokens, type AgentEvent, type AgentOffice, type AgentKind, type AgentResources, type AgentState, type PricingTable, type Task } from '@oma/shared';
+import { DEFAULT_PRICING, priceUsage, usageTokens, type AgentEvent, type AgentOffice, type AgentKind, type AgentResources, type AgentState, type AgentWork, type PricingTable, type Task } from '@oma/shared';
 
 export const LOG_LIMIT = 50;
 
@@ -87,6 +87,15 @@ export class Bus {
     if (!a) return;
     if (r) a.resources = r;
     else delete a.resources;
+    this.emitter.emit('agent', a);
+  }
+
+  /** 세션 개발물 갱신 (WorkLinker). 없는 에이전트는 무시. */
+  setWork(id: string, work: AgentWork | undefined): void {
+    const a = this.agents.get(id);
+    if (!a) return;
+    if (work) a.work = work;
+    else delete a.work;
     this.emitter.emit('agent', a);
   }
 

@@ -4,10 +4,10 @@ export const PANEL_MIN = 320;
 export const PANEL_MAX_RATIO = 0.75;
 export const PANEL_STEP = 16;
 
-export type PanelKind = 'side' | 'control';
+export type PanelKind = 'side' | 'control' | 'repo';
 
 export function defaultPanelWidth(kind: PanelKind, viewport: number): number {
-  return clampPanelWidth(kind === 'control' ? Math.min(760, viewport * 0.55) : 340, viewport);
+  return clampPanelWidth(kind === 'control' ? Math.min(760, viewport * 0.55) : kind === 'repo' ? Math.min(640, viewport * 0.5) : 340, viewport);
 }
 
 /** 최소 320px, 최대 화면의 75% (화면이 아주 좁으면 화면 폭까지) */

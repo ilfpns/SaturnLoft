@@ -1,4 +1,5 @@
 import type { Task } from './task.ts';
+import type { AgentWork, RepoState } from './git.ts';
 
 export type AgentSource = 'claude-code' | 'codex' | 'api' | 'ollama' | 'webhook' | 'mcp';
 
@@ -118,6 +119,8 @@ export interface AgentState {
   log: AgentEvent[];
   /** meta.displayName(문자열)이 있으면 name보다 우선한다 (예: herdr pane 이름) */
   meta?: Record<string, unknown>;
+  /** 이 세션이 만든 개발물 (오피스가 git 저장소이고 트랜스크립트가 있을 때) */
+  work?: AgentWork;
 }
 
 /** GET /api/sources 항목 */
@@ -131,9 +134,11 @@ export interface SourceStatus {
 
 /** 서버 → 웹 WebSocket 메시지 */
 export type ServerMessage =
-  | { type: 'snapshot'; agents: AgentState[]; tasks: Task[] }
+  | { type: 'snapshot'; agents: AgentState[]; tasks: Task[]; repos?: RepoState[] }
   | { type: 'agent'; agent: AgentState }
   | { type: 'event'; event: AgentEvent }
   | { type: 'tasks'; tasks: Task[] }
   /** offline으로 오래 지나 목록에서 지워짐 */
-  | { type: 'agent-removed'; id: string };
+  | { type: 'agent-removed'; id: string }
+  /** 오피스 저장소 상태 갱신 */
+  | { type: 'repo'; officeId: string; repo: RepoState };

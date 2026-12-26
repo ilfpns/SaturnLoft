@@ -223,6 +223,139 @@ export function drawBoardInfo(g: Graphics, r: Rect, info: BoardInfo): void {
   }
 }
 
+// ─── git 게시판 ───────────────────────────────────────────────────
+
+/** 3×5 대문자 글꼴 (브랜치 이름용). 숫자는 DIGITS를 쓴다 */
+const LETTERS: Record<string, readonly string[]> = {
+  A: ['.#.', '#.#', '###', '#.#', '#.#'],
+  B: ['##.', '#.#', '##.', '#.#', '##.'],
+  C: ['.##', '#..', '#..', '#..', '.##'],
+  D: ['##.', '#.#', '#.#', '#.#', '##.'],
+  E: ['###', '#..', '##.', '#..', '###'],
+  F: ['###', '#..', '##.', '#..', '#..'],
+  G: ['.##', '#..', '#.#', '#.#', '.##'],
+  H: ['#.#', '#.#', '###', '#.#', '#.#'],
+  I: ['###', '.#.', '.#.', '.#.', '###'],
+  J: ['..#', '..#', '..#', '#.#', '.#.'],
+  K: ['#.#', '#.#', '##.', '#.#', '#.#'],
+  L: ['#..', '#..', '#..', '#..', '###'],
+  M: ['#.#', '###', '###', '#.#', '#.#'],
+  N: ['##.', '#.#', '#.#', '#.#', '#.#'],
+  O: ['.#.', '#.#', '#.#', '#.#', '.#.'],
+  P: ['##.', '#.#', '##.', '#..', '#..'],
+  Q: ['.#.', '#.#', '#.#', '##.', '.##'],
+  R: ['##.', '#.#', '##.', '#.#', '#.#'],
+  S: ['.##', '#..', '.#.', '..#', '##.'],
+  T: ['###', '.#.', '.#.', '.#.', '.#.'],
+  U: ['#.#', '#.#', '#.#', '#.#', '###'],
+  V: ['#.#', '#.#', '#.#', '#.#', '.#.'],
+  W: ['#.#', '#.#', '###', '###', '#.#'],
+  X: ['#.#', '#.#', '.#.', '#.#', '#.#'],
+  Y: ['#.#', '#.#', '.#.', '.#.', '.#.'],
+  Z: ['###', '..#', '.#.', '#..', '###'],
+  '-': ['...', '...', '###', '...', '...'],
+  _: ['...', '...', '...', '...', '###'],
+  '.': ['...', '...', '...', '...', '.#.'],
+  '@': ['.#.', '#.#', '###', '#..', '.##'],
+  '?': ['##.', '..#', '.#.', '...', '.#.'],
+  '~': ['...', '.#.', '#.#', '...', '...'],
+  '!': ['.#.', '.#.', '.#.', '...', '.#.'],
+};
+
+/** 대문자·숫자·기호를 3×5로 찍고 끝 x를 돌려준다 (모르는 글자는 빈칸) */
+export function drawText3x5(g: Graphics, x: number, y: number, text: string, color: number): number {
+  let cx = x;
+  for (const ch of text) {
+    const rows = LETTERS[ch] ?? DIGITS[ch];
+    if (rows) bitmap(g, cx, y, rows, color);
+    cx += 4;
+  }
+  return cx;
+}
+
+/** 게시판 위 브랜치 이름 칸에 들어가는 글자 수 */
+export function gitBoardChars(r: Rect): number {
+  return Math.floor((r.w - 6) / 4);
+}
+
+/** git 게시판 틀: 나무 테두리 + 코르크 (내용은 drawGitBoardInfo) */
+export function drawGitBoard(g: Graphics, r: Rect): void {
+  px(g, r.x, r.y, r.w, r.h, OFFICE.corkFrame);
+  px(g, r.x, r.y, r.w, 1, OFFICE.corkFrameLight);
+  px(g, r.x, r.y, 1, r.h, OFFICE.corkFrameLight);
+  px(g, r.x + 2, r.y + 2, r.w - 4, r.h - 4, OFFICE.cork);
+  // 코르크 결: 고정된 점무늬
+  for (let i = 0; i < 26; i++) {
+    const hx = h2(i, 7) % (r.w - 6);
+    const hy = h2(7, i) % (r.h - 6);
+    px(g, r.x + 3 + hx, r.y + 3 + hy, 1, 1, OFFICE.corkDot);
+  }
+  px(g, r.x + 2, r.y + r.h - 2, r.w - 4, 1, shade(OFFICE.corkFrame, 0.75));
+}
+
+export interface GitBoardInfo {
+  /** 없으면 git 저장소가 아님 */
+  branch?: string;
+  changes: number;
+  ci: 'failed' | 'pending' | 'passed' | 'none';
+  ahead: number;
+  behind: number;
+}
+
+/** 압정 + 메모지 (그림자 포함) */
+function memo(g: Graphics, x: number, y: number, w: number, h: number, color: number): void {
+  px(g, x + 1, y + 1, w, h, shade(OFFICE.cork, 0.7)); // 그림자
+  px(g, x, y, w, h, color);
+  px(g, x, y + h - 1, w, 1, shade(color, 0.85));
+  px(g, x + w - 2, y + h - 2, 2, 2, shade(color, 0.8)); // 접힌 귀퉁이
+  px(g, x + Math.floor(w / 2) - 1, y - 1, 2, 2, OFFICE.pin);
+  px(g, x + Math.floor(w / 2) - 1, y - 1, 1, 1, 0xf6a89c);
+}
+
+/** git 게시판 내용: 위쪽 종이에 브랜치 이름, 아래에 변경 메모(노랑)·CI 메모(빨강=실패, 주황=진행, 초록=통과) */
+export function drawGitBoardInfo(g: Graphics, r: Rect, info: GitBoardInfo): void {
+  g.clear();
+  const ink = OFFICE.boardText;
+  // 브랜치 종이 (압정 두 개)
+  px(g, r.x + 3, r.y + 3, r.w - 6, 8, OFFICE.paper);
+  px(g, r.x + 3, r.y + 10, r.w - 6, 1, shade(OFFICE.paper, 0.85));
+  px(g, r.x + 4, r.y + 2, 1, 1, OFFICE.pin);
+  px(g, r.x + r.w - 5, r.y + 2, 1, 1, OFFICE.pin);
+  if (!info.branch) {
+    drawText3x5(g, r.x + 5, r.y + 5, 'NO GIT', shade(ink, 1.8));
+    return;
+  }
+  drawText3x5(g, r.x + 4, r.y + 5, info.branch, ink);
+  // 변경 메모: 변경이 있으면 노란 메모 + 숫자, 깨끗하면 작은 초록 체크 카드
+  const my = r.y + 14;
+  if (info.changes > 0) {
+    const label = String(Math.min(99, info.changes));
+    const w = Math.max(9, label.length * 4 + 4);
+    memo(g, r.x + 4, my, w, 9, OFFICE.memoYellow);
+    drawDigits(g, r.x + 6, my + 2, label, ink);
+  } else {
+    memo(g, r.x + 4, my, 9, 8, OFFICE.paper);
+    bitmap(g, r.x + 6, my + 2, ['....#', '...#.', '#.#..', '.#...'], OFFICE.ink[2]);
+  }
+  // upstream보다 앞섬/뒤처짐: 가운데 작은 화살표
+  const ax = r.x + 17;
+  if (info.ahead > 0) bitmap(g, ax, my + 1, ['.#.', '###', '.#.', '.#.'], OFFICE.ink[0]);
+  if (info.behind > 0) bitmap(g, ax + 4, my + 1, ['.#.', '.#.', '###', '.#.'], OFFICE.ink[1]);
+  // CI 메모
+  const cx = r.x + r.w - 13;
+  if (info.ci === 'failed') {
+    memo(g, cx, my, 9, 9, OFFICE.memoRed);
+    bitmap(g, cx + 3, my + 2, ['#.#', '.#.', '#.#'], OFFICE.white);
+    px(g, cx + 2, my + 6, 5, 1, shade(OFFICE.memoRed, 0.7));
+  } else if (info.ci === 'pending') {
+    memo(g, cx, my, 9, 9, OFFICE.memoAmber);
+    bitmap(g, cx + 2, my + 3, ['#.#.#'], ink);
+  } else if (info.ci === 'passed') {
+    memo(g, cx, my, 9, 9, OFFICE.memoGreen);
+    bitmap(g, cx + 2, my + 2, ['....#', '...#.', '#.#..', '.#...'], OFFICE.white);
+  }
+}
+
 export function drawRack(g: Graphics, r: Rect): void {
   px(g, r.x, r.y, r.w, r.h, OFFICE.rack);
   px(g, r.x + 1, r.y + 1, r.w - 2, 1, shade(OFFICE.rack, 1.7));

@@ -3,6 +3,7 @@ import { useStore, type View } from './store.ts';
 import { TopBar } from './components/TopBar.tsx';
 import { SidePanel } from './components/SidePanel.tsx';
 import { ControlPanel } from './components/ControlPanel.tsx';
+import { RepoPanel } from './components/RepoPanel.tsx';
 import { pickMainAgent } from './control.ts';
 import { agentsInOffice, buildOffices, formatHash, neighborOffice, parseHash, pickStartOffice } from './offices.ts';
 import { OfficeView } from './office/OfficeView.tsx';
@@ -35,6 +36,7 @@ export function App() {
   const view = useStore((s) => s.view);
   const selected = useStore((s) => s.selectedAgentId);
   const officeId = useStore((s) => s.officeId);
+  const repoOpen = useStore((s) => s.repoOpen);
   // 메인 에이전트는 오피스마다 따로
   const mainId = useStore((s) => pickMainAgent(s.officeId ? agentsInOffice(s.agents, s.officeId) : s.agents, s.mainPinned));
 
@@ -132,6 +134,7 @@ export function App() {
         {view === 'office' &&
           selected &&
           (selected === mainId ? <ControlPanel agentId={selected} officeId={officeId} /> : <SidePanel agentId={selected} />)}
+        {view === 'office' && !selected && repoOpen && officeId && <RepoPanel officeId={officeId} />}
       </main>
       <ShortcutHelp />
     </div>

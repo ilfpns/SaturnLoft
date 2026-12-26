@@ -27,6 +27,8 @@ import {
   drawClockHands,
   drawDoor,
   drawFloor,
+  drawGitBoard,
+  drawGitBoardInfo,
   drawLounge,
   drawPanel,
   drawPanelLamps,
@@ -38,8 +40,11 @@ import {
   drawWall,
   drawWhiteboard,
   drawWindowFrame,
+  gitBoardChars,
   type BoardInfo,
+  type GitBoardInfo,
 } from './sprites.ts';
+import { boardBranch } from '../repo.ts';
 import { breakDelay, canStartTrip, pathLength, RETRY_MS, stayDelay, tripState, walkPath, type Trip, type TripState } from './walk.ts';
 
 const NAME_MAX = 14;
@@ -52,6 +57,8 @@ export interface SceneInput {
   mainId?: string | undefined;
   /** 방 분위기: 서버랙 LED·배전반 램프·화이트보드 숫자 */
   ambient?: Ambient | undefined;
+  /** git 게시판 내용 (없으면 저장소가 아닌 오피스) */
+  repo?: Omit<GitBoardInfo, 'branch'> & { branch: string } | undefined;
 }
 
 export interface Ambient extends BoardInfo {
@@ -70,7 +77,12 @@ export function prefersReducedMotion(): boolean {
 export interface SceneCallbacks {
   onSelect: (id: string) => void;
   onView: (view: View) => void;
+  /** git 게시판 → 저장소 패널 */
+  onRepo?: () => void;
 }
+
+/** 오브젝트를 눌렀을 때 갈 곳: 뷰 또는 저장소 패널 */
+export type SpotTarget = View | 'repo';
 
 function truncate(s: string, n: number): string {
   return s.length > n ? `${s.slice(0, n - 1)}…` : s;
@@ -99,7 +111,7 @@ interface Label {
 interface Hotspot {
   rect: Rect;
   label: Text;
-  view: View;
+  view: SpotTarget;
 }
 
 /**
@@ -122,9 +134,10 @@ export class OfficeScene {
   private clockHands = new Graphics();
   private lamps = new Graphics();
   private board = new Graphics();
+  private gitInfo = new Graphics();
   private walkers = new Container();
   /** 애니메이션 레이어를 마지막으로 그린 키 (바뀔 때만 다시 그린다) */
-  private drawn = { sky: '', clock: '', leds: '', lamps: '', board: '' };
+  private drawn = { sky: '', clock: '', leds: '', lamps: '', board: '', git: '' };
   /** 라운지 휴식: 다음 휴식 시각과 회차, 다녀오는 중인 길 */
   private breaks = new Map<string, { n: number; at: number }>();
   private trips = new Map<string, Trip & { slot: number }>();
@@ -229,7 +242,7 @@ export class OfficeScene {
   }
 
   /** 디버그·스크린샷용: 뷰로 가는 오브젝트(화이트보드 등)의 화면 좌표 */
-  hotspotPoint(view: View): { x: number; y: number } | null {
+  hotspotPoint(view: SpotTarget): { x: number; y: number } | null {
     const h = this.hotspots.find((s) => s.view === view);
     return h ? this.toScreen(h.rect.x + h.rect.w / 2, h.rect.y + h.rect.h / 2) : null;
   }
@@ -284,7 +297,7 @@ export class OfficeScene {
     this.emptyText = undefined;
     // 자리가 바뀌면 다녀오던 길도 의미가 없다 → 모두 자리로
     this.trips.clear();
-    this.drawn = { sky: '', clock: '', leds: '', lamps: '', board: '' };
+    this.drawn = { sky: '', clock: '', leds: '', lamps: '', board: '', git: '' };
 
     const layout = computeLayout(ordered, cols, mainId);
     this.layout = layout;
@@ -339,7 +352,7 @@ export class OfficeScene {
     for (const w of o.windows) drawWindowFrame(fg, w);
     drawClockFace(fg, o.clock);
     drawShelf(fg, o.shelf);
-    drawPlant(fg, o.windows[1]!.x + o.windows[1]!.w + 1, WALL_H - 14, 0);
+    drawPlant(fg, o.gitBoard.x + o.gitBoard.w + 1, WALL_H - 14, 0);
     drawPlant(fg, o.panel.x + o.panel.w + 1, WALL_H - 14, 1);
     drawLounge(fg, o.lounge);
     drawPlant(fg, o.lounge.x + o.lounge.w + 1, WALL_H - 14, 2);
@@ -348,7 +361,7 @@ export class OfficeScene {
     this.clockHands.eventMode = 'none';
     this.room.addChild(this.clockHands);
 
-    const spot = (rect: Rect, label: string, view: View, draw: (g: Graphics, r: Rect) => void) => {
+    const spot = (rect: Rect, label: string, view: SpotTarget, draw: (g: Graphics, r: Rect) => void) => {
       const g = new Graphics();
       draw(g, rect);
       const glow = new Graphics();
@@ -371,7 +384,7 @@ export class OfficeScene {
         glow.visible = false;
         text.visible = false;
       });
-      c.on('pointertap', () => this.cb.onView(view));
+      c.on('pointertap', () => (view === 'repo' ? this.cb.onRepo?.() : this.cb.onView(view)));
       this.room.addChild(c);
       this.hotspots.push({ rect, label: text, view });
       return c;
@@ -380,6 +393,10 @@ export class OfficeScene {
     this.board = new Graphics();
     this.board.eventMode = 'none';
     this.room.addChild(this.board);
+    spot(o.gitBoard, 'GIT BOARD', 'repo', drawGitBoard);
+    this.gitInfo = new Graphics();
+    this.gitInfo.eventMode = 'none';
+    this.room.addChild(this.gitInfo);
     spot(o.rack, 'DASHBOARD', 'dashboard', drawRack);
     this.ledRect = o.rack;
     this.leds = new Graphics();
@@ -598,6 +615,15 @@ export class OfficeScene {
     if (boardKey !== this.drawn.board) {
       this.drawn.board = boardKey;
       drawBoardInfo(this.board, l.objects.whiteboard, info);
+    }
+    const repo = this.input.repo;
+    const git: GitBoardInfo = repo
+      ? { ...repo, branch: boardBranch(repo.branch, gitBoardChars(l.objects.gitBoard)) }
+      : { changes: 0, ci: 'none', ahead: 0, behind: 0 };
+    const gitKey = `${git.branch ?? ''}|${git.changes}|${git.ci}|${git.ahead}|${git.behind}`;
+    if (gitKey !== this.drawn.git) {
+      this.drawn.git = gitKey;
+      drawGitBoardInfo(this.gitInfo, l.objects.gitBoard, git);
     }
   }
 }

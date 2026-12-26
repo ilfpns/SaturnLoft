@@ -5,6 +5,7 @@ import { pickMainAgent } from '../control.ts';
 import { agentsInOffice } from '../offices.ts';
 import { WORKING_KINDS } from '../views/dashboardModel.ts';
 import type { AgentState, Task } from '@oma/shared';
+import { repoSummary } from '../repo.ts';
 
 /** 방 분위기 숫자: 이 오피스의 일하는/대기 수와 작업 진행, 건물 전체 활동량과 연결된 source 수 */
 export function ambientFor(all: Record<string, AgentState>, scoped: Record<string, AgentState>, tasks: readonly Task[]): Ambient {
@@ -51,8 +52,8 @@ export function OfficeView({ active }: { active: boolean }) {
 
   useEffect(() => {
     const el = host.current!;
-    const { select, setView } = useStore.getState();
-    const scene = new OfficeScene(el, { onSelect: (id) => select(id), onView: (v) => setView(v) });
+    const { select, setView, setRepoOpen } = useStore.getState();
+    const scene = new OfficeScene(el, { onSelect: (id) => select(id), onView: (v) => setView(v), onRepo: () => setRepoOpen(true) });
     sceneRef.current = scene;
     let unsub: (() => void) | undefined;
     let disposed = false;
@@ -81,6 +82,7 @@ export function OfficeView({ active }: { active: boolean }) {
             selectedAgentId: s.selectedAgentId,
             mainId: pickMainAgent(scoped, s.mainPinned),
             ambient,
+            repo: s.officeId ? repoSummary(s.repos[s.officeId]) : undefined,
           });
         };
         push(useStore.getState());

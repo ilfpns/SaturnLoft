@@ -7,13 +7,19 @@ import { createGitRootLookup, officeFor } from './office.ts';
 import { ApiKeyAdapter } from './adapters/apiKey.ts';
 import { ConnectionStore } from './connections.ts';
 import { loadHarness } from './harness/index.ts';
+import { GitRunner } from './git/exec.ts';
+import { RepoWatcher } from './git/repoWatcher.ts';
+import { WorkLinker } from './git/workLinker.ts';
+import type { AgentOffice, RepoState } from '@oma/shared';
 
 const HOST = '127.0.0.1';
 const port = Number(process.env.OMA_PORT ?? 4317);
 
 const connections = new ConnectionStore();
 const apiKey = new ApiKeyAdapter(connections);
-const adapters = createDefaultAdapters();
+// 세션 ↔ 개발물: 트랜스크립트 활동은 bus가 만들어진 뒤에 이어 붙인다
+let linker: WorkLinker | undefined;
+const adapters = createDefaultAdapters({ onWork: (id, act, cwd) => linker?.setActivity(id, act, cwd) });
 const registry = new AdapterRegistry([...adapters.list, apiKey]);
 const harness = await loadHarness();
 // 단가: 기본표 + ~/.oh-my-agents/config.json의 pricing 덮어쓰기 (시작 때 한 번 읽음)
@@ -23,6 +29,23 @@ const bus = new Bus({
   // 오피스 = 작업 폴더의 git 최상위 (서브에이전트는 부모, cwd 없으면 공용 라운지)
   office: (agent, lookup) => officeFor(agent, lookup, gitRoot),
 });
+// 오피스(git 최상위)마다 저장소 상태 — 읽기 전용 git/gh만 (GitRunner 화이트리스트)
+const repoListeners = new Set<(repo: RepoState) => void>();
+const repos = new RepoWatcher({
+  runner: new GitRunner(),
+  offices: () => {
+    const map = new Map<string, AgentOffice>();
+    for (const a of bus.snapshot().agents) if (a.office?.path) map.set(a.office.id, a.office);
+    return [...map.values()];
+  },
+  onRepo: (repo) => {
+    linker?.onRepo(repo);
+    for (const l of repoListeners) l(repo);
+  },
+});
+linker = new WorkLinker({ agents: () => bus.snapshot().agents, repo: (id) => repos.get(id), setWork: (id, w) => bus.setWork(id, w) });
+bus.on('agent', (a) => linker?.onAgent(a));
+bus.on('removed', (id) => linker?.forget(id));
 const monitor = new ResourceMonitor({
   setResources: (id, r) => bus.setResources(id, r),
   panes: () => adapters.herdr.currentPanes(),
@@ -36,6 +59,11 @@ const { app } = await buildApp({
   apiKey,
   harness,
   system: () => monitor.system(),
+  repos,
+  onRepo: (l) => {
+    repoListeners.add(l);
+    return () => repoListeners.delete(l);
+  },
 });
 app.log.info({ harness: harness.id }, 'harness loaded');
 bus.startSweeper();
@@ -43,6 +71,7 @@ bus.startSweeper();
 const shutdown = async () => {
   bus.stopSweeper();
   monitor.stop();
+  await repos.stop();
   await registry.stopAll();
   await app.close();
   process.exit(0);
@@ -68,4 +97,5 @@ void registry
   .then(() => {
     app.log.info({ sources: registry.list() }, 'adapters started');
     monitor.start();
+    repos.start();
   });
