@@ -6,11 +6,15 @@ import { herdrLine } from '../meta.ts';
 import { alertsFor, formatDuration, teamRows, teamTotals } from '../control.ts';
 import { compact } from '../views/dashboardModel.ts';
 import { ContextGauge, Cost, COST_TIP, Resources, TokenBreakdown, useSystem } from './Usage.tsx';
+import { ResizablePanel } from './ResizablePanel.tsx';
+import { agentsInOffice } from '../offices.ts';
 import { formatUsd } from '../control.ts';
 
 /** 메인 에이전트를 누르면 열리는 관제 패널: 메인 자신 + 팀 전체의 컨텍스트·관리 상황·리소스 */
-export function ControlPanel({ agentId }: { agentId: string }) {
-  const agents = useStore((s) => s.agents);
+export function ControlPanel({ agentId, officeId }: { agentId: string; officeId: string | null }) {
+  const allAgents = useStore((s) => s.agents);
+  // 팀 표·합계는 이 오피스 기준 (맨 아래에 건물 전체 합계)
+  const agents = useMemo(() => (officeId ? agentsInOffice(allAgents, officeId) : allAgents), [allAgents, officeId]);
   const select = useStore((s) => s.select);
   const pinned = useStore((s) => s.mainPinned);
   const setMainPinned = useStore((s) => s.setMainPinned);
@@ -30,15 +34,18 @@ export function ControlPanel({ agentId }: { agentId: string }) {
   const rows = useMemo(() => teamRows(agents, agentId), [agents, agentId]);
   const totals = useMemo(() => teamTotals(list), [list]);
   const alerts = useMemo(() => alertsFor(list), [list]);
+  const building = useMemo(() => teamTotals(Object.values(allAgents)), [allAgents]);
+  const officeName = main?.office?.name;
   if (!main) return null;
-  const memUsed = sys ? 1 - sys.freeMemMb / sys.totalMemMb : undefined;
+  // macOS는 서버가 vm_stat으로 잰 usedMemMb (freemem은 캐시를 빼서 과장됨)
+  const memUsed = sys ? (sys.usedMemMb ?? sys.totalMemMb - sys.freeMemMb) / sys.totalMemMb : undefined;
   const herdr = herdrLine(main.meta?.herdr);
 
   return (
-    <aside className="side control" aria-label="관제 패널">
+    <ResizablePanel kind="control" className="side control" label="관제 패널">
       <header className="side-head">
         <div>
-          <div className="control-kicker">♛ 메인 에이전트 · 관제</div>
+          <div className="control-kicker">♛ 메인 에이전트 · 관제{officeName && ` · ${officeName} 오피스`}</div>
           <h2 className="side-name" title={main.name}>
             {main.name}
           </h2>
@@ -120,7 +127,7 @@ export function ControlPanel({ agentId }: { agentId: string }) {
             </>
           )}
         </div>
-        <div>
+        <div title={sys ? `${((sys.usedMemMb ?? sys.totalMemMb - sys.freeMemMb) / 1024).toFixed(1)} / ${(sys.totalMemMb / 1024).toFixed(0)}GB (사용 중 = active + wired + 압축)` : undefined}>
           머신 메모리 {memUsed !== undefined ? <b>{Math.round(memUsed * 100)}%</b> : '—'}
           {sys && <span className="muted"> · load {sys.loadavg[0]?.toFixed(1)}</span>}
         </div>
@@ -177,7 +184,11 @@ export function ControlPanel({ agentId }: { agentId: string }) {
           <span className="muted small">자동으로 고른 메인입니다 (herdr 이름이 master로 끝남 / 서브에이전트가 가장 많음). 다른 에이전트 패널에서 바꿀 수 있습니다.</span>
         )}
       </div>
-    </aside>
+      <div className="building-totals" title={COST_TIP}>
+        건물 전체 · {building.agents} 에이전트 · 일하는 중 {building.working} · 대기 {building.waiting} · 토큰 {compact(building.tokensIn)} / {compact(building.tokensOut)} · 비용 {formatUsd(building.costUsd)}
+        <sup className="muted">추정</sup>
+      </div>
+    </ResizablePanel>
   );
 }
 

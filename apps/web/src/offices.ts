@@ -1,0 +1,96 @@
+import { LOUNGE_OFFICE, type AgentOffice, type AgentState } from '@oma/shared';
+import { visibleInOffice } from './office/layout.ts';
+import { pickMainAgent } from './control.ts';
+import { WORKING_KINDS } from './views/dashboardModel.ts';
+
+export interface OfficeSummary extends AgentOffice {
+  /** 오피스에 그려지는 에이전트 (오래된 offline 제외) */
+  agentIds: string[];
+  total: number;
+  working: number;
+  waiting: number;
+  errors: number;
+  mainId?: string;
+}
+
+export function officeOf(a: AgentState): AgentOffice {
+  return a.office ?? LOUNGE_OFFICE;
+}
+
+/** 한 오피스의 에이전트들 (offline 포함 — 그리기 쪽에서 오래된 offline을 거른다) */
+export function agentsInOffice(agents: Record<string, AgentState>, officeId: string): Record<string, AgentState> {
+  const out: Record<string, AgentState> = {};
+  for (const a of Object.values(agents)) if (officeOf(a).id === officeId) out[a.id] = a;
+  return out;
+}
+
+/**
+ * 오피스 목록: 보이는 에이전트가 하나라도 있는 오피스만.
+ * 정렬: 대기/오류가 있는 오피스 → 일하는 수 → 인원 → 이름.
+ */
+export function buildOffices(agents: Record<string, AgentState>, now: number, pinned: string | null = null): OfficeSummary[] {
+  const map = new Map<string, OfficeSummary>();
+  for (const a of Object.values(agents)) {
+    if (!visibleInOffice(a, now)) continue;
+    const o = officeOf(a);
+    let s = map.get(o.id);
+    if (!s) {
+      s = { ...o, agentIds: [], total: 0, working: 0, waiting: 0, errors: 0 };
+      map.set(o.id, s);
+    }
+    s.agentIds.push(a.id);
+    s.total++;
+    if (WORKING_KINDS.has(a.status)) s.working++;
+    if (a.status === 'waiting-user') s.waiting++;
+    if (a.status === 'error') s.errors++;
+  }
+  const list = [...map.values()];
+  for (const s of list) {
+    const main = pickMainAgent(agentsInOffice(agents, s.id), pinned);
+    if (main) s.mainId = main;
+  }
+  const attention = (s: OfficeSummary) => (s.waiting + s.errors > 0 ? 1 : 0);
+  return list.sort(
+    (a, b) => attention(b) - attention(a) || b.working - a.working || b.total - a.total || a.name.localeCompare(b.name),
+  );
+}
+
+/** 시작 오피스: 마지막으로 본 오피스(아직 있으면), 없으면 일하는 에이전트가 가장 많은 오피스 */
+export function pickStartOffice(offices: readonly OfficeSummary[], last: string | null): string | undefined {
+  if (last && offices.some((o) => o.id === last)) return last;
+  let best: OfficeSummary | undefined;
+  for (const o of offices) if (!best || o.working > best.working || (o.working === best.working && o.total > best.total)) best = o;
+  return best?.id;
+}
+
+/** 이전/다음 오피스 (순환). 현재가 목록에 없으면 첫 번째 */
+export function neighborOffice(offices: readonly OfficeSummary[], current: string | null, dir: 1 | -1): string | undefined {
+  if (offices.length === 0) return undefined;
+  const i = offices.findIndex((o) => o.id === current);
+  if (i < 0) return offices[0]!.id;
+  return offices[(i + dir + offices.length) % offices.length]!.id;
+}
+
+/** 지금 보고 있지 않은 오피스 중 대기/오류가 있는 것 (상단 알림 배지) */
+export function otherOfficeAlerts(offices: readonly OfficeSummary[], current: string | null): OfficeSummary[] {
+  return offices.filter((o) => o.id !== current && o.waiting + o.errors > 0);
+}
+
+// ─── URL 해시 ────────────────────────────────────────────
+
+export type Route = { view: 'lobby' } | { view: 'office'; officeId?: string } | { view: 'dashboard' | 'graph' | 'connections' };
+
+/** #/office/<id>, #/lobby, #/dashboard, #/graph, #/connections. 모르는 값이면 undefined */
+export function parseHash(hash: string): Route | undefined {
+  const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  const [head, arg] = parts;
+  if (!head) return undefined;
+  if (head === 'office') return arg ? { view: 'office', officeId: arg } : { view: 'office' };
+  if (head === 'lobby' || head === 'dashboard' || head === 'graph' || head === 'connections') return { view: head };
+  return undefined;
+}
+
+export function formatHash(view: string, officeId: string | null): string {
+  if (view === 'office') return officeId ? `#/office/${encodeURIComponent(officeId)}` : '#/office';
+  return `#/${view}`;
+}

@@ -277,9 +277,7 @@ export class OfficeScene {
     this.leds = new Graphics();
     this.leds.eventMode = 'none';
     this.room.addChild(this.leds);
-    const doorG = new Graphics();
-    drawDoor(doorG, o.door);
-    this.room.addChild(doorG);
+    spot(o.door, 'LOBBY', 'lobby', drawDoor); // 문 = 로비(건물 지도)로
     spot(o.panel, 'CONNECTIONS', 'connections', drawPanel);
   }
 

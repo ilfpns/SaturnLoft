@@ -228,7 +228,8 @@ export class CodexAdapter implements Adapter {
     if (!isRecord(obj) || !isRecord(obj.payload)) return;
     const p = obj.payload;
     if (obj.type === 'session_meta' && typeof p.id === 'string' && p.id) info.sessionId = p.id;
-    if ((obj.type === 'session_meta' || obj.type === 'turn_context') && typeof p.cwd === 'string' && p.cwd) {
+    // 세션 시작 폴더(session_meta)를 우선하고, 없을 때만 turn_context의 cwd
+    if (typeof p.cwd === 'string' && p.cwd && (obj.type === 'session_meta' || (obj.type === 'turn_context' && !info.cwd))) {
       info.cwd = p.cwd;
     }
   }

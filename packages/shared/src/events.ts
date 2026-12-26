@@ -46,6 +46,16 @@ export interface AgentUsage {
   firstTs?: number;
 }
 
+/** 에이전트가 속한 오피스 = 작업(프로젝트). 같은 git 저장소면 같은 오피스 */
+export interface AgentOffice {
+  id: string;
+  name: string;
+  /** git 최상위 폴더(또는 cwd). 공용 라운지·직접 지정이면 '' */
+  path: string;
+}
+
+export const LOUNGE_OFFICE: AgentOffice = { id: 'lounge', name: '공용 라운지', path: '' };
+
 /** 에이전트 프로세스 자원 사용 */
 export interface AgentResources {
   pid?: number;
@@ -61,6 +71,8 @@ export interface SystemStatus {
   loadavg: number[];
   totalMemMb: number;
   freeMemMb: number;
+  /** 실제 사용 중인 메모리 (macOS: active + wired + compressor, Linux: MemTotal - MemAvailable) */
+  usedMemMb?: number;
   ts: number;
 }
 
@@ -100,6 +112,8 @@ export interface AgentState {
   tokens: { in: number; out: number };
   usage?: AgentUsage;
   resources?: AgentResources;
+  /** 서버가 cwd(→ git 최상위)·부모·meta.office로 정한 오피스 */
+  office?: AgentOffice;
   /** 최근 50개 */
   log: AgentEvent[];
   /** meta.displayName(문자열)이 있으면 name보다 우선한다 (예: herdr pane 이름) */

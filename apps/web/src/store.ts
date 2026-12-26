@@ -1,17 +1,31 @@
 import { create } from 'zustand';
 import type { AgentEvent, AgentState, ServerMessage, Task } from '@oma/shared';
 
-export type View = 'office' | 'dashboard' | 'graph' | 'connections';
+export type View = 'lobby' | 'office' | 'dashboard' | 'graph' | 'connections';
 
 export const EVENT_LIMIT = 200;
 export const MAIN_STORAGE_KEY = 'oma.mainAgent';
+export const LAST_OFFICE_KEY = 'oma.lastOffice';
 
-function readPinned(): string | null {
+function storageGet(key: string): string | null {
   try {
-    return typeof localStorage === 'undefined' ? null : localStorage.getItem(MAIN_STORAGE_KEY);
+    return typeof localStorage === 'undefined' ? null : localStorage.getItem(key);
   } catch {
     return null;
   }
+}
+
+function storageSet(key: string, value: string | null): void {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    // 저장소를 못 쓰면 이번 세션에서만
+  }
+}
+
+function readPinned(): string | null {
+  return storageGet(MAIN_STORAGE_KEY);
 }
 
 export interface Data {
@@ -61,6 +75,15 @@ export interface Store extends Data {
   /** 사용자가 "메인으로 지정"한 에이전트 (localStorage에 보관) */
   mainPinned: string | null;
   setMainPinned: (id: string | null) => void;
+  /** 지금 보고 있는 오피스 (null이면 아직 고르지 않음) */
+  officeId: string | null;
+  /** 마지막으로 본 오피스 (시작 오피스 고르기용) */
+  lastOfficeId: string | null;
+  /** 오피스로 들어간다 (view = office, 마지막 오피스로 기억) */
+  enterOffice: (id: string) => void;
+  /** 열려 있는 오른쪽 패널 폭 — 오피스 캔버스가 그만큼 비켜 선다 (0 = 닫힘) */
+  panelInset: number;
+  setPanelInset: (px: number) => void;
   apply: (msg: ServerMessage) => void;
   setConnected: (on: boolean) => void;
   setView: (view: View) => void;
@@ -77,14 +100,18 @@ export const useStore = create<Store>((set) => ({
   selectedAgentId: null,
   mainPinned: readPinned(),
   setMainPinned: (id) => {
-    try {
-      if (id) localStorage.setItem(MAIN_STORAGE_KEY, id);
-      else localStorage.removeItem(MAIN_STORAGE_KEY);
-    } catch {
-      // 저장소를 못 쓰면 이번 세션에서만
-    }
+    storageSet(MAIN_STORAGE_KEY, id);
     set({ mainPinned: id });
   },
+  officeId: null,
+  lastOfficeId: storageGet(LAST_OFFICE_KEY),
+  enterOffice: (id) => {
+    storageSet(LAST_OFFICE_KEY, id);
+    // 다른 오피스로 가면 열려 있던 패널은 닫는다
+    set((s) => ({ officeId: id, lastOfficeId: id, view: 'office', selectedAgentId: s.officeId === id ? s.selectedAgentId : null }));
+  },
+  panelInset: 0,
+  setPanelInset: (panelInset) => set({ panelInset }),
   apply: (msg) =>
     set((s) => {
       const next: Partial<Store> = reduceMessage(s, msg);

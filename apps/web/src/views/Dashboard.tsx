@@ -7,6 +7,7 @@ import { clock, relTime } from '../time.ts';
 import { useNow } from '../hooks.ts';
 import { compact, kpis, presentSources, sortForDashboard } from './dashboardModel.ts';
 import { formatUsd } from '../control.ts';
+import { officeOf } from '../offices.ts';
 import { COST_TIP } from '../components/Usage.tsx';
 
 function Dot({ color }: { color: number }) {
@@ -18,20 +19,30 @@ export function Dashboard() {
   const events = useStore((s) => s.events);
   const setView = useStore((s) => s.setView);
   const select = useStore((s) => s.select);
+  const enterOffice = useStore((s) => s.enterOffice);
   const now = useNow();
   /** 비어 있으면 전체 */
   const [sources, setSources] = useState<Set<AgentSource>>(new Set());
   const [agentFilter, setAgentFilter] = useState<string>('');
+  /** '' = 전체 오피스 */
+  const [officeFilter, setOfficeFilter] = useState<string>('');
 
-  const agents = useMemo(() => Object.values(agentsById), [agentsById]);
+  const allAgents = useMemo(() => Object.values(agentsById), [agentsById]);
+  const officeList = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const a of allAgents) m.set(officeOf(a).id, officeOf(a).name);
+    return [...m.entries()].sort((x, y) => x[1].localeCompare(y[1]));
+  }, [allAgents]);
+  const agents = useMemo(() => (officeFilter ? allAgents.filter((a) => officeOf(a).id === officeFilter) : allAgents), [allAgents, officeFilter]);
   const k = useMemo(() => kpis(agents), [agents]);
   const available = useMemo(() => presentSources(agents), [agents]);
   const passSource = (s: AgentSource) => sources.size === 0 || sources.has(s);
   const rows = useMemo(() => sortForDashboard(agents.filter((a) => passSource(a.source))), [agents, sources]);
   const timeline = useMemo(() => {
-    const list = events.filter((e) => passSource(e.source) && (!agentFilter || e.agentId === agentFilter));
+    const inOffice = (id: string) => !officeFilter || (agentsById[id] && officeOf(agentsById[id]!).id === officeFilter);
+    const list = events.filter((e) => passSource(e.source) && inOffice(e.agentId) && (!agentFilter || e.agentId === agentFilter));
     return list.slice().reverse();
-  }, [events, sources, agentFilter]);
+  }, [events, sources, agentFilter, officeFilter, agentsById]);
 
   const toggle = (s: AgentSource) =>
     setSources((prev) => {
@@ -42,13 +53,26 @@ export function Dashboard() {
     });
 
   const openInOffice = (id: string) => {
+    const a = agentsById[id];
+    if (a) enterOffice(officeOf(a).id);
+    else setView('office');
     select(id);
-    setView('office');
   };
 
   return (
     <section className="view">
-      <BackBar title="대시보드" />
+      <BackBar title="대시보드">
+        <div className="chips">
+          <button className={`chip ${officeFilter === '' ? 'on' : ''}`} onClick={() => setOfficeFilter('')}>
+            전체 오피스
+          </button>
+          {officeList.map(([id, name]) => (
+            <button key={id} className={`chip ${officeFilter === id ? 'on' : ''}`} onClick={() => setOfficeFilter(id)}>
+              {name}
+            </button>
+          ))}
+        </div>
+      </BackBar>
 
       <div className="kpis">
         <div className="kpi">
@@ -100,6 +124,7 @@ export function Dashboard() {
                 <tr>
                   <th>상태</th>
                   <th>이름</th>
+                  <th>오피스</th>
                   <th>출처</th>
                   <th>내용</th>
                   <th className="num">in</th>
@@ -117,6 +142,9 @@ export function Dashboard() {
                     <td className="name" title={a.id}>
                       {a.name}
                     </td>
+                    <td className="muted nowrap oc-col" title={officeOf(a).path}>
+                      {officeOf(a).name}
+                    </td>
                     <td className="muted nowrap">{a.source}</td>
                     <td className="ellipsis" title={a.detail}>
                       {a.detail ?? ''}
@@ -128,7 +156,7 @@ export function Dashboard() {
                 ))}
                 {rows.length === 0 && (
                   <tr className="empty-row">
-                    <td colSpan={7}>표시할 에이전트가 없습니다</td>
+                    <td colSpan={8}>표시할 에이전트가 없습니다</td>
                   </tr>
                 )}
               </tbody>

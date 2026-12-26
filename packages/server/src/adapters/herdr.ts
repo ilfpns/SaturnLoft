@@ -77,12 +77,12 @@ export function parseHerdrList(json: unknown): HerdrPane[] | null {
 }
 
 function paneMeta(p: HerdrPane): Record<string, unknown> {
+  // pane의 cwd는 herdr 안에만 둔다: 트랜스크립트의 세션 시작 폴더(meta.cwd)가 있으면 그쪽이 오피스를 정한다
   const meta: Record<string, unknown> = {
-    herdr: { name: p.name, pane_id: p.paneId, workspace_id: p.workspaceId, tab_id: p.tabId, agent: p.agent },
+    herdr: { name: p.name, pane_id: p.paneId, workspace_id: p.workspaceId, tab_id: p.tabId, agent: p.agent, cwd: p.cwd },
   };
   // herdr 이름은 트랜스크립트의 aiTitle보다 우선
   if (p.name) meta.displayName = p.name;
-  if (p.cwd) meta.cwd = p.cwd;
   return meta;
 }
 
