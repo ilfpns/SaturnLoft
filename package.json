@@ -1,0 +1,14 @@
+{
+  "name": "oh-my-agents",
+  "private": true,
+  "packageManager": "pnpm@12.21.0",
+  "scripts": {
+    "dev": "concurrently -n server,web -c blue,green \"pnpm --filter @oma/server dev\" \"pnpm --filter @oma/web --if-present dev\"",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0",
+    "typescript": "^5.9.0"
+  }
+}

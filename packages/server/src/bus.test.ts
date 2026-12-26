@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest';
+import type { AgentEvent, AgentState, Task } from '@oma/shared';
+import { Bus, LOG_LIMIT } from './bus.ts';
+
+function ev(partial: Partial<AgentEvent> & Pick<AgentEvent, 'kind' | 'ts'>): AgentEvent {
+  return { agentId: 'a1', source: 'webhook', ...partial };
+}
+
+function clockBus() {
+  let t = 0;
+  const bus = new Bus({ now: () => t });
+  return { bus, set: (ms: number) => (t = ms) };
+}
+
+describe('Bus.emit', () => {
+  it('creates an agent on first event, defaulting name to agentId', () => {
+    const bus = new Bus();
+    const agent = bus.emit(ev({ kind: 'thinking', ts: 10, detail: 'hmm' }));
+    expect(agent).toMatchObject({ id: 'a1', name: 'a1', source: 'webhook', status: 'thinking', detail: 'hmm', lastTs: 10 });
+    expect(bus.snapshot().agents).toHaveLength(1);
+  });
+
+  it('uses e.name and updates status on later events', () => {
+    const bus = new Bus();
+    bus.emit(ev({ kind: 'online', ts: 1, name: 'Alice' }));
+    const agent = bus.emit(ev({ kind: 'tool', ts: 2, detail: 'Bash: ls' }));
+    expect(agent.name).toBe('Alice');
+    expect(agent.status).toBe('tool');
+    expect(agent.detail).toBe('Bash: ls');
+    expect(agent.lastTs).toBe(2);
+  });
+
+  it('accumulates tokens', () => {
+    const bus = new Bus();
+    bus.emit(ev({ kind: 'writing', ts: 1, tokens: { in: 10, out: 5 } }));
+    bus.emit(ev({ kind: 'writing', ts: 2 }));
+    const agent = bus.emit(ev({ kind: 'done', ts: 3, tokens: { in: 1, out: 2 } }));
+    expect(agent.tokens).toEqual({ in: 11, out: 7 });
+  });
+
+  it(`keeps only the last ${LOG_LIMIT} events in log`, () => {
+    const bus = new Bus();
+    let agent: AgentState | undefined;
+    for (let i = 0; i < LOG_LIMIT + 20; i++) agent = bus.emit(ev({ kind: 'thinking', ts: i }));
+    expect(agent!.log).toHaveLength(LOG_LIMIT);
+    expect(agent!.log[0]!.ts).toBe(20);
+    expect(agent!.log.at(-1)!.ts).toBe(LOG_LIMIT + 19);
+  });
+
+  it("fires 'event' and 'agent'", () => {
+    const bus = new Bus();
+    const seen: string[] = [];
+    bus.on('event', (e) => seen.push(`event:${e.kind}`));
+    bus.on('agent', (a) => seen.push(`agent:${a.status}`));
+    bus.emit(ev({ kind: 'idle', ts: 1 }));
+    expect(seen).toEqual(['event:idle', 'agent:idle']);
+  });
+});
+
+describe('Bus.sweep', () => {
+  it('moves busy agents to idle after 90s of silence', () => {
+    const { bus, set } = clockBus();
+    for (const [id, kind] of [['t', 'thinking'], ['o', 'tool'], ['w', 'writing'], ['u', 'waiting-user']] as const) {
+      bus.emit(ev({ agentId: id, kind, ts: 0 }));
+    }
+    const changed: string[] = [];
+    bus.on('agent', (a) => changed.push(`${a.id}:${a.status}`));
+
+    set(89_999);
+    bus.sweep();
+    expect(changed).toEqual([]);
+
+    set(90_000);
+    bus.sweep();
+    expect(changed).toEqual(['t:idle', 'o:idle', 'w:idle']);
+    const byId = Object.fromEntries(bus.snapshot().agents.map((a) => [a.id, a.status]));
+    expect(byId).toEqual({ t: 'idle', o: 'idle', w: 'idle', u: 'waiting-user' });
+
+    // 다시 돌려도 변화 없으면 발생하지 않는다
+    bus.sweep();
+    expect(changed).toHaveLength(3);
+  });
+
+  it('moves any agent to offline after 30 minutes of silence, once', () => {
+    const { bus, set } = clockBus();
+    bus.emit(ev({ agentId: 'u', kind: 'waiting-user', ts: 0 }));
+    bus.emit(ev({ agentId: 't', kind: 'thinking', ts: 0 }));
+    bus.emit(ev({ agentId: 'fresh', kind: 'idle', ts: 29 * 60_000 }));
+    const changed: string[] = [];
+    bus.on('agent', (a) => changed.push(`${a.id}:${a.status}`));
+
+    set(30 * 60_000);
+    bus.sweep();
+    expect(changed).toEqual(['u:offline', 't:offline']);
+    bus.sweep();
+    expect(changed).toHaveLength(2);
+  });
+
+  it('a new event revives an offline agent', () => {
+    const { bus, set } = clockBus();
+    bus.emit(ev({ kind: 'thinking', ts: 0 }));
+    set(31 * 60_000);
+    bus.sweep();
+    expect(bus.snapshot().agents[0]!.status).toBe('offline');
+    bus.emit(ev({ kind: 'tool', ts: 31 * 60_000 }));
+    bus.sweep();
+    expect(bus.snapshot().agents[0]!.status).toBe('tool');
+  });
+});
+
+describe('Bus tasks', () => {
+  it("setTasks / upsertTask fire 'tasks' and appear in snapshot", () => {
+    const bus = new Bus();
+    const fired: Task[][] = [];
+    bus.on('tasks', (t) => fired.push(t));
+    bus.setTasks([{ id: '1', title: 'one', deps: [], status: 'pending' }]);
+    bus.upsertTask({ id: '1', title: 'one', deps: [], status: 'running', assignee: 'a1' });
+    bus.upsertTask({ id: '2', title: 'two', deps: ['1'], status: 'pending' });
+    expect(fired).toHaveLength(3);
+    expect(bus.snapshot().tasks.map((t) => `${t.id}:${t.status}`)).toEqual(['1:running', '2:pending']);
+  });
+});
