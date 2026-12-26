@@ -72,6 +72,19 @@ const OUTPUT_LIMIT = 8 * 1024;
 const DRAFT_DIFF_LIMIT = 12 * 1024;
 const LOG_KEEP = 500;
 
+/**
+ * `git check-ref-format --branch`가 통과시키지만 헷갈리는 이름: `@`(= HEAD), `@{…}`(reflog 문법),
+ * 원격 이름이나 `<원격>/…`(원격 추적 브랜치 `origin/main`과 겹침). 문제가 없으면 undefined.
+ */
+export function branchNameProblem(name: string, remotes: Iterable<string>): string | undefined {
+  if (name === '@' || name === 'HEAD') return `브랜치 이름으로 쓸 수 없습니다: ${name}`;
+  if (name.includes('@{')) return `브랜치 이름에 @{ 를 쓸 수 없습니다: ${name}`;
+  for (const r of remotes) {
+    if (name === r || name.startsWith(`${r}/`)) return `원격 브랜치 이름과 헷갈립니다: ${name} (원격 ${r}) — 다른 이름을 쓰세요`;
+  }
+  return undefined;
+}
+
 export function defaultActionLog(env: NodeJS.ProcessEnv = process.env): string {
   return env.OMA_GIT_ACTIONS_LOG ?? join(homedir(), '.oh-my-agents', 'git-actions.log');
 }
@@ -263,6 +276,9 @@ export class GitActions {
         };
       }
       case 'branch': {
+        const remotes = parseRemotes(await read(['remote', '-v']).catch(() => ''));
+        const problem = branchNameProblem(req.name, remotes.keys());
+        if (problem) return err(400, problem);
         const ok = await git(['check-ref-format', '--branch', req.name]).then(
           () => true,
           () => false,
@@ -369,13 +385,17 @@ export class GitActions {
         const [sha = '', short = '', subject = ''] = l.split('\x1f');
         return { sha, short, subject };
       });
-    if (!commits.length) return err(409, '보낼 커밋이 없습니다.');
+    // upstream이 없는 새 브랜치는 새 커밋이 없어도 올릴 수 있다 (브랜치 공개 + upstream 연결)
+    if (!commits.length && !setUpstream) return err(409, '보낼 커밋이 없습니다.');
     const refspec = `${branch}:${remoteBranch}`;
     const args = setUpstream ? ['push', '-u', remote, refspec] : ['push', remote, refspec];
     const protectedTarget = isProtectedBranch(remoteBranch, state.defaultBranch);
+    const summary = commits.length
+      ? `커밋 ${commits.length}개를 ${remote}/${remoteBranch}로 보냅니다${setUpstream ? ' (upstream 연결)' : ''}`
+      : `브랜치를 원격에 올립니다 (${remote}/${remoteBranch}, upstream 연결 — 새 커밋 없음)`;
     const preview: Plan['preview'] = {
       kind: 'push',
-      summary: `커밋 ${commits.length}개를 ${remote}/${remoteBranch}로 보냅니다${setUpstream ? ' (upstream 연결)' : ''}${st.behind ? ` — 원격이 ${st.behind}개 앞서 있어 거절될 수 있습니다` : ''}`,
+      summary: `${summary}${st.behind ? ` — 원격이 ${st.behind}개 앞서 있어 거절될 수 있습니다` : ''}`,
       command: `git ${args.join(' ')}`,
       commits,
       target: { remote, branch: remoteBranch, setUpstream },
@@ -457,7 +477,8 @@ export class GitActions {
 
   // ─── 기록 · 자동 fetch ───────────────────────────────────
 
-  async info(officeId: string): Promise<GitActionsInfo> {
+  async info(officeId: string): Promise<GitActionsInfo | ActionError> {
+    if (!this.opts.repos.target(officeId)) return { error: 'unknown repo', status: 404 };
     const log = (await this.loadLog()).filter((e) => e.officeId === officeId).slice(-50).reverse();
     const info: GitActionsInfo = { log, autoFetch: this.autoFetch.has(officeId) };
     const busy = this.busy.get(officeId);

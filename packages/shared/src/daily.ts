@@ -1,4 +1,4 @@
-import type { AgentUsage, DailyUsage } from './events.ts';
+import type { AgentUsage, DailyUsage, UsageDelta } from './events.ts';
 
 /** usage.daily에 남기는 날 수 (오늘 포함) */
 export const DAILY_KEEP_DAYS = 14;
@@ -68,4 +68,31 @@ function costOnDays(usage: AgentUsage | undefined, keys: readonly string[]): num
   let sum = 0;
   for (const k of keys) sum += usage.daily?.[k]?.costUsd ?? 0;
   return sum;
+}
+
+/**
+ * 한 요청의 사용량(웹훅)을 누적 usage에 더한다 (그날 daily 포함, 비용은 priceUsage가 붙인다).
+ * contextTokens = 이번 요청의 입력 전체 (마지막 요청의 컨텍스트 크기).
+ */
+export function addUsage(prev: AgentUsage | undefined, d: UsageDelta, ts: number): AgentUsage {
+  const base: AgentUsage = prev ? { ...prev } : { input: 0, output: 0, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0, turns: 0 };
+  const model = d.model ?? prev?.model;
+  // 모델이 바뀌면 컨텍스트 창도 새 모델 것으로 (priceUsage가 다시 채운다)
+  if (model !== prev?.model) delete base.contextWindow;
+  const add = <T extends DailyUsage | AgentUsage>(u: T): T => ({
+    ...u,
+    input: u.input + d.input,
+    output: u.output + d.output,
+    cacheRead: u.cacheRead + d.cacheRead,
+    cacheWrite5m: u.cacheWrite5m + d.cacheWrite5m,
+    cacheWrite1h: u.cacheWrite1h + d.cacheWrite1h,
+  });
+  const next = add(base);
+  if (model) next.model = model;
+  const key = dayKey(ts);
+  next.daily = trimDaily({ ...prev?.daily, [key]: add(prev?.daily?.[key] ?? emptyDay()) }, ts);
+  const context = d.input + d.cacheRead + d.cacheWrite5m + d.cacheWrite1h;
+  if (context > 0) next.contextTokens = context;
+  if (next.firstTs === undefined) next.firstTs = ts;
+  return next;
 }

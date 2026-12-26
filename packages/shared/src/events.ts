@@ -39,6 +39,19 @@ export interface DailyUsage {
   costUsd?: number;
 }
 
+/**
+ * 한 번의 요청에서 쓴 토큰 (웹훅 `usage`). 서버가 에이전트 usage에 더한다 (오늘·누적 비용 추정).
+ * model이 있으면 에이전트 모델도 바꾼다.
+ */
+export interface UsageDelta {
+  model?: string;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite5m: number;
+  cacheWrite1h: number;
+}
+
 /** 세션 전체 누적 사용량 (어댑터가 계산한 절대값 스냅샷) */
 export interface AgentUsage {
   model?: string;
@@ -93,6 +106,16 @@ export interface SystemStatus {
   ts: number;
 }
 
+/** GET /api/info — 화면에 보일 실제 서버 설정 (훅 스니펫 주소, 작업 기록 경로) */
+export interface ServerInfo {
+  /** 서버가 듣는 포트 (OMA_PORT, 기본 4317) */
+  port: number;
+  /** `<version>+<git short hash>` */
+  version: string;
+  /** 저장소 안전 조작 기록 파일 (OMA_GIT_ACTIONS_LOG, 기본 ~/.oh-my-agents/git-actions.log) */
+  actionsLogPath: string;
+}
+
 /** 어댑터가 만들어 내는 통합 이벤트. 캐릭터와 대시보드는 이것만 본다. */
 export interface AgentEvent {
   agentId: string;
@@ -113,6 +136,8 @@ export interface AgentEvent {
   mode?: 'normal' | 'weak' | 'meta';
   /** 세션 누적 사용량 스냅샷. 있으면 에이전트 usage를 통째로 바꾸고, tokens는 여기서 다시 계산한다(e.tokens 무시). */
   usage?: AgentUsage;
+  /** 이번 이벤트의 사용량 (웹훅 usage·model). 서버가 누적한다. usage(스냅샷)가 있으면 무시 */
+  usageDelta?: UsageDelta;
 }
 
 /** 버스가 이벤트를 모아 만든 에이전트 현재 상태. */
@@ -151,7 +176,8 @@ export interface SourceStatus {
 /** 서버 → 웹 WebSocket 메시지 */
 export type ServerMessage =
   /** tasks: 외부 하네스 Task + 오피스 하네스 Task(office 있음) */
-  | { type: 'snapshot'; agents: AgentState[]; tasks: Task[]; repos?: RepoState[]; runtimes?: HarnessRuntimeState[] }
+  /** version: 서버 빌드 버전 (`<package version>+<git short hash>`) — 페이지 빌드와 다르면 새로고침 안내 */
+  | { type: 'snapshot'; agents: AgentState[]; tasks: Task[]; repos?: RepoState[]; runtimes?: HarnessRuntimeState[]; version?: string }
   | { type: 'agent'; agent: AgentState }
   | { type: 'event'; event: AgentEvent }
   | { type: 'tasks'; tasks: Task[] }

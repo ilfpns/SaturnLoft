@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useStore, type View } from '../store.ts';
 import { buildOffices, otherOfficeAlerts } from '../offices.ts';
 import { useNow } from '../hooks.ts';
@@ -25,7 +25,12 @@ export function TopBar() {
   const current = offices.find((o) => o.id === officeId);
   const alerts = otherOfficeAlerts(offices, officeId);
   const [open, setOpen] = useState(false);
+  /** 메뉴에서 키보드로 가리키는 항목 (offices.length = 로비) */
+  const [active, setActive] = useState(0);
   const menu = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const count = offices.length + 1;
 
   useEffect(() => {
     if (!open) return;
@@ -36,28 +41,78 @@ export function TopBar() {
     return () => window.removeEventListener('mousedown', close);
   }, [open]);
 
+  // 가리키는 항목으로 포커스를 옮긴다 (스크린 리더가 읽고, 스크롤도 따라간다)
+  useEffect(() => {
+    if (open) (list.current?.children[active] as HTMLElement | undefined)?.focus();
+  }, [open, active]);
+
+  const openMenu = (at?: number) => {
+    const i = offices.findIndex((o) => o.id === officeId);
+    setActive(at ?? Math.max(0, i));
+    setOpen(true);
+  };
+  const closeMenu = (refocus: boolean) => {
+    setOpen(false);
+    if (refocus) button.current?.focus();
+  };
+  const pick = (i: number) => {
+    const o = offices[i];
+    if (o) enterOffice(o.id);
+    else setView('lobby');
+    closeMenu(true);
+  };
+  const onMenuKey = (e: KeyboardEvent<HTMLUListElement>) => {
+    const keys: Record<string, () => void> = {
+      ArrowDown: () => setActive((i) => (i + 1) % count),
+      ArrowUp: () => setActive((i) => (i - 1 + count) % count),
+      Home: () => setActive(0),
+      End: () => setActive(count - 1),
+      Enter: () => pick(active),
+      ' ': () => pick(active),
+      Escape: () => closeMenu(true),
+    };
+    if (e.key === 'Tab') return setOpen(false);
+    const fn = keys[e.key];
+    if (!fn) return;
+    e.preventDefault();
+    e.stopPropagation(); // 전역 단축키(Esc → 오피스 등)로 번지지 않게
+    fn();
+  };
+
   return (
     <header className="topbar">
       <div className="brand">
         <Brand />
         <div className="office-switch" ref={menu}>
-          <button className="office-btn" onClick={() => setOpen((v) => !v)} aria-haspopup="listbox" aria-expanded={open} title="오피스 전환 ( [ / ] )">
+          <button
+            ref={button}
+            className="office-btn"
+            onClick={() => (open ? closeMenu(false) : openMenu())}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                openMenu(e.key === 'ArrowUp' ? count - 1 : undefined);
+              }
+            }}
+            aria-haspopup="listbox"
+            aria-expanded={open}
+            title="오피스 전환 ( [ / ] )"
+          >
             <span className="office-btn-name">{current?.name ?? (officeId ? '빈 오피스' : '오피스 선택')}</span>
             {current && <span className="muted"> · {current.total}</span>}
             <span className="caret">▾</span>
           </button>
           {open && (
-            <ul className="office-menu" role="listbox">
-              {offices.map((o) => (
+            <ul className="office-menu" role="listbox" aria-label="오피스" ref={list} onKeyDown={onMenuKey}>
+              {offices.map((o, i) => (
                 <li
                   key={o.id}
                   role="option"
+                  tabIndex={-1}
                   aria-selected={o.id === officeId}
-                  className={o.id === officeId ? 'on' : ''}
-                  onClick={() => {
-                    enterOffice(o.id);
-                    setOpen(false);
-                  }}
+                  className={`${o.id === officeId ? 'on' : ''} ${i === active ? 'active' : ''}`}
+                  onMouseMove={() => i !== active && setActive(i)}
+                  onClick={() => pick(i)}
                 >
                   <span className="om-name">{o.name}</span>
                   <span className="muted small">
@@ -68,11 +123,12 @@ export function TopBar() {
                 </li>
               ))}
               <li
-                className="om-lobby"
-                onClick={() => {
-                  setView('lobby');
-                  setOpen(false);
-                }}
+                role="option"
+                tabIndex={-1}
+                aria-selected={false}
+                className={`om-lobby ${active === offices.length ? 'active' : ''}`}
+                onMouseMove={() => active !== offices.length && setActive(offices.length)}
+                onClick={() => pick(offices.length)}
               >
                 🏢 로비 (전체 지도)
               </li>

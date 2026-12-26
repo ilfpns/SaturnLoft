@@ -1,10 +1,21 @@
-import type { HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff } from '@oma/shared';
+import type { ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff } from '@oma/shared';
 
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
   const body = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok) throw new ApiError(body.error ?? `HTTP ${res.status}`, res.status);
   return body;
+}
+
+let infoCache: Promise<ServerInfo> | undefined;
+
+/** GET /api/info (서버 포트·버전·작업 기록 경로). 한 번 받아 두고, 실패하면 다음에 다시 */
+export function fetchServerInfo(): Promise<ServerInfo> {
+  if (!infoCache) {
+    infoCache = getJson<ServerInfo>('/api/info');
+    infoCache.catch(() => (infoCache = undefined));
+  }
+  return infoCache;
 }
 
 /** 변경 파일 하나의 diff (서버가 현재 변경 목록에 있는 경로만 받는다) */

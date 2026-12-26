@@ -8,10 +8,12 @@ import {
   computeLayout,
   layoutKey,
   visibleInOffice,
+  hideOfflineDuplicates,
   orderAgents,
   roomForViewport,
   roomOffset,
   routeInput,
+  CELL_H,
   TILE,
   WALL_H,
   type LayoutAgent,
@@ -19,8 +21,8 @@ import {
   type RoomLayout,
 } from './layout.ts';
 import { decorFocus, decorKeepOut, packDecor } from './decor.ts';
-import { hashString, OFFICE, STATUS_COLORS } from './palette.ts';
-import { nameFont, PIXEL_FONT, UI_FONT } from './fonts.ts';
+import { hashString, OFFICE, STATUS_COLORS, STATUS_LABELS } from './palette.ts';
+import { nameFont, PIXEL_FONT, truncateName, UI_FONT } from './fonts.ts';
 import {
   BOSS_DESK,
   DESK,
@@ -88,14 +90,33 @@ export interface SceneCallbacks {
   onView: (view: View) => void;
   /** git 게시판 → 저장소 패널 */
   onRepo?: () => void;
+  /** 키보드용 버튼 자리가 바뀌었을 때 (캔버스 위 투명 버튼 레이어) */
+  onTargets?: (targets: A11yTarget[]) => void;
 }
 
 /** 오브젝트를 눌렀을 때 갈 곳: 뷰 또는 저장소 패널 */
 export type SpotTarget = View | 'repo';
 
-function truncate(s: string, n: number): string {
-  return s.length > n ? `${s.slice(0, n - 1)}…` : s;
+/** 캔버스 위 투명 버튼 하나 (화면 CSS px, 캔버스 기준) — Tab으로 오브젝트·에이전트에 닿게 */
+export interface A11yTarget {
+  key: string;
+  label: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  agentId?: string;
+  spot?: SpotTarget;
 }
+
+/** 오브젝트 이름표(영문 픽셀 글자) → 스크린 리더용 한국어 이름 */
+const SPOT_LABELS: Record<string, string> = {
+  graph: '작업 그래프 (TASK GRAPH)',
+  repo: '저장소 패널 (GIT BOARD)',
+  dashboard: '대시보드 (DASHBOARD)',
+  lobby: '로비로 나가기 (LOBBY)',
+  connections: '연결 관리 (CONNECTIONS)',
+};
 
 function parentOf(a: AgentState): string | undefined {
   const p = a.meta?.parent;
@@ -121,6 +142,7 @@ interface Hotspot {
   rect: Rect;
   label: Text;
   view: SpotTarget;
+  glow: Graphics;
 }
 
 /**
@@ -143,6 +165,8 @@ export class OfficeScene {
   private labels = new Map<string, Label>();
   private hotspots: Hotspot[] = [];
   private emptyText: Text | undefined;
+  /** 빈 오피스 안내 뒤의 판 (장식 위에 겹쳐도 읽히게) */
+  private emptyPlate: Graphics | undefined;
   private leds = new Graphics();
   private ledRect: Rect | undefined;
   private sky = new Graphics();
@@ -296,8 +320,7 @@ export class OfficeScene {
 
   private ordered(): (LayoutAgent & { agent: AgentState })[] {
     const now = Date.now();
-    const list = Object.values(this.input.agents)
-      .filter((a) => visibleInOffice(a, now))
+    const list = hideOfflineDuplicates(Object.values(this.input.agents).filter((a) => visibleInOffice(a, now)))
       .map((agent) => {
         const parent = parentOf(agent);
         return { id: agent.id, offline: agent.status === 'offline', agent, ...(parent ? { parent } : {}) };
@@ -349,6 +372,7 @@ export class OfficeScene {
     this.text.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.labels.clear();
     this.emptyText = undefined;
+    this.emptyPlate = undefined;
     this.staticLayer = new Container();
     this.spotText = new Container();
     this.room.addChild(this.staticLayer);
@@ -381,7 +405,8 @@ export class OfficeScene {
         style: { fontFamily: UI_FONT, fontSize: 14, fill: 0xe8e4da, align: 'center' },
       });
       this.emptyText.anchor.set(0.5);
-      this.text.addChild(this.emptyText);
+      this.emptyPlate = new Graphics();
+      this.text.addChild(this.emptyPlate, this.emptyText);
     }
     for (const [id, v] of this.views) v.setSelected(id === this.input.selectedAgentId);
     this.refreshLabels();
@@ -470,7 +495,7 @@ export class OfficeScene {
       });
       c.on('pointertap', () => (view === 'repo' ? this.cb.onRepo?.() : this.cb.onView(view)));
       layer.addChild(c);
-      this.hotspots.push({ rect, label: text, view });
+      this.hotspots.push({ rect, label: text, view, glow });
       return c;
     };
     spot(o.whiteboard, 'TASK GRAPH', 'graph', drawWhiteboard);
@@ -522,7 +547,7 @@ export class OfficeScene {
     for (const [id, l] of this.labels) {
       const a = this.input.agents[id];
       if (!a) continue;
-      const text = truncate(a.name, NAME_MAX);
+      const text = truncateName(a.name, NAME_MAX);
       if (l.name.text !== text) {
         l.name.text = text;
         const font = nameFont(text);
@@ -599,10 +624,76 @@ export class OfficeScene {
       h.label.position.set(Math.round(p.x), Math.round(p.y));
     }
     if (this.emptyText && this.layout) {
-      const f = this.layout.floor;
-      const p = this.toScreen(f.x + f.w / 2, f.y + f.h / 2);
-      this.emptyText.position.set(Math.round(p.x), Math.round(p.y));
+      // 책상 자리(장식이 놓이지 않는 그리드) 가운데, 판을 깔아서
+      const g = this.layout.grid;
+      const p = this.toScreen(g.x + g.w / 2, g.y + Math.max(g.h, 2 * TILE) / 2);
+      const x = Math.round(p.x);
+      const y = Math.round(p.y);
+      this.emptyText.position.set(x, y);
+      const w = Math.ceil(this.emptyText.width) + 28;
+      const h = Math.ceil(this.emptyText.height) + 16;
+      const left = Math.round(x - w / 2);
+      const top = Math.round(y - h / 2);
+      this.emptyPlate?.clear();
+      this.emptyPlate?.rect(left - 1, top - 1, w + 2, h + 2).fill(OFFICE.plateEdge);
+      this.emptyPlate?.rect(left, top, w, h).fill({ color: 0x121318, alpha: 0.88 });
     }
+    this.emitTargets();
+  }
+
+  /** 키보드 버튼 레이어: 오브젝트 → 에이전트 순서. 자리·이름이 바뀔 때만 알린다 */
+  private emitTargets(): void {
+    if (!this.cb.onTargets || !this.layout) return;
+    const s = this.fit.scale;
+    const box = (r: Rect) => {
+      const p = this.toScreen(r.x, r.y);
+      return { x: Math.round(p.x), y: Math.round(p.y), w: Math.round(r.w * s), h: Math.round(r.h * s) };
+    };
+    const out: A11yTarget[] = [];
+    for (const h of this.hotspots) {
+      const r = { x: h.rect.x - 2, y: h.rect.y - 2, w: h.rect.w + 4, h: h.rect.h + 4 };
+      out.push({ key: `spot:${h.view}`, label: SPOT_LABELS[h.view] ?? h.view, spot: h.view, ...box(r) });
+    }
+    const agentLabel = (id: string) => {
+      const a = this.input.agents[id];
+      return a ? `에이전트 ${a.name} — ${STATUS_LABELS[a.status]}` : `에이전트 ${id}`;
+    };
+    for (const d of this.layout.desks) {
+      const g = d.boss ? BOSS_DESK : DESK;
+      out.push({ key: `agent:${d.agentId}`, label: agentLabel(d.agentId) + (d.boss ? ' (메인)' : ''), agentId: d.agentId, ...box({ x: d.x, y: d.y, w: g.hitW, h: CELL_H }) });
+    }
+    for (const sub of this.layout.subs) {
+      out.push({ key: `agent:${sub.agentId}`, label: `${agentLabel(sub.agentId)} (서브에이전트)`, agentId: sub.agentId, ...box({ x: sub.x - 1, y: sub.y - 10, w: 12, h: 30 }) });
+    }
+    const key = out.map((t) => `${t.key}|${t.label}|${t.x},${t.y},${t.w},${t.h}`).join(';');
+    if (key === this.targetsKey) return;
+    this.targetsKey = key;
+    this.cb.onTargets(out);
+  }
+
+  private targetsKey = '';
+
+  /** 키보드 포커스가 간 오브젝트를 마우스를 올린 것처럼 밝힌다 (null = 끔) */
+  highlight(key: string | null): void {
+    for (const h of this.hotspots) {
+      const on = key === `spot:${h.view}`;
+      h.glow.visible = on;
+      h.label.visible = on;
+    }
+  }
+
+  /** 포커스 간 버튼이 화면 밖이면 방을 스크롤해서 보이게 한다 (화면 CSS px) */
+  reveal(top: number, bottom: number): void {
+    if (this.maxScroll <= 0) return;
+    const h = this.host.clientHeight;
+    let next = this.scrollY;
+    if (top < 0) next += top - 8;
+    else if (bottom > h) next += bottom - h + 8;
+    next = Math.max(0, Math.min(this.maxScroll, next));
+    if (next === this.scrollY) return;
+    this.scrollY = next;
+    this.room.position.set(this.fit.x, this.fit.y - this.scrollY);
+    this.placeText();
   }
 
   private tick(): void {

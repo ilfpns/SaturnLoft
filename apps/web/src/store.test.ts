@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentEvent, AgentState } from '@oma/shared';
-import { EVENT_LIMIT, reduceMessage, type Data } from './store.ts';
+import { EVENT_LIMIT, reduceMessage, useStore, type Data } from './store.ts';
+import type { ServerMessage } from '@oma/shared';
 import { backoffDelay } from './ws.ts';
 import { durationKo, relTime } from './time.ts';
 import { herdrLine } from './meta.ts';
@@ -100,5 +101,37 @@ describe('reduceMessage: office harness tasks', () => {
     expect(d.tasks.map((t) => t.office)).toEqual(['o-a', 'o-b']);
     d = apply(d, { type: 'harness-runtime', officeId: 'o-a', runtime: { officeId: 'o-a', state: 'paused', prefix: 'a', planner: 'noop' } });
     expect(d.runtimes['o-a']!.state).toBe('paused');
+  });
+});
+
+describe('unknown server messages (B1)', () => {
+  it('reduceMessage ignores an unknown type instead of returning undefined', () => {
+    const d = apply(empty, { type: 'snapshot', agents: [agent('a')], tasks: [] });
+    const unknown = { type: 'from-the-future', x: 1 } as unknown as ServerMessage;
+    expect(reduceMessage(d, unknown)).toEqual({});
+  });
+
+  it('store.apply keeps the state on unknown or malformed messages', () => {
+    const { apply: applyMsg } = useStore.getState();
+    applyMsg({ type: 'snapshot', agents: [agent('a')], tasks: [] });
+    applyMsg({ type: 'from-the-future' } as unknown as ServerMessage);
+    applyMsg(null as unknown as ServerMessage);
+    applyMsg(42 as unknown as ServerMessage);
+    const s = useStore.getState();
+    expect(s.view).toBe('office');
+    expect(Object.keys(s.agents)).toEqual(['a']);
+    expect(s.loaded).toBe(true);
+  });
+
+  it('flags a new server version only when a later snapshot differs from the first one', () => {
+    const { apply: applyMsg } = useStore.getState();
+    useStore.setState({ serverVersion: null, newVersion: false });
+    applyMsg({ type: 'snapshot', agents: [], tasks: [], version: '0.0.0+aaa1111' });
+    applyMsg({ type: 'snapshot', agents: [], tasks: [], version: '0.0.0+aaa1111' });
+    expect(useStore.getState().newVersion).toBe(false);
+    applyMsg({ type: 'snapshot', agents: [], tasks: [] }); // 버전 없는 옛 서버는 판단하지 않음
+    expect(useStore.getState().newVersion).toBe(false);
+    applyMsg({ type: 'snapshot', agents: [], tasks: [], version: '0.0.0+bbb2222' });
+    expect(useStore.getState()).toMatchObject({ newVersion: true, serverVersion: '0.0.0+aaa1111' });
   });
 });

@@ -8,6 +8,7 @@ import { cssColor, lookFor } from '../office/palette.ts';
 import { layoutTasks } from './taskLayout.ts';
 import { ApiError, fetchOfficeTasks, postOfficeGoal, setHarnessPaused } from '../api.ts';
 import { ATTENTION_LABEL, STATUS_LABEL, TaskFilesModal, TaskSide } from './TaskSide.tsx';
+import { ConfirmModal } from '../components/ConfirmModal.tsx';
 
 export const TASK_COLORS: Record<TaskStatus, number> = {
   pending: 0x8d8a83,
@@ -67,6 +68,7 @@ export function TaskGraph() {
   const apply = useStore((s) => s.apply);
   const [mode, setMode] = useState<Mode>('loading');
   const [goal, setGoal] = useState('');
+  const [confirmClear, setConfirmClear] = useState(false);
   const [sending, setSending] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -78,10 +80,13 @@ export function TaskGraph() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // 이 오피스에 하네스 런타임이 있나 (있으면 목록을 받아 store에 채운다)
+  // 이 오피스에 하네스 런타임이 있나 (있으면 목록을 받아 store에 채운다).
+  // 런타임은 WS(snapshot·harness-runtime)로 알려지므로, 없는 오피스는 요청하지 않는다 (404 콘솔 오류 없이 외부 하네스 모드).
+  // 나중에 런타임이 생기면(하네스 만들기) hasRuntime이 바뀌어 다시 받는다
+  const hasRuntime = !!runtime;
   useEffect(() => {
     setSelectedId(null);
-    if (!officeId) {
+    if (!officeId || !hasRuntime) {
       setMode('legacy');
       return;
     }
@@ -98,7 +103,7 @@ export function TaskGraph() {
     return () => {
       alive = false;
     };
-  }, [officeId, apply]);
+  }, [officeId, hasRuntime, apply]);
 
   const tasks = useMemo(() => (mode === 'harness' ? allTasks.filter((t) => t.office === officeId) : allTasks.filter((t) => !t.office)), [allTasks, mode, officeId]);
   const selected = selectedId ? tasks.find((t) => t.id === selectedId) : undefined;
@@ -204,7 +209,7 @@ export function TaskGraph() {
             </button>
           </>
         ) : (
-          <button className="btn ghost" type="button" onClick={() => void clearAll()} disabled={tasks.length === 0}>
+          <button className="btn ghost" type="button" onClick={() => setConfirmClear(true)} disabled={tasks.length === 0}>
             모두 지우기
           </button>
         )}
@@ -259,6 +264,11 @@ export function TaskGraph() {
       </div>
 
       {filesFor && officeId && <TaskFilesModal officeId={officeId} taskId={filesFor} onClose={() => setFilesFor(null)} />}
+      {confirmClear && (
+        <ConfirmModal title="작업 모두 지우기" confirmLabel="모두 지우기" onClose={() => setConfirmClear(false)} onConfirm={() => void clearAll()}>
+          작업 그래프의 작업 {tasks.length}개를 모두 지웁니다. 되돌릴 수 없습니다.
+        </ConfirmModal>
+      )}
       {toast && <div className={`toast ${toast.kind}`}>{toast.text}</div>}
     </section>
   );

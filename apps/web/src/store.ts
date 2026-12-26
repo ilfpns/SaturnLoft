@@ -97,13 +97,33 @@ export function reduceMessage(d: Data, msg: ServerMessage): Partial<Data> {
       const { [msg.id]: _gone, ...agents } = d.agents;
       return { agents, firstSeen: d.firstSeen.filter((id) => id !== msg.id) };
     }
+    default:
+      // 이 페이지보다 새 서버가 보낸 모르는 메시지 → 무시 (스토어를 지우지 않게)
+      logUnknown((msg as { type?: unknown }).type);
+      return {};
   }
+}
+
+const unknownSeen = new Set<string>();
+/** 모르는 메시지 타입은 타입마다 한 번만 남긴다 */
+function logUnknown(type: unknown): void {
+  const key = String(type);
+  if (unknownSeen.has(key)) return;
+  unknownSeen.add(key);
+  console.debug(`[oma] 모르는 서버 메시지 무시: ${key}`);
 }
 
 export interface Store extends Data {
   connected: boolean;
+  /** 이 페이지가 처음 받은 서버 빌드 버전 (snapshot.version) */
+  serverVersion: string | null;
+  /** 재연결한 서버 버전이 serverVersion과 다르다 → "새 버전이 있습니다" 배너 */
+  newVersion: boolean;
   /** 서버에서 첫 스냅샷을 받았는지 (로딩 상태 구분) */
   loaded: boolean;
+  /** 화면 아래 짧은 알림 (몇 초 뒤 사라짐) */
+  notice: string | null;
+  notify: (text: string | null) => void;
   /** 단축키 도움말 */
   helpOpen: boolean;
   setHelpOpen: (open: boolean) => void;
@@ -139,7 +159,11 @@ export const useStore = create<Store>((set) => ({
   repos: {},
   runtimes: {},
   connected: false,
+  serverVersion: null,
+  newVersion: false,
   loaded: false,
+  notice: null,
+  notify: (notice) => set({ notice }),
   helpOpen: false,
   setHelpOpen: (helpOpen) => set({ helpOpen }),
   view: 'office',
@@ -166,7 +190,15 @@ export const useStore = create<Store>((set) => ({
   setPanelInset: (panelInset) => set({ panelInset }),
   apply: (msg) =>
     set((s) => {
-      const next: Partial<Store> = reduceMessage(s, msg);
+      if (!msg || typeof msg !== 'object') return {};
+      const r: unknown = reduceMessage(s, msg);
+      // zustand는 객체가 아닌 결과로 상태를 통째로 바꾼다 → 절대 넘기지 않는다
+      const next: Partial<Store> = r && typeof r === 'object' ? { ...(r as Partial<Store>) } : {};
+      if (msg.type === 'snapshot' && msg.version) {
+        // 이 페이지가 처음 붙은 서버 버전이 기준 — 재연결한 서버가 다르면 새로고침 안내
+        if (!s.serverVersion) next.serverVersion = msg.version;
+        else if (s.serverVersion !== msg.version) next.newVersion = true;
+      }
       if (msg.type === 'snapshot') next.loaded = true;
       // 열어 둔 에이전트가 지워지면 패널도 닫는다
       if (msg.type === 'agent-removed' && s.selectedAgentId === msg.id) next.selectedAgentId = null;

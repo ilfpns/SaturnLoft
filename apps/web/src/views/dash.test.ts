@@ -6,6 +6,9 @@ import { attentionItems, groupByOffice, lastActivity, matchesQuery, sortAgents }
 import { buildLanes, DONE_SHOW_MS, fetchAgentLog, laneSegments, mergeEvents, needsFullLog } from './swimlane.ts';
 import { SNAPSHOT_LOG_LIMIT } from '@oma/shared';
 import { chordTarget } from '../shortcuts.ts';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ATTENTION_CAP, AttentionStrip } from './dashboard/AttentionStrip.tsx';
 
 const M = 60_000;
 const NOW = 1000 * M;
@@ -51,6 +54,18 @@ describe('attention', () => {
     ]);
     expect(items.map((i) => `${i.kind}:${i.agent.id}`)).toEqual(['waiting:w-old', 'waiting:w-new', 'error:err', 'context:ctx95', 'context:ctx85']);
     expect(items[0]).toMatchObject({ text: '권한 요청', since: NOW - 5 * M, office: OMA });
+  });
+});
+
+describe('attention strip cap (B12)', () => {
+  it(`shows ${ATTENTION_CAP} cards then a "+N 더 보기" expander`, () => {
+    const items = attentionItems(Array.from({ length: 16 }, (_, i) => A(`w${i}`, { status: 'waiting-user', statusSince: NOW - i * M })));
+    const html = renderToStaticMarkup(createElement(AttentionStrip, { items, now: NOW, onOpen: () => undefined }));
+    expect(html.match(/class="att-card/g)).toHaveLength(ATTENTION_CAP);
+    expect(html).toContain(`+${16 - ATTENTION_CAP} 더 보기`);
+    expect(html).toContain('aria-expanded="false"');
+    const few = renderToStaticMarkup(createElement(AttentionStrip, { items: items.slice(0, 3), now: NOW, onOpen: () => undefined }));
+    expect(few).not.toContain('더 보기');
   });
 });
 

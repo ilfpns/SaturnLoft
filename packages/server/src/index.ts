@@ -74,6 +74,7 @@ const { app, runtimes } = await buildApp({
     });
     return gitActions;
   },
+  info: { port },
   herdrPanes: () => adapters.herdr.currentPanes(),
   ...(adapters.herdr.bin ? { herdr: adapters.herdr.bin } : {}),
   onRepo: (l) => {

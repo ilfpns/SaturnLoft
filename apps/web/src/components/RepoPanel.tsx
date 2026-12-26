@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { checkState, type AgentState, type GithubPr, type GithubRun, type RepoCommitDetail, type RepoDiff, type RepoFileChange, type RepoState } from '@oma/shared';
 import { useStore, type RepoTab } from '../store.ts';
-import { useNow } from '../hooks.ts';
+import { useNow, useServerInfo } from '../hooks.ts';
 import { relTime } from '../time.ts';
 import { agentsInOffice } from '../offices.ts';
 import { fetchCommit, fetchDiff } from '../api.ts';
@@ -127,6 +127,8 @@ function Overview({ repo, now, ctl }: { repo: RepoState; now: number; ctl: Actio
   const r = repo.remote;
   const pr = r.provider === 'github' && r.available ? r.currentPr : undefined;
   const count = (g: string) => repo.changes.filter((c) => c.group === g).length;
+  // 실제 기록 파일 (OMA_GIT_ACTIONS_LOG로 바꿀 수 있다)
+  const logPath = useServerInfo()?.actionsLogPath ?? '~/.oh-my-agents/git-actions.log';
   return (
     <>
       <Section title="지금 상태">
@@ -176,7 +178,7 @@ function Overview({ repo, now, ctl }: { repo: RepoState; now: number; ctl: Actio
           </div>
         )}
       </Section>
-      <Section title="최근 작업" aside={<span className="muted small">~/.oh-my-agents/git-actions.log</span>}>
+      <Section title="최근 작업" aside={<span className="muted small mono-sm">{logPath}</span>}>
         <ActionLog ctl={ctl} now={now} />
       </Section>
     </>
