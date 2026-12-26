@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkGhArgs, checkGitArgs, CommandRejected, GitRunner, type RawExec } from './exec.ts';
+import { checkGhArgs, checkGhWriteArgs, checkGitArgs, checkGitWriteArgs, CommandRejected, GitRunner, safePath, type RawExec } from './exec.ts';
 
 describe('git command whitelist', () => {
   it.each([
@@ -116,5 +116,110 @@ describe('GitRunner', () => {
     await expect(r.git(['status', '--porcelain=v2'], { cwd: 'relative/path' })).rejects.toBeInstanceOf(CommandRejected);
     expect(ran).toBe(0);
     expect(r.audit()).toMatchObject({ total: 0, rejected: 2 });
+  });
+});
+
+describe('git write whitelist (phase 2 safe actions)', () => {
+  it.each([
+    [['fetch', '--prune']],
+    [['fetch', '--prune', 'origin']],
+    [['switch', 'feat/x']],
+    [['switch', '-c', 'feat/new-thing']],
+    [['add', '--', 'src/a.ts', 'docs/']],
+    [['restore', '--staged', '--', 'src/a.ts']],
+    [['commit', '-m', 'feat: x\n\nCo-Authored-By: Claude <noreply@anthropic.com>']],
+    [['commit', '-m', '--looks-like-an-option']], // 메시지는 값
+    [['push', 'origin', 'main:main']],
+    [['push', '-u', 'origin', 'feat/x:feat/x']],
+    [['check-ref-format', '--branch', 'feat/x']],
+    // 읽기 화이트리스트도 그대로
+    [['status', '--porcelain=v2']],
+  ])('allows %j', (args) => {
+    expect(checkGitWriteArgs(args)).toBeUndefined();
+  });
+
+  it.each([
+    // 파괴적·기록 변경 명령은 어떤 형태로도 없음
+    [['reset', '--hard']],
+    [['clean', '-fd']],
+    [['rebase', 'main']],
+    [['branch', '-D', 'x']],
+    [['stash', 'drop']],
+    [['checkout', '--', '.']],
+    [['commit', '--amend', '-m', 'x']],
+    [['commit', '-m', 'x', '--no-verify']],
+    [['commit', '-am', 'x']],
+    [['commit', '-m', '  ']],
+    // 강제·삭제 push
+    [['push', '--force', 'origin', 'main']],
+    [['push', '-f', 'origin', 'main']],
+    [['push', '--force-with-lease', 'origin', 'main']],
+    [['push', 'origin', '+main:main']],
+    [['push', 'origin', ':main']],
+    [['push', '--delete', 'origin', 'x']],
+    [['push', '--mirror', 'origin']],
+    [['push', '--all', 'origin']],
+    [['push', '--tags', 'origin']],
+    [['push']],
+    // 옵션 주입
+    [['fetch', '--upload-pack=touch /tmp/pwn']],
+    [['fetch', '--prune', '--upload-pack=x']],
+    [['push', '--receive-pack=x', 'origin', 'main:main']],
+    [['push', 'origin', '--exec=x']],
+    [['fetch']],
+    [['switch', '--discard-changes', 'main']],
+    [['switch', '-f', 'main']],
+    [['switch', '-C', 'main']],
+    [['switch', '--orphan', 'x']],
+    [['switch', '-c', '-x']],
+    [['switch', 'a..b']],
+    [['add', '.']],
+    [['add', '-A']],
+    [['add', '--', '../outside.txt']],
+    [['add', '--', 'a/../../outside']],
+    [['add', '--', '/etc/passwd']],
+    [['add', '--', '--output=/tmp/x']],
+    [['add', '--']],
+    [['restore', '--', 'a.ts']], // --staged 없이는 작업 트리를 되돌림 → 금지
+    [['restore', '--staged', 'a.ts']],
+    [['restore', '--staged', '--worktree', '--', 'a.ts']],
+  ])('rejects %j', (args) => {
+    expect(checkGitWriteArgs(args)).toBeTypeOf('string');
+  });
+
+  it('safePath', () => {
+    expect(safePath('src/a.ts')).toBe(true);
+    expect(safePath('dir/')).toBe(true);
+    expect(safePath('..')).toBe(false);
+    expect(safePath('a/../b')).toBe(false);
+    expect(safePath('-p')).toBe(false);
+    expect(safePath('/abs')).toBe(false);
+    expect(safePath('C:/x')).toBe(false);
+    expect(safePath('a\0b')).toBe(false);
+  });
+
+  it('gh pr create: only flag/value pairs, no --web/--fill', () => {
+    const ok = ['pr', 'create', '--repo', 'a/b', '--base', 'main', '--head', 'feat/x', '--title', 'T', '--body', 'B'];
+    expect(checkGhWriteArgs(ok)).toBeUndefined();
+    expect(checkGhWriteArgs([...ok, '--web'])).toBeTypeOf('string');
+    expect(checkGhWriteArgs(['pr', 'create', '--fill'])).toBeTypeOf('string');
+    expect(checkGhWriteArgs(['pr', 'create', '--repo', 'a/b', '--base', '--web', '--head', 'x', '--title', 'T'])).toBeTypeOf('string');
+    expect(checkGhWriteArgs(['pr', 'create', '--repo', 'a/b', '--base', 'main', '--head', 'x'])).toBeTypeOf('string'); // 제목 없음
+    expect(checkGhWriteArgs(['pr', 'merge', '1'])).toBeTypeOf('string');
+    expect(checkGhWriteArgs(['pr', 'list', '--json', 'number'])).toBeUndefined();
+  });
+
+  it('read-only git() still refuses write commands; gitWrite uses a long timeout and no prompts', async () => {
+    const calls: { args: string[]; env: NodeJS.ProcessEnv; timeout: number }[] = [];
+    const r = new GitRunner(async (_c, args, o) => {
+      calls.push({ args, env: o.env, timeout: o.timeout });
+      return '';
+    }, undefined);
+    await expect(r.git(['fetch', '--prune'], { cwd: '/repo' })).rejects.toBeInstanceOf(CommandRejected);
+    await expect(r.gitWrite(['push', '--force', 'origin', 'main'], { cwd: '/repo' })).rejects.toBeInstanceOf(CommandRejected);
+    await r.gitWrite(['fetch', '--prune'], { cwd: '/repo' });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.timeout).toBe(60_000);
+    expect(calls[0]!.env.GIT_TERMINAL_PROMPT).toBe('0');
   });
 });

@@ -10,6 +10,7 @@ import { loadHarness } from './harness/index.ts';
 import { GitRunner } from './git/exec.ts';
 import { RepoWatcher } from './git/repoWatcher.ts';
 import { WorkLinker } from './git/workLinker.ts';
+import { GitActions, herdrPrompt } from './git/actions.ts';
 import type { AgentOffice, RepoState } from '@oma/shared';
 
 const HOST = '127.0.0.1';
@@ -31,8 +32,9 @@ const bus = new Bus({
 });
 // 오피스(git 최상위)마다 저장소 상태 — 읽기 전용 git/gh만 (GitRunner 화이트리스트)
 const repoListeners = new Set<(repo: RepoState) => void>();
+const runner = new GitRunner();
 const repos = new RepoWatcher({
-  runner: new GitRunner(),
+  runner,
   offices: () => {
     const map = new Map<string, AgentOffice>();
     for (const a of bus.snapshot().agents) if (a.office?.path) map.set(a.office.id, a.office);
@@ -51,6 +53,7 @@ const monitor = new ResourceMonitor({
   panes: () => adapters.herdr.currentPanes(),
   ...(adapters.herdr.bin ? { herdrBin: adapters.herdr.bin } : {}),
 });
+let gitActions: GitActions | undefined;
 const { app } = await buildApp({
   bus,
   logger: true,
@@ -60,6 +63,17 @@ const { app } = await buildApp({
   harness,
   system: () => monitor.system(),
   repos,
+  // 안전 조작: 사용자가 패널에서 누를 때만 실행 (확인 창·토큰·잠금·기록은 GitActions가)
+  actions: (llm, store) => {
+    gitActions = new GitActions({
+      runner,
+      repos,
+      agents: () => bus.snapshot().agents,
+      llm: { connections: () => store.list(), complete: (id, prompt) => llm.complete(id, prompt) },
+      ...(adapters.herdr.bin ? { herdr: herdrPrompt(adapters.herdr.bin)! } : {}),
+    });
+    return gitActions;
+  },
   onRepo: (l) => {
     repoListeners.add(l);
     return () => repoListeners.delete(l);
@@ -70,6 +84,7 @@ bus.startSweeper();
 
 const shutdown = async () => {
   bus.stopSweeper();
+  gitActions?.stop();
   monitor.stop();
   await repos.stop();
   await registry.stopAll();
@@ -98,4 +113,5 @@ void registry
     app.log.info({ sources: registry.list() }, 'adapters started');
     monitor.start();
     repos.start();
+    gitActions?.start();
   });

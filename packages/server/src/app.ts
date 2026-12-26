@@ -11,6 +11,7 @@ import { noopHarness, type Harness, type HarnessContext } from './harness/index.
 import { registerTaskRoutes } from './routes/tasks.ts';
 import { registerConnectionRoutes } from './routes/connections.ts';
 import { registerRepoRoutes, type RepoSource } from './routes/repos.ts';
+import { registerActionRoutes, type ActionRouteOptions, type ActionSource } from './routes/actions.ts';
 
 export interface AppOptions {
   bus?: Bus;
@@ -30,7 +31,19 @@ export interface AppOptions {
   repos?: RepoSource;
   /** 저장소 갱신 구독 → WS {type:'repo'} 브로드캐스트. 해제 함수를 돌려준다 */
   onRepo?: (listener: (repo: RepoState) => void) => () => void;
+  /** 저장소 안전 조작 (GitActions). 없으면 조작 라우트는 404 */
+  actions?: ActionSource | ((llm: LlmClient, store: ConnectionStore) => ActionSource);
+  /** 세션 토큰·허용 Origin (테스트용) */
+  actionRoutes?: ActionRouteOptions;
 }
+
+const NO_ACTIONS: ActionSource = {
+  preview: async () => ({ error: 'unknown repo', status: 404 }),
+  execute: async () => ({ error: 'unknown repo', status: 404 }),
+  draft: async () => ({ error: 'unknown repo', status: 404 }),
+  info: async () => ({ log: [], autoFetch: false }),
+  setAutoFetch: () => false,
+};
 
 const EMPTY_REPOS: RepoSource = {
   list: () => [],
@@ -87,6 +100,8 @@ export async function buildApp(
   registerTaskRoutes(app, bus, harness, ctx);
   registerConnectionRoutes(app, store, apiKey, emit, (id) => bus.remove(id));
   registerRepoRoutes(app, opts.repos ?? EMPTY_REPOS);
+  const actions = typeof opts.actions === 'function' ? opts.actions(llm, store) : (opts.actions ?? NO_ACTIONS);
+  registerActionRoutes(app, actions, opts.actionRoutes);
 
   const clients = new Set<WebSocket>();
   const send = (ws: WebSocket, msg: ServerMessage) => {

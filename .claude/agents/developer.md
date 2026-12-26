@@ -18,6 +18,7 @@ Work, think, and report in **English** (to save tokens). User-facing UI strings 
 - pnpm monorepo (`apps/web`, `packages/server`, `packages/shared`).
 - TypeScript strict. Match surrounding style, naming, and comment density.
 - **No git write commands** (`add/commit/checkout/branch/reset/stash`, …). Read-only `git status` / `git diff` are fine.
+  - Throwaway fixture repos (tests, live checks) are fine: create them under the scratchpad/tmp with a Node script (`execFileSync('git', …)`) the same way the vitest fixtures do — never in the project repo or the user's real repos.
 - Verify before finishing: `pnpm -r typecheck`, `pnpm -r test`, and when relevant briefly run the server and check with `curl` / playwright. Kill any process you started.
 - User home (`~/.claude`, `~/.codex`, …) is read-only. Never modify user config files.
 

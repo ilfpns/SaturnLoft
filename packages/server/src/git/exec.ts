@@ -3,8 +3,9 @@ import { appendFile } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 
 /**
- * 1단계(모니터링)에서 실행할 수 있는 git/gh 명령 화이트리스트.
- * 서버는 저장소를 바꾸는 명령을 실행하지 않는다 — `fetch`도 하지 않는다.
+ * git/gh 명령 화이트리스트.
+ * - 1단계(모니터링, `git()`·`gh()`): 저장소를 바꾸는 명령은 실행하지 않는다 — `fetch`도 하지 않는다.
+ * - 2단계(안전 조작, `gitWrite()`·`ghWrite()`): fetch·switch·add·restore --staged·commit·push·gh pr create의 정해진 형태만.
  * 모든 호출은 이 파일의 runner를 거치고, 화이트리스트에 없으면 실행 전에 거절한다.
  */
 
@@ -61,6 +62,69 @@ export function checkGhArgs(args: readonly string[]): string | undefined {
   return undefined;
 }
 
+// ─── 2단계: 안전 조작 (쓰기) ────────────────────────────────
+// 아래 형태만 정확히 허용한다. reset/clean/rebase/branch -D/stash drop/force push 등은 어떤 형태로도 없다.
+
+/** 원격 이름·브랜치 이름처럼 옵션으로 읽힐 수 없는 값 */
+const safeName = (v: string | undefined): v is string => !!v && !v.startsWith('-') && !v.startsWith('+') && !/[\s\0~^:?*[\\]/.test(v) && !v.includes('..');
+/** 경로 인자: 상대 경로, `..` 없음, 옵션처럼 시작하지 않음 */
+export const safePath = (p: string): boolean =>
+  !!p && !p.startsWith('-') && !p.startsWith('/') && !p.includes('\0') && !p.split('/').some((seg) => seg === '..') && !/^[A-Za-z]:/.test(p);
+
+/** push refspec `<local>:<remote>` — 강제(+)·삭제(:x) 형태 금지 */
+const safeRefspec = (v: string | undefined): boolean => {
+  if (!v) return false;
+  const [src, dst, ...more] = v.split(':');
+  return more.length === 0 && safeName(src) && (dst === undefined || safeName(dst));
+};
+
+const GIT_WRITE_RULES: Record<string, Rule> = {
+  // 이름 검사 (읽기)
+  'check-ref-format': (r) => r.length === 2 && r[0] === '--branch' && safeName(r[1]),
+  fetch: (r) => r[0] === '--prune' && (r.length === 1 || (r.length === 2 && safeName(r[1]))),
+  switch: (r) => (r.length === 1 && safeName(r[0])) || (r.length === 2 && r[0] === '-c' && safeName(r[1])),
+  add: (r) => r[0] === '--' && r.length > 1 && r.slice(1).every(safePath),
+  restore: (r) => r[0] === '--staged' && r[1] === '--' && r.length > 2 && r.slice(2).every(safePath),
+  commit: (r) => r.length === 2 && r[0] === '-m' && !!r[1]?.trim(),
+  push: (r) => {
+    const rest = r[0] === '-u' ? r.slice(1) : r;
+    return rest.length === 2 && safeName(rest[0]) && safeRefspec(rest[1]);
+  },
+};
+
+/** 쓰기 명령 검사. 읽기 화이트리스트도 함께 허용한다 (조작 중의 미리보기 읽기) */
+export function checkGitWriteArgs(args: readonly string[]): string | undefined {
+  const [sub, ...rest] = args;
+  if (!sub) return 'empty';
+  const rule = GIT_WRITE_RULES[sub];
+  if (!rule) return checkGitArgs(args);
+  // 커밋 메시지는 값이라 옵션 검사에서 뺀다
+  const checked = sub === 'commit' ? [] : rest;
+  const bad = checked.find((a) => FORBIDDEN_ARG.some((re) => re.test(a)) || /^--(force|force-with-lease|mirror|all|tags|delete|prune-tags|no-verify|recurse-submodules)/.test(a) || a === '-f' || a === '-d' || a === '-D');
+  if (bad) return `git option ${bad} is not allowed`;
+  if (!rule(rest)) return `git ${sub} ${rest.join(' ')} is not allowed`;
+  return undefined;
+}
+
+/** `gh pr create`: --repo/--base/--head/--title/--body 쌍만 (--web, --fill 등 금지) */
+const GH_CREATE_FLAGS = new Set(['--repo', '--base', '--head', '--title', '--body']);
+
+export function checkGhWriteArgs(args: readonly string[]): string | undefined {
+  const [group, action, ...rest] = args;
+  if (group !== 'pr' || action !== 'create') return checkGhArgs(args);
+  if (rest.length % 2 !== 0) return 'gh pr create needs flag/value pairs';
+  const seen = new Set<string>();
+  for (let i = 0; i < rest.length; i += 2) {
+    const flag = rest[i]!;
+    const value = rest[i + 1]!;
+    if (!GH_CREATE_FLAGS.has(flag) || seen.has(flag)) return `gh pr create option ${flag} is not allowed`;
+    seen.add(flag);
+    if (flag !== '--title' && flag !== '--body' && (!safeName(value) && !(flag === '--repo' && /^[\w.-]+\/[\w.-]+$/.test(value)))) return `gh pr create ${flag} value is not allowed`;
+  }
+  for (const f of ['--repo', '--base', '--head', '--title']) if (!seen.has(f)) return `gh pr create needs ${f}`;
+  return undefined;
+}
+
 export class CommandRejected extends Error {
   constructor(readonly reason: string) {
     super(`command rejected: ${reason}`);
@@ -72,6 +136,7 @@ export class CommandFailed extends Error {
     message: string,
     readonly code: string | number | undefined,
     readonly stderr: string,
+    readonly stdout = '',
   ) {
     super(message);
   }
@@ -96,12 +161,12 @@ export interface AuditEntry {
 /** 실제 실행 함수 (테스트에서 바꾼다) */
 export type RawExec = (cmd: string, args: string[], opts: { cwd: string; timeout: number; maxBuffer: number; env: NodeJS.ProcessEnv }) => Promise<string>;
 
-const rawExec: RawExec = (cmd, args, opts) =>
+export const rawExec: RawExec = (cmd, args, opts) =>
   new Promise((resolve, reject) => {
     execFile(cmd, args, { ...opts, encoding: 'utf8', windowsHide: true }, (err, stdout, stderr) => {
       if (err) {
         const e = err as NodeJS.ErrnoException & { code?: string | number };
-        reject(new CommandFailed(err.message, e.code, String(stderr ?? '')));
+        reject(new CommandFailed(err.message, e.code, String(stderr ?? ''), String(stdout ?? '')));
       } else resolve(stdout);
     });
   });
@@ -126,6 +191,24 @@ export class GitRunner {
     const reason = checkGitArgs(args);
     if (reason) return this.reject(reason);
     return this.run('git', args, opts, { GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', LC_ALL: 'C' });
+  }
+
+  /**
+   * 2단계 안전 조작용: 쓰기 화이트리스트(checkGitWriteArgs). 모니터링 코드는 git()만 쓴다.
+   * 네트워크(fetch/push)는 길게 기다리고, 비밀번호·SSH 암호 프롬프트는 띄우지 않는다.
+   */
+  gitWrite(args: string[], opts: RunOptions): Promise<string> {
+    const reason = checkGitWriteArgs(args);
+    if (reason) return this.reject(reason);
+    const env: Record<string, string> = { GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', LC_ALL: 'C', GIT_EDITOR: 'false' };
+    if (!process.env.GIT_SSH_COMMAND) env.GIT_SSH_COMMAND = 'ssh -o BatchMode=yes';
+    return this.run('git', args, { timeoutMs: 60_000, ...opts }, env);
+  }
+
+  ghWrite(args: string[], opts: RunOptions): Promise<string> {
+    const reason = checkGhWriteArgs(args);
+    if (reason) return this.reject(reason);
+    return this.run('gh', args, { timeoutMs: 60_000, ...opts }, { GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_PAGER: 'cat' });
   }
 
   gh(args: string[], opts: RunOptions): Promise<string> {

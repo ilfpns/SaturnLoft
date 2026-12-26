@@ -1,0 +1,78 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { CommitDraft, GitActionPreview, GitActionResult, GitActionsInfo } from '@oma/shared';
+import { isActionError, type ActionError } from '../git/actions.ts';
+
+/** 저장소 조작 서비스 (GitActions) */
+export interface ActionSource {
+  preview(officeId: string, body: unknown): Promise<GitActionPreview | ActionError>;
+  execute(officeId: string, body: unknown): Promise<GitActionResult | ActionError>;
+  draft(officeId: string): Promise<CommitDraft | ActionError>;
+  info(officeId: string): Promise<GitActionsInfo>;
+  setAutoFetch(officeId: string, on: boolean): boolean;
+}
+
+export const SESSION_HEADER = 'x-oma-session';
+
+/** 웹 앱 주소 (vite). OMA_WEB_ORIGIN=쉼표 목록으로 더할 수 있다 */
+export function allowedOrigins(env: NodeJS.ProcessEnv = process.env): Set<string> {
+  const set = new Set(['http://127.0.0.1:5173', 'http://localhost:5173']);
+  for (const o of (env.OMA_WEB_ORIGIN ?? '').split(',')) if (o.trim()) set.add(o.trim().replace(/\/$/, ''));
+  return set;
+}
+
+export interface ActionRouteOptions {
+  /** 프로세스마다 새로 만드는 세션 토큰 (테스트에서 고정) */
+  sessionToken?: string;
+  origins?: Set<string>;
+}
+
+const same = (a: string, b: string) => {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+};
+
+/**
+ * GET /api/session → { token }
+ * GET /api/repos/:officeId/actions → 최근 기록·자동 fetch·git 에이전트
+ * POST /api/repos/:officeId/actions/preview · /actions · /actions/draft · /actions/auto-fetch
+ * POST은 모두 CSRF 검사: Origin이 웹 앱 주소이고 세션 토큰 헤더가 맞아야 한다.
+ */
+export function registerActionRoutes(app: FastifyInstance, actions: ActionSource, opts: ActionRouteOptions = {}): { token: string } {
+  const token = opts.sessionToken ?? randomBytes(24).toString('base64url');
+  const origins = opts.origins ?? allowedOrigins();
+
+  const guard = async (req: FastifyRequest, reply: FastifyReply) => {
+    const origin = req.headers.origin;
+    if (typeof origin !== 'string' || !origins.has(origin)) return reply.code(403).send({ error: 'origin not allowed' });
+    const h = req.headers[SESSION_HEADER];
+    if (typeof h !== 'string' || !same(h, token)) return reply.code(403).send({ error: 'bad session token' });
+  };
+
+  const send = <T extends object>(reply: FastifyReply, r: T | ActionError) => (isActionError(r) ? reply.code(r.status).send({ error: r.error }) : r);
+
+  app.get('/api/session', async () => ({ token }));
+
+  app.get<{ Params: { officeId: string } }>('/api/repos/:officeId/actions', async (req) => actions.info(req.params.officeId));
+
+  app.post<{ Params: { officeId: string } }>('/api/repos/:officeId/actions/preview', { preHandler: guard }, async (req, reply) =>
+    send(reply, await actions.preview(req.params.officeId, req.body)),
+  );
+
+  app.post<{ Params: { officeId: string } }>('/api/repos/:officeId/actions', { preHandler: guard }, async (req, reply) =>
+    send(reply, await actions.execute(req.params.officeId, req.body)),
+  );
+
+  app.post<{ Params: { officeId: string } }>('/api/repos/:officeId/actions/draft', { preHandler: guard }, async (req, reply) =>
+    send(reply, await actions.draft(req.params.officeId)),
+  );
+
+  app.post<{ Params: { officeId: string }; Body: { on?: unknown } }>('/api/repos/:officeId/actions/auto-fetch', { preHandler: guard }, async (req, reply) => {
+    const on = req.body?.on;
+    if (typeof on !== 'boolean') return reply.code(400).send({ error: 'on must be boolean' });
+    return actions.setAutoFetch(req.params.officeId, on) ? { autoFetch: on } : reply.code(404).send({ error: 'unknown repo' });
+  });
+
+  return { token };
+}
