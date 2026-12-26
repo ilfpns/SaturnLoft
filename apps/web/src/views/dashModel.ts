@@ -1,0 +1,133 @@
+import { LOUNGE_OFFICE, type AgentOffice, type AgentState } from '@oma/shared';
+import { contextRatio } from '../control.ts';
+import { statusRank, WORKING_KINDS } from './dashboardModel.ts';
+
+const officeOf = (a: AgentState): AgentOffice => a.office ?? LOUNGE_OFFICE;
+
+/**
+ * 실제로 마지막에 뭔가 한 시각: 로그에서 약한(herdr 상태 신호)·메타 이벤트를 뺀 가장 최근 ts.
+ * herdr가 "살아 있음"만 알리는 약한 idle이 lastTs를 지금으로 당겨서 "마지막 활동"이 모두 방금이 되는 걸 막는다.
+ */
+export function lastActivity(a: AgentState): number {
+  let best = -Infinity;
+  for (const e of a.log) if (e.mode !== 'weak' && e.mode !== 'meta' && e.ts > best) best = e.ts;
+  return Number.isFinite(best) ? best : a.lastTs;
+}
+
+export interface AttentionItem {
+  agent: AgentState;
+  kind: 'waiting' | 'error' | 'context';
+  text: string;
+  /** 이 상태가 된 시각 (대기·오류) */
+  since?: number;
+  /** 컨텍스트 사용률 (context) */
+  ratio?: number;
+  office: AgentOffice;
+}
+
+export const CONTEXT_WARN = 0.8;
+
+/** "주의 필요": 사용자 대기(오래된 것부터) → 오류 → 컨텍스트 80% 이상(높은 것부터). offline 제외. */
+export function attentionItems(agents: readonly AgentState[]): AttentionItem[] {
+  const live = agents.filter((a) => a.status !== 'offline');
+  const since = (a: AgentState) => a.statusSince ?? a.lastTs;
+  const waiting = live
+    .filter((a) => a.status === 'waiting-user')
+    .sort((a, b) => since(a) - since(b))
+    .map((a): AttentionItem => ({ agent: a, kind: 'waiting', text: a.detail ?? '사용자 응답을 기다립니다', since: since(a), office: officeOf(a) }));
+  const errors = live
+    .filter((a) => a.status === 'error')
+    .sort((a, b) => since(a) - since(b))
+    .map((a): AttentionItem => ({ agent: a, kind: 'error', text: a.detail ?? '오류가 났습니다', since: since(a), office: officeOf(a) }));
+  const context = live
+    .map((a) => ({ a, r: contextRatio(a.usage) }))
+    .filter((x): x is { a: AgentState; r: number } => x.r !== undefined && x.r >= CONTEXT_WARN)
+    .sort((x, y) => y.r - x.r)
+    .map(({ a, r }): AttentionItem => ({ agent: a, kind: 'context', text: `컨텍스트 ${Math.round(r * 100)}% 사용 — 곧 압축되거나 멈출 수 있습니다`, ratio: r, office: officeOf(a) }));
+  return [...waiting, ...errors, ...context];
+}
+
+export type SortKey = 'status' | 'name' | 'context' | 'tokens' | 'cost' | 'activity';
+export type SortDir = 'asc' | 'desc';
+
+/** 열마다 "자연스러운" 첫 방향: 숫자·시간은 큰 것부터, 이름·상태는 작은 것부터 */
+export const DEFAULT_DIR: Record<SortKey, SortDir> = { status: 'asc', name: 'asc', context: 'desc', tokens: 'desc', cost: 'desc', activity: 'desc' };
+
+function sortValue(a: AgentState, key: SortKey): number | string {
+  switch (key) {
+    case 'status':
+      return statusRank(a.status);
+    case 'name':
+      return a.name.toLowerCase();
+    case 'context':
+      return contextRatio(a.usage) ?? -1;
+    case 'tokens':
+      return a.tokens.in + a.tokens.out;
+    case 'cost':
+      return a.usage?.costUsd ?? -1;
+    case 'activity':
+      return lastActivity(a);
+  }
+}
+
+/** 정렬 (안정): 같은 값이면 상태 순위 → 최근 활동 → 이름 */
+export function sortAgents(list: readonly AgentState[], key: SortKey, dir: SortDir): AgentState[] {
+  const sign = dir === 'asc' ? 1 : -1;
+  return [...list].sort((a, b) => {
+    const va = sortValue(a, key);
+    const vb = sortValue(b, key);
+    const c = typeof va === 'string' ? va.localeCompare(vb as string) : (va as number) - (vb as number);
+    if (c !== 0) return c * sign;
+    return statusRank(a.status) - statusRank(b.status) || lastActivity(b) - lastActivity(a) || a.name.localeCompare(b.name);
+  });
+}
+
+export interface OfficeGroup {
+  office: AgentOffice;
+  /** offline이 아닌 에이전트 (정렬됨) */
+  active: AgentState[];
+  /** 자리 비움 (기본 접힘) */
+  away: AgentState[];
+  working: number;
+  waiting: number;
+  errors: number;
+}
+
+/** 오피스별 그룹. 그룹 순서: 대기·오류가 있는 곳 → 일하는 수 → 인원 → 이름 */
+export function groupByOffice(list: readonly AgentState[], key: SortKey, dir: SortDir): OfficeGroup[] {
+  const map = new Map<string, OfficeGroup>();
+  for (const a of list) {
+    const o = officeOf(a);
+    let g = map.get(o.id);
+    if (!g) {
+      g = { office: o, active: [], away: [], working: 0, waiting: 0, errors: 0 };
+      map.set(o.id, g);
+    }
+    if (a.status === 'offline') g.away.push(a);
+    else g.active.push(a);
+    if (WORKING_KINDS.has(a.status)) g.working++;
+    if (a.status === 'waiting-user') g.waiting++;
+    if (a.status === 'error') g.errors++;
+  }
+  const groups = [...map.values()];
+  for (const g of groups) {
+    g.active = sortAgents(g.active, key, dir);
+    g.away = sortAgents(g.away, 'activity', 'desc');
+  }
+  const attention = (g: OfficeGroup) => (g.waiting + g.errors > 0 ? 1 : 0);
+  return groups.sort(
+    (a, b) =>
+      attention(b) - attention(a) ||
+      b.working - a.working ||
+      b.active.length - a.active.length ||
+      a.office.name.localeCompare(b.office.name),
+  );
+}
+
+/** 검색: 이름 · 하는 일 · 오피스 · 모델 · id (공백으로 나눈 단어 모두 포함) */
+export function matchesQuery(a: AgentState, query: string): boolean {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const hay = [a.name, a.detail, officeOf(a).name, a.usage?.model, a.id, a.source].filter(Boolean).join(' ').toLowerCase();
+  return words.every((w) => hay.includes(w));
+}

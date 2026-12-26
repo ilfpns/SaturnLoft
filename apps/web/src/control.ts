@@ -130,11 +130,11 @@ export function teamTotals(agents: readonly AgentState[]): TeamTotals {
   return t;
 }
 
+/** 비용 서식 하나로: $12.34 · $1,234.50 · 1센트 미만은 <$0.01 */
 export function formatUsd(n: number | undefined): string {
-  if (n === undefined) return '—';
-  if (n >= 100) return `$${n.toFixed(0)}`;
-  if (n >= 1) return `$${n.toFixed(2)}`;
-  return `$${n.toFixed(3)}`;
+  if (n === undefined || !Number.isFinite(n)) return '—';
+  if (n > 0 && n < 0.005) return '<$0.01';
+  return `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 /** 1h 23m / 12m / 45s */

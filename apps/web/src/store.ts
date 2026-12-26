@@ -70,6 +70,11 @@ export function reduceMessage(d: Data, msg: ServerMessage): Partial<Data> {
 
 export interface Store extends Data {
   connected: boolean;
+  /** 서버에서 첫 스냅샷을 받았는지 (로딩 상태 구분) */
+  loaded: boolean;
+  /** 단축키 도움말 */
+  helpOpen: boolean;
+  setHelpOpen: (open: boolean) => void;
   view: View;
   selectedAgentId: string | null;
   /** 사용자가 "메인으로 지정"한 에이전트 (localStorage에 보관) */
@@ -96,6 +101,9 @@ export const useStore = create<Store>((set) => ({
   events: [],
   firstSeen: [],
   connected: false,
+  loaded: false,
+  helpOpen: false,
+  setHelpOpen: (helpOpen) => set({ helpOpen }),
   view: 'office',
   selectedAgentId: null,
   mainPinned: readPinned(),
@@ -115,6 +123,7 @@ export const useStore = create<Store>((set) => ({
   apply: (msg) =>
     set((s) => {
       const next: Partial<Store> = reduceMessage(s, msg);
+      if (msg.type === 'snapshot') next.loaded = true;
       // 열어 둔 에이전트가 지워지면 패널도 닫는다
       if (msg.type === 'agent-removed' && s.selectedAgentId === msg.id) next.selectedAgentId = null;
       return next;

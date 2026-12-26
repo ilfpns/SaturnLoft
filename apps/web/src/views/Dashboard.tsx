@@ -2,55 +2,77 @@ import { useMemo, useState } from 'react';
 import type { AgentSource } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { BackBar } from '../components/BackBar.tsx';
-import { cssColor, STATUS_COLORS, STATUS_LABELS } from '../office/palette.ts';
-import { clock, relTime } from '../time.ts';
+import { cssColor, STATUS_COLORS } from '../office/palette.ts';
+import { clock } from '../time.ts';
 import { useNow } from '../hooks.ts';
-import { compact, kpis, presentSources, sortForDashboard } from './dashboardModel.ts';
+import { compact, presentSources, WORKING_KINDS } from './dashboardModel.ts';
 import { formatUsd } from '../control.ts';
 import { officeOf } from '../offices.ts';
-import { COST_TIP } from '../components/Usage.tsx';
+import { COST_TIP, useSystem } from '../components/Usage.tsx';
+import { attentionItems, matchesQuery } from './dashModel.ts';
+import { AttentionStrip } from './dashboard/AttentionStrip.tsx';
+import { AgentTable } from './dashboard/AgentTable.tsx';
+import { Swimlanes } from './dashboard/Swimlanes.tsx';
 
-function Dot({ color }: { color: number }) {
-  return <span className="dot" style={{ background: cssColor(color) }} />;
+export const SEARCH_ID = 'dash-search';
+
+function Kpi({ label, value, sub, tone, title }: { label: string; value: string; sub?: string; tone?: 'warn' | 'err'; title?: string }) {
+  return (
+    <div className={`kpi2 ${tone ?? ''}`} title={title}>
+      <div className="kpi2-label">{label}</div>
+      <div className="kpi2-value">{value}</div>
+      {sub && <div className="kpi2-sub">{sub}</div>}
+    </div>
+  );
 }
 
 export function Dashboard() {
   const agentsById = useStore((s) => s.agents);
   const events = useStore((s) => s.events);
+  const connected = useStore((s) => s.connected);
+  const loaded = useStore((s) => s.loaded);
   const setView = useStore((s) => s.setView);
   const select = useStore((s) => s.select);
   const enterOffice = useStore((s) => s.enterOffice);
-  const now = useNow();
-  /** 비어 있으면 전체 */
-  const [sources, setSources] = useState<Set<AgentSource>>(new Set());
-  const [agentFilter, setAgentFilter] = useState<string>('');
-  /** '' = 전체 오피스 */
-  const [officeFilter, setOfficeFilter] = useState<string>('');
+  const now = useNow(5000);
+  const sys = useSystem();
+  const [query, setQuery] = useState('');
+  const [officeFilter, setOfficeFilter] = useState('');
+  const [sourceFilter, setSourceFilter] = useState<AgentSource | ''>('');
+  const [logAgent, setLogAgent] = useState('');
 
-  const allAgents = useMemo(() => Object.values(agentsById), [agentsById]);
-  const officeList = useMemo(() => {
+  const all = useMemo(() => Object.values(agentsById), [agentsById]);
+  const offices = useMemo(() => {
     const m = new Map<string, string>();
-    for (const a of allAgents) m.set(officeOf(a).id, officeOf(a).name);
+    for (const a of all) m.set(officeOf(a).id, officeOf(a).name);
     return [...m.entries()].sort((x, y) => x[1].localeCompare(y[1]));
-  }, [allAgents]);
-  const agents = useMemo(() => (officeFilter ? allAgents.filter((a) => officeOf(a).id === officeFilter) : allAgents), [allAgents, officeFilter]);
-  const k = useMemo(() => kpis(agents), [agents]);
-  const available = useMemo(() => presentSources(agents), [agents]);
-  const passSource = (s: AgentSource) => sources.size === 0 || sources.has(s);
-  const rows = useMemo(() => sortForDashboard(agents.filter((a) => passSource(a.source))), [agents, sources]);
-  const timeline = useMemo(() => {
-    const inOffice = (id: string) => !officeFilter || (agentsById[id] && officeOf(agentsById[id]!).id === officeFilter);
-    const list = events.filter((e) => passSource(e.source) && inOffice(e.agentId) && (!agentFilter || e.agentId === agentFilter));
-    return list.slice().reverse();
-  }, [events, sources, agentFilter, officeFilter, agentsById]);
+  }, [all]);
+  const sources = useMemo(() => presentSources(all), [all]);
+  // 오피스·출처 필터는 KPI와 표에, 검색은 표에만
+  const scoped = useMemo(
+    () => all.filter((a) => (!officeFilter || officeOf(a).id === officeFilter) && (!sourceFilter || a.source === sourceFilter)),
+    [all, officeFilter, sourceFilter],
+  );
+  const rows = useMemo(() => scoped.filter((a) => matchesQuery(a, query)), [scoped, query]);
+  const attention = useMemo(() => attentionItems(scoped), [scoped]);
+  const scopedById = useMemo(() => Object.fromEntries(scoped.map((a) => [a.id, a])), [scoped]);
 
-  const toggle = (s: AgentSource) =>
-    setSources((prev) => {
-      const next = new Set(prev);
-      if (next.has(s)) next.delete(s);
-      else next.add(s);
-      return next;
-    });
+  const live = scoped.filter((a) => a.status !== 'offline');
+  const working = live.filter((a) => WORKING_KINDS.has(a.status)).length;
+  const tokensIn = scoped.reduce((s, a) => s + a.tokens.in, 0);
+  const tokensOut = scoped.reduce((s, a) => s + a.tokens.out, 0);
+  const priced = scoped.filter((a) => a.usage?.costUsd !== undefined);
+  const cost = priced.reduce((s, a) => s + (a.usage!.costUsd ?? 0), 0);
+  const top = [...priced].sort((a, b) => b.usage!.costUsd! - a.usage!.costUsd!)[0];
+  const waiting = attention.filter((i) => i.kind === 'waiting').length;
+  const errors = attention.filter((i) => i.kind === 'error').length;
+  const ctxRisk = attention.filter((i) => i.kind === 'context').length;
+  const memUsed = sys ? (sys.usedMemMb ?? sys.totalMemMb - sys.freeMemMb) / sys.totalMemMb : undefined;
+
+  const log = useMemo(() => {
+    const list = events.filter((e) => scopedById[e.agentId] && (!logAgent || e.agentId === logAgent));
+    return list.slice().reverse();
+  }, [events, scopedById, logAgent]);
 
   const openInOffice = (id: string) => {
     const a = agentsById[id];
@@ -58,144 +80,151 @@ export function Dashboard() {
     else setView('office');
     select(id);
   };
+  const clearFilters = () => {
+    setQuery('');
+    setOfficeFilter('');
+    setSourceFilter('');
+  };
+  const scopeName = officeFilter ? offices.find(([id]) => id === officeFilter)?.[1] : undefined;
 
   return (
-    <section className="view">
+    <section className="view view-scroll dash">
       <BackBar title="대시보드">
-        <div className="chips">
-          <button className={`chip ${officeFilter === '' ? 'on' : ''}`} onClick={() => setOfficeFilter('')}>
-            전체 오피스
-          </button>
-          {officeList.map(([id, name]) => (
-            <button key={id} className={`chip ${officeFilter === id ? 'on' : ''}`} onClick={() => setOfficeFilter(id)}>
-              {name}
-            </button>
-          ))}
-        </div>
+        <span className="muted small">
+          단축키 <kbd>/</kbd> 검색, <kbd>?</kbd> 도움말
+        </span>
       </BackBar>
 
-      <div className="kpis">
-        <div className="kpi">
-          <div className="kpi-num">{k.connected}</div>
-          <div className="kpi-label">연결된 에이전트</div>
+      {!connected && (
+        <div className="banner err" role="alert">
+          서버와 연결이 끊겼습니다. 다시 연결하는 중입니다 — 터미널에서 <code>pnpm dev</code>가 실행 중인지 확인하세요.
+          {loaded && ' 아래 값은 끊기기 전 마지막 상태입니다.'}
         </div>
-        <div className="kpi">
-          <div className="kpi-num">{k.working}</div>
-          <div className="kpi-label">지금 일하는 중</div>
-        </div>
-        <div className={`kpi ${k.waiting > 0 ? 'kpi-warn' : ''}`}>
-          <div className="kpi-num">{k.waiting}</div>
-          <div className="kpi-label">사용자 대기</div>
-        </div>
-        <div className={`kpi ${k.errors > 0 ? 'kpi-err' : ''}`}>
-          <div className="kpi-num">{k.errors}</div>
-          <div className="kpi-label">오류</div>
-        </div>
-        <div className="kpi">
-          <div className="kpi-num" title={`in ${k.tokensIn.toLocaleString()} · out ${k.tokensOut.toLocaleString()}`}>
-            {compact(k.tokensIn)} <span className="kpi-sep">/</span> {compact(k.tokensOut)}
-          </div>
-          <div className="kpi-label">토큰 in / out</div>
-        </div>
-        <div className="kpi" title={COST_TIP}>
-          <div className="kpi-num">{formatUsd(k.costUsd)}</div>
-          <div className="kpi-label">총 추정 비용 · 공개 단가 기준</div>
-        </div>
-      </div>
+      )}
 
-      <div className="dash-grid">
-        <div className="card">
-          <div className="card-head">
-            <h2>에이전트</h2>
-            <div className="chips">
-              <button className={`chip ${sources.size === 0 ? 'on' : ''}`} onClick={() => setSources(new Set())}>
-                전체
-              </button>
-              {available.map((s) => (
-                <button key={s} className={`chip ${sources.has(s) ? 'on' : ''}`} onClick={() => toggle(s)}>
-                  {s}
-                </button>
-              ))}
-            </div>
+      {!loaded ? (
+        <div className="dash-loading" aria-busy="true">
+          에이전트 상태를 불러오는 중…
+        </div>
+      ) : all.length === 0 ? (
+        <div className="dash-empty">
+          <h2>아직 연결된 AI가 없습니다</h2>
+          <p>Claude Code나 Codex를 실행하면 자동으로 나타납니다. 다른 AI는 연결 화면에서 붙일 수 있습니다.</p>
+          <button className="btn" onClick={() => setView('connections')}>
+            연결 화면 열기
+          </button>
+        </div>
+      ) : (
+        <>
+          <AttentionStrip items={attention} now={now} onOpen={openInOffice} />
+
+          <div className="kpis2">
+            <Kpi label={scopeName ? `${scopeName} 에이전트` : '에이전트'} value={`${working} 일하는 중`} sub={`살아 있음 ${live.length} / 전체 ${scoped.length}`} />
+            <Kpi
+              label="주의 필요"
+              value={String(attention.length)}
+              sub={`대기 ${waiting}, 오류 ${errors}, 컨텍스트 위험 ${ctxRisk}`}
+              {...(waiting + errors > 0 ? { tone: 'warn' as const } : {})}
+            />
+            <Kpi label="토큰" value={compact(tokensIn + tokensOut)} sub={`입력 ${compact(tokensIn)}, 출력 ${compact(tokensOut)}`} title="세션 전체 누적 (캐시 읽기·쓰기 포함)" />
+            <Kpi
+              label="추정 비용"
+              value={formatUsd(cost)}
+              sub={top ? `세션 누적, 가장 큰 세션 ${top.name} ${formatUsd(top.usage!.costUsd)}` : '단가를 아는 모델이 없습니다'}
+              title={COST_TIP}
+            />
+            <Kpi
+              label="AI 프로세스"
+              value={sys ? `CPU ${sys.aiProcs.cpu.toFixed(0)}%` : '—'}
+              sub={sys ? `메모리 ${(sys.aiProcs.rssMb / 1024).toFixed(1)}GB, 머신 ${Math.round((memUsed ?? 0) * 100)}% 사용` : '측정 중'}
+              title="claude/codex/ollama 프로세스와 그 자식(MCP 서버·도구 명령)의 합"
+            />
           </div>
-          <div className="table-wrap">
-            <table className="agents">
-              <thead>
-                <tr>
-                  <th>상태</th>
-                  <th>이름</th>
-                  <th>오피스</th>
-                  <th>출처</th>
-                  <th>내용</th>
-                  <th className="num">in</th>
-                  <th className="num">out</th>
-                  <th>마지막 활동</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((a) => (
-                  <tr key={a.id} onClick={() => openInOffice(a.id)} title="오피스에서 보기">
-                    <td className="nowrap">
-                      <Dot color={STATUS_COLORS[a.status]} />
-                      {STATUS_LABELS[a.status]}
-                    </td>
-                    <td className="name" title={a.id}>
-                      {a.name}
-                    </td>
-                    <td className="muted nowrap oc-col" title={officeOf(a).path}>
-                      {officeOf(a).name}
-                    </td>
-                    <td className="muted nowrap">{a.source}</td>
-                    <td className="ellipsis" title={a.detail}>
-                      {a.detail ?? ''}
-                    </td>
-                    <td className="num mono">{compact(a.tokens.in)}</td>
-                    <td className="num mono">{compact(a.tokens.out)}</td>
-                    <td className="muted nowrap">{relTime(a.lastTs, now)}</td>
-                  </tr>
-                ))}
-                {rows.length === 0 && (
-                  <tr className="empty-row">
-                    <td colSpan={8}>표시할 에이전트가 없습니다</td>
-                  </tr>
+
+          <div className="dash-cols">
+            <section className="card dash-agents" aria-label="에이전트">
+              <div className="toolbar">
+                <h2>에이전트</h2>
+                <input
+                  id={SEARCH_ID}
+                  className="input search"
+                  type="search"
+                  placeholder="이름, 하는 일, 모델로 찾기"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  aria-label="에이전트 검색 (/)"
+                />
+                <select className="select" value={officeFilter} onChange={(e) => setOfficeFilter(e.target.value)} aria-label="오피스">
+                  <option value="">모든 오피스</option>
+                  {offices.map(([id, name]) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+                {sources.length > 1 && (
+                  <select className="select" value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value as AgentSource | '')} aria-label="출처">
+                    <option value="">모든 출처</option>
+                    {sources.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
                 )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+              </div>
+              {rows.length === 0 ? (
+                <div className="dash-none">
+                  조건에 맞는 에이전트가 없습니다.{' '}
+                  <button className="link-btn" onClick={clearFilters}>
+                    필터 지우기
+                  </button>
+                </div>
+              ) : (
+                <AgentTable agents={rows} now={now} onOpen={openInOffice} />
+              )}
+            </section>
 
-        <div className="card">
-          <div className="card-head">
-            <h2>이벤트</h2>
-            <select className="select" value={agentFilter} onChange={(e) => setAgentFilter(e.target.value)}>
-              <option value="">모든 에이전트</option>
-              {rows.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </select>
+            <section className="card dash-activity" aria-label="활동">
+              <div className="toolbar">
+                <h2>최근 30분 활동</h2>
+              </div>
+              <Swimlanes agents={scopedById} events={events} now={now} onOpen={openInOffice} />
+              <details className="evlog">
+                <summary>
+                  이벤트 로그 <span className="muted">{log.length}건, 페이지를 연 뒤부터</span>
+                </summary>
+                <select className="select" value={logAgent} onChange={(e) => setLogAgent(e.target.value)} aria-label="로그 에이전트">
+                  <option value="">모든 에이전트</option>
+                  {live.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+                <ol className="timeline">
+                  {log.map((e, i) => (
+                    <li key={`${e.ts}-${e.agentId}-${i}`}>
+                      <span className="tl-time">{clock(e.ts)}</span>
+                      <span className="tl-name" title={e.agentId}>
+                        {agentsById[e.agentId]?.name ?? e.agentId}
+                      </span>
+                      <span className="tl-kind">
+                        <span className="dot" style={{ background: cssColor(STATUS_COLORS[e.kind]) }} />
+                        {e.kind}
+                      </span>
+                      <span className="ellipsis" title={e.detail}>
+                        {e.detail ?? ''}
+                      </span>
+                    </li>
+                  ))}
+                  {log.length === 0 && <li className="muted">아직 받은 이벤트가 없습니다.</li>}
+                </ol>
+              </details>
+            </section>
           </div>
-          <ol className="timeline">
-            {timeline.map((e, i) => (
-              <li key={`${e.ts}-${e.agentId}-${i}`}>
-                <span className="mono muted">{clock(e.ts)}</span>
-                <span className="tl-name" title={e.agentId}>
-                  {agentsById[e.agentId]?.name ?? e.agentId}
-                </span>
-                <span className="tl-kind">
-                  <Dot color={STATUS_COLORS[e.kind]} />
-                  {e.kind}
-                </span>
-                <span className="ellipsis" title={e.detail}>
-                  {e.detail ?? ''}
-                </span>
-              </li>
-            ))}
-            {timeline.length === 0 && <li className="muted">아직 이벤트가 없습니다 (페이지를 연 뒤부터 쌓입니다)</li>}
-          </ol>
-        </div>
-      </div>
+        </>
+      )}
     </section>
   );
 }
