@@ -4,6 +4,15 @@ import type { AgentEvent, AgentState, ServerMessage, Task } from '@oma/shared';
 export type View = 'office' | 'dashboard' | 'graph' | 'connections';
 
 export const EVENT_LIMIT = 200;
+export const MAIN_STORAGE_KEY = 'oma.mainAgent';
+
+function readPinned(): string | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage.getItem(MAIN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
 
 export interface Data {
   agents: Record<string, AgentState>;
@@ -49,6 +58,9 @@ export interface Store extends Data {
   connected: boolean;
   view: View;
   selectedAgentId: string | null;
+  /** 사용자가 "메인으로 지정"한 에이전트 (localStorage에 보관) */
+  mainPinned: string | null;
+  setMainPinned: (id: string | null) => void;
   apply: (msg: ServerMessage) => void;
   setConnected: (on: boolean) => void;
   setView: (view: View) => void;
@@ -63,6 +75,16 @@ export const useStore = create<Store>((set) => ({
   connected: false,
   view: 'office',
   selectedAgentId: null,
+  mainPinned: readPinned(),
+  setMainPinned: (id) => {
+    try {
+      if (id) localStorage.setItem(MAIN_STORAGE_KEY, id);
+      else localStorage.removeItem(MAIN_STORAGE_KEY);
+    } catch {
+      // 저장소를 못 쓰면 이번 세션에서만
+    }
+    set({ mainPinned: id });
+  },
   apply: (msg) =>
     set((s) => {
       const next: Partial<Store> = reduceMessage(s, msg);

@@ -76,3 +76,13 @@ Oh-my-Agents/
 - 다른 터미널에서 Claude Code로 작업 → 해당 세션 캐릭터가 tool/thinking/waiting 상태로 움직이는지 확인.
 - 화이트보드·모니터 클릭 시 그래프/대시보드 전환 확인 (Chrome 자동화로 스크린샷).
 - server 어댑터 파서 유닛 테스트(vitest): 샘플 jsonl 라인 → AgentEvent 변환.
+
+## 2단계 작업 큐 (2026-12-27 사용자 요청)
+| 작업 | 내용 |
+|---|---|
+| dev-6 | 살아 있는 herdr 에이전트 항상 표시, 메인 에이전트 관제 패널, 전체 토큰·비용·컨텍스트, CPU/메모리 |
+| dev-7 | 오피스 = git 저장소 단위로 분리, 로비, 오른쪽 패널 크기 조절 |
+| dev-8 | 대시보드 UX/UI 개선 |
+| dev-9 | 캐릭터·오피스 디자인 1차 |
+| dev-10 | Git 개발물 모니터링 (읽기 전용, GitHub gh + 로컬) |
+| dev-11 | Git 안전한 조작 (fetch·switch·commit·push·PR, 확인 창, 파괴적 명령 없음) |

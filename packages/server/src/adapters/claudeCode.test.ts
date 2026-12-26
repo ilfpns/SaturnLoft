@@ -110,7 +110,9 @@ describe('ClaudeCodeAdapter (fixture dir)', () => {
     const main = events.filter((e) => e.agentId === 'cc:sess1');
     expect(main.map((e) => e.kind)).toEqual(['thinking', 'thinking', 'tool']);
     expect(main.every((e) => e.name === 'Oh-my-Agents' && e.source === 'claude-code')).toBe(true);
-    expect(main.reduce((s, e) => s + (e.tokens?.out ?? 0), 0)).toBe(50);
+    // 같은 msg_1이 두 줄 → 한 번만. 세션 누적 usage 스냅샷이 이벤트에 실린다
+    expect(main.at(-1)!.usage).toMatchObject({ input: 2, cacheRead: 1000, cacheWrite5m: 100, cacheWrite1h: 0, output: 50, turns: 1 });
+    expect(main.every((e) => e.tokens === undefined)).toBe(true);
 
     const sub = events.filter((e) => e.agentId === 'cc:sess1:ab12');
     expect(sub).toHaveLength(1);
@@ -124,7 +126,8 @@ describe('ClaudeCodeAdapter (fixture dir)', () => {
       jl({ type: 'ai-title', aiTitle: '버스 구현', sessionId: 'sess1' }, { ...assistant([{ type: 'text', text: '끝' }], { id: 'msg_2', stop_reason: 'end_turn' }), cwd }),
     );
     await vi.waitFor(() => expect(events).toHaveLength(5));
-    expect(events[4]).toMatchObject({ agentId: 'cc:sess1', kind: 'done', name: '버스 구현', tokens: { in: 1102, out: 50 } });
+    expect(events[4]).toMatchObject({ agentId: 'cc:sess1', kind: 'done', name: '버스 구현' });
+    expect(events[4]!.usage).toMatchObject({ input: 4, output: 100, cacheRead: 2000, contextTokens: 1102 });
   });
 
   it('does not revive an old session whose file was only touched by metadata lines', async () => {

@@ -75,7 +75,9 @@ describe('CodexAdapter (fixture dir)', () => {
         line('session_meta', { id: 'sess-from-meta', cwd: '/Users/me/new-chat' }),
         line('event_msg', { type: 'task_started' }),
         line('response_item', { type: 'message', role: 'assistant' }),
-        line('event_msg', { type: 'token_count', info: { last_token_usage: { input_tokens: 10, output_tokens: 2 } } }),
+        line('turn_context', { model: 'gpt-5.5-codex', cwd: '/Users/me/new-chat' }),
+        line('event_msg', { type: 'token_count', info: { total_token_usage: { input_tokens: 100, cached_input_tokens: 60, output_tokens: 20 }, last_token_usage: { input_tokens: 70, output_tokens: 5 }, model_context_window: 258400 } }),
+        line('event_msg', { type: 'token_count', info: { total_token_usage: { input_tokens: 180, cached_input_tokens: 120, output_tokens: 30 }, last_token_usage: { input_tokens: 80, output_tokens: 10 }, model_context_window: 258400 } }),
       ),
     );
 
@@ -88,8 +90,23 @@ describe('CodexAdapter (fixture dir)', () => {
       'codex:sess-from-meta:thinking',
       'codex:sess-from-meta:writing',
       'codex:sess-from-meta:writing', // token_count는 상태 유지
+      'codex:sess-from-meta:writing',
     ]);
-    expect(events[2]).toMatchObject({ name: 'new-chat', source: 'codex', tokens: { in: 10, out: 2 } });
+    expect(events[3]).toMatchObject({ name: 'new-chat', source: 'codex' });
+    expect(events[3]!.tokens).toBeUndefined();
+    // total_token_usage는 더하지 않고 대체 (180-120 / 120 / 30)
+    expect(events[3]!.usage).toEqual({
+      input: 60,
+      cacheRead: 120,
+      cacheWrite5m: 0,
+      cacheWrite1h: 0,
+      output: 30,
+      turns: 1,
+      model: 'gpt-5.5-codex',
+      contextTokens: 80,
+      contextWindow: 258400,
+      firstTs: T,
+    });
 
     await appendFile(file, jl(line('event_msg', { type: 'task_complete' })));
     await vi.waitFor(() => expect(events.at(-1)?.kind).toBe('done'));

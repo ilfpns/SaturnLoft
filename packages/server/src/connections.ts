@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { PROVIDERS, type ConnectionInfo, type ConnectionInput, type Provider } from '@oma/shared';
+import { parsePricing, PROVIDERS, type ConnectionInfo, type ConnectionInput, type PricingTable, type Provider } from '@oma/shared';
 
 /** config.json에 저장되는 연결 (apiKey 원문 포함 — 이 파일 밖으로 내보내지 않는다) */
 export interface Connection extends ConnectionInput {
@@ -11,6 +11,8 @@ export interface Connection extends ConnectionInput {
 
 interface ConfigFile {
   connections: Connection[];
+  /** 단가 덮어쓰기 (USD / 1M 토큰, 기본 단가표와 같은 형식) */
+  pricing?: unknown;
 }
 
 export function defaultConfigPath(env: NodeJS.ProcessEnv = process.env): string {
@@ -77,6 +79,15 @@ export class ConnectionStore {
     await chmod(tmp, 0o600);
     await rename(tmp, this.path);
     this.cache = cfg;
+  }
+
+  /** config.json의 pricing (잘못된 항목은 버림). 없으면 {} */
+  async pricing(): Promise<PricingTable> {
+    try {
+      return parsePricing((await this.load()).pricing);
+    } catch {
+      return {};
+    }
   }
 
   async list(): Promise<Connection[]> {

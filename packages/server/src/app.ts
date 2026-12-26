@@ -1,7 +1,8 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
 import type { WebSocket } from 'ws';
-import type { ServerMessage, SourceStatus } from '@oma/shared';
+import { freemem, loadavg, totalmem } from 'node:os';
+import type { ServerMessage, SourceStatus, SystemStatus } from '@oma/shared';
 import { Bus } from './bus.ts';
 import { registerWebhookRoutes } from './adapters/webhook.ts';
 import { ApiKeyAdapter, LlmClient } from './adapters/apiKey.ts';
@@ -22,6 +23,8 @@ export interface AppOptions {
   harness?: Harness;
   /** 테스트용 (ping·LLM 호출) */
   fetch?: typeof fetch;
+  /** GET /api/system (ResourceMonitor). 없으면 OS 값만 */
+  system?: () => SystemStatus;
 }
 
 /** webhook은 라우트라서 항상 켜져 있다. */
@@ -38,6 +41,15 @@ export async function buildApp(
   app.get('/api/health', async () => ({ ok: true }));
   app.get('/api/agents', async () => bus.snapshot());
   app.get('/api/sources', async () => [...(opts.sources?.() ?? []), WEBHOOK_SOURCE]);
+  app.get('/api/system', async (): Promise<SystemStatus> =>
+    opts.system?.() ?? {
+      aiProcs: { count: 0, cpu: 0, rssMb: 0 },
+      loadavg: loadavg(),
+      totalMemMb: Math.round(totalmem() / 1048576),
+      freeMemMb: Math.round(freemem() / 1048576),
+      ts: Date.now(),
+    },
+  );
   const emit = (e: Parameters<Bus['emit']>[0]) => void bus.emit(e);
   registerWebhookRoutes(app, emit);
 

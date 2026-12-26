@@ -9,9 +9,10 @@ export const DEFAULT_MAX_AGE_MS = 30 * 60_000;
  * 열려만 있는 옛 세션 파일에 Claude Code가 timestamp 없는 메타 줄(permission-mode 등)을 덧붙여 mtime만 최근이 되는 경우.
  * 나중에 새 줄이 붙으면 그때 에이전트가 생긴다.
  */
-export function emitFresh(events: AgentEvent[], replay: boolean, cutoff: number, emit: (e: AgentEvent) => void): void {
-  if (replay && events.length > 0 && Math.max(...events.map((e) => e.ts)) < cutoff) return;
+export function emitFresh(events: AgentEvent[], replay: boolean, cutoff: number, emit: (e: AgentEvent) => void): boolean {
+  if (replay && events.length > 0 && Math.max(...events.map((e) => e.ts)) < cutoff) return false;
   for (const e of events) emit(e);
+  return true;
 }
 
 /** 트랜스크립트 줄의 timestamp(ISO 문자열 또는 epoch ms)를 ms로. 없거나 깨졌으면 now. */

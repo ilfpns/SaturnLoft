@@ -17,6 +17,8 @@ export interface HerdrPane {
   source: AgentSource;
   /** herdr가 붙인 에이전트 종류 (claude, codex, …) */
   agent: string;
+  /** herdr가 아는 세션 id (agent_session.value) */
+  sessionId?: string;
   /** herdr agent 이름 (예: oma-dev). 없을 수 있음 */
   name?: string;
   /** 이름이 없을 때 보여 줄 터미널 제목 */
@@ -58,6 +60,7 @@ export function parseHerdrList(json: unknown): HerdrPane[] | null {
       agent,
       status: status && STATUSES.has(status) ? (status as HerdrStatus) : 'unknown',
     };
+    if (session) pane.sessionId = session;
     const name = str(a.name);
     const title = str(a.terminal_title_stripped);
     const ws = str(a.workspace_id);
@@ -101,7 +104,8 @@ export const BLOCKED_DETAIL = 'herdr: 승인/질문 대기';
  * 이전 폴링과 이번 폴링을 비교해 바뀐 pane만 이벤트로 (순수 함수).
  * - blocked → waiting-user
  * - working → thinking (약한 이벤트: 트랜스크립트·훅이 보낸 tool/writing을 덮지 않음)
- * - idle/done/unknown → 상태는 트랜스크립트에 맡기고 이름·meta만 (단, 직전이 blocked였으면 idle로 풀어 줌)
+ * - idle/done/unknown → idle (약한 이벤트: pane에 에이전트가 살아 있으면 항상 캐릭터를 만든다. 직전이 blocked였으면 일반 idle로 풀어 줌)
+ * - 상태는 그대로고 이름·위치만 바뀜 → name/meta만
  * - 목록에서 사라진 pane → offline
  */
 export function diffHerdrAgents(prev: ReadonlyMap<string, HerdrPane>, next: readonly HerdrPane[], ts: number): AgentEvent[] {
@@ -125,6 +129,8 @@ export function diffHerdrAgents(prev: ReadonlyMap<string, HerdrPane>, next: read
       out.push({ ...base(p, ts), kind: 'thinking', mode: 'weak' });
     } else if (statusChanged && same && old.status === 'blocked') {
       out.push({ ...base(p, ts), kind: 'idle' });
+    } else if (statusChanged) {
+      out.push({ ...base(p, ts), kind: 'idle', mode: 'weak' });
     } else {
       // kind는 형식상 필요하지만 'meta' 모드에선 쓰이지 않는다
       out.push({ ...base(p, ts), kind: 'idle', mode: 'meta' });
@@ -167,6 +173,11 @@ function execRunner(bin: string, timeoutMs: number): HerdrRunner {
 export interface HerdrOptions {
   /** 테스트용: `herdr agent list` 대신 쓸 함수 */
   run?: HerdrRunner;
+  /**
+   * 새 pane(또는 pane의 새 세션)을 봤을 때: 트랜스크립트 어댑터가 그 세션 파일을 30분 규칙과 무관하게 읽도록.
+   * agent = herdr 에이전트 종류 (claude, codex …)
+   */
+  onSession?: (agent: string, sessionId: string) => void;
   intervalMs?: number;
   timeoutMs?: number;
   now?: () => number;
@@ -176,6 +187,9 @@ export interface HerdrOptions {
 export class HerdrAdapter implements Adapter {
   readonly id = 'herdr';
   private readonly run: HerdrRunner | undefined;
+  private readonly onSession: ((agent: string, sessionId: string) => void) | undefined;
+  /** herdr 바이너리 경로 (pane process-info 조회용, ResourceMonitor가 쓴다) */
+  readonly bin: string | undefined;
   private readonly intervalMs: number;
   private readonly now: () => number;
   private panes = new Map<string, HerdrPane>();
@@ -184,7 +198,9 @@ export class HerdrAdapter implements Adapter {
 
   constructor(opts: HerdrOptions = {}) {
     const bin = opts.run ? undefined : findHerdrBin();
+    this.bin = bin;
     this.run = opts.run ?? (bin ? execRunner(bin, opts.timeoutMs ?? 2000) : undefined);
+    this.onSession = opts.onSession;
     this.intervalMs = opts.intervalMs ?? 3000;
     this.now = opts.now ?? Date.now;
   }
@@ -215,6 +231,11 @@ export class HerdrAdapter implements Adapter {
     return { panes: this.panes.size };
   }
 
+  /** 지금 알고 있는 pane들 (ResourceMonitor가 pane ↔ agentId 매칭에 쓴다) */
+  currentPanes(): HerdrPane[] {
+    return [...this.panes.values()];
+  }
+
   /** 한 번 읽고 바뀐 것만 낸다. 실패는 조용히 무시(다음 폴링에서 다시). */
   async poll(emit: Emit): Promise<void> {
     if (this.polling || !this.run) return;
@@ -223,6 +244,10 @@ export class HerdrAdapter implements Adapter {
       const next = parseHerdrList(await this.run());
       if (!next) return;
       for (const e of diffHerdrAgents(this.panes, next, this.now())) emit(e);
+      for (const p of next) {
+        const old = this.panes.get(p.paneId);
+        if (p.sessionId && (!old || old.sessionId !== p.sessionId)) this.onSession?.(p.agent, p.sessionId);
+      }
       this.panes = new Map(next.map((p) => [p.paneId, p]));
     } catch {
       // herdr가 잠깐 응답하지 않아도 이전 상태를 유지한다

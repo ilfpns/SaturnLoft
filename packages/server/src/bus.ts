@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import type { AgentEvent, AgentKind, AgentState, Task } from '@oma/shared';
+import { DEFAULT_PRICING, priceUsage, usageTokens, type AgentEvent, type AgentKind, type AgentResources, type AgentState, type PricingTable, type Task } from '@oma/shared';
 
 export const LOG_LIMIT = 50;
 
@@ -17,6 +17,8 @@ export interface BusOptions {
   offlineAfterMs?: number;
   /** offline이 된 지 이 시간이 지나면 목록에서 지운다 (기본 2시간) */
   pruneAfterMs?: number;
+  /** usage에 비용·컨텍스트 창을 붙일 단가표 (기본 DEFAULT_PRICING) */
+  pricing?: PricingTable;
 }
 
 /** ts 오름차순을 유지하며 끼워 넣는다. 같은 ts는 들어온 순서대로. */
@@ -24,6 +26,11 @@ function insertByTs(log: AgentEvent[], e: AgentEvent): void {
   let i = log.length;
   while (i > 0 && log[i - 1]!.ts > e.ts) i--;
   log.splice(i, 0, e);
+}
+
+function withoutUsage(e: AgentEvent): AgentEvent {
+  const { usage: _usage, ...rest } = e;
+  return rest;
 }
 
 interface BusEvents {
@@ -46,6 +53,7 @@ export class Bus {
   private readonly idleAfterMs: number;
   private readonly offlineAfterMs: number;
   private readonly pruneAfterMs: number;
+  private pricing: PricingTable;
   /** 아직 없는 에이전트에 대한 name/meta 갱신 (생기면 적용) */
   private readonly pendingMeta = new Map<string, { name?: string; meta?: Record<string, unknown> }>();
   private timer: NodeJS.Timeout | undefined;
@@ -56,6 +64,26 @@ export class Bus {
     this.idleAfterMs = opts.idleAfterMs ?? 90_000;
     this.offlineAfterMs = opts.offlineAfterMs ?? 30 * 60_000;
     this.pruneAfterMs = opts.pruneAfterMs ?? 2 * 60 * 60_000;
+    this.pricing = opts.pricing ?? DEFAULT_PRICING;
+  }
+
+  /** 단가표 교체 (설정 파일의 pricing 덮어쓰기). 이미 있는 usage의 비용도 다시 계산한다. */
+  setPricing(table: PricingTable): void {
+    this.pricing = table;
+    for (const a of this.agents.values()) {
+      if (!a.usage) continue;
+      a.usage = priceUsage(a.usage, table);
+      this.emitter.emit('agent', a);
+    }
+  }
+
+  /** 프로세스 자원 사용 갱신 (ResourceMonitor). 없는 에이전트는 무시. */
+  setResources(id: string, r: AgentResources | undefined): void {
+    const a = this.agents.get(id);
+    if (!a) return;
+    if (r) a.resources = r;
+    else delete a.resources;
+    this.emitter.emit('agent', a);
   }
 
   on<K extends keyof BusEvents>(name: K, listener: (...args: BusEvents[K]) => void): () => void {
@@ -102,14 +130,20 @@ export class Bus {
     } else if (weakBlocked) {
       agent.lastTs = Math.max(agent.lastTs, e.ts); // 살아 있다는 신호로만
     }
-    if (e.tokens) {
+    if (e.usage) {
+      // 어댑터가 계산한 세션 누적 스냅샷: 통째로 교체하고 tokens도 여기서 다시 낸다
+      agent.usage = priceUsage(e.usage, this.pricing);
+      agent.tokens = usageTokens(agent.usage);
+    } else if (e.tokens) {
       agent.tokens.in += e.tokens.in;
       agent.tokens.out += e.tokens.out;
     }
-    insertByTs(agent.log, e);
+    // 로그·타임라인에는 usage 스냅샷을 싣지 않는다 (에이전트 상태에 이미 있음)
+    const logged: AgentEvent = e.usage ? withoutUsage(e) : e;
+    insertByTs(agent.log, logged);
     if (agent.log.length > LOG_LIMIT) agent.log.splice(0, agent.log.length - LOG_LIMIT);
 
-    this.emitter.emit('event', e);
+    this.emitter.emit('event', logged);
     this.emitter.emit('agent', agent);
     return agent;
   }

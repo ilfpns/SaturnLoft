@@ -117,6 +117,16 @@ export class Tailer {
     await w?.close();
   }
 
+  /**
+   * 오래돼서 무시하던 파일도 지금부터 따라간다 (끝 initialBytes부터 다시 읽음).
+   * reset이면 이미 따라가던 파일도 처음 본 것처럼 다시 읽는다.
+   */
+  async follow(file: string, opts: { reset?: boolean } = {}): Promise<void> {
+    if (!this.watcher) return;
+    if (this.files.has(file) && !opts.reset) return;
+    await this.track(file);
+  }
+
   /** 지금 tail 중인 파일 목록 */
   tracked(): string[] {
     return [...this.files.keys()];

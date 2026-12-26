@@ -25,10 +25,12 @@ export interface Kpis {
   errors: number;
   tokensIn: number;
   tokensOut: number;
+  /** 단가를 아는 에이전트들의 추정 비용 합 */
+  costUsd: number;
 }
 
 export function kpis(agents: readonly AgentState[]): Kpis {
-  const k: Kpis = { connected: 0, working: 0, waiting: 0, errors: 0, tokensIn: 0, tokensOut: 0 };
+  const k: Kpis = { connected: 0, working: 0, waiting: 0, errors: 0, tokensIn: 0, tokensOut: 0, costUsd: 0 };
   for (const a of agents) {
     if (a.status !== 'offline') k.connected++;
     if (WORKING_KINDS.has(a.status)) k.working++;
@@ -36,6 +38,7 @@ export function kpis(agents: readonly AgentState[]): Kpis {
     if (a.status === 'error') k.errors++;
     k.tokensIn += a.tokens.in;
     k.tokensOut += a.tokens.out;
+    k.costUsd += a.usage?.costUsd ?? 0;
   }
   return k;
 }
@@ -47,9 +50,10 @@ export function presentSources(agents: readonly AgentState[]): AgentSource[] {
   return SOURCE_ORDER.filter((s) => have.has(s));
 }
 
-/** 큰 수를 짧게 (12,345 → 12.3k, 1,234,567 → 1.23M) */
+/** 큰 수를 짧게 (12,345 → 12.3k, 1,234,567 → 1.23M, 2,255,510,000 → 2.26B) */
 export function compact(n: number): string {
   if (n < 1000) return String(n);
   if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 2 : 1)}k`;
-  return `${(n / 1_000_000).toFixed(2)}M`;
+  if (n < 1_000_000_000) return `${(n / 1_000_000).toFixed(n < 100_000_000 ? 2 : 1)}M`;
+  return `${(n / 1_000_000_000).toFixed(2)}B`;
 }

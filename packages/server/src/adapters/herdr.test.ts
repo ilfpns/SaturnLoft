@@ -43,7 +43,7 @@ describe('parseHerdrList', () => {
 });
 
 describe('diffHerdrAgents', () => {
-  it('first sight: blocked → waiting-user, working → weak thinking, idle/done → meta only', () => {
+  it('first sight: blocked → waiting-user, working → weak thinking, idle/done → weak idle (always a character)', () => {
     const next = panes([
       claudePane('p1', 's1', 'blocked', 'oma-dev'),
       claudePane('p2', 's2', 'working', 'oma-git'),
@@ -54,8 +54,8 @@ describe('diffHerdrAgents', () => {
     expect(evs.map((e) => [e.agentId, e.kind, e.mode ?? 'normal'])).toEqual([
       ['cc:s1', 'waiting-user', 'normal'],
       ['cc:s2', 'thinking', 'weak'],
-      ['cc:s3', 'idle', 'meta'],
-      ['cc:s4', 'idle', 'meta'],
+      ['cc:s3', 'idle', 'weak'],
+      ['cc:s4', 'idle', 'weak'],
     ]);
     expect(evs[0]).toMatchObject({ detail: BLOCKED_DETAIL, name: 'oma-dev', source: 'claude-code', ts: T });
     expect(evs[0]!.meta).toMatchObject({ displayName: 'oma-dev', herdr: { name: 'oma-dev', pane_id: 'p1', workspace_id: 'wC', tab_id: 'wC:t1' } });
@@ -74,9 +74,9 @@ describe('diffHerdrAgents', () => {
     const a = panes([claudePane('p1', 's1', 'blocked')]);
     const b = panes([claudePane('p1', 's1', 'done')]);
     expect(diffHerdrAgents(map(a), b, T).map((e) => [e.kind, e.mode ?? 'normal'])).toEqual([['idle', 'normal']]);
-    // blocked가 아니었다면 상태는 건드리지 않는다
+    // blocked가 아니었다면 약한 idle (트랜스크립트가 보낸 일하는 상태는 덮지 않음)
     const c = panes([claudePane('p1', 's1', 'working')]);
-    expect(diffHerdrAgents(map(c), b, T).map((e) => e.mode)).toEqual(['meta']);
+    expect(diffHerdrAgents(map(c), b, T).map((e) => e.mode)).toEqual(['weak']);
   });
 
   it('pane gone → offline; new session in the same pane → old offline + new', () => {
@@ -95,11 +95,11 @@ describe('diffHerdrAgents', () => {
 });
 
 describe('herdr events on the Bus', () => {
-  it('herdr name wins over transcript aiTitle; weak thinking does not override tool', () => {
+  it('idle pane creates a character; herdr name wins over aiTitle; weak events do not override tool', () => {
     const bus = new Bus({ now: () => 0 });
-    const [meta] = diffHerdrAgents(new Map(), panes([claudePane('p1', 's1', 'done', 'oma-master')]), 1);
-    bus.emit(meta!); // 아직 에이전트 없음 → 보류
-    expect(bus.snapshot().agents).toEqual([]);
+    const [idle] = diffHerdrAgents(new Map(), panes([claudePane('p1', 's1', 'done', 'oma-master')]), 1);
+    bus.emit(idle!); // 트랜스크립트가 없어도 캐릭터가 생긴다
+    expect(bus.snapshot().agents[0]).toMatchObject({ id: 'cc:s1', name: 'oma-master', status: 'idle' });
     bus.emit({ agentId: 'cc:s1', source: 'claude-code', kind: 'tool', detail: 'Bash: ls', name: '긴 aiTitle', ts: 2 });
     expect(bus.snapshot().agents[0]).toMatchObject({ name: 'oma-master', status: 'tool', meta: { herdr: { pane_id: 'p1' } } });
     const [weak] = diffHerdrAgents(new Map(), panes([claudePane('p1', 's1', 'working', 'oma-master')]), 3);
@@ -112,6 +112,18 @@ describe('herdr events on the Bus', () => {
 });
 
 describe('HerdrAdapter', () => {
+  it('asks the transcript adapters for new sessions (onSession)', async () => {
+    const asked: string[] = [];
+    let out = raw([claudePane('p1', 's1', 'idle'), { agent: 'codex', agent_session: { value: 'cx' }, agent_status: 'idle', pane_id: 'p2' }]);
+    const adapter = new HerdrAdapter({ run: async () => out, onSession: (a, id) => void asked.push(`${a}:${id}`) });
+    await adapter.poll(() => {});
+    await adapter.poll(() => {}); // 같은 세션은 다시 묻지 않는다
+    out = raw([claudePane('p1', 's2', 'idle')]);
+    await adapter.poll(() => {});
+    expect(asked).toEqual(['claude:s1', 'codex:cx', 'claude:s2']);
+    expect(adapter.currentPanes().map((p) => p.agentId)).toEqual(['cc:s2']);
+  });
+
   it('polls through the runner, emits diffs, ignores failures', async () => {
     let calls = 0;
     const outputs: unknown[] = [raw([claudePane('p1', 's1', 'working', 'a')]), new Error('herdr down'), raw([claudePane('p1', 's1', 'blocked', 'a')])];

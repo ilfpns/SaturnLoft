@@ -4,12 +4,16 @@ import { cssColor, STATUS_COLORS, STATUS_LABELS } from '../office/palette.ts';
 import { clock, relTime } from '../time.ts';
 import { useNow } from '../hooks.ts';
 import { herdrLine } from '../meta.ts';
+import { formatDuration } from '../control.ts';
+import { ContextGauge, Cost, Resources, TokenBreakdown } from './Usage.tsx';
 
 const LOG_SHOWN = 20;
 
 export function SidePanel({ agentId }: { agentId: string }) {
   const agent = useStore((s) => s.agents[agentId]);
   const select = useStore((s) => s.select);
+  const pinned = useStore((s) => s.mainPinned);
+  const setMainPinned = useStore((s) => s.setMainPinned);
   const now = useNow();
 
   useEffect(() => {
@@ -63,13 +67,39 @@ export function SidePanel({ agentId }: { agentId: string }) {
         )}
         <dt>내용</dt>
         <dd className="detail">{agent.detail || <span className="muted">—</span>}</dd>
-        <dt>토큰</dt>
-        <dd className="mono">
-          in {agent.tokens.in.toLocaleString()} · out {agent.tokens.out.toLocaleString()}
+        <dt>모델</dt>
+        <dd className="mono">{agent.usage?.model ?? <span className="muted">—</span>}</dd>
+        <dt>컨텍스트</dt>
+        <dd>
+          <ContextGauge usage={agent.usage} />
+        </dd>
+        <dt>누적 토큰</dt>
+        <dd>
+          <TokenBreakdown usage={agent.usage} fallback={agent.tokens} />
+        </dd>
+        <dt>비용</dt>
+        <dd>
+          <Cost usd={agent.usage?.costUsd} />
+          {agent.usage?.firstTs !== undefined && <span className="muted"> · 세션 {formatDuration(now - agent.usage.firstTs)}</span>}
+        </dd>
+        <dt>CPU·메모리</dt>
+        <dd>
+          <Resources r={agent.resources} />
         </dd>
         <dt>마지막 활동</dt>
         <dd title={new Date(agent.lastTs).toLocaleString()}>{relTime(agent.lastTs, now)}</dd>
       </dl>
+      <div className="side-actions">
+        {pinned === agent.id ? (
+          <button className="btn ghost small-btn" onClick={() => setMainPinned(null)}>
+            메인 지정 해제
+          </button>
+        ) : (
+          <button className="btn ghost small-btn" onClick={() => setMainPinned(agent.id)} title="이 에이전트를 사무실의 메인(관리자 자리)으로">
+            ♛ 메인으로 지정
+          </button>
+        )}
+      </div>
 
       <h3 className="log-title">최근 로그</h3>
       <ol className="log">
