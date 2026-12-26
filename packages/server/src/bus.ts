@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { DEFAULT_PRICING, priceUsage, usageTokens, type AgentEvent, type AgentKind, type AgentResources, type AgentState, type PricingTable, type Task } from '@oma/shared';
+import { DEFAULT_PRICING, priceUsage, usageTokens, type AgentEvent, type AgentOffice, type AgentKind, type AgentResources, type AgentState, type PricingTable, type Task } from '@oma/shared';
 
 export const LOG_LIMIT = 50;
 
@@ -19,6 +19,8 @@ export interface BusOptions {
   pruneAfterMs?: number;
   /** usage에 비용·컨텍스트 창을 붙일 단가표 (기본 DEFAULT_PRICING) */
   pricing?: PricingTable;
+  /** 에이전트의 오피스를 정한다 (name/meta가 바뀔 때마다). 없으면 office를 붙이지 않음 */
+  office?: (agent: AgentState, lookup: (id: string) => AgentState | undefined) => AgentOffice;
 }
 
 /** ts 오름차순을 유지하며 끼워 넣는다. 같은 ts는 들어온 순서대로. */
@@ -54,6 +56,7 @@ export class Bus {
   private readonly offlineAfterMs: number;
   private readonly pruneAfterMs: number;
   private pricing: PricingTable;
+  private readonly officeOf: BusOptions['office'];
   /** 아직 없는 에이전트에 대한 name/meta 갱신 (생기면 적용) */
   private readonly pendingMeta = new Map<string, { name?: string; meta?: Record<string, unknown> }>();
   private timer: NodeJS.Timeout | undefined;
@@ -65,6 +68,7 @@ export class Bus {
     this.offlineAfterMs = opts.offlineAfterMs ?? 30 * 60_000;
     this.pruneAfterMs = opts.pruneAfterMs ?? 2 * 60 * 60_000;
     this.pricing = opts.pricing ?? DEFAULT_PRICING;
+    this.officeOf = opts.office;
   }
 
   /** 단가표 교체 (설정 파일의 pricing 덮어쓰기). 이미 있는 usage의 비용도 다시 계산한다. */
@@ -171,12 +175,28 @@ export class Bus {
     return agent;
   }
 
-  /** meta 병합 후 이름 결정: meta.displayName > e.name > 기존 이름 */
+  /** meta 병합 후 이름 결정: meta.displayName > e.name > 기존 이름. 오피스도 다시 정한다. */
   private applyNameMeta(agent: AgentState, e: { name?: string; meta?: Record<string, unknown> }): void {
     if (e.meta) agent.meta = { ...agent.meta, ...e.meta };
     const pinned = agent.meta?.displayName;
     if (typeof pinned === 'string' && pinned) agent.name = pinned;
     else if (e.name) agent.name = e.name;
+    this.assignOffice(agent);
+  }
+
+  /** 오피스를 정하고, 바뀌었으면 그 에이전트를 부모로 둔 서브에이전트들도 따라 옮긴다. */
+  private assignOffice(agent: AgentState, depth = 0): void {
+    if (!this.officeOf) return;
+    const next = this.officeOf(agent, (id) => this.agents.get(id));
+    if (agent.office?.id === next.id && agent.office.name === next.name) return;
+    agent.office = next;
+    if (depth > 3) return;
+    for (const child of this.agents.values()) {
+      if (child.meta?.parent === agent.id && child.office?.id !== next.id) {
+        this.assignOffice(child, depth + 1);
+        this.emitter.emit('agent', child);
+      }
+    }
   }
 
   /**

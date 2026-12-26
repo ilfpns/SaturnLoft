@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useStore } from '../store.ts';
 import { OfficeScene } from './OfficeScene.ts';
 import { pickMainAgent } from '../control.ts';
+import { agentsInOffice } from '../offices.ts';
 
 const FONT_WAIT_MS = 1500;
 
@@ -30,13 +31,23 @@ export function OfficeView({ active }: { active: boolean }) {
       .then(() => scene.init())
       .then(() => {
         if (disposed) return;
-        const push = (s: ReturnType<typeof useStore.getState>) =>
+        // 지금 오피스의 에이전트만 그린다 (오피스를 고르기 전에는 비워 둔다)
+        let lastAll: unknown;
+        let lastOffice: string | null = null;
+        let scoped: ReturnType<typeof agentsInOffice> = {};
+        const push = (s: ReturnType<typeof useStore.getState>) => {
+          if (s.agents !== lastAll || s.officeId !== lastOffice) {
+            lastAll = s.agents;
+            lastOffice = s.officeId;
+            scoped = s.officeId ? agentsInOffice(s.agents, s.officeId) : {};
+          }
           scene.setInput({
-            agents: s.agents,
+            agents: scoped,
             firstSeen: s.firstSeen,
             selectedAgentId: s.selectedAgentId,
-            mainId: pickMainAgent(s.agents, s.mainPinned),
+            mainId: pickMainAgent(scoped, s.mainPinned),
           });
+        };
         push(useStore.getState());
         unsub = useStore.subscribe(push);
         if (import.meta.env.DEV) (window as unknown as { __omaScene: unknown }).__omaScene = scene;
@@ -54,5 +65,7 @@ export function OfficeView({ active }: { active: boolean }) {
     sceneRef.current?.setActive(active);
   }, [active]);
 
-  return <div ref={host} className="office" style={{ visibility: active ? 'visible' : 'hidden' }} />;
+  const inset = useStore((s) => s.panelInset);
+  // 오른쪽 패널이 열려 있으면 캔버스가 남은 폭에 맞춰 줄어든다 (ResizeObserver가 다시 배치)
+  return <div ref={host} className="office" style={{ visibility: active ? 'visible' : 'hidden', right: active ? inset : 0 }} />;
 }

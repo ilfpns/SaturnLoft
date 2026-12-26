@@ -34,6 +34,8 @@ curl -X POST http://127.0.0.1:4317/api/events \
 
 `kind`: `online` `offline` `idle` `thinking` `tool` `writing` `waiting-user` `error` `done`. 필드 설명은 앱의 연결 화면에 있습니다.
 
+캐릭터는 작업(git 저장소)별 오피스에 나뉘어 앉습니다. 작업 폴더가 없는 외부 에이전트는 `"meta": {"office": "Research"}`처럼 오피스 이름을 지정할 수 있고, 지정하지 않으면 공용 라운지에 앉습니다.
+
 ## 개발
 
 ```sh

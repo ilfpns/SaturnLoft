@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { freemem, loadavg, totalmem } from 'node:os';
+import { readFile } from 'node:fs/promises';
+import { freemem, loadavg, platform, totalmem } from 'node:os';
 import { basename } from 'node:path';
 import type { AgentResources, SystemStatus } from '@oma/shared';
 import type { HerdrPane } from './adapters/herdr.ts';
@@ -90,6 +91,35 @@ export function parseProcessInfo(json: unknown): { pgid: number; pid?: number } 
   return out;
 }
 
+/**
+ * macOS `vm_stat` → 실제 사용 중 메모리(MB) = (active + wired + compressor가 차지한 페이지) × 페이지 크기.
+ * inactive·speculative·purgeable은 바로 내줄 수 있는 캐시라 뺀다 (os.freemem()이 과장되는 이유).
+ */
+export function parseVmStat(text: string): number | undefined {
+  const pageSize = Number(/page size of (\d+) bytes/.exec(text)?.[1]);
+  const pages = (label: string): number | undefined => {
+    const m = new RegExp(`^${label}:\\s+(\\d+)\\.?`, 'm').exec(text);
+    return m ? Number(m[1]) : undefined;
+  };
+  const active = pages('Pages active');
+  const wired = pages('Pages wired down');
+  const compressed = pages('Pages occupied by compressor') ?? 0;
+  if (!pageSize || active === undefined || wired === undefined) return undefined;
+  return Math.round(((active + wired + compressed) * pageSize) / 1048576);
+}
+
+/** Linux `/proc/meminfo` → 사용 중 메모리(MB) = MemTotal - MemAvailable */
+export function parseMeminfo(text: string): number | undefined {
+  const kb = (key: string) => {
+    const m = new RegExp(`^${key}:\\s+(\\d+)\\s*kB`, 'm').exec(text);
+    return m ? Number(m[1]) : undefined;
+  };
+  const total = kb('MemTotal');
+  const avail = kb('MemAvailable');
+  if (total === undefined || avail === undefined) return undefined;
+  return Math.round((total - avail) / 1024);
+}
+
 export type Exec = (cmd: string, args: string[]) => Promise<string>;
 
 const defaultExec: Exec = (cmd, args) =>
@@ -162,7 +192,8 @@ export class ResourceMonitor {
       await this.refreshPanes();
       const rows = parsePs(await this.exec('ps', ['-axo', 'pid=,ppid=,pgid=,pcpu=,rss=,comm=']));
       const ts = this.now();
-      this.last = { aiProcs: aiProcSummary(rows), ...osStatus(ts) };
+      const used = await this.usedMem();
+      this.last = { aiProcs: aiProcSummary(rows), ...osStatus(ts), ...(used !== undefined ? { usedMemMb: used } : {}) };
       for (const p of this.paneProcs.values()) {
         const g = groupUsage(rows, p.pgid);
         if (g.count === 0) {
@@ -178,6 +209,17 @@ export class ResourceMonitor {
     } finally {
       this.busy = false;
     }
+  }
+
+  /** 플랫폼별 실제 사용 메모리. 실패하면 undefined (웹은 total - free로 대신) */
+  private async usedMem(): Promise<number | undefined> {
+    try {
+      if (platform() === 'darwin') return parseVmStat(await this.exec('vm_stat', []));
+      if (platform() === 'linux') return parseMeminfo(await readFile('/proc/meminfo', 'utf8'));
+    } catch {
+      // 다음 주기에
+    }
+    return undefined;
   }
 
   /** 새 pane, 오래된 확인, 바뀐 agentId만 process-info를 다시 묻는다 */

@@ -1,0 +1,90 @@
+import { describe, expect, it } from 'vitest';
+import type { AgentOffice, AgentState } from '@oma/shared';
+import { agentsInOffice, buildOffices, formatHash, neighborOffice, otherOfficeAlerts, parseHash, pickStartOffice } from './offices.ts';
+import { clampPanelWidth, defaultPanelWidth, PANEL_MIN } from './panel.ts';
+
+const OMA: AgentOffice = { id: 'o-oma', name: 'Oh-my-Agents', path: '/w/oma' };
+const CUDA: AgentOffice = { id: 'o-cuda', name: 'CUDA&ROS2', path: '/w/cuda' };
+const SPEAR: AgentOffice = { id: 'o-spear', name: 'Spear', path: '/w/spear' };
+const NOW = 100 * 60_000;
+const A = (id: string, office: AgentOffice | undefined, extra: Partial<AgentState> = {}): AgentState => ({
+  id,
+  name: id,
+  source: 'claude-code',
+  status: 'idle',
+  lastTs: NOW,
+  tokens: { in: 0, out: 0 },
+  log: [],
+  ...(office ? { office } : {}),
+  ...extra,
+});
+const rec = (...l: AgentState[]) => Object.fromEntries(l.map((a) => [a.id, a]));
+
+describe('buildOffices', () => {
+  const agents = rec(
+    A('master', OMA, { meta: { herdr: { name: 'oma-master' } } }),
+    A('dev', OMA, { status: 'tool' }),
+    A('git', OMA),
+    A('cuda', CUDA, { status: 'done' }),
+    A('s1', SPEAR, { status: 'thinking' }),
+    A('s2', SPEAR, { status: 'waiting-user' }),
+    A('api', undefined),
+    A('old', CUDA, { status: 'offline', statusSince: 0 }), // 오래된 offline은 세지 않음
+    A('gone', { id: 'o-gone', name: 'gone', path: '' }, { status: 'offline', statusSince: 0 }),
+  );
+
+  it('groups by office, counts, picks a main per office, attention first', () => {
+    const offices = buildOffices(agents, NOW);
+    expect(offices.map((o) => [o.name, o.total, o.working, o.waiting, o.mainId ?? '-'])).toEqual([
+      ['Spear', 2, 1, 1, '-'], // 대기가 있어 맨 앞
+      ['Oh-my-Agents', 3, 1, 0, 'master'],
+      ['CUDA&ROS2', 1, 0, 0, '-'],
+      ['공용 라운지', 1, 0, 0, '-'],
+    ]);
+    expect(Object.keys(agentsInOffice(agents, 'o-cuda')).sort()).toEqual(['cuda', 'old']);
+  });
+
+  it('start office: last seen if it still exists, else most working', () => {
+    const offices = buildOffices(agents, NOW);
+    expect(pickStartOffice(offices, 'o-cuda')).toBe('o-cuda');
+    expect(pickStartOffice(offices, 'o-gone')).toBe('o-oma'); // 일하는 수 동률(1)이면 인원이 많은 쪽
+    expect(pickStartOffice([], null)).toBeUndefined();
+  });
+
+  it('prev/next cycles; alerts list other offices with waiting/error', () => {
+    const offices = buildOffices(agents, NOW);
+    expect(neighborOffice(offices, 'o-spear', 1)).toBe('o-oma');
+    expect(neighborOffice(offices, 'o-spear', -1)).toBe('lounge');
+    expect(neighborOffice(offices, 'nope', 1)).toBe('o-spear');
+    expect(otherOfficeAlerts(offices, 'o-oma').map((o) => o.name)).toEqual(['Spear']);
+    expect(otherOfficeAlerts(offices, 'o-spear')).toEqual([]);
+  });
+});
+
+describe('hash routes', () => {
+  it('parses and formats', () => {
+    expect(parseHash('#/office/o-abc')).toEqual({ view: 'office', officeId: 'o-abc' });
+    expect(parseHash('#/lobby')).toEqual({ view: 'lobby' });
+    expect(parseHash('#/dashboard')).toEqual({ view: 'dashboard' });
+    expect(parseHash('')).toBeUndefined();
+    expect(parseHash('#/weird')).toBeUndefined();
+    expect(formatHash('office', 'o-abc')).toBe('#/office/o-abc');
+    expect(formatHash('office', null)).toBe('#/office');
+    expect(formatHash('graph', 'o-abc')).toBe('#/graph');
+    expect(parseHash(formatHash('office', '공용 라운지'))).toEqual({ view: 'office', officeId: '공용 라운지' });
+  });
+});
+
+describe('clampPanelWidth', () => {
+  it('min 320, max 75% of the viewport', () => {
+    expect(clampPanelWidth(100, 1440)).toBe(PANEL_MIN);
+    expect(clampPanelWidth(500, 1440)).toBe(500);
+    expect(clampPanelWidth(5000, 1440)).toBe(1080);
+    expect(clampPanelWidth(NaN, 1440)).toBe(PANEL_MIN);
+    // 아주 좁은 화면: 320보다 좁으면 화면 폭까지
+    expect(clampPanelWidth(400, 300)).toBe(300);
+    expect(defaultPanelWidth('side', 1440)).toBe(340);
+    expect(defaultPanelWidth('control', 1440)).toBe(760);
+    expect(defaultPanelWidth('control', 1000)).toBe(550);
+  });
+});

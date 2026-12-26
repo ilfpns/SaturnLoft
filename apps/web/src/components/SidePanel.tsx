@@ -6,6 +6,7 @@ import { useNow } from '../hooks.ts';
 import { herdrLine } from '../meta.ts';
 import { formatDuration } from '../control.ts';
 import { ContextGauge, Cost, Resources, TokenBreakdown } from './Usage.tsx';
+import { ResizablePanel } from './ResizablePanel.tsx';
 
 const LOG_SHOWN = 20;
 
@@ -30,7 +31,7 @@ export function SidePanel({ agentId }: { agentId: string }) {
   const herdr = herdrLine(agent.meta?.herdr);
 
   return (
-    <aside className="side" aria-label="에이전트 상세">
+    <ResizablePanel kind="side" className="side" label="에이전트 상세">
       <header className="side-head">
         <div>
           <h2 className="side-name" title={agent.name}>
@@ -114,6 +115,6 @@ export function SidePanel({ agentId }: { agentId: string }) {
         ))}
         {log.length === 0 && <li className="muted">로그가 없습니다</li>}
       </ol>
-    </aside>
+    </ResizablePanel>
   );
 }

@@ -92,6 +92,18 @@ function userText(obj: unknown): string | undefined {
   return typeof text === 'string' ? text : undefined;
 }
 
+/** 파일 앞부분에서 처음 나오는 "cwd" 값 */
+export function firstCwd(head: string): string | undefined {
+  const m = /"cwd":"((?:[^"\\]|\\.)*)"/.exec(head);
+  if (!m) return undefined;
+  try {
+    const v: unknown = JSON.parse(`"${m[1]}"`);
+    return typeof v === 'string' && v ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const MAIN_RE = /^[^/]+\/([^/]+)\.jsonl$/;
 const SUB_RE = /^[^/]+\/([^/]+)\/subagents\/agent-([^/]+)\.jsonl$/;
 
@@ -218,6 +230,9 @@ export class ClaudeCodeAdapter implements Adapter {
     const info: FileInfo = where.subagentId
       ? { agentId: `${main}:${where.subagentId}`, parent: main, acc: new ClaudeUsageAccumulator() }
       : { agentId: main, acc: new ClaudeUsageAccumulator() };
+    // 세션을 시작한 폴더 = 파일 앞쪽의 첫 cwd (끝 64KB만 재생하므로 앞을 따로 본다)
+    const startCwd = firstCwd(await readHead(file));
+    if (startCwd) info.cwd = startCwd;
     // 세션 전체 사용량: 파일 전체를 한 번 스트리밍으로 읽는다 (상태 재생은 tailer가 끝 64KB로)
     await scanClaudeUsage(file, info.acc, { skipSidechain: !where.subagentId });
     if (where.subagentId) {
@@ -237,7 +252,8 @@ export class ClaudeCodeAdapter implements Adapter {
       const obj = parseJsonLine(line);
       if (!obj) continue;
       if (obj.type === 'ai-title' && typeof obj.aiTitle === 'string' && obj.aiTitle) info.title = obj.aiTitle;
-      if (typeof obj.cwd === 'string' && obj.cwd) info.cwd = obj.cwd;
+      // 세션을 시작한 폴더를 유지한다 (줄의 cwd는 에이전트가 셸에서 cd할 때마다 바뀜 → 오피스가 흔들리지 않게)
+      if (!info.cwd && typeof obj.cwd === 'string' && obj.cwd) info.cwd = obj.cwd;
       if (!info.parent && obj.isSidechain === true) continue; // 메인 파일에 섞인 옛 형식 서브에이전트 줄
       if (info.parent && typeof obj.agentId === 'string' && obj.agentId && !info.agentId.endsWith(`:${obj.agentId}`)) {
         info.agentId = `${info.parent}:${obj.agentId}`;

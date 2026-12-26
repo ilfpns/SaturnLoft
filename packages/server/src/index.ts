@@ -3,6 +3,7 @@ import { buildApp } from './app.ts';
 import { Bus } from './bus.ts';
 import { AdapterRegistry, createDefaultAdapters } from './adapters/index.ts';
 import { ResourceMonitor } from './system.ts';
+import { createGitRootLookup, officeFor } from './office.ts';
 import { ApiKeyAdapter } from './adapters/apiKey.ts';
 import { ConnectionStore } from './connections.ts';
 import { loadHarness } from './harness/index.ts';
@@ -16,7 +17,12 @@ const adapters = createDefaultAdapters();
 const registry = new AdapterRegistry([...adapters.list, apiKey]);
 const harness = await loadHarness();
 // 단가: 기본표 + ~/.oh-my-agents/config.json의 pricing 덮어쓰기 (시작 때 한 번 읽음)
-const bus = new Bus({ pricing: { ...DEFAULT_PRICING, ...(await connections.pricing()) } });
+const gitRoot = createGitRootLookup();
+const bus = new Bus({
+  pricing: { ...DEFAULT_PRICING, ...(await connections.pricing()) },
+  // 오피스 = 작업 폴더의 git 최상위 (서브에이전트는 부모, cwd 없으면 공용 라운지)
+  office: (agent, lookup) => officeFor(agent, lookup, gitRoot),
+});
 const monitor = new ResourceMonitor({
   setResources: (id, r) => bus.setResources(id, r),
   panes: () => adapters.herdr.currentPanes(),
