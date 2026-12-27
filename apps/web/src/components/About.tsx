@@ -7,7 +7,7 @@ import { Brand } from './Brand.tsx';
 import { CoffeeCup } from './CoffeeCup.tsx';
 import { DiagnosticsDialog, ReportBugLink } from './ReportBug.tsx';
 
-/** 헤더 로고 = About 버튼. 작은 팝오버: 버전, GitHub, 개인정보, 라이선스, 커피 링크(SPONSOR_URL이 있을 때만) */
+/** 헤더 로고 = About 버튼. 작은 팝오버: 버전, 라이선스, GitHub · 개인정보 · 커피(SPONSOR_URL이 있을 때만), 버그 제보 · 진단 정보 */
 export function AboutMenu() {
   const version = useStore((s) => s.serverVersion);
   const [open, setOpen] = useState(false);
@@ -43,8 +43,8 @@ export function AboutMenu() {
     if (open && next && !box.current?.contains(next)) setOpen(false);
   };
 
-  const link = (href: string, label: string) => (
-    <a href={href} target="_blank" rel="noopener noreferrer">
+  const link = (href: string, label: string, className?: string) => (
+    <a href={href} target="_blank" rel="noopener noreferrer" className={className}>
       {label}
     </a>
   );
@@ -77,17 +77,23 @@ export function AboutMenu() {
               {link(`${REPO_URL}/blob/main/ee/LICENSE.txt`, 'ELv2')} {t('about.licenseEe')}
             </dd>
           </dl>
-          <p className="about-links">
-            {link(REPO_URL, t('about.github'))}
-            <span aria-hidden="true"> · </span>
-            {link(`${REPO_URL}/blob/main/PRIVACY.md`, t('about.privacy'))}
+          {/* 작은 버튼 3개: GitHub · 개인정보 · 커피 (brief-10 §3-17) */}
+          <p className="about-links ez-row ez-wrap">
+            {link(REPO_URL, t('about.github'), 'btn sm')}
+            {link(`${REPO_URL}/blob/main/PRIVACY.md`, t('about.privacy'), 'btn sm')}
+            {coffee && (
+              <a className="btn sm about-coffee coffee-cup-host" href={coffee} target="_blank" rel="noopener noreferrer" title={t('about.coffee')}>
+                <CoffeeCup />
+                <span>{t('ez.coffee')}</span>
+              </a>
+            )}
           </p>
-          <p className="about-links about-bug">
-            <ReportBugLink />
-            <span aria-hidden="true"> · </span>
+          {/* 문제가 있을 때: 버그 제보 · 진단 정보 복사 (dev-39) — 같은 작은 버튼 줄 */}
+          <p className="about-links about-bug ez-row ez-wrap">
+            <ReportBugLink className="btn sm" />
             <button
               type="button"
-              className="link-btn"
+              className="btn sm"
               onClick={() => {
                 setOpen(false);
                 setDiag(true);
@@ -96,12 +102,6 @@ export function AboutMenu() {
               {t('bug.diagnostics')}
             </button>
           </p>
-          {coffee && (
-            <a className="about-coffee coffee-cup-host" href={coffee} target="_blank" rel="noopener noreferrer">
-              <CoffeeCup />
-              <span>{t('about.coffee')}</span>
-            </a>
-          )}
         </div>
       )}
       {diag && <DiagnosticsDialog onClose={() => setDiag(false)} />}

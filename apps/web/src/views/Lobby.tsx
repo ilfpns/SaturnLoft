@@ -3,11 +3,10 @@ import type { AgentState } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { buildOffices, type OfficeSummary } from '../offices.ts';
 import { cssColor, hashString, mixColor, STATION, STATUS_COLORS } from '../office/palette.ts';
-import { StarIcon } from '../components/StarIcon.tsx';
+import { StatusPill } from '../components/ui.tsx';
 import { isResting, starColor } from '../office/star.ts';
 import { useNow, useStationEmpty } from '../hooks.ts';
 import { EmptyState } from '../components/EmptyState.tsx';
-import { CI_LABEL, repoSummary } from '../repo.ts';
 import { t } from '../i18n/index.ts';
 
 const MINI_W = 128;
@@ -219,59 +218,35 @@ export function Lobby() {
   const pinned = useStore((s) => s.mainPinned);
   const current = useStore((s) => s.officeId);
   const enterOffice = useStore((s) => s.enterOffice);
-  const repos = useStore((s) => s.repos);
   const now = useNow(5000);
   const offices = useMemo(() => buildOffices(agents, now, pinned), [agents, now, pinned]);
   const empty = useStationEmpty();
+  // 확인이 필요한 오피스가 맨 앞 (그 안에서는 원래 순서)
+  const sorted = useMemo(() => [...offices].sort((a, b) => Number(b.waiting + b.errors > 0) - Number(a.waiting + a.errors > 0)), [offices]);
 
   return (
-    <section className="view view-scroll lobby">
+    <section className="view view-scroll lobby ez-page">
       <div className="backbar">
-        <h1 className="view-title">{t('lobby.title', { n: offices.length })}</h1>
-        <div className="backbar-extra muted small">{t('lobby.sub')}</div>
+        <h1 className="view-title">{t('tab.lobby')}</h1>
+        <span className="backbar-sub">{t('ez.lobbySub', { n: offices.length })}</span>
       </div>
       <div className="office-cards">
-        {offices.map((o) => {
-          const main = o.mainId ? agents[o.mainId] : undefined;
-          const git = repoSummary(repos[o.id]);
+        {sorted.map((o) => {
+          const attention = o.waiting + o.errors > 0;
           return (
-            <button key={o.id} className={`office-card ${o.id === current ? 'current' : ''} ${o.waiting + o.errors > 0 ? 'attention' : ''}`} onClick={() => enterOffice(o.id)} title={o.path || o.name}>
+            <button key={o.id} className={`office-card ez-office ${o.id === current ? 'current' : ''} ${attention ? 'attention' : ''}`} onClick={() => enterOffice(o.id)} title={o.path || o.name}>
               <MiniOffice office={o} agents={agents} />
-              <div className="oc-head">
-                <span className="oc-name">{o.name}</span>
-                {o.waiting > 0 && <span className="pill warn">{t('topbar.waiting', { n: o.waiting })}</span>}
-                {o.errors > 0 && <span className="pill err">{t('topbar.errors', { n: o.errors })}</span>}
-              </div>
-              <div className="oc-meta">
-                <span>
-                  {t('lobby.agents')} <b>{o.total}</b> · {t('lobby.working')} <b>{o.working}</b>
-                </span>
-                {main && (
-                  <span className="oc-main">
-                    <StarIcon agent={main} master />
-                    {main.name}
-                  </span>
-                )}
-              </div>
-              {git && (
-                <div className="oc-repo">
-                  <span className="mono-sm oc-branch" title={t('lobby.branch')}>
-                    ⎇ {git.branch}
-                  </span>
-                  <span className={git.changes ? 'warn-text' : 'muted'}>{t('table.changes', { n: git.changes })}</span>
-                  {git.ci !== 'none' && (
-                    <span className="oc-ci" title={CI_LABEL[git.ci]}>
-                      <span className={`ci-dot ci-${git.ci}`} aria-hidden />
-                      {CI_LABEL[git.ci]}
-                    </span>
-                  )}
+              <div className="ez-office-body">
+                <div className="ez-row">
+                  <b className="ez-grow ez-ell ez-office-name">{o.name}</b>
+                  <span className="ez-dim">{t('ez.peopleN', { n: o.total })}</span>
                 </div>
-              )}
-              {o.path && (
-                <div className="oc-path mono">
-                  <bdi dir="ltr">{o.path}</bdi>
+                <div className="ez-row ez-wrap">
+                  {o.waiting > 0 && <StatusPill tone="wait">{t('ez.nWaiting', { n: o.waiting })}</StatusPill>}
+                  {o.errors > 0 && <StatusPill tone="err">{t('ez.nStuck', { n: o.errors })}</StatusPill>}
+                  {!attention && <StatusPill tone="done">{t('ez.allGood')}</StatusPill>}
                 </div>
-              )}
+              </div>
             </button>
           );
         })}

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { isOpenConflict, type Conflict, type ConflictItem } from '@oma/shared';
+import { isOpenConflict, type Conflict, type ConflictCode, type ConflictItem } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { relTime } from '../time.ts';
 import { conflictAction, fetchConflicts, scanConflicts } from '../api.ts';
 import { Modal } from '../components/RepoActions.tsx';
+import { More, StatusDot, StatusPill } from '../components/ui.tsx';
 import { actionLabel, conflictText, labels, t } from '../i18n/index.ts';
 
 export const CONFLICT_ITEM_LABEL: Record<ConflictItem, string> = labels({
@@ -29,52 +30,130 @@ function Ticks({ text }: { text: string }) {
   return <>{parts.map((p, i) => (p.startsWith('`') && p.endsWith('`') && p.length > 2 ? <code key={i}>{p.slice(1, -1)}</code> : p))}</>;
 }
 
-function ConflictCard({ c, now, busy, onAction }: { c: Conflict; now: number; busy: boolean; onAction: (c: Conflict, action: string) => void }) {
-  const open = isOpenConflict(c);
+/** 충돌 종류 → 쉬운 제목 · 왜 문제인지 (코드가 있으면 코드, 없으면 항목) */
+export function conflictKey(c: Pick<Conflict, 'code' | 'item'>): ConflictCode | ConflictItem {
+  return c.code ?? c.item;
+}
+const CFX_TITLE: Record<ConflictCode | ConflictItem, string> = labels({
+  U1: 'ez.cfxT.U1',
+  U2: 'ez.cfxT.U2',
+  U3: 'ez.cfxT.U3',
+  U4: 'ez.cfxT.U4',
+  U5: 'ez.cfxT.U5',
+  U6: 'ez.cfxT.U6',
+  U7: 'ez.cfxT.U7',
+  U8: 'ez.cfxT.U8',
+  namespace: 'ez.cfxT.namespace',
+  hooks: 'ez.cfxT.hooks',
+  instructions: 'ez.cfxT.instructions',
+  shared: 'ez.cfxT.shared',
+  trigger: 'ez.cfxT.trigger',
+  permission: 'ez.cfxT.permission',
+  cost: 'ez.cfxT.cost',
+});
+const CFX_WHY: Record<ConflictCode | ConflictItem, string> = labels({
+  U1: 'ez.cfxW.U1',
+  U2: 'ez.cfxW.U2',
+  U3: 'ez.cfxW.U3',
+  U4: 'ez.cfxW.U4',
+  U5: 'ez.cfxW.U5',
+  U6: 'ez.cfxW.U6',
+  U7: 'ez.cfxW.U7',
+  U8: 'ez.cfxW.U8',
+  namespace: 'ez.cfxW.namespace',
+  hooks: 'ez.cfxW.hooks',
+  instructions: 'ez.cfxW.instructions',
+  shared: 'ez.cfxW.shared',
+  trigger: 'ez.cfxW.trigger',
+  permission: 'ez.cfxW.permission',
+  cost: 'ez.cfxW.cost',
+});
+
+/** 해결이 필요한 충돌 (brief-10 §3-9): 쉬운 제목 + 무슨 일 · 왜 문제 · 이렇게 하세요 + 해결 행동 (lead만 초록) */
+function OpenConflictCard({ c, busy, lead, onAction }: { c: Conflict; busy: boolean; lead: boolean; onAction: (c: Conflict, action: string) => void }) {
   const ct = conflictText(c);
+  const key = conflictKey(c);
+  const main = c.actions.filter((a) => a.id !== 'accept');
+  const accept = c.actions.find((a) => a.id === 'accept');
   return (
-    <li className={`conflict-card ${open ? 'open' : c.severity === 'auto-resolved' ? 'auto' : 'closed'}${c.level === 'warning' ? ' warn' : ''}`}>
-      <div className="gate-head">
-        {c.code && <span className="conflict-code">{c.code}</span>}
-        <span className="gate-kind">{CONFLICT_ITEM_LABEL[c.item]}</span>
-        {!open && c.severity === 'unresolvable' && <span className="gate-status approved">{t('cfx.resolved')}{ct.resolution ? ` · ${ct.resolution}` : ''}</span>}
-        {c.level === 'warning' && <span className="gate-status conflict-warn">{t('cfx.warning')}</span>}
-        {c.level === 'info' && <span className="gate-status">{t('cfx.info')}</span>}
-        {c.ongoing && <span className="gate-status">{t('cfx.ongoing')}</span>}
-        <span className="muted small">{relTime(open ? c.detectedAt : (c.resolvedAt ?? c.detectedAt), now)}</span>
+    <li className="gate-card ez-conflict">
+      <div className="ez-row">
+        <StatusDot tone="err" />
+        <b className="ez-grow ez-gate-q">{CFX_TITLE[key]}</b>
+        <span className="ez-dim" title={CONFLICT_ITEM_LABEL[c.item]}>
+          {c.code ?? ''}
+        </span>
       </div>
-      <dl className="conflict-parts">
-        <dt>{t('cfx.what')}</dt>
+      <dl className="ez-kv">
+        <dt>{t('ez.cfxWhat')}</dt>
         <dd>
           <Ticks text={ct.what} />
+          {ct.with && (
+            <div className="ez-sub">
+              ↔ <Ticks text={ct.with} />
+            </div>
+          )}
         </dd>
-        <dt>{t('cfx.with')}</dt>
+        <dt>{t('ez.cfxWhy')}</dt>
+        <dd>{CFX_WHY[key]}</dd>
+        <dt>{t('ez.cfxDo')}</dt>
         <dd>
-          <Ticks text={ct.with} />
-        </dd>
-        <dt>{c.level ? t('cfx.verdict') : c.severity === 'auto-resolved' ? t('cfx.appDid') : t('cfx.fix')}</dt>
-        <dd>
-          <ul className="conflict-fix">
-            {ct.fix.map((f, i) => (
-              <li key={i}>
-                <Ticks text={f} />
-              </li>
-            ))}
-          </ul>
+          {ct.fix.length === 1 ? (
+            <Ticks text={ct.fix[0]!} />
+          ) : (
+            <ul className="conflict-fix">
+              {ct.fix.map((f, i) => (
+                <li key={i}>
+                  <Ticks text={f} />
+                </li>
+              ))}
+            </ul>
+          )}
         </dd>
       </dl>
-      <div className="gate-actions">
-        {/* 조치는 열린 충돌, 또는 지금도 적용 중인 자동 처리(예: 다시 하네스에 넣기)에만 */}
-        {(open || c.ongoing) &&
-          c.actions.map((a) => (
-            <button key={a.id} className={`btn sm${a.id === 'accept' || !open ? ' ghost' : ' primary'}`} type="button" disabled={busy} onClick={() => onAction(c, a.id)}>
+      {c.actions.length > 0 && (
+        <div className="ez-row ez-wrap">
+          {main.map((a, i) => (
+            <button key={a.id} className={`btn${lead && i === 0 ? ' primary' : ''}`} type="button" disabled={busy} onClick={() => onAction(c, a.id)}>
               {actionLabel(a)}
             </button>
           ))}
-        <button className="btn ghost sm" type="button" disabled={busy} onClick={() => onAction(c, 'rescan')}>
-          {t('cfx.rescan')}
-        </button>
+          {accept && (
+            <button className="btn" type="button" disabled={busy} onClick={() => onAction(c, accept.id)}>
+              {actionLabel(accept)}
+            </button>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** 자동으로 처리한 것 (자세히 안): 항목 · 앱이 한 일 · 시각 (적용 중이면 조치 버튼) */
+function AutoConflictRow({ c, now, busy, onAction }: { c: Conflict; now: number; busy: boolean; onAction: (c: Conflict, action: string) => void }) {
+  const ct = conflictText(c);
+  const done = c.severity === 'unresolvable';
+  return (
+    <li className="ez-auto">
+      <div className="ez-row">
+        <StatusDot tone={c.level === 'warning' ? 'wait' : 'done'} glyph={c.level === 'warning' ? '!' : '✓'} />
+        <b className="ez-grow">{CFX_TITLE[conflictKey(c)]}</b>
+        {c.level === 'warning' && <span className="ez-dim">{t('cfx.warning')}</span>}
+        {c.ongoing && <span className="ez-dim">{t('cfx.ongoing')}</span>}
+        <span className="ez-dim">{relTime(c.resolvedAt ?? c.detectedAt, now)}</span>
       </div>
+      <div className="ez-sub">
+        {done ? `${t('cfx.resolved')}${ct.resolution ? ` · ${ct.resolution}` : ''}` : <Ticks text={ct.fix.join(' ')} />}
+      </div>
+      {c.ongoing && c.actions.length > 0 && (
+        <div className="ez-row ez-wrap">
+          {c.actions.map((a) => (
+            <button key={a.id} className="btn sm" type="button" disabled={busy} onClick={() => onAction(c, a.id)}>
+              {actionLabel(a)}
+            </button>
+          ))}
+        </div>
+      )}
     </li>
   );
 }
@@ -133,41 +212,40 @@ export function ConflictsPanel({ officeId, onClose, onToast }: { officeId: strin
   };
 
   return (
-    <Modal title={t('cfx.title')} onClose={onClose}>
-      <p className="modal-summary small">
-        {t('cfx.intro')}
-      </p>
-      <div className="gate-actions">
-        <button className="btn sm" type="button" disabled={busy} onClick={() => void rescan()}>
+    <Modal
+      title={list && open.length > 0 ? t('ez.cfxTitle', { n: open.length }) : t('ez.cfxTitle0')}
+      onClose={onClose}
+      head={
+        <button className="btn sm quiet" type="button" disabled={busy} onClick={() => void rescan()} title={scannedAt ? t('cfx.lastScan', { t: relTime(scannedAt, now) }) : undefined}>
           {t('cfx.rescan')}
         </button>
-        {scannedAt && <span className="muted small">{t('cfx.lastScan', { t: relTime(scannedAt, now) })}</span>}
-      </div>
+      }
+    >
+      <p className="modal-summary muted">{t('ez.cfxIntro')}</p>
       {error && <p className="note err-text">{t('cfx.loadFailed', { error })}</p>}
       {!error && !list && <p className="modal-summary">{t('common.reading')}</p>}
-      {list && (
-        <>
-          <h4 className="conflict-section">{t('cfx.needsFix', { n: open.length })}</h4>
-          {open.length === 0 ? (
-            <p className="modal-summary">{t('cfx.noneOpen')}</p>
-          ) : (
-            <ul className="gate-list">
-              {open.map((c) => (
-                <ConflictCard key={c.id} c={c} now={now} busy={busy} onAction={(x, a) => void act(x, a)} />
-              ))}
-            </ul>
-          )}
-          <h4 className="conflict-section">{t('cfx.autoLog', { n: auto.length })}</h4>
-          {auto.length === 0 ? (
-            <p className="modal-summary">{t('cfx.noneAuto')}</p>
-          ) : (
-            <ul className="gate-list">
-              {auto.slice(0, 30).map((c) => (
-                <ConflictCard key={c.id} c={c} now={now} busy={busy} onAction={(x, a) => void act(x, a)} />
-              ))}
-            </ul>
-          )}
-        </>
+      {list && open.length === 0 && (
+        <div className="ez-empty">
+          <StatusPill tone="done">{t('ez.cfxNone')}</StatusPill>
+          <p className="ez-sub">{t('ez.cfxNoneSub')}</p>
+        </div>
+      )}
+      {open.length > 0 && (
+        <ul className="gate-list">
+          {open.map((c, i) => (
+            <OpenConflictCard key={c.id} c={c} lead={i === 0} busy={busy} onAction={(x, a) => void act(x, a)} />
+          ))}
+        </ul>
+      )}
+      {list && auto.length > 0 && (
+        <More screen="conflicts-auto" title={t('ez.cfxAuto', { n: auto.length })}>
+          <ul className="ez-auto-list">
+            {auto.slice(0, 30).map((c) => (
+              <AutoConflictRow key={c.id} c={c} now={now} busy={busy} onAction={(x, a) => void act(x, a)} />
+            ))}
+          </ul>
+          {scannedAt && <p className="ez-dim">{t('cfx.lastScan', { t: relTime(scannedAt, now) })}</p>}
+        </More>
       )}
     </Modal>
   );

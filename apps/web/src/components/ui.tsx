@@ -1,6 +1,7 @@
-import { useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import type { AgentKind } from '@oma/shared';
 import { STATUS_LABELS } from '../office/palette.ts';
+import { useEscLayer } from '../escape.ts';
 
 /**
  * 쉬운 화면 공통 컴포넌트 (brief-10 §3-1): 상태 알약·점, 안내 줄(Notice), "자세히" 접기(More), 세그먼트(Seg), 작은 제목(Label).
@@ -170,5 +171,75 @@ export function Label({ children, className = '', id }: { children: ReactNode; c
     <p className={`lbl ${className}`.trim()} id={id}>
       {children}
     </p>
+  );
+}
+
+export interface MenuItem {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  danger?: boolean;
+  title?: string;
+}
+
+/**
+ * `···` 메뉴: 보조 동작을 묶는다 (brief-10 §3-0 "주 버튼 하나"). 화살표·Home·End로 옮기고 Esc는 메뉴만 닫는다.
+ * 바깥을 누르면 닫힌다
+ */
+export function MenuButton({ label, items, className = '' }: { label: string; items: readonly MenuItem[]; className?: string }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const close = (refocus: boolean) => {
+    setOpen(false);
+    if (refocus) btn.current?.focus();
+  };
+  useEscLayer(() => close(true), { active: open });
+  useEffect(() => {
+    if (!open) return;
+    list.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+    const onDown = (e: MouseEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [open]);
+  const onKey = (e: KeyboardEvent<HTMLUListElement>) => {
+    const all = [...(list.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
+    const i = all.indexOf(document.activeElement as HTMLButtonElement);
+    const to = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : null;
+    if (e.key === 'Tab') return setOpen(false);
+    if (to === null || !all.length) return;
+    e.preventDefault();
+    all[(to + all.length) % all.length]?.focus();
+  };
+  return (
+    <div className={`ez-menu-wrap ${className}`.trim()} ref={box}>
+      <button ref={btn} type="button" className="icon-btn ez-menu-btn" aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen((v) => !v)}>
+        ···
+      </button>
+      {open && (
+        <ul className="ez-menu" role="menu" aria-label={label} ref={list} onKeyDown={onKey}>
+          {items.map((it) => (
+            <li key={it.label} role="none">
+              <button
+                type="button"
+                role="menuitem"
+                className={it.danger ? 'danger' : ''}
+                disabled={it.disabled}
+                title={it.title}
+                onClick={() => {
+                  close(true);
+                  it.onClick();
+                }}
+              >
+                {it.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

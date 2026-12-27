@@ -105,6 +105,12 @@ export function neighborOffice(offices: readonly OfficeSummary[], current: strin
 }
 
 /** 지금 보고 있지 않은 오피스 중 대기/오류가 있는 것 (상단 알림 배지) */
+/** 상단 바 "확인 필요" 알약: 모든 오피스의 대기 + 막힘 합, 툴팁용 오피스 목록 ("acme · 2, docs · 1") */
+export function attentionSummary(offices: readonly OfficeSummary[]): { total: number; names: string } {
+  const hit = offices.filter((o) => o.waiting + o.errors > 0);
+  return { total: hit.reduce((n, o) => n + o.waiting + o.errors, 0), names: hit.map((o) => `${o.name} · ${o.waiting + o.errors}`).join(', ') };
+}
+
 export function otherOfficeAlerts(offices: readonly OfficeSummary[], current: string | null): OfficeSummary[] {
   return offices.filter((o) => o.id !== current && o.waiting + o.errors > 0);
 }

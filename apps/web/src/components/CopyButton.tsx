@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { t } from '../i18n/index.ts';
 
-async function copyText(text: string): Promise<boolean> {
+export async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     return true;
@@ -19,11 +19,13 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-export function CopyButton({ text, label = t('copy.copy') }: { text: string; label?: string }) {
+/** className을 주면 그 버튼 모양으로 (기본: 코드 블록 위 작은 복사 버튼) */
+export function CopyButton({ text, label = t('copy.copy'), className = 'copy' }: { text: string; label?: string; className?: string }) {
   const [state, setState] = useState<'idle' | 'ok' | 'fail'>('idle');
   return (
     <button
-      className={`copy ${state}`}
+      type="button"
+      className={`${className} ${state}`}
       onClick={async () => {
         setState((await copyText(text)) ? 'ok' : 'fail');
         setTimeout(() => setState('idle'), 1500);

@@ -10,7 +10,10 @@ import { hiddenColumns, teamLayout, type TeamCol } from '../panelLayout.ts';
 import { ContextGauge, costTip, useSystem } from './Usage.tsx';
 import { ResizablePanel, usePanelMode } from './ResizablePanel.tsx';
 import { WorkSection } from './WorkSection.tsx';
-import { KV, PanelHeader, RecentLog, ResourceStat, Section, StatusBadge, UsageGrid } from './panel/parts.tsx';
+import { KV, RecentLog, ResourceStat, Section, StatusBadge, UsageGrid } from './panel/parts.tsx';
+import { EzPanelHead, EzStatus } from './SidePanel.tsx';
+import { Label, More, Notice, StatusDot, StatusPill } from './ui.tsx';
+import { teamGroups } from '../easy.ts';
 import { locale, t } from '../i18n/index.ts';
 
 const COL_KEY = { name: 'team.name', status: 'team.status', model: 'team.model', context: 'team.context', tokens: 'team.tokens', cost: 'team.costToday', resources: 'team.resources' } as const satisfies Record<TeamCol, string>;
@@ -163,10 +166,18 @@ function Team({ rows, mainId, now, onOpen }: { rows: { agent: AgentState; depth:
   );
 }
 
-/** 메인 에이전트를 누르면 열리는 관제 패널: 메인 자신 + 이 오피스 팀의 컨텍스트·관리 상황·리소스 */
+const GROUP_LABEL = { work: 'ez.grpWork', wait: 'ez.grpWait', err: 'ez.grpErr', rest: 'ez.grpRest' } as const;
+const ALERT_TAIL = { waiting: 'ez.isWaiting', error: 'ez.isStuck', context: 'ez.isLong' } as const;
+const ALERT_TONE = { waiting: 'wait', error: 'err', context: 'wait' } as const;
+
+/**
+ * 메인 에이전트를 누르면 열리는 관제 패널 (brief-10 §3-4):
+ * 머리 → 상태 → 지금 확인할 것 → 팀(상태별 이름) → 오늘 한 줄 → 자세히(사용량 · CPU · 건물 전체 · 팀 표 · 로그)
+ */
 export function ControlPanel({ agentId, officeId }: { agentId: string; officeId: string | null }) {
   const allAgents = useStore((s) => s.agents);
   const select = useStore((s) => s.select);
+  const setView = useStore((s) => s.setView);
   const pinned = useStore((s) => s.mainPinned);
   const setMainPinned = useStore((s) => s.setMainPinned);
   const now = useNow();
@@ -186,52 +197,100 @@ export function ControlPanel({ agentId, officeId }: { agentId: string; officeId:
   const rows = useMemo(() => teamRows(agents, agentId), [agents, agentId]);
   const totals = useMemo(() => teamTotals(list, now), [list, now]);
   const alerts = useMemo(() => alertsFor(list), [list]);
+  const groups = useMemo(() => teamGroups(list), [list]);
   const building = useMemo(() => teamTotals(Object.values(allAgents), now), [allAgents, now]);
   if (!main) return null;
   const memUsed = sys ? (sys.usedMemMb ?? sys.totalMemMb - sys.freeMemMb) / sys.totalMemMb : undefined;
   const herdr = herdrLine(main.meta?.herdr);
   const officeName = main.office?.name;
   const u = main.usage;
+  const live = list.filter((a) => a.status !== 'offline').length;
+  const priced = list.some((a) => a.usage?.costUsd !== undefined);
 
   return (
-    <ResizablePanel kind="control" className="side control" label={t('cp.label')}>
-      <PanelHeader
-        agent={main}
-        kicker={`♛ ${t('cp.mainAgent')}${officeName ? ` · ${t('cp.officeNamed', { name: officeName })}` : ''}`}
-        onClose={() => select(null)}
-        meta={herdr && <span className="ph-chip">herdr {herdr}</span>}
-      />
+    <ResizablePanel kind="control" className="side control ez-panel" label={t('cp.label')}>
+      <EzPanelHead agent={main} kicker={`♛ ${t('cp.mainAgent')}`} onClose={() => select(null)} />
+      <EzStatus agent={main} now={now} />
 
-      {alerts.length > 0 && (
-        <ul className="palerts" aria-label={t('cp.attention')}>
-          {alerts.map((a) => (
-            <li key={`${a.kind}-${a.agentId}`}>
-              <button className={`palert ${a.kind === 'waiting' ? 'waiting' : a.kind === 'error' ? 'error' : 'context'}`} onClick={() => select(a.agentId)}>
-                <b>{a.kind === 'waiting' ? t('status.waitingShort') : a.kind === 'error' ? t('status.errorShort') : t('team.context')}</b> {a.name}: {a.text}
-              </button>
-            </li>
-          ))}
-        </ul>
+      {alerts.length > 0 ? (
+        <section aria-labelledby="cp-check">
+          <Label id="cp-check">{t('ez.checkNow', { n: alerts.length })}</Label>
+          <ul className="ez-stack ez-list">
+            {alerts.map((a) => (
+              <li key={`${a.kind}-${a.agentId}`}>
+                <Notice
+                  tone={ALERT_TONE[a.kind]}
+                  glyph={a.kind === 'context' ? '!' : undefined}
+                  title={
+                    <>
+                      <b>{a.name}</b> {t(ALERT_TAIL[a.kind])}
+                    </>
+                  }
+                  sub={a.text}
+                  action={
+                    <button type="button" className="btn sm" onClick={() => select(a.agentId)} aria-label={t('ez.viewX', { name: a.name })}>
+                      {t('ez.view')}
+                    </button>
+                  }
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : (
+        <div className="ez-row">
+          <StatusPill tone="done">{t('ez.allGood')}</StatusPill>
+        </div>
       )}
 
-      <div className="cp-grid">
-        <div className="cp-main">
-          <Section title={t('cp.mainUsage')}>
-            <UsageGrid agent={main} now={now} />
-            {(u?.model || u?.firstTs !== undefined) && (
-              <KV
-                items={[
-                  ...(u?.model ? ([[t('team.model'), u.model]] as [string, React.ReactNode][]) : []),
-                  ...(u?.firstTs !== undefined ? ([[t('usage.session'), t('usage.sessionValue', { d: formatDuration(now - u.firstTs), n: u.turns })]] as [string, React.ReactNode][]) : []),
-                ]}
-              />
-            )}
-          </Section>
-          <Section title={t('usage.resources')}>
-            <ResourceStat r={main.resources} />
-          </Section>
-          <WorkSection agent={main} now={now} title={t('cp.mainWork')} />
+      {groups.length > 0 && (
+        <section aria-labelledby="cp-team">
+          <Label id="cp-team">{t('ez.team', { n: live })}</Label>
+          <ul className="ez-card ez-groups">
+            {groups.map((g) => (
+              <li key={g.key} className="ez-row">
+                <StatusDot tone={g.key} />
+                <span className="ez-group-name">
+                  {t(GROUP_LABEL[g.key])} <b>{g.names.length}</b>
+                </span>
+                <span className="ez-grow ez-ell ez-dim ez-right" title={g.names.join(', ')}>
+                  {g.names.join(', ')}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <div className="ez-card ez-row ez-today">
+        <div className="ez-grow">
+          <div className="ez-dim">{t('ez.today')}</div>
+          <div className="ez-strong">
+            {t('ez.todayLine', { tokens: compact(totals.tokensIn + totals.tokensOut), cost: priced ? formatUsd(totals.costToday) : t('ez.noCost') })}
+          </div>
         </div>
+        <button type="button" className="btn sm quiet" onClick={() => setView('dashboard')}>
+          {t('ez.toDashboard')}
+        </button>
+      </div>
+
+      <More screen="control" end title={t('ez.moreControl')}>
+        <Section title={t('cp.mainUsage')}>
+          <UsageGrid agent={main} now={now} />
+          {(u?.model || u?.firstTs !== undefined || herdr) && (
+            <KV
+              items={[
+                ...(u?.model ? ([[t('team.model'), u.model]] as [string, React.ReactNode][]) : []),
+                ...(u?.firstTs !== undefined ? ([[t('usage.session'), t('usage.sessionValue', { d: formatDuration(now - u.firstTs), n: u.turns })]] as [string, React.ReactNode][]) : []),
+                ...(herdr ? ([['herdr', herdr]] as [string, React.ReactNode][]) : []),
+              ]}
+            />
+          )}
+        </Section>
+        <Section title={t('usage.resources')}>
+          <ResourceStat r={main.resources} />
+        </Section>
+        <WorkSection agent={main} now={now} title={t('cp.mainWork')} />
 
         <Section title={officeName ? t('cp.officeNamed', { name: officeName }) : t('tab.office')} className="cp-summary">
           <div className="sum-grid">
@@ -275,17 +334,17 @@ export function ControlPanel({ agentId, officeId }: { agentId: string; officeId:
         <Section title={t('cp.mainLog')} className="cp-log">
           <RecentLog log={main.log} now={now} limit={15} />
         </Section>
-      </div>
 
-      <div className="panel-actions">
-        {pinned === agentId ? (
-          <button className="btn ghost small-btn" onClick={() => setMainPinned(null)}>
-            {t('cp.unpin')}
-          </button>
-        ) : (
-          <span className="note">{t('cp.autoMain')}</span>
-        )}
-      </div>
+        <div className="panel-actions">
+          {pinned === agentId ? (
+            <button className="btn ghost sm" onClick={() => setMainPinned(null)}>
+              {t('cp.unpin')}
+            </button>
+          ) : (
+            <span className="note">{t('cp.autoMain')}</span>
+          )}
+        </div>
+      </More>
     </ResizablePanel>
   );
 }

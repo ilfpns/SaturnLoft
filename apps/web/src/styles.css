@@ -23,6 +23,7 @@
   /* 호박색은 "대기" 상태 전용 — 버튼에 쓰지 않는다 */
   --accent: #f2c14e;
   --pixel: 'Silkscreen', system-ui, sans-serif;
+  --sans: system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif;
   /* 유리 표면 (brief-9): 패널·헤더·토스트 = --glass, 모달 = --glass-strong, 유리 안 카드 = --glass-card.
      투명도 줄이기·backdrop-filter 미지원에서는 아래 '글래스' 절에서 불투명 값으로 바뀐다 */
   --glass: rgb(16 20 34 / 58%);
@@ -4011,6 +4012,11 @@ table.branches {
   margin: 0;
   font-size: 15px;
 }
+.modal-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .modal-summary {
   margin: 0;
   color: var(--p-text-2);
@@ -4903,7 +4909,7 @@ table.branches {
   padding: 18px 22px;
 }
 .help-backdrop {
-  background: rgb(4 6 12 / 28%);
+  background: rgb(4 6 12 / 32%);
 }
 .office-menu li,
 .nav-menu-item {
@@ -5061,7 +5067,11 @@ button.palert:hover {
 
 /* 모달: 옅은 덮개(블러 없음) + 진한 유리 */
 .modal-back {
-  background: rgb(4 6 12 / 28%);
+  background: rgb(4 6 12 / 32%);
+}
+/* 겹친 대화 상자: 덮개 하나 더 (아래 대화 상자 + 화면이 함께 물러남) */
+.modal-back.stacked {
+  background: rgb(4 6 12 / 48%);
 }
 .modal {
   --p-card: var(--glass-card);
@@ -5157,6 +5167,15 @@ button.palert:hover {
 }
 :is(.side, .modal, .help, .about-pop, .toast) .btn.primary {
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%);
+}
+/* 비활성 주 버튼: 어두운 초록 + 어두운 글자는 읽기 어렵다 → 옅은 흰 막 + 흐린 글자 (fix-1 P2-2, 작업 화면 "보내기"도) */
+.btn.primary:disabled,
+:is(.side, .modal, .help, .about-pop, .toast) .btn.primary:disabled {
+  opacity: 1;
+  background: rgb(255 255 255 / 6%);
+  border-color: var(--glass-card-edge);
+  color: var(--muted);
+  box-shadow: none;
 }
 :is(.side, .modal) :is(.input, .select) {
   border-radius: 10px;
@@ -5529,4 +5548,602 @@ button.palert:hover {
 .ez-dim {
   font-size: 12.5px;
   color: var(--dim);
+}
+
+/* ─── 상단 바: 확인 필요 알약 (brief-10 §3-2) ─────────────── */
+.attn-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: #ffe3a1;
+  background: rgb(242 193 78 / 14%);
+  border: 1px solid rgb(242 193 78 / 40%);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.attn-pill:hover {
+  background: rgb(242 193 78 / 22%);
+}
+.attn-pill:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.attn-led {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--st-wait);
+}
+.attn-count {
+  display: none;
+}
+@media (max-width: 999px) {
+  .attn-pill {
+    padding: 0 10px;
+  }
+  .attn-label {
+    display: none;
+  }
+  .attn-count {
+    display: inline;
+  }
+}
+
+/* ─── 쉬운 패널: 에이전트·관제 (brief-10 §3-3·3-4) ───────── */
+.ez-panel .panel-body {
+  min-height: 100%;
+  gap: 14px;
+}
+.side .panel-body.mode-wide,
+.side .panel-body {
+  padding: 20px;
+}
+.ez-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.ez-head-icon {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  margin-top: 3px;
+  border-radius: 8px;
+  display: inline-grid;
+  place-items: center;
+  background: rgb(255 255 255 / 6%);
+  border: 1px solid var(--glass-card-edge);
+  font-size: 14px;
+  line-height: 1;
+  color: var(--c, var(--text));
+}
+.ez-name {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.ez-kicker {
+  font: 700 11px ui-monospace, Menlo, monospace;
+  letter-spacing: 0.12em;
+  color: var(--st-done);
+}
+:lang(en) .ez-kicker {
+  text-transform: uppercase;
+}
+/* 한글은 mono + 넓은 자간이면 "메인  에이전트"처럼 벌어진다 (fix-1 P1-6) */
+:lang(ko) :is(.ez-kicker, .lbl) {
+  font-family: var(--sans);
+  letter-spacing: 0.02em;
+}
+.ez-quote {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ez-center {
+  text-align: center;
+  margin: 0;
+}
+.ez-next {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ez-activity,
+.ez-list,
+.ez-groups {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ez-activity {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13.5px;
+}
+.ez-activity li {
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+}
+.ez-activity-time {
+  flex: none;
+  width: 60px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.ez-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+}
+.ez-group-name {
+  flex: none;
+}
+.ez-right {
+  text-align: right;
+}
+.ez-strong {
+  font-weight: 600;
+}
+.ez-panel .more-body .psec {
+  padding: 0;
+  background: none;
+  border: 0;
+}
+.ez-panel .more-body .panel-actions {
+  padding: 0;
+  border: 0;
+}
+
+/* `···` 메뉴 */
+.ez-menu-wrap {
+  position: relative;
+  flex: none;
+}
+.ez-menu-btn {
+  letter-spacing: 0.04em;
+  font-weight: 700;
+}
+.ez-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
+  min-width: 180px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  /* 유리 위에 뜨는 메뉴 — 유리 2단 규칙(brief-9) 때문에 블러 없이 불투명 */
+  background: #141a2a;
+  border: 1px solid var(--glass-edge);
+  border-radius: 12px;
+  box-shadow: 0 16px 40px rgb(0 0 0 / 45%);
+}
+.ez-menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  font-size: 13.5px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ez-menu button:hover:not(:disabled),
+.ez-menu button:focus-visible {
+  background: rgb(255 255 255 / 8%);
+  outline: none;
+}
+.ez-menu button:disabled {
+  color: var(--dim);
+  cursor: default;
+}
+.ez-menu button.danger {
+  color: #ff9b8c;
+}
+
+/* ─── 쉬운 모달: 승인 · 충돌 · 역할 (brief-10 §3-8~3-10) ───── */
+.ez-wrap {
+  flex-wrap: wrap;
+}
+.ez-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 9px;
+  background: var(--glass-card);
+  border: 1px solid var(--glass-card-edge);
+  font-size: 12.5px;
+  color: var(--text);
+  white-space: nowrap;
+  flex: none;
+}
+.ez-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 0;
+}
+.ez-empty .ez-sub {
+  margin: 0;
+}
+.gate-card.ez-gate,
+.gate-card.ez-conflict {
+  border: 1px solid rgb(242 193 78 / 35%);
+  border-radius: 14px;
+  background: var(--glass-card);
+  padding: 14px 16px;
+  gap: 12px;
+}
+.gate-card.ez-conflict {
+  border-color: rgb(224 83 63 / 35%);
+  gap: 10px;
+}
+.gate-card.ez-gate.approved,
+.gate-card.ez-gate.rejected {
+  border-color: var(--glass-card-edge);
+  opacity: 1;
+}
+.ez-gate-q {
+  font-size: 16px;
+}
+.ez-conflict .ez-gate-q {
+  font-size: 15.5px;
+}
+.ez-gate-sum {
+  margin: 0;
+}
+.ez-kv {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  margin: 0;
+  font-size: 13.5px;
+}
+.ez-kv dt {
+  color: var(--dim);
+}
+.ez-kv dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ez-kv .conflict-fix {
+  margin: 0;
+  padding-left: 18px;
+}
+.ez-auto-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ez-auto {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ez-role {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.ez-role > .ez-grow {
+  min-width: 0;
+}
+.ez-role.bad {
+  border-color: rgb(224 83 63 / 45%);
+}
+.ez-role-icon {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: 8px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 14px;
+  color: var(--st-work);
+  background: rgb(255 255 255 / 6%);
+  border: 1px solid var(--glass-card-edge);
+}
+.ez-role-icon.lead {
+  color: #7aa6ff;
+}
+.ez-role-name {
+  gap: 8px;
+}
+/* 종류 칩은 이름 옆, 권한은 작은 칩 2개 — 설명이 오른쪽 칩에 눌려 끊기지 않게 (fix-1 P1-4) */
+.ez-role-kind {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+.ez-role-duty {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.ez-role-perms {
+  margin-top: 6px;
+  gap: 6px;
+}
+.ez-perm {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: rgb(255 255 255 / 5%);
+  border: 1px solid var(--glass-card-edge);
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.ez-role-start {
+  margin-left: auto;
+}
+.ez-path-line {
+  display: block;
+  margin-top: 6px;
+  font-size: 12.5px;
+}
+.ez-role .role-issues {
+  margin: 4px 0 0;
+}
+.modal .more {
+  margin-top: 2px;
+}
+.modal .notice {
+  font-size: 13.5px;
+}
+
+/* ─── 연결 · API 키 (brief-10 §3-12·3-13) ─────────────────── */
+.backbar-sub {
+  color: var(--muted);
+  font-size: 13.5px;
+  min-width: 0;
+}
+.ez-page {
+  padding: 16px 24px 24px;
+  gap: 16px;
+}
+.ez-page .view-title {
+  font-size: 22px;
+  letter-spacing: -0.01em;
+}
+.ez-conn {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+.ez-conn-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ez-src-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+.card.ez-src {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.ez-src .btn {
+  margin-top: 4px;
+  text-decoration: none;
+}
+.notice a.btn {
+  text-decoration: none;
+}
+.card.ez-hook {
+  width: 420px;
+  flex: none;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ez-hook-title {
+  font-size: 15.5px;
+}
+.ez-chip-good {
+  color: #9be897;
+}
+.ez-hook .ez-sub,
+.ez-hook .ez-dim {
+  margin: 0;
+}
+.ez-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 13.5px;
+}
+.ez-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.ez-step-n {
+  background: rgb(255 255 255 / 25%);
+  color: #fff;
+}
+.ez-hook .code-block pre {
+  max-height: 260px;
+  overflow: auto;
+}
+.ez-keys {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ez-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ez-field {
+  display: flex;
+  flex-direction: column;
+}
+.ez-field .input,
+.ez-form .select {
+  height: 40px;
+  border-radius: 11px;
+}
+.ez-mt {
+  margin-top: 8px;
+  width: 100%;
+}
+.ez-form .ez-sub {
+  margin: 0;
+}
+@media (max-width: 999px) {
+  .ez-conn {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .card.ez-hook {
+    width: auto;
+  }
+}
+
+/* ─── 로비 카드 (brief-10 §3-18) ──────────────────────────── */
+.office-card.ez-office {
+  padding: 12px;
+  border-radius: 16px;
+  gap: 0;
+}
+.office-card.ez-office.attention {
+  border-color: rgb(242 193 78 / 40%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 5%);
+}
+.ez-office-body {
+  padding: 12px 4px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+}
+.ez-office-name {
+  font-size: 16px;
+}
+
+/* ─── 작은 창들 (brief-10 §3-17) ──────────────────────────── */
+.about-links.ez-row {
+  gap: 6px;
+}
+.about-pop .about-links .btn {
+  text-decoration: none;
+  color: var(--text);
+}
+.about-pop .about-links .about-coffee {
+  margin-top: 0;
+  padding: 0 11px;
+  gap: 6px;
+}
+.about-pop .about-links .about-coffee .coffee-cup {
+  width: 16px;
+  height: 16px;
+}
+/* 단축키: 키는 칩, 2열 */
+.help h2 {
+  font-size: 16px;
+}
+.help dl {
+  gap: 8px 16px;
+  font-size: 13.5px;
+  align-items: center;
+}
+.help kbd {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--glass-card-edge);
+  background: var(--glass-card);
+  font: 600 12px ui-monospace, Menlo, monospace;
+}
+.help dd {
+  color: var(--text);
+}
+/* 확인 창: 되돌리기 안내 */
+.confirm-note {
+  margin: 6px 0 0;
+}
+/* 토스트: 앞에 상태 점(✓ ? !) */
+.toast::before {
+  content: '·';
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  display: inline-grid;
+  place-items: center;
+  background: var(--st-rest);
+  color: #07080d;
+  font: 800 10px ui-monospace, Menlo, monospace;
+}
+.toast.ok::before {
+  content: '✓';
+  background: var(--st-work);
+}
+.toast.warn::before {
+  content: '?';
+  background: var(--st-wait);
+}
+.toast.err::before {
+  content: '!';
+  background: var(--st-err);
+}
+/* 패널이 열릴 때 제목으로 옮긴 포커스(tabindex -1)는 링을 그리지 않는다 */
+.ez-name:focus,
+.side.resizable .ez-name:focus-visible {
+  outline: none;
+}
+
+/* 관제 "오늘" 카드: 좁은 화면에서는 "대시보드 →"를 아래 줄로 (fix-1 P2-3) */
+@media (max-width: 420px) {
+  .ez-today {
+    flex-wrap: wrap;
+  }
+  .ez-today > .ez-grow {
+    flex-basis: 100%;
+  }
 }
