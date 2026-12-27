@@ -40,6 +40,8 @@ export const ko: Record<keyof typeof en, string> = {
   'topbar.errors': '오류 {n}',
   'topbar.lobbyAll': '로비 (전체 지도)',
   'topbar.goOffice': '{name} 오피스로',
+  'topbar.moreAlerts': '주의가 필요한 오피스 {n}곳 더 — 로비 열기',
+  'topbar.menu': '메뉴',
   'lang.self': '한국어',
   'time.justNow': '방금',
   'time.ago': '{d} 전',
