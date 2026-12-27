@@ -44,7 +44,7 @@ model: inherit
 ```
 
 ## 충돌 점검 항목 (7·8장에 반드시 다룰 것)
-다른 하네스·오케스트레이터(예: 사용자의 Spear 프로젝트 herdr 구성, 다른 프로젝트의 CLAUDE.md/훅, Claude Code 서브에이전트·워크플로, Codex 설정)와 겹칠 수 있는 지점:
+다른 하네스·오케스트레이터(예: 다른 프로젝트의 herdr 구성, 다른 프로젝트의 CLAUDE.md/훅, Claude Code 서브에이전트·워크플로, Codex 설정)와 겹칠 수 있는 지점:
 - **이름 공간**: herdr agent 이름(서버 전역에서 유일해야 함 — 그래서 `oma-` 접두사), 탭/workspace 이름, 작업 파일 경로
 - **훅**: 사용자 전역 `~/.claude/settings.json` 훅과 프로젝트 훅이 같은 이벤트에 걸릴 때 순서·차단(exit 2) 충돌
 - **지시문 우선순위**: 전역 CLAUDE.md / 프로젝트 CLAUDE.md / 에이전트 정의가 서로 다른 규칙을 말할 때

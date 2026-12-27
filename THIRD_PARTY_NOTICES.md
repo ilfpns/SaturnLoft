@@ -1,6 +1,6 @@
 # Third-party notices
 
-Oh-my-Agents is licensed under AGPL-3.0-only (see `LICENSE`). It includes or depends on the third-party components below, each under its own license.
+SaturnLoft (formerly Oh-my-Agents) is licensed under AGPL-3.0-only (see `LICENSE`). It includes or depends on the third-party components below, each under its own license.
 
 ## Bundled assets
 

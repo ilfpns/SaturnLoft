@@ -112,7 +112,7 @@ pnpm -r test
 pnpm --filter @oma/web build
 ```
 
-This project is itself built by a team of agents in [herdr](https://herdr.dev) — a master that talks with the user, plus dev, git, QA, harness, design, business and schedule agents. See [`CLAUDE.md`](CLAUDE.md) for the workflow and [`PLAN.md`](PLAN.md) for the roadmap.
+This project is itself built by a team of agents in [herdr](https://herdr.dev) — a master that talks with the user, plus dev, git, QA, harness, design and schedule agents. See [`CLAUDE.md`](CLAUDE.md) for the workflow and [`PLAN.md`](PLAN.md) for the roadmap.
 
 ## License
 

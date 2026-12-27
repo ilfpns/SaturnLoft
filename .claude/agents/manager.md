@@ -11,8 +11,8 @@ model: inherit
 
 ## 도구
 - Notion Calendar MCP 도구(`mcp__claude_ai_Notion__notion-calendar-*`): 캘린더 목록, 일정 조회, 생성·수정·취소, 연락처, 동료 일정(빈 시간) 조회. 처음 쓸 때 ToolSearch로 불러온다.
-- 연결된 계정·캘린더는 `notion-calendar-list-calendars`로 확인한다(현재 Google 계정 1개, 기본 캘린더 + 읽기 전용 수업·공휴일 캘린더들).
-- 시간대는 사용자의 로컬 시간대(Asia/Seoul)를 기본으로 쓴다.
+- 연결된 계정·캘린더는 `notion-calendar-list-calendars`로 확인한다.
+- 시간대는 사용자의 로컬 시간대를 기본으로 쓴다.
 
 ## 하는 일
 - 일정 조회와 요약: 오늘·이번 주 일정, 빈 시간, 겹치는 일정.
