@@ -36,10 +36,12 @@ The server listens on `127.0.0.1` only. It makes outbound requests **only** in t
 |---|---|---|
 | A repo has a GitHub remote | GitHub, via **your** `gh` CLI login | Read-only queries for PRs, checks and workflow runs (about once a minute while the app runs) |
 | You click fetch / push / create PR (or enable auto-fetch) | Your git remote / GitHub | Standard git/gh traffic for that action |
-| You add an API key | The provider you chose (Anthropic, OpenAI, Google, or your custom base URL) | A request to list models, to check the key |
+| You add an API key, and once per saved key each time the app starts | The provider you chose (Anthropic, OpenAI, Google, or your custom base URL) | A request to list models, to check the key |
 | You use "commit message draft" with an API key connected | That provider | The staged diff (up to 12 KB) |
 | *(upcoming)* The harness plans a goal with a server-side model because no orchestrator agent is running | That provider / your local Ollama | The goal text and role names |
-| Ollama is detected | `127.0.0.1:11434` (local) | Model list |
+| Always, every 5 seconds | `127.0.0.1:11434` (local Ollama), or the host in `OLLAMA_HOST` if you set it | Request for the loaded-model list |
+
+The web UI makes **no third-party requests**: fonts and images are bundled with the app, and the page only talks to its own local server.
 
 There are **no** update checks and no usage statistics in this release. If optional, opt-in anonymous statistics are added later, they will be off by default, show a preview of exactly what would be sent, and never include transcripts, code, keys, paths or repository names.
 
