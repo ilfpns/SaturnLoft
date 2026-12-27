@@ -4775,18 +4775,45 @@ table.branches {
   color: inherit;
   text-decoration: none;
 }
-.modal-foot:has(.hx-anyway) {
-  align-items: flex-start;
+.hx-about-dim {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
 }
-.hx-anyway {
-  display: inline-flex;
+.hx-check-path {
+  font-size: 11.5px;
+  color: var(--muted);
+  opacity: 0.8;
+}
+/* 마법사: 고급 설정을 펼쳐도 화면 안에서 스크롤, 버튼 줄은 아래에 붙는다 (fix-2 P1-4) */
+.modal:has(.hx-body) {
+  max-height: calc(100vh - 120px);
+}
+.hx-foot {
+  position: sticky;
+  bottom: -20px;
+  z-index: 1;
   flex-direction: column;
   align-items: flex-end;
-  gap: 4px;
+  gap: 8px;
+  margin: 6px -24px -20px;
+  padding: 12px 24px 20px;
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border-radius: 0 0 var(--radius-modal) var(--radius-modal);
 }
-.hx-anyway-note {
+.hx-foot-note {
+  margin: 0;
   font-size: 12px;
   color: #a3a9bd;
+  text-align: right;
+}
+.hx-foot-btns {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 /* 작업 그래프: herdr 없음 배너 (대기 = 호박색) */
@@ -5696,7 +5723,8 @@ button.palert:hover {
   color: var(--label);
 }
 .dash .att-list {
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  /* 최대 3장 (fix-2 P1-1): 1440 3열 · ≤1100 2열 · ≤600 1열 */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
 .dash .att-card {
@@ -5715,8 +5743,104 @@ button.palert:hover {
 }
 .dash-seg {
   align-self: flex-start;
+  /* 스크롤 컨테이너가 flex 열에서 줄어들어 스크롤바만 남지 않게 */
+  flex: none;
   max-width: 100%;
   overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.dash-seg::-webkit-scrollbar {
+  display: none;
+}
+.dash-seg > button {
+  flex: none;
+}
+/* 오피스 그룹 줄 상태 (fix-2 P1-3): StatusPill sm, 높이 22 */
+.agents2 .grp .st.sm,
+.ac-grp .st.sm {
+  height: 22px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+/* ≤600 에이전트 카드 목록 (fix-2 P1-2) */
+.agent-cards {
+  display: flex;
+  flex-direction: column;
+}
+.ac-grp {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 0;
+  padding: 10px 12px;
+  background: rgb(255 255 255 / 3%);
+  border-bottom: 1px solid var(--line);
+}
+.ac-group:first-child .ac-grp {
+  border-radius: 16px 16px 0 0;
+}
+.ac-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ac-list > li + li {
+  border-top: 1px solid var(--line);
+}
+.agent-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 12px 14px;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.agent-card:hover {
+  background: rgb(255 255 255 / 3%);
+}
+.agent-card:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.agent-card.is-away {
+  opacity: 0.6;
+}
+.ac-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.ac-name {
+  font-weight: 700;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ac-when {
+  margin-left: auto;
+  flex: none;
+  font-size: 12.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.ac-doing {
+  font-size: 13px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ac-away {
+  margin: 6px 14px 10px;
+  align-self: flex-start;
 }
 .dash-agents {
   background: var(--glass-card);
@@ -5758,6 +5882,27 @@ button.palert:hover {
 }
 .tasks-goal .btn.lg {
   min-height: 48px;
+}
+/* 비활성 주 버튼 (fix-1 P2-2 규칙): 어두운 초록 대신 옅은 유리 + muted 글자 */
+.tasks-goal .btn.primary:disabled {
+  opacity: 1;
+  background: rgb(255 255 255 / 6%);
+  color: var(--muted);
+  border-color: var(--glass-card-edge);
+}
+/* 머리 줄 예산: 테두리 없는 muted 글자 (fix-2 P2-1) — 경고·중지 색은 유지 */
+.tasks .budget-meter {
+  border: 0;
+  padding: 0;
+  background: none;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.tasks .budget-meter.warning {
+  color: var(--accent);
+}
+.tasks .budget-meter.stop {
+  color: #ef7a68;
 }
 .tb {
   display: grid;
@@ -5871,6 +6016,14 @@ button.tb-card:focus-visible {
   .tb {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     height: auto;
+  }
+  .dash .att-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .dash .att-list {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 640px) {
@@ -6087,9 +6240,32 @@ button.tb-card:focus-visible {
   font-size: 13.5px;
 }
 .rp-kind {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
   height: 22px;
+  margin: 0;
+  padding-block: 0;
+  line-height: 1;
   font-size: 11.5px;
   flex: none;
+}
+/* Git 보드 kicker: 한글은 픽셀 글꼴 대신 sans, 자간 .02em (fix-2 P1-5) */
+:lang(ko) .repo-panel .ph-kicker {
+  font-family: inherit;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+/* ≤900: Git 보드는 화면 전체 폭 (왼쪽에 정거장이 띠로 남지 않게) */
+@media (max-width: 900px) {
+  .side.resizable.repo-panel {
+    width: 100%;
+    max-width: 100%;
+    border-left-width: 0;
+  }
+  .repo-panel .resize-handle {
+    display: none;
+  }
 }
 .rp-file .ez-dim {
   max-width: 35%;

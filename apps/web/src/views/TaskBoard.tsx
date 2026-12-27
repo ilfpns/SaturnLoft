@@ -1,18 +1,16 @@
 import { useMemo } from 'react';
-import type { AgentState, Gate, GateKind, Task } from '@oma/shared';
+import type { AgentState, Gate, Task } from '@oma/shared';
 import { StarIcon } from '../components/StarIcon.tsx';
 import { StatusDot, type Tone } from '../components/ui.tsx';
 import { useLastHerdrCheck } from '../components/HerdrStatus.tsx';
 import { BOARD_COLUMNS, buildBoard, columnCount, taskTimeline, type BoardColumn } from './taskBoard.ts';
 import { attentionLabel, PHASE_LABEL, STEP_FAILED } from './TaskSide.tsx';
+import { GATE_QUESTION } from './GatesPanel.tsx';
 import { labels, msgText, t } from '../i18n/index.ts';
 
 const COLUMN_TONE: Record<BoardColumn, Tone> = { todo: 'rest', doing: 'work', approval: 'wait', done: 'done' };
 const COLUMN_LABEL: Record<BoardColumn, string> = labels({ todo: 'tb.todo', doing: 'tb.doing', approval: 'tb.approval', done: 'tb.done' });
 const COLUMN_GLYPH: Record<BoardColumn, string> = { todo: '·', doing: '▸', approval: '?', done: '✓' };
-
-/** 게이트 질문 (brief-10 §3-15) */
-export const GATE_QUESTION: Record<GateKind, string> = labels({ 'merge-main': 'tb.qMerge', push: 'tb.qPush', pr: 'tb.qPr' });
 
 /** 게이트 카드 한 줄: 테스트·리뷰 결과 */
 function gateLine(g: Gate): string | undefined {

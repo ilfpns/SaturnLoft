@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { HerdrCheck, Task, TaskAttention, TaskFiles, TaskPatch, TaskPhase, TaskStatus } from '@oma/shared';
+import type { AgentSource, HerdrCheck, Task, TaskAttention, TaskFiles, TaskPatch, TaskPhase, TaskStatus } from '@oma/shared';
 import { fetchHarness, fetchTaskFiles, patchOfficeTask } from '../api.ts';
 import { useStore } from '../store.ts';
 import { useEscLayer } from '../escape.ts';
@@ -42,6 +42,9 @@ export const ATTENTION_LABEL: Record<TaskAttention, string> = labels({
 export function attentionLabel(a: TaskAttention, herdr: HerdrCheck | undefined): string {
   return a === 'herdr-missing' ? t(herdrAttentionKey(herdr)) : ATTENTION_LABEL[a];
 }
+
+/** 담당 카드의 출처 표시 이름 (fix-2 P2-1) */
+const SOURCE_NAME: Partial<Record<AgentSource, string>> = { 'claude-code': 'Claude Code', codex: 'Codex', ollama: 'Ollama', api: 'API', webhook: 'Webhook', mcp: 'MCP' };
 
 export const PHASE_LABEL: Record<TaskPhase, string> = labels({ work: 'tp.work', test: 'hx.test', review: 'tp.review', merge: 'tp.merge' });
 
@@ -245,7 +248,7 @@ export function TaskSide({
             <span className="ts-star">{task.assignee ? <StarIcon agent={{ id: task.assignee, source: assignee?.source ?? 'webhook', name: assigneeName, status: assignee?.status ?? 'offline' }} size={18} /> : '☆'}</span>
             <div>
               <b>{assigneeName}</b>
-              {(assignee || task.role) && <div className="ez-sub">{assignee ? assignee.source : task.role}</div>}
+              {(assignee || task.role) && <div className="ez-sub">{assignee ? (SOURCE_NAME[assignee.source] ?? assignee.source) : task.role}</div>}
             </div>
           </div>
         </div>

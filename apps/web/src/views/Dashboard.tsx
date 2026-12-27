@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { AgentSource } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { cssColor, STATUS_COLORS } from '../office/palette.ts';
@@ -14,6 +14,7 @@ import { AgentTable } from './dashboard/AgentTable.tsx';
 import { Swimlanes } from './dashboard/Swimlanes.tsx';
 import { detailText, t } from '../i18n/index.ts';
 import { EmptyState } from '../components/EmptyState.tsx';
+import { fetchGates } from '../api.ts';
 import { Popover } from '../components/Menu.tsx';
 import { Label, Seg } from '../components/ui.tsx';
 import { DASH_EXTRA_COLUMNS, DASH_VIEW_KEY, DEFAULT_DASH_VIEW, isDashView, toggleColumn, usePref, type DashColumn, type DashView } from '../prefs.ts';
@@ -109,6 +110,8 @@ export function Dashboard() {
   const tasks = useStore((s) => s.tasks);
   const runtimes = useStore((s) => s.runtimes);
   const conflicts = useStore((s) => s.conflicts);
+  const gates = useStore((s) => s.gates);
+  const apply = useStore((s) => s.apply);
   const now = useNow(5000);
   const sys = useSystem();
   const [query, setQuery] = useState('');
@@ -138,8 +141,26 @@ export function Dashboard() {
   const harnessAttention = useMemo(() => {
     const names = new Map(offices);
     // 출처 필터는 에이전트에만 — 하네스 알림은 오피스 필터만 따른다
-    return harnessAttentionItems(tasks, runtimes, (id) => names.get(id) ?? id, officeFilter ? new Set([officeFilter]) : undefined, conflicts);
-  }, [tasks, runtimes, offices, officeFilter, conflicts]);
+    return harnessAttentionItems(tasks, runtimes, (id) => names.get(id) ?? id, officeFilter ? new Set([officeFilter]) : undefined, conflicts, gates);
+  }, [tasks, runtimes, offices, officeFilter, conflicts, gates]);
+  // "확인 필요" 승인 카드의 질문 문구용: 승인 대기 게이트가 있는 오피스의 게이트 목록 (이후는 WS 'gates'로 갱신)
+  const pendingKey = Object.values(runtimes)
+    .filter((r) => r.gatesPending)
+    .map((r) => `${r.officeId}:${r.gatesPending}`)
+    .join(',');
+  useEffect(() => {
+    if (!pendingKey) return;
+    let alive = true;
+    for (const part of pendingKey.split(',')) {
+      const officeId = part.slice(0, part.lastIndexOf(':'));
+      fetchGates(officeId)
+        .then((r) => alive && apply({ type: 'gates', officeId, gates: r.gates }))
+        .catch(() => undefined);
+    }
+    return () => {
+      alive = false;
+    };
+  }, [pendingKey, apply]);
   const scopedById = useMemo(() => Object.fromEntries(scoped.map((a) => [a.id, a])), [scoped]);
 
   const live = scoped.filter((a) => a.status !== 'offline');
@@ -244,7 +265,7 @@ export function Dashboard() {
             className="dash-seg"
             items={[
               { value: 'all', label: t('dash.fAll'), count: counts.all },
-              { value: 'attention', label: t('cp.attention'), count: counts.attention },
+              { value: 'attention', label: t('dash.fAttention'), count: counts.attention },
               { value: 'working', label: t('dash.fWorking'), count: counts.working },
               { value: 'resting', label: t('dash.fResting'), count: counts.resting },
             ]}

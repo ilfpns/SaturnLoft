@@ -7,6 +7,8 @@ import { ActionDialogs, ActionToasts, Modal, useActionCtl } from '../components/
 import { labels, msgText, t } from '../i18n/index.ts';
 
 export const GATE_KIND_LABEL: Record<GateKind, string> = labels({ 'merge-main': 'gate.mergeMain', push: 'gate.push', pr: 'act.pr' });
+/** 승인 질문 (brief-10 §3-15) — 보드·대시보드·승인 화면이 같은 한 벌을 쓴다 */
+export const GATE_QUESTION: Record<GateKind, string> = labels({ 'merge-main': 'tb.qMerge', push: 'tb.qPush', pr: 'tb.qPr' });
 const STATUS_TEXT: Record<Gate['status'], string> = labels({ pending: 'pane.blocked', approved: 'rp.approved', rejected: 'gate.rejected' });
 
 /** 대기 중 먼저, 그 안에서는 최신 먼저 */
@@ -39,7 +41,7 @@ function GateCard({
   return (
     <li className={`gate-card ${gate.status}`}>
       <div className="gate-head">
-        <span className="gate-kind">{GATE_KIND_LABEL[gate.kind]}</span>
+        <span className="gate-kind">{pending ? GATE_QUESTION[gate.kind] : GATE_KIND_LABEL[gate.kind]}</span>
         <span className={`gate-status ${gate.status}`}>{STATUS_TEXT[gate.status]}</span>
         <span className="muted small">{relTime(gate.decidedAt ?? gate.createdAt, now)}</span>
         <span className="muted small mono-sm">{gate.id}</span>

@@ -124,8 +124,8 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
           <>
             <h3 className="hx-about-title">{t('hx.aboutTitle')}</h3>
             <p className="hx-about-body">{tRich('hx.aboutBody')}</p>
-            <p className="modal-summary small muted">{tRich('hx.intro')}</p>
-            <HerdrRequirement check={herdr.check} busy={herdr.busy} onRecheck={() => void herdr.recheck()} />
+            <p className="hx-about-dim">{tRich('hx.intro')}</p>
+            <HerdrRequirement check={herdr.check} busy={herdr.busy} onRecheck={() => void herdr.recheck()} inlineRecheck={false} />
           </>
         )}
 
@@ -250,6 +250,8 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
                 {tRich('hx.exclude')}
                 <br />
                 <span className="muted small">{t('hx.excludeNote')}</span>
+                <br />
+                <span className="hx-check-path mono-sm">.git/info/exclude</span>
               </span>
             </label>
             <label className="hx-check">
@@ -265,32 +267,38 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
       </div>
 
       {error && <p className="note err-text">{t('hx.createFailed', { error })}</p>}
-      <footer className="modal-foot">
-        {step > 0 ? (
-          <button type="button" className="btn ghost" onClick={() => setStep(step - 1)} disabled={busy}>
-            {t('hx.prev')}
-          </button>
-        ) : (
-          <button type="button" className="btn ghost" onClick={onClose}>
-            {t('common.cancel')}
-          </button>
-        )}
-        {last ? (
-          <button type="button" className="btn primary" onClick={() => void submit()} disabled={busy || !prefixReady || budgetValue === undefined}>
-            {busy ? t('common.creating') : t('common.create')}
-          </button>
-        ) : step === 0 && herdrMissing ? (
-          <span className="hx-anyway">
-            <button type="button" className="btn" onClick={() => setStep(1)}>
-              {t('hx.setupAnyway')}
+      {/* 버튼 줄은 오른쪽 정렬, 모달이 길어지면 아래에 붙어 있다 (fix-2 P1-4) */}
+      <footer className="modal-foot hx-foot">
+        {step === 0 && herdrMissing && <p className="hx-foot-note">{t('hx.setupAnywayNote')}</p>}
+        <div className="hx-foot-btns">
+          {step > 0 ? (
+            <button type="button" className="btn ghost" onClick={() => setStep(step - 1)} disabled={busy}>
+              {t('hx.prev')}
             </button>
-            <span className="hx-anyway-note">{t('hx.setupAnywayNote')}</span>
-          </span>
-        ) : (
-          <button type="button" className="btn primary" onClick={() => setStep(step + 1)} disabled={!canNext}>
-            {t('hx.next')}
-          </button>
-        )}
+          ) : (
+            <button type="button" className="btn ghost" onClick={onClose}>
+              {t('common.cancel')}
+            </button>
+          )}
+          {last ? (
+            <button type="button" className="btn primary" onClick={() => void submit()} disabled={busy || !prefixReady || budgetValue === undefined}>
+              {busy ? t('common.creating') : t('common.create')}
+            </button>
+          ) : step === 0 && herdrMissing ? (
+            <>
+              <button type="button" className="btn" onClick={() => setStep(1)}>
+                {t('hx.setupAnyway')}
+              </button>
+              <button type="button" className="btn primary" onClick={() => void herdr.recheck()} disabled={herdr.busy}>
+                {herdr.busy ? t('hd.checking') : t('hd.recheck')}
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn primary" onClick={() => setStep(step + 1)} disabled={!canNext}>
+              {t('hx.next')}
+            </button>
+          )}
+        </div>
       </footer>
     </Modal>
   );

@@ -14,6 +14,21 @@ export function useNow(ms = 1000): number {
   return now;
 }
 
+/** 미디어 쿼리가 맞는지 (창 크기 변화 반영). matchMedia가 없으면(SSR·테스트) false */
+export function useMedia(query: string): boolean {
+  const get = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
+  const [on, setOn] = useState(get);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia(query);
+    const sync = () => setOn(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, [query]);
+  return on;
+}
+
 /** 서버 설정 (/api/info). 받기 전·실패하면 null — 화면은 기본값으로 */
 export function useServerInfo(): ServerInfo | null {
   const [info, setInfo] = useState<ServerInfo | null>(null);

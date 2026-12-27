@@ -157,9 +157,9 @@ function Overview({ repo, agents, onChanges }: { repo: RepoState; agents: Record
       </div>
       <div className="ez-card ez-row">
         <div className="ez-grow">
-          <div className="ez-dim small">{t('rp.prCi')}</div>
+          <div className="ez-dim small">{t('rp2.prCheck')}</div>
           {r.provider !== 'github' ? (
-            <div>{t('rp.localOnly')}</div>
+            <div>{t('rp2.notGithub')}</div>
           ) : !r.available ? (
             <div>{ghReasonText(r.reason)}</div>
           ) : pr ? (

@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { costToday, type AgentState, type RepoState } from '@oma/shared';
 import { useStore } from '../../store.ts';
 import { CI_LABEL, repoSummary, workSummary } from '../../repo.ts';
-import { AgentPill } from '../../components/ui.tsx';
+import { AgentPill, StatusPill } from '../../components/ui.tsx';
 import { relTime } from '../../time.ts';
+import { useMedia } from '../../hooks.ts';
 import { compact } from '../dashboardModel.ts';
 import { formatUsd } from '../../control.ts';
 import { ContextGauge, costTip } from '../../components/Usage.tsx';
@@ -125,6 +126,26 @@ function RepoChip({ repo }: { repo: RepoState | undefined }) {
   );
 }
 
+/** 좁은 화면(≤600) 한 장: 1줄 상태 + 이름 + 마지막 활동, 2줄 하는 일 (말줄임) */
+function AgentCard({ a, now, onOpen }: { a: AgentState; now: number; onOpen: (id: string) => void }) {
+  const last = lastActivity(a);
+  const doing = detailText(a.detail);
+  return (
+    <li>
+      <button type="button" className={`agent-card ${a.status === 'offline' ? 'is-away' : ''}`} onClick={() => onOpen(a.id)} title={t('table.openRow', { name: a.name })}>
+        <span className="ac-top">
+          <AgentPill status={a.status} className="sm" />
+          <span className="ac-name">{a.name}</span>
+          <span className="ac-when" title={new Date(last).toLocaleString(locale())}>
+            {relTime(last, now)}
+          </span>
+        </span>
+        <span className="ac-doing">{doing ?? '—'}</span>
+      </button>
+    </li>
+  );
+}
+
 /** 오피스별로 묶은 에이전트 표. 자리 비움은 기본 접힘, 열 제목을 눌러 정렬 */
 export function AgentTable({ agents, now, onOpen, columns = [] }: { agents: AgentState[]; now: number; onOpen: (id: string) => void; columns?: readonly DashColumn[] }) {
   const COLUMNS = visibleColumns(columns);
@@ -134,6 +155,7 @@ export function AgentTable({ agents, now, onOpen, columns = [] }: { agents: Agen
   const [showAway, setShowAway] = useState<Set<string>>(new Set());
   const groups = groupByOffice(agents, sort.key, sort.dir);
   const repos = useStore((s) => s.repos);
+  const narrow = useMedia('(max-width: 600px)');
 
   // aria-rowindex: 머리 줄 = 1, 그 뒤로 보이는 줄마다 하나씩 (오피스 줄·자리 비움 토글 포함)
   let rowIndex = 1;
@@ -147,6 +169,59 @@ export function AgentTable({ agents, now, onOpen, columns = [] }: { agents: Agen
   };
   const sortBy = (key: SortKey) =>
     setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: DEFAULT_DIR[key] }));
+
+  const groupPills = (g: (typeof groups)[number]) => (
+    <>
+      {g.waiting > 0 && (
+        <StatusPill tone="wait" className="sm grp-pill">
+          {t('topbar.waiting', { n: g.waiting })}
+        </StatusPill>
+      )}
+      {g.errors > 0 && (
+        <StatusPill tone="err" className="sm grp-pill">
+          {t('topbar.errors', { n: g.errors })}
+        </StatusPill>
+      )}
+    </>
+  );
+
+  // ≤600: 표 대신 카드 목록 (brief-10 fix-2 P1-2) — 오피스 머리 줄·자리 비움 접기는 같다
+  if (narrow)
+    return (
+      <div className="agent-cards" aria-label={t('table.label')} role="group">
+        {groups.map((g) => {
+          const isCollapsed = collapsed.has(g.office.id);
+          const awayOpen = showAway.has(g.office.id);
+          return (
+            <section key={g.office.id} className="ac-group">
+              <div className="ac-grp">
+                <button className="grp-btn" aria-expanded={!isCollapsed} onClick={() => setCollapsed((s) => toggle(s, g.office.id))}>
+                  <span className="caret2" aria-hidden>
+                    {isCollapsed ? '▸' : '▾'}
+                  </span>
+                  <span className="grp-name">{g.office.name}</span>
+                </button>
+                <span className="grp-meta">{t('topbar.people', { n: g.active.length })}</span>
+                {groupPills(g)}
+              </div>
+              {!isCollapsed && (
+                <ul className="ac-list">
+                  {g.active.map((a) => (
+                    <AgentCard key={a.id} a={a} now={now} onOpen={onOpen} />
+                  ))}
+                  {awayOpen && g.away.map((a) => <AgentCard key={a.id} a={a} now={now} onOpen={onOpen} />)}
+                </ul>
+              )}
+              {!isCollapsed && g.away.length > 0 && (
+                <button className="link-btn ac-away" aria-expanded={awayOpen} onClick={() => setShowAway((s) => toggle(s, g.office.id))}>
+                  {awayOpen ? t('table.hideAway') : t('table.away', { n: g.away.length })}
+                </button>
+              )}
+            </section>
+          );
+        })}
+      </div>
+    );
 
   return (
     <div className="table-wrap">
@@ -196,8 +271,7 @@ export function AgentTable({ agents, now, onOpen, columns = [] }: { agents: Agen
                   <span className="grp-meta">
                     {t('topbar.people', { n: g.active.length })}{g.working > 0 && `, ${t('topbar.working', { n: g.working })}`}
                   </span>
-                  {g.waiting > 0 && <span className="pill warn">{t('topbar.waiting', { n: g.waiting })}</span>}
-                  {g.errors > 0 && <span className="pill err">{t('topbar.errors', { n: g.errors })}</span>}
+                  {groupPills(g)}
                   {cols.has('repo') && <RepoChip repo={repos[g.office.id]} />}
                 </td>
               </tr>

@@ -8,7 +8,7 @@ import { StarIcon } from '../components/StarIcon.tsx';
 import { layoutTasks } from './taskLayout.ts';
 import { ApiError, approveGate, fetchGates, fetchOfficeTasks, guardedFetch, postOfficeGoal, setHarnessPaused } from '../api.ts';
 import { attentionLabel, LOUD_ATTENTIONS, PHASE_LABEL, STATUS_LABEL, TaskFilesModal, TaskSide } from './TaskSide.tsx';
-import { GatesPanel } from './GatesPanel.tsx';
+import { GATE_QUESTION, GatesPanel } from './GatesPanel.tsx';
 import { ConflictsPanel } from './ConflictsPanel.tsx';
 import { RolesPanel } from './RolesPanel.tsx';
 import { openConflictCount } from '../harness.ts';
@@ -22,7 +22,7 @@ import { tRich } from '../i18n/rich.tsx';
 import { StatusPill, Seg } from '../components/ui.tsx';
 import { MenuButton, type MenuItem } from '../components/Menu.tsx';
 import { isTaskViewMode, TASK_VIEW_KEY, usePref, type TaskViewMode } from '../prefs.ts';
-import { GATE_QUESTION, TaskBoard } from './TaskBoard.tsx';
+import { TaskBoard } from './TaskBoard.tsx';
 
 export const TASK_COLORS: Record<TaskStatus, number> = {
   pending: 0x8d8a83,
