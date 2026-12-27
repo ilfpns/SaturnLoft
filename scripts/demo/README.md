@@ -57,3 +57,14 @@ node scripts/demo/record.mjs --out /some/dir --speed 1.2 --no-sleep-shift
 
 The only real number left is the AI process CPU/memory row in the control panel (`ps`, no names). At the default size it's below the visible part of the panel.
 Playwright video is about 25 fps at a modest bitrate. For a crisper hero, use a native screen recording of `run.mjs` (e.g. macOS ⌘⇧5). The trade-off is that you lose the sleep shift and the crop.
+
+## Landing loops (pixel-exact, seamless)
+
+```sh
+node scripts/demo/loop.mjs --out scratch/loops              # ~2 min; --only station-hero,feat-office to redo some
+```
+
+- Same isolated stack as above, but a fixed scene instead of the timeline: 7 agents (`lead` thinking, `checkout-api` tool, `cart-ui` writing, `db-migration` waiting `?`, `test-runner` error `!`, `reviewer` / `changelog` resting at the console). No arrivals or departures, so a loop can start and end in the same state.
+- The page clock is frozen (playwright `page.clock`) and stepped 40 ms at a time with one screenshot per step, so frames are exact renders at 3 px (DPR 1.5) or 4 px (DPR 2) per art pixel — never resampled. The loop length is the frame in the clip's range (hero 8–12 s, features 4–6 s) that matches frame 0 best; hard cut, no crossfade. Fish, sparkles and the ops-board sparkline may differ by a pixel at the seam.
+- Writes `<name>.webm` (VP9 CRF 22), `.mp4` (H.264 CRF 16, faststart) and `.png` (frame 0, the poster) for `station-hero` (2806×1110), `station-hero-mobile` (1700×1110), `feat-office` (1100×620) and `feat-harness` (650×340). Crops are set in art pixels relative to the station hull (`CLIPS` in the script).
+- The DOM leak scan from `record.mjs` runs before each capture; a hit (or any console error) aborts.
