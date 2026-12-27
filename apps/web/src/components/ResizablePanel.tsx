@@ -4,6 +4,8 @@ import { clampPanelWidth, defaultPanelWidth, loadPanelWidth, PANEL_STEP, savePan
 import { panelMode, type PanelMode } from '../panelLayout.ts';
 
 const viewport = () => window.innerWidth;
+/** 이만큼(px) 움직여야 드래그로 본다 — 더블클릭의 첫 클릭이 폭을 바꾸지 않게 */
+const DRAG_THRESHOLD = 3;
 
 const PanelModeContext = createContext<PanelMode>('medium');
 /** 패널 자기 폭 단계 (좁음 < 440 ≤ 보통 ≤ 760 < 넓음). 단계가 바뀔 때만 다시 그린다. */
@@ -27,6 +29,8 @@ export function ResizablePanel({ kind, className, label, children }: { kind: Pan
   const aside = useRef<HTMLElement>(null);
   const live = useRef(width);
   const frame = useRef(0);
+  /** 드래그 시작점 (포인터 x, 그때 폭) — 움직인 만큼만 바꾼다 (그냥 클릭하면 폭 그대로) */
+  const start = useRef<{ x: number; w: number } | null>(null);
 
   // 확정된 폭 → CSS 변수·스토어
   useEffect(() => {
@@ -42,6 +46,23 @@ export function ResizablePanel({ kind, className, label, children }: { kind: Pan
     },
     [setPanelInset],
   );
+
+  // 열리면 제목으로 포커스, 닫히면 연 버튼(캔버스 위 버튼·표 줄 등)으로 되돌린다
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+    const el = aside.current;
+    const heading = el?.querySelector<HTMLElement>('h2, h1, h3');
+    if (heading) {
+      if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    }
+    return () => {
+      // 다른 곳으로 이미 포커스가 갔으면(입력 등) 건드리지 않는다
+      const now = document.activeElement;
+      const lost = !now || now === document.body || !now.isConnected || !!el?.contains(now);
+      if (lost && opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, []);
 
   // 자기 폭 단계: ResizeObserver로 재되 단계가 바뀔 때만 setState
   useEffect(() => {
@@ -96,15 +117,26 @@ export function ResizablePanel({ kind, className, label, children }: { kind: Pan
         onPointerDown={(e) => {
           e.preventDefault();
           (e.target as HTMLElement).setPointerCapture(e.pointerId);
+          start.current = { x: e.clientX, w: live.current };
           setDragging(true);
         }}
         onPointerMove={(e) => {
-          if (dragging) preview(viewport() - e.clientX);
+          const s = start.current;
+          if (s && Math.abs(e.clientX - s.x) >= DRAG_THRESHOLD) preview(s.w + s.x - e.clientX);
         }}
         onPointerUp={(e) => {
-          if (!dragging) return;
+          const s = start.current;
+          if (!s) return;
+          start.current = null;
           setDragging(false);
-          commit(viewport() - e.clientX);
+          if (Math.abs(e.clientX - s.x) >= DRAG_THRESHOLD) commit(s.w + s.x - e.clientX);
+          else if (frame.current || live.current !== width) commit(width); // 미리보기만 하고 제자리로
+        }}
+        onPointerCancel={() => {
+          if (!start.current) return;
+          start.current = null;
+          setDragging(false);
+          commit(width);
         }}
         onDoubleClick={() => commit(defaultPanelWidth(kind, viewport()))}
         onKeyDown={(e) => {
@@ -115,7 +147,10 @@ export function ResizablePanel({ kind, className, label, children }: { kind: Pan
         }}
       />
       <PanelModeContext.Provider value={mode}>
-        <div className={`panel-body mode-${mode}`}>{children}</div>
+        {/* 스크롤은 안쪽에서 — 핸들(왼쪽 가장자리 밖 4px)이 잘리지 않게 aside는 overflow를 두지 않는다 */}
+        <div className="panel-scroll">
+          <div className={`panel-body mode-${mode}`}>{children}</div>
+        </div>
       </PanelModeContext.Provider>
     </aside>
   );

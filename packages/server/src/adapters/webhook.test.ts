@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import type { AgentKind, ServerMessage } from '@oma/shared';
+import { costToday, type AgentKind, type ServerMessage } from '@oma/shared';
 import { Bus } from '../bus.ts';
 import { buildApp } from '../app.ts';
 import { mapClaudeHook } from './webhook.ts';
@@ -102,11 +102,57 @@ describe('HTTP routes', () => {
     ['bad tokens', { agentId: 'x', kind: 'idle', tokens: { in: 'a' } }],
     ['empty array', []],
     ['one bad item in array', [{ agentId: 'x', kind: 'idle' }, { agentId: 'y' }]],
+    ['agentId over 200 chars', { agentId: 'a'.repeat(201), kind: 'idle' }],
+    ['name over 120 chars', { agentId: 'x', kind: 'idle', name: 'n'.repeat(121) }],
+    ['bad model', { agentId: 'x', kind: 'idle', model: 3 }],
+    ['usage not an object', { agentId: 'x', kind: 'idle', usage: 5 }],
+    ['usage missing output', { agentId: 'x', kind: 'idle', usage: { input: 1 } }],
+    ['negative usage', { agentId: 'x', kind: 'idle', usage: { input: 1, output: -1 } }],
   ])('POST /api/events → 400 on %s', async (_label, payload) => {
     const { app, bus } = await setup();
     const res = await app.inject({ method: 'POST', url: '/api/events', payload });
     expect(res.statusCode).toBe(400);
     expect(bus.snapshot().agents).toHaveLength(0);
+  });
+
+  it('POST /api/events accepts ids/names at the length caps', async () => {
+    const { app, bus } = await setup();
+    const res = await app.inject({ method: 'POST', url: '/api/events', payload: { agentId: 'a'.repeat(200), name: 'n'.repeat(120), kind: 'idle' } });
+    expect(res.statusCode).toBe(200);
+    expect(bus.snapshot().agents[0]!.name).toHaveLength(120);
+  });
+
+  it('POST /api/events model + usage → accumulated usage with cost today and context (N5)', async () => {
+    const { app, bus } = await setup();
+    const send = (payload: object) => app.inject({ method: 'POST', url: '/api/events', payload });
+    expect((await send({ agentId: 'bot', kind: 'thinking', model: 'claude-sonnet-4-6', usage: { input: 1000, output: 200, cacheRead: 3000 } })).statusCode).toBe(200);
+    await send({ agentId: 'bot', kind: 'done', usage: { input: 500, output: 100 } });
+    const a = bus.snapshot().agents[0]!;
+    expect(a.usage).toMatchObject({ model: 'claude-sonnet-4-6', input: 1500, output: 300, cacheRead: 3000, cacheWrite5m: 0, contextTokens: 500 });
+    expect(a.usage?.costUsd).toBeGreaterThan(0);
+    expect(costToday(a.usage)).toBeCloseTo(a.usage!.costUsd!, 10);
+    expect(a.tokens).toEqual({ in: 4500, out: 300 });
+    // 로그에는 사용량을 싣지 않는다
+    expect(a.log.every((e) => e.usageDelta === undefined)).toBe(true);
+    // model만 와도 모델이 붙는다 (컨텍스트는 그대로)
+    await send({ agentId: 'bot2', kind: 'idle', model: 'claude-sonnet-4-6' });
+    expect(bus.snapshot().agents.find((x) => x.id === 'bot2')?.usage).toMatchObject({ model: 'claude-sonnet-4-6', input: 0 });
+  });
+
+  it('GET /api/info reports port, version and the actions log path; snapshot carries the version', async () => {
+    const built = await buildApp({ info: { port: 4999, version: '1.2.3+abc1234', actionsLogPath: '/tmp/x/git-actions.log' } });
+    app = built.app;
+    expect((await app.inject('/api/info')).json()).toEqual({ port: 4999, version: '1.2.3+abc1234', actionsLogPath: '/tmp/x/git-actions.log' });
+    await app.ready();
+    const msgs: ServerMessage[] = [];
+    const ws = await app.injectWS('/ws', {}, { onInit: (s) => s.on('message', (d: Buffer) => msgs.push(JSON.parse(d.toString()) as ServerMessage)) });
+    await vi.waitFor(() => expect(msgs[0]).toMatchObject({ type: 'snapshot', version: '1.2.3+abc1234' }));
+    ws.terminate();
+  });
+
+  it('GET /api/repos/<unknown>/actions → 404 without a repo source (N4)', async () => {
+    const { app } = await setup();
+    expect((await app.inject('/api/repos/o-nope/actions')).statusCode).toBe(404);
   });
 
   it('POST /api/hooks/claude maps known hooks and ignores unknown with 204', async () => {

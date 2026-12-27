@@ -74,6 +74,7 @@ const { app, runtimes } = await buildApp({
     });
     return gitActions;
   },
+  info: { port },
   herdrPanes: () => adapters.herdr.currentPanes(),
   ...(adapters.herdr.bin ? { herdr: adapters.herdr.bin } : {}),
   // 하네스 worktree·통합 머지도 같은 감사 기록에 (쓰기 화이트리스트: oma/* 브랜치·.oma-wt 경로만)

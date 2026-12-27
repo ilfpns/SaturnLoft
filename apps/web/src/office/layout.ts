@@ -34,6 +34,16 @@ export function visibleInOffice(a: { status: string; lastTs: number; statusSince
   return now - (a.statusSince ?? a.lastTs) <= OFFLINE_SHOW_MS;
 }
 
+/**
+ * 같은 이름의 살아 있는(offline이 아닌) 에이전트가 있으면 offline 쪽(이전 세션)은 오피스에서 숨긴다.
+ * 이름표로 둘을 구분할 수 없어서다. 대시보드에는 그대로 남는다. 서브에이전트(parent)는 건드리지 않는다.
+ */
+export function hideOfflineDuplicates<T extends { name: string; status: string; meta?: Record<string, unknown> }>(agents: readonly T[]): T[] {
+  const top = (a: T) => !(typeof a.meta?.parent === 'string' && a.meta.parent);
+  const live = new Set(agents.filter((a) => a.status !== 'offline' && top(a)).map((a) => a.name.toLowerCase()));
+  return agents.filter((a) => a.status !== 'offline' || !top(a) || !live.has(a.name.toLowerCase()));
+}
+
 export interface LayoutAgent {
   id: string;
   /** 서브에이전트면 부모 agentId */

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { PROVIDERS, type ConnectionInfo, type Provider } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { cssColor, STATUS_COLORS, STATUS_LABELS } from '../office/palette.ts';
+import { ConfirmModal } from '../components/ConfirmModal.tsx';
 
 const PROVIDER_LABELS: Record<Provider, string> = {
   anthropic: 'Anthropic',
@@ -26,6 +27,8 @@ export function ApiKeys() {
   const [form, setForm] = useState(EMPTY);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  /** 삭제 확인 중인 키 */
+  const [deleting, setDeleting] = useState<ConnectionInfo | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -163,7 +166,7 @@ export function ApiKeys() {
                   )}
                 </td>
                 <td className="num">
-                  <button className="btn ghost small-btn" type="button" onClick={() => void remove(c.id)}>
+                  <button className="btn ghost small-btn" type="button" onClick={() => setDeleting(c)}>
                     삭제
                   </button>
                 </td>
@@ -179,6 +182,11 @@ export function ApiKeys() {
           )}
         </tbody>
       </table>
+      {deleting && (
+        <ConfirmModal title="API 키 삭제" confirmLabel="삭제" onClose={() => setDeleting(null)} onConfirm={() => void remove(deleting.id)}>
+          <b>{deleting.name}</b> ({deleting.apiKeyMasked}) 키와 그 에이전트를 지웁니다. 되돌릴 수 없습니다 — 다시 쓰려면 키를 새로 등록해야 합니다.
+        </ConfirmModal>
+      )}
     </div>
   );
 }

@@ -2,7 +2,8 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-const SERVER = 'http://127.0.0.1:4317';
+// API 서버: 서버와 같은 OMA_PORT를 따른다 (여러 인스턴스를 나란히 띄울 때)
+const SERVER = `http://127.0.0.1:${process.env.OMA_PORT ?? 4317}`;
 
 export default defineConfig({
   plugins: [react()],

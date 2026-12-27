@@ -1,6 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store.ts';
-import { OfficeScene, type Ambient } from './OfficeScene.ts';
+import { OfficeScene, type A11yTarget, type Ambient } from './OfficeScene.ts';
 import { pickMainAgent } from '../control.ts';
 import { agentsInOffice } from '../offices.ts';
 import { WORKING_KINDS } from '../views/dashboardModel.ts';
@@ -49,11 +49,18 @@ function waitForFont(): Promise<void> {
 export function OfficeView({ active }: { active: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<OfficeScene | null>(null);
+  const [targets, setTargets] = useState<A11yTarget[]>([]);
+  const selected = useStore((s) => s.selectedAgentId);
 
   useEffect(() => {
     const el = host.current!;
     const { select, setView, setRepoOpen } = useStore.getState();
-    const scene = new OfficeScene(el, { onSelect: (id) => select(id), onView: (v) => setView(v), onRepo: () => setRepoOpen(true) });
+    const scene = new OfficeScene(el, {
+      onSelect: (id) => select(id),
+      onView: (v) => setView(v),
+      onRepo: () => setRepoOpen(true),
+      onTargets: setTargets,
+    });
     sceneRef.current = scene;
     let unsub: (() => void) | undefined;
     let disposed = false;
@@ -105,5 +112,36 @@ export function OfficeView({ active }: { active: boolean }) {
 
   // 오른쪽 패널이 열려 있으면 캔버스가 남은 폭에 맞춰 줄어든다 (ResizeObserver가 다시 배치).
   // 폭은 ResizablePanel이 CSS 변수(--panel-inset)로 직접 바꾼다 → 드래그 중 React 리렌더 없음
-  return <div ref={host} className="office" style={{ visibility: active ? 'visible' : 'hidden', right: active ? 'var(--panel-inset, 0px)' : 0 }} />;
+  const style = { visibility: active ? 'visible' : 'hidden', right: active ? 'var(--panel-inset, 0px)' : 0 } as const;
+  const activate = (t: A11yTarget) => {
+    const s = useStore.getState();
+    if (t.agentId) s.select(t.agentId);
+    else if (t.spot === 'repo') s.setRepoOpen(true);
+    else if (t.spot) s.setView(t.spot);
+  };
+  return (
+    <>
+      <div ref={host} className="office" style={style} />
+      {/* 키보드·스크린 리더용: 캔버스의 오브젝트·책상 위에 겹친 투명 버튼 (마우스는 캔버스가 받는다) */}
+      <div className="office-a11y" style={style} role="group" aria-label="오피스">
+        {targets.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            className="office-target"
+            style={{ left: t.x, top: t.y, width: t.w, height: t.h }}
+            aria-label={t.label}
+            aria-pressed={t.agentId ? t.agentId === selected : undefined}
+            tabIndex={active ? 0 : -1}
+            onClick={() => activate(t)}
+            onFocus={() => {
+              sceneRef.current?.highlight(t.key);
+              sceneRef.current?.reveal(t.y, t.y + t.h);
+            }}
+            onBlur={() => sceneRef.current?.highlight(null)}
+          />
+        ))}
+      </div>
+    </>
+  );
 }

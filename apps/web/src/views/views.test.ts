@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentState, Task } from '@oma/shared';
 import { compact, kpis, presentSources, sortForDashboard } from './dashboardModel.ts';
 import { COL_W, layoutTasks, ROW_H, taskDepths } from './taskLayout.ts';
-import { CLAUDE_HOOK_EVENTS, claudeHookSettings, claudeHookSnippet, hookCommand } from './hookSnippet.ts';
+import { CLAUDE_HOOK_EVENTS, claudeHookSettings, claudeHookSnippet, hookCommand, serverOrigin } from './hookSnippet.ts';
 
 const agent = (id: string, status: AgentState['status'], lastTs = 0, extra: Partial<AgentState> = {}): AgentState => ({
   id,
@@ -119,5 +119,11 @@ describe('claude hook snippet', () => {
     expect(cmd).toContain('--data-binary @-');
     expect(cmd.endsWith('|| true')).toBe(true);
     expect(hookCommand('http://127.0.0.1:9999')).toContain('127.0.0.1:9999/api/hooks/claude');
+  });
+
+  it('uses the port the server reports (OMA_PORT), default 4317 until known (B11)', () => {
+    expect(serverOrigin(4417)).toBe('http://127.0.0.1:4417');
+    expect(serverOrigin(undefined)).toBe('http://127.0.0.1:4317');
+    expect(claudeHookSnippet(serverOrigin(4417))).toContain('http://127.0.0.1:4417/api/hooks/claude');
   });
 });

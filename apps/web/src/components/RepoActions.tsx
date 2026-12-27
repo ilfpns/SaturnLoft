@@ -33,7 +33,7 @@ export interface ActionCtl {
   reload: () => void;
   busy: GitActionKind | null;
   /** 미리보기 → (확인 창) → 실행. 성공하면 true */
-  start: (req: GitActionRequest, opts?: { quiet?: boolean }) => Promise<boolean>;
+  start: (req: GitActionRequest, opts?: StartOptions) => Promise<boolean>;
   confirm: (preview: GitActionPreview, confirmText?: string) => Promise<boolean>;
   dialog: Dialog | null;
   setDialog: (d: Dialog | null) => void;
@@ -47,6 +47,15 @@ export interface ActionCtl {
 }
 
 let toastSeq = 0;
+
+export interface StartOptions {
+  /** 성공 토스트 없이 */
+  quiet?: boolean;
+  /** 미리보기 실패를 토스트 대신 여기로 (대화상자 안 오류 표시) */
+  onPreviewError?: (message: string) => void;
+  /** 미리보기가 통과한 직후 (대화상자 닫기) */
+  onPreview?: () => void;
+}
 
 export function useActionCtl(officeId: string): ActionCtl {
   const [info, setInfo] = useState<GitActionsInfo | null>(null);
@@ -121,17 +130,20 @@ export function useActionCtl(officeId: string): ActionCtl {
   );
 
   const start = useCallback(
-    async (req: GitActionRequest, opts: { quiet?: boolean } = {}): Promise<boolean> => {
+    async (req: GitActionRequest, opts: StartOptions = {}): Promise<boolean> => {
       let preview: GitActionPreview;
       setBusy(req.kind);
       try {
         preview = await previewAction(officeId, req);
       } catch (e) {
-        fail(`${ACTION_LABEL[req.kind]}: 할 수 없습니다`, e);
+        // 대화상자 안에서 고칠 수 있는 오류(이름 등)는 토스트 대신 그 자리에
+        if (opts.onPreviewError) opts.onPreviewError(e instanceof Error ? e.message : String(e));
+        else fail(`${ACTION_LABEL[req.kind]}: 할 수 없습니다`, e);
         return false;
       } finally {
         setBusy(null);
       }
+      opts.onPreview?.();
       if (preview.needsConfirm) {
         setDialog({ type: 'confirm', preview });
         return false;
@@ -377,7 +389,7 @@ function ConfirmDialog({ preview, ctl }: { preview: GitActionPreview; ctl: Actio
           <pre className="modal-pre">{preview.message}</pre>
         </>
       )}
-      {preview.commits && (
+      {preview.commits && preview.commits.length > 0 && (
         <>
           <h4 className="modal-sub">보낼 커밋 {preview.commits.length}개</h4>
           <ul className="modal-list">
@@ -426,11 +438,17 @@ function SwitchDialog({ repo, ctl }: { repo: RepoState; ctl: ActionCtl }) {
   const others = repo.branches.filter((b) => !b.current);
   const [target, setTarget] = useState(others[0]?.name ?? '');
   const [name, setName] = useState('');
+  /** 새 브랜치 이름 오류 (대화상자를 닫지 않고 입력한 이름을 그대로 둔다) */
+  const [nameError, setNameError] = useState<string | null>(null);
   const dirty = isDirty(repo);
   const close = () => ctl.setDialog(null);
   const go = async (req: GitActionRequest) => {
     close();
     await ctl.start(req);
+  };
+  const create = async (branch: string) => {
+    setNameError(null);
+    await ctl.start({ kind: 'branch', name: branch }, { onPreviewError: setNameError, onPreview: close });
   };
   return (
     <Modal title="브랜치" onClose={close}>
@@ -461,14 +479,31 @@ function SwitchDialog({ repo, ctl }: { repo: RepoState; ctl: ActionCtl }) {
         className="modal-row"
         onSubmit={(e) => {
           e.preventDefault();
-          if (name.trim()) void go({ kind: 'branch', name: name.trim() });
+          if (name.trim()) void create(name.trim());
         }}
       >
-        <input className="input mono-sm" placeholder="feat/my-change" value={name} onChange={(e) => setName(e.target.value)} aria-label="새 브랜치 이름" spellCheck={false} />
-        <button type="submit" className="btn" disabled={!name.trim()}>
+        <input
+          className="input mono-sm"
+          placeholder="feat/my-change"
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value);
+            setNameError(null);
+          }}
+          aria-label="새 브랜치 이름"
+          aria-invalid={nameError ? true : undefined}
+          aria-describedby={nameError ? 'branch-name-error' : undefined}
+          spellCheck={false}
+        />
+        <button type="submit" className="btn" disabled={!name.trim() || ctl.busy === 'branch'}>
           만들기
         </button>
       </form>
+      {nameError && (
+        <p id="branch-name-error" className="note err-text" role="alert">
+          {nameError}
+        </p>
+      )}
       <p className="note small">변경 중인 파일은 새 브랜치로 그대로 따라갑니다. 이름은 서버가 git check-ref-format으로 검사합니다.</p>
     </Modal>
   );

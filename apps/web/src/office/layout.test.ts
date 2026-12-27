@@ -23,6 +23,7 @@ import {
   MAX_COLS,
   MIN_COLS,
   OFFLINE_SHOW_MS,
+  hideOfflineDuplicates,
   orderAgents,
   roomWidth,
   SUB_SEAT_OFFSETS,
@@ -284,5 +285,17 @@ describe('resize hysteresis', () => {
       const a = roomForViewport(w, 800, 9, { prev: { scale: 2, cols: 5 } });
       expect(roomForViewport(w, 800, 9, { prev: { scale: a.scale, cols: a.cols } })).toEqual(a);
     }
+  });
+});
+
+describe('hideOfflineDuplicates (N3)', () => {
+  it('hides an offline agent whose name a live agent in the office also uses', () => {
+    const list = [
+      { id: 'old', name: 'oma-dev', status: 'offline' },
+      { id: 'new', name: 'OMA-DEV', status: 'thinking' },
+      { id: 'gone', name: 'oma-git', status: 'offline' },
+      { id: 'sub', name: 'oma-dev', status: 'offline', meta: { parent: 'new' } },
+    ];
+    expect(hideOfflineDuplicates(list).map((a) => a.id)).toEqual(['new', 'gone', 'sub']);
   });
 });

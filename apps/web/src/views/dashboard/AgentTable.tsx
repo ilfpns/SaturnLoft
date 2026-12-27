@@ -24,11 +24,23 @@ function shortModel(m: string | undefined): string | undefined {
   return m?.replace(/^claude-/, '').replace(/-\d{8}$/, '');
 }
 
-function Row({ a, now, onOpen }: { a: AgentState; now: number; onOpen: (id: string) => void }) {
+function Row({ a, now, onOpen, index }: { a: AgentState; now: number; onOpen: (id: string) => void; index: number }) {
   const last = lastActivity(a);
   const model = shortModel(a.usage?.model);
   return (
-    <tr onClick={() => onOpen(a.id)} className={a.status === 'offline' ? 'is-away' : ''}>
+    <tr
+      onClick={() => onOpen(a.id)}
+      onKeyDown={(e) => {
+        // 줄 자체에 포커스가 있을 때만 (안의 버튼·링크는 각자 처리)
+        if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+        e.preventDefault();
+        onOpen(a.id);
+      }}
+      tabIndex={0}
+      aria-rowindex={index}
+      title={`${a.name} 열기 (Enter)`}
+      className={`agent-row ${a.status === 'offline' ? 'is-away' : ''}`}
+    >
       <td className="col-status">
         <span className="dot" style={{ background: cssColor(STATUS_COLORS[a.status]) }} />
         {STATUS_LABELS[a.status]}
@@ -101,6 +113,10 @@ export function AgentTable({ agents, now, onOpen }: { agents: AgentState[]; now:
   const groups = groupByOffice(agents, sort.key, sort.dir);
   const repos = useStore((s) => s.repos);
 
+  // aria-rowindex: 머리 줄 = 1, 그 뒤로 보이는 줄마다 하나씩 (오피스 줄·자리 비움 토글 포함)
+  let rowIndex = 1;
+  const nextRow = () => ++rowIndex;
+
   const toggle = (set: Set<string>, id: string) => {
     const next = new Set(set);
     if (next.has(id)) next.delete(id);
@@ -112,9 +128,9 @@ export function AgentTable({ agents, now, onOpen }: { agents: AgentState[]; now:
 
   return (
     <div className="table-wrap">
-      <table className="agents2">
+      <table className="agents2" aria-label="에이전트 목록 (줄에서 Enter = 오피스에서 열기)">
         <thead>
-          <tr>
+          <tr aria-rowindex={1}>
             {COLUMNS.map((c) => (
               <th
                 key={c.label}
@@ -140,7 +156,7 @@ export function AgentTable({ agents, now, onOpen }: { agents: AgentState[]; now:
           const awayOpen = showAway.has(g.office.id);
           return (
             <tbody key={g.office.id}>
-              <tr className="grp" onClick={() => setCollapsed((s) => toggle(s, g.office.id))}>
+              <tr className="grp" aria-rowindex={nextRow()} onClick={() => setCollapsed((s) => toggle(s, g.office.id))}>
                 <td colSpan={COLUMNS.length}>
                   <button
                     className="grp-btn"
@@ -163,9 +179,9 @@ export function AgentTable({ agents, now, onOpen }: { agents: AgentState[]; now:
                   <RepoChip repo={repos[g.office.id]} />
                 </td>
               </tr>
-              {!isCollapsed && g.active.map((a) => <Row key={a.id} a={a} now={now} onOpen={onOpen} />)}
+              {!isCollapsed && g.active.map((a) => <Row key={a.id} a={a} now={now} onOpen={onOpen} index={nextRow()} />)}
               {!isCollapsed && g.away.length > 0 && (
-                <tr className="away-toggle">
+                <tr className="away-toggle" aria-rowindex={nextRow()}>
                   <td colSpan={COLUMNS.length}>
                     <button className="link-btn" aria-expanded={awayOpen} onClick={() => setShowAway((s) => toggle(s, g.office.id))}>
                       {awayOpen ? '자리 비움 숨기기' : `자리 비움 ${g.away.length}`}
@@ -173,7 +189,7 @@ export function AgentTable({ agents, now, onOpen }: { agents: AgentState[]; now:
                   </td>
                 </tr>
               )}
-              {!isCollapsed && awayOpen && g.away.map((a) => <Row key={a.id} a={a} now={now} onOpen={onOpen} />)}
+              {!isCollapsed && awayOpen && g.away.map((a) => <Row key={a.id} a={a} now={now} onOpen={onOpen} index={nextRow()} />)}
             </tbody>
           );
         })}

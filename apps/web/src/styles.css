@@ -4,7 +4,8 @@
   --panel-2: #23262f;
   --line: #2e313b;
   --text: #e8e4da;
-  --muted: #8d8a83;
+  /* 보조 글자: 가장 밝은 패널 면(#2c3039)에서도 4.5:1 이상 (WCAG AA) */
+  --muted: #a09d95;
   --accent: #f2c14e;
   --pixel: 'Silkscreen', system-ui, sans-serif;
   color-scheme: dark;
@@ -1516,8 +1517,16 @@ table.team {
   padding: 6px 8px;
   cursor: pointer;
 }
-.office-menu li:hover {
+.office-menu li:hover,
+.office-menu li.active {
   background: var(--panel-2);
+}
+.office-menu li:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.office-menu li:focus:not(:focus-visible) {
+  outline: none;
 }
 .office-menu li.on {
   box-shadow: inset 2px 0 0 var(--accent);
@@ -2088,10 +2097,16 @@ table.agents2 {
 .side.resizable {
   width: var(--panel-w, 340px);
   padding: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
+  /* 핸들(left -4px)이 잘리지 않게 — 스크롤은 .panel-scroll이 맡는다 */
+  overflow: visible;
   container-type: inline-size;
   container-name: panel;
+}
+.panel-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 .panel-body {
   /* 패널 내용 변화가 오피스·페이지 레이아웃으로 번지지 않게 */
@@ -3848,4 +3863,91 @@ table.branches {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ─── 오류 경계 · 새 버전 배너 (dev2-1) ─────────────────── */
+.error-fallback {
+  max-width: 640px;
+  margin: 12vh auto 0;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.error-title {
+  font-size: 18px;
+  margin: 0;
+}
+.error-actions {
+  display: flex;
+  gap: 8px;
+}
+.error-detail summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.error-detail pre {
+  max-height: 40vh;
+  overflow: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 8px;
+}
+.version-banner {
+  position: fixed;
+  top: 48px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--panel-2);
+  border: 1px solid #8a6d24;
+  color: var(--text);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
+}
+.app-notice {
+  position: fixed;
+  z-index: 60;
+}
+
+/* 오피스 키보드 레이어 (B2): 투명 버튼, 포커스 테두리만 보인다. 마우스는 아래 캔버스로 */
+.office-a11y {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.office-target {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: transparent;
+  pointer-events: none;
+}
+.office-target:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px rgb(18 19 24 / 70%);
+}
+.office-target:focus:not(:focus-visible) {
+  outline: none;
+}
+.agents2 tr.agent-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.agents2 tr.agent-row:focus:not(:focus-visible) {
+  outline: none;
+}
+.att-more {
+  margin-top: 8px;
 }

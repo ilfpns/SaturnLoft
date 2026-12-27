@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentOffice, AgentState } from '@oma/shared';
-import { agentsInOffice, buildOffices, formatHash, neighborOffice, otherOfficeAlerts, parseHash, pickStartOffice } from './offices.ts';
+import { agentsInOffice, buildOffices, formatHash, neighborOffice, otherOfficeAlerts, parseHash, pickStartOffice, staleOfficeFallback } from './offices.ts';
 import { clampPanelWidth, defaultPanelWidth, PANEL_MIN } from './panel.ts';
 
 const OMA: AgentOffice = { id: 'o-oma', name: 'Oh-my-Agents', path: '/w/oma' };
@@ -42,6 +42,15 @@ describe('buildOffices', () => {
       ['공용 라운지', 1, 0, 0, '-'],
     ]);
     expect(Object.keys(agentsInOffice(agents, 'o-cuda')).sort()).toEqual(['cuda', 'old']);
+  });
+
+  it('stale office id → busiest office, or the lobby when there are none (B5)', () => {
+    const offices = buildOffices(agents, NOW);
+    expect(staleOfficeFallback(offices, 'o-cuda')).toBeUndefined();
+    expect(staleOfficeFallback(offices, null)).toBeUndefined();
+    expect(staleOfficeFallback(offices, 'o-doesnotexist')).toEqual({ officeId: 'o-oma' });
+    expect(staleOfficeFallback(offices, 'o-gone')).toEqual({ officeId: 'o-oma' }); // 마지막 에이전트가 오래전에 떠남
+    expect(staleOfficeFallback([], 'o-x')).toEqual({ view: 'lobby' });
   });
 
   it('start office: last seen if it still exists, else most working', () => {

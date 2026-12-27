@@ -63,6 +63,16 @@ export function pickStartOffice(offices: readonly OfficeSummary[], last: string 
   return best?.id;
 }
 
+/**
+ * 해시·북마크의 오피스가 없을 때 갈 곳: 일하는 에이전트가 가장 많은 오피스, 하나도 없으면 로비.
+ * 지금 오피스가 목록에 있으면 undefined (그대로 둔다).
+ */
+export function staleOfficeFallback(offices: readonly OfficeSummary[], current: string | null): { officeId: string } | { view: 'lobby' } | undefined {
+  if (!current || offices.some((o) => o.id === current)) return undefined;
+  const start = pickStartOffice(offices, null);
+  return start ? { officeId: start } : { view: 'lobby' };
+}
+
 /** 이전/다음 오피스 (순환). 현재가 목록에 없으면 첫 번째 */
 export function neighborOffice(offices: readonly OfficeSummary[], current: string | null, dir: 1 | -1): string | undefined {
   if (offices.length === 0) return undefined;

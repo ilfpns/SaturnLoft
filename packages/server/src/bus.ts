@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { DEFAULT_PRICING, priceUsage, usageTokens, type AgentEvent, type AgentOffice, type AgentKind, type AgentResources, type AgentState, type AgentWork, type PricingTable, type Task } from '@oma/shared';
+import { addUsage, DEFAULT_PRICING, priceUsage, usageTokens, type AgentEvent, type AgentOffice, type AgentKind, type AgentResources, type AgentState, type AgentWork, type PricingTable, type Task } from '@oma/shared';
 
 /** 에이전트당 보관하는 로그 개수 기본값 (WS로는 최근 SNAPSHOT_LOG_LIMIT개만 보낸다) */
 export const LOG_LIMIT = 500;
@@ -34,7 +34,7 @@ function insertByTs(log: AgentEvent[], e: AgentEvent): void {
 }
 
 function withoutUsage(e: AgentEvent): AgentEvent {
-  const { usage: _usage, ...rest } = e;
+  const { usage: _usage, usageDelta: _delta, ...rest } = e;
   return rest;
 }
 
@@ -152,6 +152,10 @@ export class Bus {
       // 어댑터가 계산한 세션 누적 스냅샷: 통째로 교체하고 tokens도 여기서 다시 낸다
       agent.usage = priceUsage(e.usage, this.pricing);
       agent.tokens = usageTokens(agent.usage);
+    } else if (e.usageDelta) {
+      // 웹훅이 보낸 이번 요청의 사용량: 누적하고(그날 포함) 단가로 비용을 붙인다 (e.tokens는 무시)
+      agent.usage = priceUsage(addUsage(agent.usage, e.usageDelta, e.ts), this.pricing);
+      agent.tokens = usageTokens(agent.usage);
     } else if (e.tokens) {
       agent.tokens.in += e.tokens.in;
       agent.tokens.out += e.tokens.out;
@@ -159,7 +163,7 @@ export class Bus {
     // 약한 이벤트(herdr "살아 있음" 신호)는 상태·lastTs에만 쓰고 로그·타임라인에는 남기지 않는다
     if (e.mode !== 'weak') {
       // 로그·타임라인에는 usage 스냅샷을 싣지 않는다 (에이전트 상태에 이미 있음)
-      const logged: AgentEvent = e.usage ? withoutUsage(e) : e;
+      const logged: AgentEvent = e.usage || e.usageDelta ? withoutUsage(e) : e;
       insertByTs(agent.log, logged);
       if (agent.log.length > this.logLimit) agent.log.splice(0, agent.log.length - this.logLimit);
       this.emitter.emit('event', logged);
