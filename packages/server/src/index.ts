@@ -11,6 +11,7 @@ import { GitRunner } from './git/exec.ts';
 import { RepoWatcher } from './git/repoWatcher.ts';
 import { WorkLinker } from './git/workLinker.ts';
 import { GitActions, herdrPrompt } from './git/actions.ts';
+import { serverVersion } from './version.ts';
 import type { AgentOffice, RepoState } from '@oma/shared';
 
 const HOST = '127.0.0.1';
@@ -109,7 +110,7 @@ try {
   process.exit(1);
 }
 // 로그에 묻히지 않게 열 주소를 따로 한 번 찍는다 (개발: 웹은 vite가 127.0.0.1:5173에 띄운다)
-if (webDir) console.log(`\n  SaturnLoft  →  http://${HOST}:${port}\n  (Ctrl+C to stop)\n`);
+if (webDir) console.log(`\n  SaturnLoft ${serverVersion()}  →  http://${HOST}:${port}\n  (Ctrl+C to stop)\n`);
 else console.log(`\n  SaturnLoft  웹: http://127.0.0.1:5173   API: http://${HOST}:${port}\n`);
 
 // 서버가 먼저 뜨고, 어댑터는 뒤에서 감지·시작한다 (초기 트랜스크립트 읽기가 걸릴 수 있음).

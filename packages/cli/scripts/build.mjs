@@ -9,6 +9,7 @@ import { build } from 'esbuild';
 const pkg = join(dirname(fileURLToPath(import.meta.url)), '..');
 const root = join(pkg, '..', '..');
 const dist = join(pkg, 'dist');
+const version = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')).version;
 
 rmSync(dist, { recursive: true, force: true });
 
@@ -33,6 +34,8 @@ await build({
   entryPoints: [join(root, 'packages', 'server', 'src', 'index.ts')],
   outfile: join(dist, 'server.js'),
   external: ['bufferutil', 'utf-8-validate'],
+  // /api/info·시작 배너는 CLI 패키지 버전을 그대로 쓴다 (server/src/version.ts)
+  define: { __OMA_VERSION__: JSON.stringify(version) },
   banner: { js: "import { createRequire as __omaCreateRequire } from 'node:module'; const require = __omaCreateRequire(import.meta.url);" },
 });
 await build({
@@ -87,4 +90,4 @@ if (existsSync(ofl)) parts.push(`${'='.repeat(72)}\nSilkscreen font — OFL-1.1\
 writeFileSync(join(dist, 'THIRD_PARTY_LICENSES.txt'), `${parts.join('\n\n')}\n`);
 
 const size = (f) => `${(statSync(join(dist, f)).size / 1024).toFixed(0)} KB`;
-console.log(`saturnloft ${JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')).version}: dist/server.js ${size('server.js')}, dist/cli.js ${size('cli.js')}`);
+console.log(`saturnloft ${version}: dist/server.js ${size('server.js')}, dist/cli.js ${size('cli.js')}`);
