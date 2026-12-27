@@ -546,12 +546,12 @@ describe('HarnessRuntime H3', () => {
     await result(rt, rt.tasks()[0]!, 'done');
     await rt.tick();
     // b는 같은 기능 후속 → 정리 없이 바로
-    expect(h.prompts()).toEqual(['h3-worker Read and do .oma/tasks/h3-worker-1.md', 'h3-worker Read and do .oma/tasks/h3-worker-2.md']);
+    expect(h.prompts()).toEqual(['h3-worker Read and do .oma/tasks/h3-worker--1.md', 'h3-worker Read and do .oma/tasks/h3-worker--2.md']);
     h.agents.get('h3-worker')!.status = 'idle';
     await result(rt, rt.tasks()[1]!, 'done');
     await rt.tick();
     // c는 다른 기능 → /clear 후 지시
-    expect(h.prompts().slice(2)).toEqual(['h3-worker /clear', 'h3-worker Read and do .oma/tasks/h3-worker-3.md']);
+    expect(h.prompts().slice(2)).toEqual(['h3-worker /clear', 'h3-worker Read and do .oma/tasks/h3-worker--3.md']);
     await rt.stop();
 
     // 80%↑ 담당밖에 없으면 정리하고 배정
@@ -564,7 +564,7 @@ describe('HarnessRuntime H3', () => {
     await rt2.start();
     await rt2.plan('g');
     await rt2.tick();
-    expect(h2.prompts()).toEqual(['h3-worker /clear', 'h3-worker Read and do .oma/tasks/h3-worker-1.md']);
+    expect(h2.prompts()).toEqual(['h3-worker /clear', 'h3-worker Read and do .oma/tasks/h3-worker--1.md']);
     await rt2.stop();
   });
 
@@ -577,7 +577,7 @@ describe('HarnessRuntime H3', () => {
     await rt.start();
     await rt.plan('g');
     await rt.tick();
-    expect(h.prompts()).toEqual(['h3-worker Read and do .oma/tasks/h3-worker-1.md']);
+    expect(h.prompts()).toEqual(['h3-worker Read and do .oma/tasks/h3-worker--1.md']);
     expect(logs).toContain('harness context clear not supported yet');
     await rt.stop();
   });

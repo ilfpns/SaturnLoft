@@ -8,6 +8,30 @@ import { sortGates } from './GatesPanel.tsx';
 const t = (id: string, over: Partial<Task>): Task => ({ id, title: id.toUpperCase(), deps: [], status: 'queued', office: 'o1', ...over });
 const rt = (officeId: string, over: Partial<HarnessRuntimeState> = {}): HarnessRuntimeState => ({ officeId, state: 'running', prefix: 'h', planner: 'noop', ...over });
 
+describe('harness attention: qa-2 office cards', () => {
+  it('B5: rate-limit cooldown card per kind when the office has queued tasks; role errors and a lock get a card', () => {
+    const tasks = [t('a', { attention: 'rate-limited' }), t('b', { office: 'o2', status: 'done' })];
+    const limits = [{ kind: 'claude' as const, until: 1_000_000, reason: 'h-worker: usage limit' }];
+    const items = harnessAttentionItems(
+      tasks,
+      {
+        o1: rt('o1', { limits, roleErrors: ["역할 이름 'dev'이 2개 파일에 있습니다"] }),
+        o2: rt('o2', { limits }), // 대기 Task 없음 → 카드 없음
+        o3: rt('o3', { state: 'locked', lockedBy: { harness: 'oh-my-agents', pid: 42, host: 'mac', startedAt: '' } }),
+      },
+      (id) => id,
+    );
+    expect(items.map((i) => [i.kind, i.officeId])).toEqual([
+      ['role-error', 'o1'],
+      ['locked', 'o3'],
+      ['rate-limited', 'o1'],
+    ]);
+    expect(items[2]).toMatchObject({ title: 'Claude 레이트리밋 쿨다운', until: 1_000_000 });
+    expect(items[2]!.text).toContain('대기 1개');
+    expect(items[1]!.text).toContain('pid 42');
+  });
+});
+
 describe('harness attention (dashboard 주의 필요)', () => {
   it('lists needs-human, approval-waiting, stalled per task and budget-stop per office', () => {
     const tasks = [

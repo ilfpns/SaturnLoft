@@ -188,10 +188,10 @@ describe('gate helpers', () => {
 
   it('worktree instruction: absolute role/result paths, branch and git rules; review range', () => {
     const t: Task = { id: 'a', title: 'A', deps: [], status: 'queued', branch: 'oma/a' };
-    const text = renderInstruction({ task: t, role: role('worker'), agentName: 'h-worker', workdir: '/r.oma-wt/h-worker', resultPath: '.oma/tasks/h-worker-1-result.md', root: '/r' });
+    const text = renderInstruction({ task: t, role: role('worker'), agentName: 'h-worker', workdir: '/r.oma-wt/h-worker', resultPath: '.oma/tasks/h-worker--1-result.md', root: '/r' });
     expect(text).toContain('`/r/.oma/roles/worker.md`');
     expect(text).toContain('`/r.oma-wt/h-worker`');
-    expect(text).toContain('Write the result to `/r/.oma/tasks/h-worker-1-result.md`');
+    expect(text).toContain('Write the result to `/r/.oma/tasks/h-worker--1-result.md`');
     expect(text).toContain('Do not switch branches, merge, rebase, or push');
     const r = renderInstruction({ task: { ...t, id: 'review-a' }, role: readOnly('reviewer'), agentName: 'h-reviewer', workdir: '/r', resultPath: '.oma/tasks/x-result.md', root: '/r', reviewRange: 'oma/integration...oma/a' });
     expect(r).toContain('git diff oma/integration...oma/a');

@@ -81,7 +81,7 @@ describe('harness API', () => {
     const res = await init(body);
     expect(res.statusCode).toBe(200);
     const r = res.json() as HarnessInitResult;
-    expect(r.created).toEqual(['.oma/', '.oma/roles/', '.oma/tasks/', '.oma/config.json', '.oma/roles/master.md', '.oma/roles/dev.md', '.oma/roles/git.md', join(root, '.git', 'info', 'exclude')]);
+    expect(r.created).toEqual(['.oma/', '.oma/roles/', '.oma/tasks/', '.oma/config.json', '.oma/roles/master.md', '.oma/roles/dev.md', '.oma/roles/git.md', '.git/info/exclude']);
     expect(r.status).toMatchObject({ initialized: true, excludeRegistered: true, officeIssues: [] });
     expect(r.status.roles.map((f) => [f.file, f.role?.name, f.issues])).toEqual([
       ['dev.md', 'dev', []],
@@ -113,7 +113,7 @@ describe('harness API', () => {
     expect(forced.statusCode).toBe(200);
     const f = forced.json() as HarnessInitResult;
     expect(f.created).toEqual(['.oma/config.json']);
-    expect(f.skipped).toEqual(['.oma/', '.oma/roles/', '.oma/tasks/', '.oma/roles/master.md', '.oma/roles/dev.md', '.oma/roles/git.md', join(root, '.git', 'info', 'exclude')]);
+    expect(f.skipped).toEqual(['.oma/', '.oma/roles/', '.oma/tasks/', '.oma/roles/master.md', '.oma/roles/dev.md', '.oma/roles/git.md', '.git/info/exclude']);
     expect(f.status.roles.find((x) => x.file === 'dev.md')?.role?.kind).toBe('codex');
     expect(f.status.config).toMatchObject({ testCommand: 'npm test', dailyBudgetUsd: 5 });
     expect((await readFile(join(root, '.git/info/exclude'), 'utf8')).match(/^\.oma\/$/gm)).toHaveLength(1);

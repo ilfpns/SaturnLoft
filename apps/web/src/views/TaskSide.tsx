@@ -26,12 +26,13 @@ export const ATTENTION_LABEL: Record<TaskAttention, string> = {
   'rate-limited': '레이트리밋',
   'merge-conflict': '병합 충돌',
   'gate-failed': '게이트 불통과',
+  'role-error': '역할 설정 오류',
 };
 
 export const PHASE_LABEL: Record<TaskPhase, string> = { work: '작업', test: '테스트', review: '리뷰', merge: '머지' };
 
 /** 사람이 봐야 하는 알림 (노드·패널에서 강조) */
-export const LOUD_ATTENTIONS: ReadonlySet<TaskAttention> = new Set(['stalled', 'approval-waiting', 'needs-human', 'budget-stop', 'rate-limited', 'merge-conflict', 'gate-failed']);
+export const LOUD_ATTENTIONS: ReadonlySet<TaskAttention> = new Set(['stalled', 'approval-waiting', 'needs-human', 'budget-stop', 'rate-limited', 'merge-conflict', 'gate-failed', 'role-error']);
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -96,6 +97,8 @@ export function TaskSide({
   const [roles, setRoles] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const running = task.status === 'running';
+  // 끝난 Task는 편집하지 않는다 (서버도 409) — "다시 시도"로 대기열에 넣은 뒤 고친다
+  const finished = task.status === 'done' || task.status === 'skipped';
 
   // 다른 Task를 고르거나 서버에서 바뀌면 폼을 다시 채운다
   useEffect(() => setForm(formOf(task)), [task]);
@@ -218,8 +221,9 @@ export function TaskSide({
         </>
       )}
       {running && <p className="task-side-note">실행 중인 Task는 편집할 수 없습니다.</p>}
+      {finished && <p className="task-side-note">{task.status === 'done' ? '끝난' : '건너뛴'} Task는 편집할 수 없습니다. "다시 시도"로 대기열에 넣은 뒤 고치세요.</p>}
 
-      <fieldset className="task-form" disabled={running || busy}>
+      <fieldset className="task-form" disabled={running || finished || busy}>
         <label>
           제목
           <input className="input" value={form.title} onChange={(e) => set('title', e.target.value)} />

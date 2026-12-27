@@ -111,18 +111,18 @@ describe('office harness runtime API', () => {
     let list = (await app!.inject(`/api/offices/${OFFICE}/tasks`)).json() as OfficeTasks;
     expect(list.runtime.state).toBe('running');
     expect(list.tasks[0]).toMatchObject({ status: 'running', assigneeName: 'hdemo-worker', assignee: 'cc:sess1' });
-    expect(prompts).toEqual([['agent', 'prompt', 'hdemo-worker', 'Read and do .oma/tasks/hdemo-worker-1.md']]);
+    expect(prompts).toEqual([['agent', 'prompt', 'hdemo-worker', 'Read and do .oma/tasks/hdemo-worker--1.md']]);
     expect((await app!.inject({ method: 'PATCH', url: `/api/offices/${OFFICE}/tasks/${id}`, headers: H, payload: { title: 'y' } })).statusCode).toBe(409);
 
-    await writeFile(join(root, '.oma/tasks/hdemo-worker-1-result.md'), '# Summary\nhi\nworker done\n');
-    await rt.checkResult('.oma/tasks/hdemo-worker-1-result.md');
+    await writeFile(join(root, '.oma/tasks/hdemo-worker--1-result.md'), '# Summary\nhi\nworker done\n');
+    await rt.checkResult('.oma/tasks/hdemo-worker--1-result.md');
     list = (await app!.inject(`/api/offices/${OFFICE}/tasks`)).json() as OfficeTasks;
     expect(list.tasks[0]).toMatchObject({ status: 'done', summary: '# Summary\nhi' });
 
     const files = (await app!.inject(`/api/offices/${OFFICE}/tasks/${id}/files`)).json();
-    expect(files.instruction.path).toBe('.oma/tasks/hdemo-worker-1.md');
+    expect(files.instruction.path).toBe('.oma/tasks/hdemo-worker--1.md');
     expect(files.instruction.text).toContain('hello.txt contains hi');
-    expect(files.result).toEqual({ path: '.oma/tasks/hdemo-worker-1-result.md', text: '# Summary\nhi\nworker done\n' });
+    expect(files.result).toEqual({ path: '.oma/tasks/hdemo-worker--1-result.md', text: '# Summary\nhi\nworker done\n' });
     expect((await app!.inject(`/api/offices/${OFFICE}/tasks/zzz/files`)).statusCode).toBe(404);
   });
 
@@ -181,5 +181,57 @@ describe('office lock (D21)', () => {
     expect((await app!.inject({ method: 'GET', url: `/api/offices/${OFFICE}/tasks` })).statusCode).toBe(200);
     const { readFile } = await import('node:fs/promises');
     expect(JSON.parse(await readFile(lock, 'utf8'))).toMatchObject({ pid: process.pid });
+  });
+});
+
+describe('qa-2 fixes', () => {
+  it('B2: a locked office shows up as state locked (snapshot + peek) and the locked server never writes state.json', async () => {
+    const { hostname } = await import('node:os');
+    const { readFile, access } = await import('node:fs/promises');
+    await mkdir(join(root, '.oma'), { recursive: true });
+    const lock = join(root, '.oma', 'lock');
+    await writeFile(lock, JSON.stringify({ harness: 'oh-my-agents', pid: process.ppid, startedAt: '', host: hostname() }));
+    await initEmpty();
+    expect((await app!.inject({ method: 'GET', url: `/api/offices/${OFFICE}/tasks` })).statusCode).toBe(409);
+    expect(runtimes.snapshot().runtimes).toEqual([{ officeId: OFFICE, state: 'locked', prefix: 'hdemo', planner: 'noop', lockedBy: { harness: 'oh-my-agents', pid: process.ppid, startedAt: '', host: hostname() } }]);
+    expect(runtimes.peek(OFFICE)).toMatchObject({ state: 'locked' });
+    // 목표를 보내도 이 서버는 받지 않는다 (상대 서버의 state.json을 덮지 않게)
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/goals`, headers: H, payload: { goal: 'x' } })).statusCode).toBe(409);
+    await expect(access(join(root, '.oma', 'tasks', 'state.json'))).rejects.toThrow();
+    expect(prompts).toEqual([]);
+    // 잡은 서버가 사라짐 → 이 서버가 맡는다 (locked 상태는 사라진다)
+    await rm(lock);
+    expect((await app!.inject({ method: 'GET', url: `/api/offices/${OFFICE}/tasks` })).statusCode).toBe(200);
+    expect(runtimes.snapshot().runtimes).toEqual([expect.objectContaining({ officeId: OFFICE, state: 'running' })]);
+    expect(JSON.parse(await readFile(lock, 'utf8'))).toMatchObject({ pid: process.pid });
+  });
+
+  it('B3: role-validation errors hold dispatch (role-error); warnings do not', async () => {
+    await initEmpty();
+    const roles = join(root, '.oma', 'roles');
+    // 같은 name 두 파일 (error) + orchestrator 두 개 (error)
+    await writeFile(join(roles, 'worker-copy.md'), '---\nname: worker\nkind: claude\npermissions:\n  write: true\n  git: none\nlang: en\n---\ncopy\n');
+    await writeFile(join(roles, 'boss.md'), '---\nname: boss\nkind: claude\norchestrator: true\npermissions:\n  write: false\n  git: read\nlang: en\n---\nb\n');
+    await writeFile(join(roles, 'boss2.md'), '---\nname: boss2\nkind: claude\norchestrator: true\npermissions:\n  write: false\n  git: read\nlang: en\n---\nb\n');
+    const posted = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/goals`, headers: H, payload: { goal: 'do it' } });
+    expect(posted.statusCode).toBe(200);
+    const id = (posted.json() as { tasks: Task[] }).tasks[0]!.id;
+    const rt = await runtimes.get(OFFICE);
+    if ('error' in rt) throw new Error(rt.error);
+    await rt.tick();
+    const t = rt.tasks().find((x) => x.id === id)!;
+    expect(t).toMatchObject({ status: 'queued', attention: 'role-error' });
+    expect(t.reason).toContain("역할 이름 'worker'이 2개 파일에 있습니다");
+    expect(t.reason).toContain('orchestrator: true 역할이 2개입니다');
+    expect(rt.runtimeState().roleErrors).toHaveLength(2);
+    expect(prompts).toEqual([]);
+    // 고치면 (경고만 남음: 이름-파일 불일치) 배정
+    await rm(join(roles, 'worker-copy.md'));
+    await rm(join(roles, 'boss2.md'));
+    await writeFile(join(roles, 'reviewer.md'), '---\nname: review\nkind: claude\npermissions:\n  write: false\n  git: read\nlang: en\n---\nr\n');
+    await rt.tick();
+    expect(rt.runtimeState().roleErrors).toBeUndefined();
+    expect(rt.tasks().find((x) => x.id === id)).toMatchObject({ status: 'running' });
+    expect(prompts).toHaveLength(1);
   });
 });

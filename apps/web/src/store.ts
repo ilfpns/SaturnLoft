@@ -52,10 +52,15 @@ export interface Data {
   gates: Record<string, Gate[]>;
 }
 
-/** 오피스 하네스 Task 하나 반영 (같은 오피스·id면 교체) */
+/**
+ * 오피스 하네스 Task 하나 반영 (같은 오피스·id면 교체).
+ * 이미 가진 것보다 판 번호(rev)가 낮으면 버린다 — PATCH 응답이 그 뒤에 온 WS 갱신을 덮지 않게
+ */
 export function upsertTask(tasks: readonly Task[], officeId: string, task: Task): Task[] {
   const i = tasks.findIndex((t) => t.id === task.id && t.office === officeId);
   if (i < 0) return [...tasks, task];
+  const have = tasks[i]!.rev;
+  if (have !== undefined && task.rev !== undefined && task.rev < have) return tasks as Task[];
   const next = tasks.slice();
   next[i] = task;
   return next;
