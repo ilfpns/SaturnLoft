@@ -7,8 +7,11 @@ Oh-my-Agents is licensed under AGPL-3.0-only (see `LICENSE`). It includes or dep
 | Component | Version | License | Source | Location |
 |---|---|---|---|---|
 | Silkscreen font (regular, woff2 subsets) | @fontsource/silkscreen 6.0.0 | SIL Open Font License 1.1 | https://github.com/googlefonts/silkscreen | `apps/web/src/assets/fonts/` (license text: `OFL.txt` in the same folder) |
+| Space Grotesk font (variable 300–700, Latin subset, woff2) — landing site | 2.000 | SIL Open Font License 1.1 | https://github.com/floriankarsten/space-grotesk | `site/src/fonts/SpaceGrotesk-var.woff2` (license text: `site/src/fonts/OFL-SpaceGrotesk.txt`) |
+| JetBrains Mono font (variable 400–700, Latin subset, woff2) — landing site | 2.211 | SIL Open Font License 1.1 | https://github.com/JetBrains/JetBrainsMono | `site/src/fonts/JetBrainsMono-var.woff2` (license text: `site/src/fonts/OFL-JetBrainsMono.txt`) |
 
 Copyright 2001 The Silkscreen Project Authors. The font files are unmodified.
+Copyright 2020 The Space Grotesk Project Authors. Copyright 2020 The JetBrains Mono Project Authors. The landing-site font files are Latin subsets of the originals; the font names are unchanged, as the OFL permits (no Reserved Font Names are declared).
 
 ## Runtime npm dependencies
 
