@@ -4,6 +4,15 @@
   "version": "0.1.0",
   "description": "SaturnLoft — see your AI agents (Claude Code, Codex, API keys, Ollama, webhooks) at work in a local pixel office.",
   "license": "AGPL-3.0-only",
+  "homepage": "https://saturnloft.pages.dev/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ilfpns/SaturnLoft.git",
+    "directory": "packages/cli"
+  },
+  "bugs": {
+    "url": "https://github.com/ilfpns/SaturnLoft/issues"
+  },
   "type": "module",
   "bin": {
     "saturnloft": "dist/cli.js"
@@ -17,10 +26,15 @@
   "keywords": [
     "ai",
     "agents",
+    "ai-agents",
     "claude-code",
     "codex",
+    "ollama",
+    "llm",
     "dashboard",
-    "pixel-art"
+    "pixel-art",
+    "local-first",
+    "developer-tools"
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
