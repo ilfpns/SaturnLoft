@@ -9,7 +9,7 @@ command -v jq >/dev/null || exit 0
 role=$(herdr agent get "$HERDR_PANE_ID" 2>/dev/null | jq -r '.result.agent.name // empty')
 role="${role#oma-}"
 role="${role%-[0-9]*}"   # oma-dev-2 → dev
-case "$role" in master|dev|git|harness|design|biz|qa|manager) ;; *) exit 0 ;; esac
+case "$role" in master|dev|git|harness|design|biz|qa|manager|sec) ;; *) exit 0 ;; esac
 
 input=$(cat)
 tool=$(jq -r '.tool_name // empty' <<<"$input")

@@ -1,0 +1,329 @@
+import { mkdir } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import { CommandFailed } from '../../git/exec.ts';
+
+/**
+ * 하네스 worktree·통합 브랜치 (H4, D12·D17).
+ * - 쓰기 담당마다 `<repo부모>/<repo이름>.oma-wt/<담당>/` worktree 하나 (Task마다 `oma/<taskId>` 브랜치로 바꿔 쓴다)
+ * - 통합 브랜치 `oma/integration` (없으면 기본 브랜치에서 만든다) + 머지 전용 worktree `.oma-wt/_integration/`
+ * 모든 git 쓰기는 GitRunner 쓰기 화이트리스트(oma/* 브랜치·.oma-wt 경로만)를 거친다. push는 없다.
+ */
+
+/** GitRunner의 필요한 부분 (테스트에서 바꿀 수 있게) */
+export interface GitPort {
+  git(args: string[], opts: { cwd: string; timeoutMs?: number }): Promise<string>;
+  gitWrite(args: string[], opts: { cwd: string; timeoutMs?: number }): Promise<string>;
+}
+
+export const INTEGRATION_BRANCH = 'oma/integration';
+export const INTEGRATION_DIR = '_integration';
+
+export const worktreesRoot = (root: string) => join(dirname(root), `${basename(root)}.oma-wt`);
+export const agentWorktree = (root: string, agent: string) => join(worktreesRoot(root), agent);
+export const integrationWorktree = (root: string) => join(worktreesRoot(root), INTEGRATION_DIR);
+
+/** Task id → 브랜치 이름 (`oma/<id>`, 브랜치에 못 쓰는 글자는 `-`) */
+export function taskBranch(taskId: string): string {
+  const safe = taskId
+    .replace(/[^\w.-]+/g, '-')
+    .replace(/\.{2,}/g, '.')
+    .replace(/^[-.]+|[-.]+$/g, '')
+    .replace(/\.lock$/i, '-lock');
+  return `oma/${safe || 'task'}`;
+}
+
+/** git 오류 → 사람용 한 줄 */
+export function gitErrorText(e: unknown): string {
+  if (e instanceof CommandFailed) return (e.stderr || e.stdout || e.message).trim().split('\n').slice(-3).join(' ').slice(0, 300);
+  return String((e as Error)?.message ?? e).slice(0, 300);
+}
+
+/** `status --porcelain=v2` 줄 중 변경 (무시 파일 제외). untracked=false면 `?` 줄도 뺀다 */
+export function changedLines(porcelain: string, untracked = true): string[] {
+  return porcelain.split('\n').filter((l) => l && !l.startsWith('#') && !l.startsWith('!') && (untracked || !l.startsWith('?')));
+}
+
+/** `worktree list --porcelain` → [{ path, branch? }] */
+export function parseWorktreeList(text: string): { path: string; branch?: string; detached: boolean }[] {
+  const out: { path: string; branch?: string; detached: boolean }[] = [];
+  let cur: { path: string; branch?: string; detached: boolean } | undefined;
+  for (const line of text.split('\n')) {
+    if (line.startsWith('worktree ')) {
+      cur = { path: line.slice(9), detached: false };
+      out.push(cur);
+    } else if (cur && line.startsWith('branch ')) cur.branch = line.slice(7).replace(/^refs\/heads\//, '');
+    else if (cur && line === 'detached') cur.detached = true;
+  }
+  return out;
+}
+
+/** `diff --numstat` → 파일별 +/− (바이너리는 0) */
+export function parseNumstat(text: string): { path: string; added: number; deleted: number }[] {
+  return text
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => {
+      const [a, d, ...p] = l.split('\t');
+      return { path: p.join('\t'), added: Number(a) || 0, deleted: Number(d) || 0 };
+    });
+}
+
+export type PrepareResult = { ok: true; path: string; branch: string; created: boolean } | { ok: false; dirty: boolean; reason: string };
+export type MergeResult = { ok: true; commit: string } | { ok: false; conflict: true; files: string[]; reason: string } | { ok: false; conflict: false; reason: string };
+
+/**
+ * 저장소 하나의 하네스 worktree 관리. git 쓰기는 한 번에 하나 (lock).
+ */
+export class Worktrees {
+  private lock: Promise<unknown> = Promise.resolve();
+
+  constructor(
+    readonly root: string,
+    private readonly gitp: GitPort,
+  ) {}
+
+  private git = (args: string[], cwd = this.root) => this.gitp.git(args, { cwd, timeoutMs: 30_000 });
+  private write = (args: string[], cwd = this.root) => this.gitp.gitWrite(args, { cwd, timeoutMs: 120_000 });
+
+  /** git 쓰기를 차례로 (같은 저장소의 ref·worktree 목록을 함께 바꾸므로) */
+  serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.lock.then(fn, fn);
+    this.lock = run.catch(() => undefined);
+    return run;
+  }
+
+  /** HEAD 커밋이 있는 git 저장소인가 (worktree 병렬을 쓸 수 있나) */
+  async usable(): Promise<boolean> {
+    try {
+      await this.git(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async branchExists(name: string): Promise<boolean> {
+    try {
+      await this.git(['rev-parse', '--verify', '--quiet', `refs/heads/${name}`]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** main worktree의 지금 브랜치 (detached면 undefined) */
+  async currentBranch(cwd = this.root): Promise<string | undefined> {
+    const b = (await this.git(['rev-parse', '--abbrev-ref', 'HEAD'], cwd)).trim();
+    return b && b !== 'HEAD' ? b : undefined;
+  }
+
+  /** 기본 브랜치: origin/HEAD → main/master → main worktree의 지금 브랜치 */
+  async defaultBranch(): Promise<string> {
+    try {
+      const r = (await this.git(['rev-parse', '--abbrev-ref', 'origin/HEAD'])).trim();
+      if (r.startsWith('origin/') && r !== 'origin/HEAD') {
+        const b = r.slice(7);
+        if (await this.branchExists(b)) return b;
+      }
+    } catch {
+      // 원격 없음
+    }
+    for (const b of ['main', 'master']) if (await this.branchExists(b)) return b;
+    const cur = await this.currentBranch().catch(() => undefined);
+    if (cur && !cur.startsWith('oma/')) return cur;
+    throw new Error('기본 브랜치를 찾지 못했습니다');
+  }
+
+  async list(): Promise<{ path: string; branch?: string; detached: boolean }[]> {
+    return parseWorktreeList(await this.git(['worktree', 'list', '--porcelain']));
+  }
+
+  async status(cwd: string, untracked = true): Promise<string[]> {
+    return changedLines(await this.git(['status', '--porcelain=v2', '--untracked-files=all'], cwd), untracked);
+  }
+
+  /** `oma/integration`과 그 worktree가 있게 한다 */
+  ensureIntegration(): Promise<string> {
+    return this.serial(() => this.ensureIntegrationNow());
+  }
+
+  private async ensureIntegrationNow(): Promise<string> {
+    if (!(await this.branchExists(INTEGRATION_BRANCH))) await this.write(['branch', INTEGRATION_BRANCH, await this.defaultBranch()]);
+    const path = integrationWorktree(this.root);
+    const wts = await this.list();
+    const here = wts.find((w) => w.path === path);
+    if (here) {
+      if (here.branch !== INTEGRATION_BRANCH) throw new Error(`${path}가 ${INTEGRATION_BRANCH}가 아닌 ${here.branch ?? '(detached)'}에 있습니다`);
+      return path;
+    }
+    const elsewhere = wts.find((w) => w.branch === INTEGRATION_BRANCH);
+    if (elsewhere) throw new Error(`${INTEGRATION_BRANCH}가 다른 작업 트리(${elsewhere.path})에 체크아웃되어 있습니다`);
+    await mkdir(worktreesRoot(this.root), { recursive: true });
+    await this.write(['worktree', 'prune']);
+    await this.write(['worktree', 'add', path, INTEGRATION_BRANCH]);
+    return path;
+  }
+
+  /**
+   * 담당 worktree를 Task 브랜치로 준비한다.
+   * - 브랜치가 없으면 `oma/integration`에서 만든다 (있으면 그대로 = 재시도는 지난 작업 위에서)
+   * - worktree가 없으면 만든다. 있으면 그 브랜치로 바꾼다 — 단, 다른 브랜치에 커밋 안 된 변경이 있으면 멈춘다 (needs-human)
+   * - 브랜치가 다른 담당 worktree에 체크아웃돼 있으면 (다른 담당에게 재시도) 그쪽이 깨끗할 때 떼어 낸다
+   */
+  prepare(agent: string, taskId: string): Promise<PrepareResult> {
+    return this.serial(async () => {
+      const branch = taskBranch(taskId);
+      const path = agentWorktree(this.root, agent);
+      try {
+        await this.ensureIntegrationNow();
+        const wts = await this.list();
+        const mine = wts.find((w) => w.path === path);
+        if (mine && mine.branch === branch) return { ok: true, path, branch, created: false };
+        if (mine) {
+          const dirty = await this.status(path);
+          if (dirty.length)
+            return { ok: false, dirty: true, reason: `${path}에 커밋 안 된 변경 ${dirty.length}개가 있습니다 (${mine.branch ?? 'detached'}) — 정리하거나 커밋한 뒤 다시 실행하세요` };
+        }
+        const holder = wts.find((w) => w.branch === branch && w.path !== path);
+        if (holder) {
+          if (!holder.path.startsWith(worktreesRoot(this.root))) return { ok: false, dirty: false, reason: `${branch}가 하네스 밖 작업 트리(${holder.path})에 체크아웃되어 있습니다` };
+          if ((await this.status(holder.path)).length) return { ok: false, dirty: true, reason: `${branch}를 쓰던 ${holder.path}에 커밋 안 된 변경이 있습니다` };
+          await this.write(['switch', '--detach'], holder.path);
+        }
+        if (!(await this.branchExists(branch))) await this.write(['branch', branch, INTEGRATION_BRANCH]);
+        if (mine) await this.write(['switch', branch], path);
+        else {
+          await mkdir(worktreesRoot(this.root), { recursive: true });
+          await this.write(['worktree', 'prune']);
+          await this.write(['worktree', 'add', path, branch]);
+        }
+        return { ok: true, path, branch, created: !mine };
+      } catch (e) {
+        return { ok: false, dirty: false, reason: `worktree 준비 실패: ${gitErrorText(e)}` };
+      }
+    });
+  }
+
+  /** 담당이 커밋하지 않은 변경을 커밋한다 (진행 중인 머지도 마무리). 커밋했으면 true */
+  commitAll(path: string, message: string): Promise<boolean> {
+    return this.serial(async () => {
+      const merging = await this.git(['rev-parse', '--verify', '--quiet', 'MERGE_HEAD'], path).then(
+        () => true,
+        () => false,
+      );
+      if (!merging && !(await this.status(path)).length) return false;
+      await this.write(['add', '--', '.'], path); // worktree 최상위에서: 삭제까지 모두
+      if (!merging && !(await this.git(['diff', '--cached', '--name-only'], path)).trim()) return false;
+      await this.write(['commit', '-m', message], path);
+      return true;
+    });
+  }
+
+  /**
+   * base에 head를 머지하면 충돌할 파일 (작업 트리를 건드리지 않는 `merge-tree`). 충돌 없으면 [].
+   * git이 오래돼(<2.38) 확인할 수 없으면 undefined.
+   */
+  async conflicts(base: string, head: string): Promise<string[] | undefined> {
+    try {
+      await this.write(['merge-tree', '--write-tree', '--name-only', '--no-messages', base, head]);
+      return [];
+    } catch (e) {
+      if (e instanceof CommandFailed && e.code === 1 && e.stdout.trim()) return e.stdout.trim().split('\n').slice(1).filter(Boolean);
+      return undefined;
+    }
+  }
+
+  /**
+   * 충돌로 돌아온 Task를 다시 보낼 때: 담당 worktree에서 `oma/integration`을 Task 브랜치로 머지해 둔다.
+   * 충돌이면 머지를 진행 중으로 남겨(충돌 표시) 담당이 내용만 고치게 한다 — 커밋은 하네스가 (commitAll).
+   */
+  mergeIntegrationInto(path: string): Promise<{ ok: true; conflicts: string[] } | { ok: false; reason: string }> {
+    return this.serial(async () => {
+      try {
+        await this.write(['merge', '--no-ff', '-m', `oma: merge ${INTEGRATION_BRANCH} to resolve conflicts`, INTEGRATION_BRANCH], path);
+        return { ok: true, conflicts: [] };
+      } catch (e) {
+        const files = await this.git(['diff', '--name-only', '--diff-filter=U'], path).then(
+          (o) => o.split('\n').filter(Boolean),
+          () => [],
+        );
+        if (files.length) return { ok: true, conflicts: files };
+        return { ok: false, reason: gitErrorText(e) };
+      }
+    });
+  }
+
+  /** base에 없는 head 커밋 수 */
+  async ahead(base: string, head: string): Promise<number> {
+    return Number((await this.git(['rev-list', '--count', `${base}..${head}`])).trim()) || 0;
+  }
+
+  async commits(base: string, head: string, max = 50): Promise<{ short: string; subject: string }[]> {
+    const out = await this.git(['log', `--max-count=${max}`, '--format=%h%x09%s', `${base}..${head}`]);
+    return out
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => {
+        const [short, ...s] = l.split('\t');
+        return { short: short!, subject: s.join('\t') };
+      });
+  }
+
+  async files(base: string, head: string): Promise<{ path: string; added: number; deleted: number }[]> {
+    return parseNumstat(await this.git(['diff', '--numstat', `${base}...${head}`]));
+  }
+
+  /** cwd의 지금 브랜치에 branch를 --no-ff로 머지. 충돌이면 머지를 취소하고 파일 목록 */
+  private async mergeIn(cwd: string, branch: string, message: string): Promise<MergeResult> {
+    try {
+      await this.write(['merge', '--no-ff', '-m', message, branch], cwd);
+    } catch (e) {
+      let files: string[] = [];
+      try {
+        files = (await this.git(['diff', '--name-only', '--diff-filter=U'], cwd)).split('\n').filter(Boolean);
+      } catch {
+        // 목록 없이
+      }
+      if (files.length) {
+        await this.write(['merge', '--abort'], cwd).catch(() => undefined);
+        return { ok: false, conflict: true, files, reason: `병합 충돌: ${files.join(', ')}` };
+      }
+      return { ok: false, conflict: false, reason: `머지 실패: ${gitErrorText(e)}` };
+    }
+    return { ok: true, commit: (await this.git(['rev-parse', 'HEAD'], cwd)).trim() };
+  }
+
+  /** Task 브랜치 → `oma/integration` (통합 worktree에서) */
+  mergeToIntegration(branch: string, message: string): Promise<MergeResult> {
+    return this.serial(async () => {
+      let cwd: string;
+      try {
+        cwd = await this.ensureIntegrationNow();
+        const dirty = await this.status(cwd, false);
+        if (dirty.length) return { ok: false, conflict: false, reason: `${cwd}에 커밋 안 된 변경이 있습니다` };
+      } catch (e) {
+        return { ok: false, conflict: false, reason: `통합 worktree 준비 실패: ${gitErrorText(e)}` };
+      }
+      return this.mergeIn(cwd, branch, message);
+    });
+  }
+
+  /**
+   * `oma/integration` → 기본 브랜치 (main worktree에서, 사람이 승인한 뒤에만).
+   * main worktree가 기본 브랜치가 아니거나 커밋 안 된 변경(추적 파일)이 있으면 하지 않는다.
+   */
+  mergeToMain(message: string): Promise<MergeResult & { branch?: string }> {
+    return this.serial(async () => {
+      let branch: string;
+      try {
+        branch = await this.defaultBranch();
+        const cur = await this.currentBranch();
+        if (cur !== branch) return { ok: false, conflict: false, reason: `main 작업 트리가 ${branch}가 아닌 ${cur ?? '(detached)'}에 있음`, branch };
+        if ((await this.status(this.root, false)).length) return { ok: false, conflict: false, reason: 'main 작업 트리에 커밋 안 된 변경이 있음', branch };
+      } catch (e) {
+        return { ok: false, conflict: false, reason: gitErrorText(e) };
+      }
+      return { ...(await this.mergeIn(this.root, INTEGRATION_BRANCH, message)), branch };
+    });
+  }
+}

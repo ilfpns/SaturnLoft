@@ -19,6 +19,7 @@ import { GitRunner } from './git/exec.ts';
 import { HarnessRuntimes, type HarnessRuntimesOptions } from './harness/runtime/runtimes.ts';
 import { execHerdr, type HerdrExec } from './harness/runtime/dispatcher.ts';
 import { registerRuntimeRoutes } from './routes/harnessRuntime.ts';
+import type { GitPort } from './harness/runtime/worktree.ts';
 
 export interface AppOptions {
   bus?: Bus;
@@ -50,6 +51,8 @@ export interface AppOptions {
   herdr?: string | HerdrExec;
   /** 런타임 옵션 덮어쓰기 (테스트: 타이머·시계) */
   runtimeOptions?: Pick<HarnessRuntimesOptions, 'runtime' | 'scanMs'>;
+  /** 하네스 worktree·통합 머지·게이트용 git (기본: 쓰기 화이트리스트 GitRunner). false = worktree 없이 직렬 */
+  runtimeGit?: GitPort | false;
 }
 
 const NO_ACTIONS: ActionSource = {
@@ -141,6 +144,8 @@ export async function buildApp(
     herdr: typeof opts.herdr === 'string' ? execHerdr(opts.herdr) : opts.herdr,
     onTask: (officeId, task) => broadcast({ type: 'task', officeId, task }),
     onState: (runtime) => broadcast({ type: 'harness-runtime', officeId: runtime.officeId, runtime }),
+    onGates: (officeId, gates) => broadcast({ type: 'gates', officeId, gates }),
+    ...(opts.runtimeGit === false ? {} : { git: opts.runtimeGit ?? new GitRunner() }),
     // 오피스 캐릭터 "지금 하는 일": meta.harnessTask (null = 뗌)
     onAssign: (agentId, a) => {
       const agent = bus.snapshot().agents.find((x) => x.id === agentId);

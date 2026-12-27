@@ -7,7 +7,8 @@ import { BackBar } from '../components/BackBar.tsx';
 import { cssColor, lookFor } from '../office/palette.ts';
 import { layoutTasks } from './taskLayout.ts';
 import { ApiError, fetchOfficeTasks, postOfficeGoal, setHarnessPaused } from '../api.ts';
-import { ATTENTION_LABEL, LOUD_ATTENTIONS, STATUS_LABEL, TaskFilesModal, TaskSide } from './TaskSide.tsx';
+import { ATTENTION_LABEL, LOUD_ATTENTIONS, PHASE_LABEL, STATUS_LABEL, TaskFilesModal, TaskSide } from './TaskSide.tsx';
+import { GatesPanel } from './GatesPanel.tsx';
 import { useNow } from '../hooks.ts';
 
 export const TASK_COLORS: Record<TaskStatus, number> = {
@@ -34,6 +35,7 @@ function TaskNodeView({ data }: NodeProps<TaskNode>) {
         <span className="badge" style={{ background: cssColor(TASK_COLORS[task.status]) }}>
           {STATUS_LABEL[task.status]}
         </span>
+        {task.status === 'running' && task.phase && <span className={`task-phase ${task.phase}`}>{PHASE_LABEL[task.phase]}</span>}
         {task.role && <span className="task-role">{task.role}</span>}
         {(task.attempts ?? 0) > 1 && (
           <span className="task-attempts" title={task.failedOn?.length ? `실패: ${task.failedOn.join(', ')}` : undefined}>
@@ -45,6 +47,12 @@ function TaskNodeView({ data }: NodeProps<TaskNode>) {
         <div className="assignee" title={task.assignee}>
           <span className="dot" style={{ background: assigneeColor }} />
           {assigneeName}
+        </div>
+      )}
+      {task.branch && (
+        <div className="task-branch" title={task.worktree ? `worktree: ${task.worktree}` : undefined}>
+          ⎇ {task.branch}
+          {task.mergedAs ? ' · 머지됨' : ''}
         </div>
       )}
       {task.attention && (
@@ -121,6 +129,7 @@ export function TaskGraph() {
   const [toast, setToast] = useState<Toast | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filesFor, setFilesFor] = useState<string | null>(null);
+  const [gatesOpen, setGatesOpen] = useState(false);
 
   useEffect(() => {
     if (!toast) return;
@@ -154,6 +163,7 @@ export function TaskGraph() {
   useEffect(() => {
     if (mode !== 'harness' || !taskFocus || taskFocus.officeId !== officeId) return;
     if (taskFocus.taskId) setSelectedId(taskFocus.taskId);
+    if (taskFocus.gates) setGatesOpen(true);
     clearTaskFocus();
   }, [mode, taskFocus, officeId, clearTaskFocus]);
 
@@ -258,6 +268,16 @@ export function TaskGraph() {
             </span>
             {runtime.budget && <BudgetMeter budget={runtime.budget} />}
             <LimitChips limits={runtime.limits ?? []} now={now} />
+            {runtime.worktrees && (
+              <button
+                className={`btn ${runtime.gatesPending ? 'gate-btn pending' : 'ghost'}`}
+                type="button"
+                onClick={() => setGatesOpen(true)}
+                title="oma/integration → main 머지, push, PR 승인"
+              >
+                게이트{runtime.gatesPending ? ` ${runtime.gatesPending}` : ''}
+              </button>
+            )}
             <button className="btn ghost" type="button" onClick={() => void togglePause()}>
               {paused ? '재개' : '일시정지'}
             </button>
@@ -317,6 +337,7 @@ export function TaskGraph() {
         )}
       </div>
 
+      {gatesOpen && officeId && <GatesPanel officeId={officeId} onClose={() => setGatesOpen(false)} onToast={(text, kind) => setToast({ text, kind })} />}
       {filesFor && officeId && <TaskFilesModal officeId={officeId} taskId={filesFor} onClose={() => setFilesFor(null)} />}
       {toast && <div className={`toast ${toast.kind}`}>{toast.text}</div>}
     </section>

@@ -78,12 +78,38 @@ const safeRefspec = (v: string | undefined): boolean => {
   return more.length === 0 && safeName(src) && (dst === undefined || safeName(dst));
 };
 
+/** 하네스 브랜치 (`oma/<이름>`) — 하네스가 만들고 머지하는 브랜치는 이것만 */
+export const isOmaBranch = (v: string | undefined): v is string => safeName(v) && /^oma\/[\w.-]+$/.test(v) && !v.endsWith('.lock');
+
+/** 하네스 worktree 경로: 절대 경로, `<repo>.oma-wt/<이름>` 형태, `..` 없음 */
+export const isOmaWorktreePath = (p: string | undefined): p is string => {
+  if (!p || !isAbsolute(p) || p.includes('\0') || p.startsWith('-')) return false;
+  const segs = p.split(/[\\/]/);
+  if (segs.some((s) => s === '..' || s === '.')) return false;
+  const i = segs.findIndex((s) => s.endsWith('.oma-wt') && s.length > '.oma-wt'.length);
+  return i >= 0 && i === segs.length - 2 && /^[\w.-]+$/.test(segs[i + 1]!);
+};
+
+/** worktree: list(읽기) + 하네스 worktree의 add(oma/* 브랜치)·remove(강제 없음)·prune */
+const worktreeRule: Rule = (r) =>
+  r[0] === 'list' ||
+  (r[0] === 'add' && r.length === 3 && isOmaWorktreePath(r[1]) && isOmaBranch(r[2])) ||
+  (r[0] === 'remove' && r.length === 2 && isOmaWorktreePath(r[1])) ||
+  (r[0] === 'prune' && r.length === 1);
+
 const GIT_WRITE_RULES: Record<string, Rule> = {
   // 이름 검사 (읽기)
   'check-ref-format': (r) => r.length === 2 && r[0] === '--branch' && safeName(r[1]),
   fetch: (r) => r[0] === '--prune' && (r.length === 1 || (r.length === 2 && safeName(r[1]))),
-  switch: (r) => (r.length === 1 && safeName(r[0])) || (r.length === 2 && r[0] === '-c' && safeName(r[1])),
+  switch: (r) => (r.length === 1 && (safeName(r[0]) || r[0] === '--detach')) || (r.length === 2 && r[0] === '-c' && safeName(r[1])),
   add: (r) => r[0] === '--' && r.length > 1 && r.slice(1).every(safePath),
+  // 하네스: oma/* 브랜치 만들기만 (`branch oma/x <시작점>`). 삭제·이름 바꾸기·강제는 없다
+  branch: (r) => r.length === 2 && isOmaBranch(r[0]) && safeName(r[1]),
+  worktree: worktreeRule,
+  // 하네스: oma/* 브랜치를 지금 브랜치에 --no-ff로 머지, 또는 충돌 머지 취소
+  // 하네스: 두 oma/* 브랜치를 머지해 보기만 (작업 트리·ref는 그대로, 객체만 쓴다) — 충돌 미리 확인
+  'merge-tree': (r) => r.length === 5 && r[0] === '--write-tree' && r[1] === '--name-only' && r[2] === '--no-messages' && isOmaBranch(r[3]) && isOmaBranch(r[4]),
+  merge: (r) => (r.length === 4 && r[0] === '--no-ff' && r[1] === '-m' && !!r[2]?.trim() && isOmaBranch(r[3])) || (r.length === 1 && r[0] === '--abort'),
   restore: (r) => r[0] === '--staged' && r[1] === '--' && r.length > 2 && r.slice(2).every(safePath),
   commit: (r) => r.length === 2 && r[0] === '-m' && !!r[1]?.trim(),
   push: (r) => {
@@ -98,8 +124,8 @@ export function checkGitWriteArgs(args: readonly string[]): string | undefined {
   if (!sub) return 'empty';
   const rule = GIT_WRITE_RULES[sub];
   if (!rule) return checkGitArgs(args);
-  // 커밋 메시지는 값이라 옵션 검사에서 뺀다
-  const checked = sub === 'commit' ? [] : rest;
+  // 커밋·머지 메시지는 값이라 옵션 검사에서 뺀다
+  const checked = sub === 'commit' ? [] : sub === 'merge' && rest[1] === '-m' ? rest.filter((_, i) => i !== 2) : rest;
   const bad = checked.find((a) => FORBIDDEN_ARG.some((re) => re.test(a)) || /^--(force|force-with-lease|mirror|all|tags|delete|prune-tags|no-verify|recurse-submodules)/.test(a) || a === '-f' || a === '-d' || a === '-D');
   if (bad) return `git option ${bad} is not allowed`;
   if (!rule(rest)) return `git ${sub} ${rest.join(' ')} is not allowed`;

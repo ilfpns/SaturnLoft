@@ -5,6 +5,9 @@ const KIND_LABEL: Record<AttentionItem['kind'], string> = { waiting: '사용자 
 
 export const HARNESS_KIND_LABEL: Record<HarnessAttentionItem['kind'], string> = {
   'needs-human': '하네스 · 사람이 결정',
+  'merge-conflict': '하네스 · 병합 충돌',
+  'gate-failed': '하네스 · 게이트 불통과',
+  'gate-pending': '하네스 · 승인 대기 게이트',
   'approval-waiting': '하네스 · 승인 대기',
   stalled: '하네스 · 멈춤 경고',
   'budget-stop': '하네스 · 예산 중지',
@@ -22,7 +25,7 @@ export function AttentionStrip({
   harness?: HarnessAttentionItem[];
   now: number;
   onOpen: (agentId: string) => void;
-  onOpenTask?: (officeId: string, taskId?: string) => void;
+  onOpenTask?: (officeId: string, taskId?: string, gates?: boolean) => void;
 }) {
   if (items.length === 0 && harness.length === 0) {
     return (
@@ -52,8 +55,8 @@ export function AttentionStrip({
               {it.text}
             </p>
             {onOpenTask && (
-              <button className="att-go" onClick={() => onOpenTask(it.officeId, it.taskId)}>
-                작업 그래프에서 보기
+              <button className="att-go" onClick={() => onOpenTask(it.officeId, it.taskId, it.kind === 'gate-pending')}>
+                {it.kind === 'gate-pending' ? '게이트 보기' : '작업 그래프에서 보기'}
               </button>
             )}
           </li>
