@@ -50,6 +50,18 @@ export function TopBar() {
   const navMenu = useRef<HTMLDetailsElement>(null);
   const count = offices.length + 1;
 
+  const [navOpen, setNavOpen] = useState(false);
+  // 햄버거 메뉴도 Esc 겹: Esc는 메뉴만 닫고 메뉴 버튼으로 포커스를 돌린다 (qa-4 N-2)
+  useEscLayer(
+    () => {
+      const el = navMenu.current;
+      el?.removeAttribute('open');
+      setNavOpen(false);
+      el?.querySelector('summary')?.focus();
+    },
+    { active: navOpen },
+  );
+
   // 메뉴 바깥을 누르면 햄버거 메뉴를 닫는다
   useEffect(() => {
     const close = (e: MouseEvent) => {
@@ -166,13 +178,16 @@ export function TopBar() {
           )}
         </div>
         {/* 탭을 밀어내지 않게 칩은 하나만 + 나머지는 "+N" (좁으면 칩이 말줄임으로 줄어든다) */}
-        {alerts.slice(0, 1).map((o) => (
-          <button key={o.id} className="office-alert" onClick={() => enterOffice(o.id)} title={t('topbar.goOffice', { name: o.name })}>
-            {o.name} · {o.waiting > 0 ? t('topbar.waiting', { n: o.waiting }) : ''}
-            {o.waiting > 0 && o.errors > 0 ? ' · ' : ''}
-            {o.errors > 0 ? t('topbar.errors', { n: o.errors }) : ''}
-          </button>
-        ))}
+        {alerts.slice(0, 1).map((o) => {
+          const label = [o.name, o.waiting > 0 && t('topbar.waiting', { n: o.waiting }), o.errors > 0 && t('topbar.errors', { n: o.errors })].filter(Boolean).join(' · ');
+          return (
+            <button key={o.id} className="office-alert" onClick={() => enterOffice(o.id)} title={`${t('topbar.goOffice', { name: o.name })} — ${label}`} aria-label={label}>
+              {/* 1000px 미만에서는 이름 대신 "⚠ 개수"만 (CSS) */}
+              <span className="office-alert-label">{label}</span>
+              <span className="office-alert-count" aria-hidden="true">⚠ {o.waiting + o.errors}</span>
+            </button>
+          );
+        })}
         {alerts.length > 1 && (
           <button className="office-alert office-alert-more" onClick={() => setView('lobby')} title={t('topbar.moreAlerts', { n: alerts.length - 1 })} aria-label={t('topbar.moreAlerts', { n: alerts.length - 1 })}>
             +{alerts.length - 1}
@@ -188,7 +203,7 @@ export function TopBar() {
           ))}
         </nav>
         {/* <900px: 탭 대신 메뉴 버튼 (랜딩과 같은 햄버거 <details>) */}
-        <details className="nav-menu" ref={navMenu}>
+        <details className="nav-menu" ref={navMenu} onToggle={(e) => setNavOpen(e.currentTarget.open)}>
           <summary aria-label={t('topbar.menu')} title={t('topbar.menu')}>
             <span className="bars" aria-hidden="true" />
           </summary>

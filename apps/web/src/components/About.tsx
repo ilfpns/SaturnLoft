@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type FocusEvent } from 'react';
 import { useStore } from '../store.ts';
 import { t } from '../i18n/index.ts';
+import { useEscLayer } from '../escape.ts';
 import { REPO_URL, safeHttpsUrl, SPONSOR_URL } from '../config.ts';
 import { Brand } from './Brand.tsx';
 import { CoffeeCup } from './CoffeeCup.tsx';
@@ -24,12 +25,19 @@ export function AboutMenu() {
     return () => window.removeEventListener('mousedown', close);
   }, [open]);
 
-  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'Escape' || !open) return;
-    e.preventDefault();
-    e.stopPropagation(); // 전역 Esc(뷰 전환·패널 닫기)로 번지지 않게
-    setOpen(false);
-    button.current?.focus();
+  // Esc 겹: 포커스가 어디 있든 Esc 한 번은 팝오버만 닫는다 — 전역 Esc(뷰 전환·패널 닫기)로 번지지 않게 (qa-4 N-5)
+  useEscLayer(
+    () => {
+      setOpen(false);
+      button.current?.focus();
+    },
+    { active: open },
+  );
+
+  // 탭으로 팝오버 밖으로 나가면 닫는다 (relatedTarget이 없으면 창 밖 — 그대로 둔다)
+  const onBlur = (e: FocusEvent<HTMLDivElement>) => {
+    const next = e.relatedTarget as Node | null;
+    if (open && next && !box.current?.contains(next)) setOpen(false);
   };
 
   const link = (href: string, label: string) => (
@@ -39,7 +47,7 @@ export function AboutMenu() {
   );
 
   return (
-    <div className="about" ref={box} onKeyDown={onKey}>
+    <div className="about" ref={box} onBlur={onBlur}>
       <button
         ref={button}
         type="button"

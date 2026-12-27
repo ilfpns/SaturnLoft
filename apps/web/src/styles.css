@@ -476,7 +476,15 @@ body,
   display: flex;
   align-items: center;
   gap: 12px;
+  /* 좁으면 오른쪽 부가 요소가 통째로 둘째 줄로 내려간다 (qa-4 N-1·N-13) */
+  flex-wrap: wrap;
+  row-gap: 8px;
   flex: none;
+}
+.backbar > .back,
+.backbar > .view-title {
+  flex: none;
+  white-space: nowrap;
 }
 .back {
   background: transparent;
@@ -502,8 +510,11 @@ body,
   margin-left: auto;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .card {
@@ -763,6 +774,8 @@ table.fields {
   display: flex;
   gap: 6px;
   width: min(520px, 60vw);
+  /* 줄어도 입력칸이 안내 문구를 읽을 만큼은 남긴다 (qa-4 N-1) */
+  min-width: min(320px, 100%);
 }
 .goal .input {
   flex: 1;
@@ -1759,6 +1772,21 @@ table.team {
 }
 .office-alert-more {
   flex: none;
+}
+.office-alert-count {
+  display: none;
+}
+/* 900~999px: 칩이 글자 한 토막으로 줄지 않게 아이콘 + 개수만 (qa-4 N-3) */
+@media (max-width: 999px) {
+  .office-alert {
+    flex: none;
+  }
+  .office-alert-label {
+    display: none;
+  }
+  .office-alert-count {
+    display: inline;
+  }
 }
 
 /* ─── 헤더: 좁은 화면 (brief-7 P1-7) ─────────────────── */
