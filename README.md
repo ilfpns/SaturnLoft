@@ -53,13 +53,22 @@ SaturnLoft watches them **without any setup** and shows the answers at a glance.
 ## Quick start
 
 ```sh
+npx saturnloft
+```
+
+Opens **http://127.0.0.1:4317** in your browser. Requires **Node.js 20.19+**. Options: `--port <n>`, `--no-open`.
+
+### From source
+
+```sh
+git clone https://github.com/ilfpns/SaturnLoft.git && cd SaturnLoft
 pnpm i
 pnpm dev
 ```
 
 - Web: **http://127.0.0.1:5173** (use `127.0.0.1`, not `localhost`, if another dev server holds `[::1]:5173`)
 - API: http://127.0.0.1:4317 — bound to localhost only; change with `OMA_PORT`
-- Requires Node 24 and pnpm (version pinned in `packageManager`)
+- Development uses Node 24 and pnpm (version pinned in `packageManager`); running the app needs Node 20.19+
 
 Claude Code and Codex sessions active in the last 30 minutes, and every live herdr pane, appear automatically. Transcripts and settings in your home directory are **read, never written**.
 
