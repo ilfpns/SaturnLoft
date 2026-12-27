@@ -1,0 +1,46 @@
+import { roleToDraft, type RoleDraft, type RoleIssue, type RoleRow } from '@oma/shared';
+
+/** 하네스 "역할" 탭 (순수 함수) */
+
+export const ROLE_BODY_TEMPLATE = '# 책임\n- \n# 하지 말 것\n- \n';
+
+/** 새 역할 폼 기본값 (쓰기 없는 claude 작업자) */
+export function emptyDraft(lang: string): RoleDraft {
+  return {
+    name: '',
+    kind: 'claude',
+    orchestrator: false,
+    permissions: { write: false, git: 'none', paths: [] },
+    context: { clearAt: 50, keepForFollowUp: true },
+    lang,
+    result: '- Summary / Files changed / Verification / Risks',
+    body: ROLE_BODY_TEMPLATE,
+  };
+}
+
+/** 목록의 행 → 편집 폼 (파일에 오류가 있어 읽지 못한 역할은 편집 대신 파일을 직접 고친다) */
+export const rowDraft = (row: RoleRow): RoleDraft | undefined => (row.role ? roleToDraft(row.role) : undefined);
+
+/** paths 입력(쉼표·줄바꿈) → 목록 */
+export const parsePaths = (text: string): string[] =>
+  text
+    .split(/[\n,]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+/** 폼 값이 미리보기 때와 같은가 (저장 버튼은 같은 내용을 미리 본 뒤에만) */
+export const sameDraft = (a: RoleDraft, b: RoleDraft): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** 오류 먼저, 그다음 경고 */
+export const sortIssues = (list: readonly RoleIssue[]): RoleIssue[] => [...list].sort((x, y) => (x.severity === y.severity ? 0 : x.severity === 'error' ? -1 : 1));
+
+/** 연결된 pane 한 줄 */
+export function paneLine(row: RoleRow): string {
+  if (!row.panes.length) return 'pane 없음';
+  return row.panes.map((p) => `${p.name} · ${PANE_STATUS[p.status] ?? p.status}${p.paneId ? ` (${p.paneId})` : ''}`).join(', ');
+}
+
+export const PANE_STATUS: Record<string, string> = { idle: '대기', working: '작업 중', blocked: '승인 대기', done: '완료', unknown: '알 수 없음' };
+
+/** pane 띄우기 버튼을 쓸 수 있나 (역할이 읽히고, 떠 있는 pane이 없고, herdr가 있을 때) */
+export const canStart = (row: RoleRow, herdr: boolean): boolean => herdr && !!row.role && row.panes.length === 0;

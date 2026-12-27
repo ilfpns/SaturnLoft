@@ -3,6 +3,7 @@ import type { AgentState, ConflictAction, ConflictCode, ConflictItem, HarnessLim
 /** herdr pane (필요한 것만, HerdrPane과 호환) */
 export interface ScanPane {
   name?: string | undefined;
+  paneId?: string | undefined;
   cwd?: string | undefined;
   /** claude, codex, … */
   agent?: string | undefined;
@@ -51,6 +52,12 @@ export interface ScanWorld {
   settings: SettingsFile[];
   /** 훅 명령 → 그 명령이 부르는 스크립트 내용 (읽을 수 있을 때만) */
   scripts: Readonly<Record<string, string>>;
+  /** 스크립트를 부르는 훅 명령인데 그 스크립트를 읽지 못한 것 */
+  unreadable?: readonly string[] | undefined;
+  /** 사용자 홈 (훅의 `~`·`$HOME` 범위 풀이) */
+  home?: string | undefined;
+  /** 이 저장소의 `owner/repo` (git remote) */
+  slugs?: readonly string[] | undefined;
   docs: DocFile[];
   /** `git worktree list` (못 읽으면 undefined) */
   worktrees?: { path: string; branch?: string | undefined }[] | undefined;
@@ -73,6 +80,8 @@ export interface Finding {
   item: ConflictItem;
   severity: 'auto-resolved' | 'unresolvable';
   code?: ConflictCode;
+  /** auto-resolved의 정도 (Conflict.level) */
+  level?: 'info' | 'warning';
   what: string;
   with: string;
   fix: string[];

@@ -22,7 +22,8 @@ import {
 import { ConflictScanner, holdsOf } from './scanner.ts';
 import { CONFLICTS_FILE, firstSeen, mergeFindings } from './store.ts';
 import type { Finding, ScanWorld } from './types.ts';
-import { readScripts, readSettings, scriptPaths } from './world.ts';
+import { mainScript, readScripts, readSettings, scriptPaths } from './world.ts';
+import { blockSites, remoteSlugs } from './hookScope.ts';
 
 const NOW = Date.parse('2026-12-27T10:00:00Z');
 const roles = (): RoleDef[] => presetRoles({ user: 'ko', worker: 'en' });
@@ -141,6 +142,99 @@ describe('hooks', () => {
     const readOnly = roles().map((r) => ({ ...r, permissions: { ...r.permissions, write: false, git: 'read' as const } }));
     const w = world({ roles: readOnly, settings: [{ scope: 'local', label: 'x', json: { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ command: 'exit 2' }] }] } } }] });
     expect(detectHooks(w).filter((f) => f.code === 'U1')).toEqual([]);
+  });
+});
+
+// 다른 저장소만 지키는 가드 (orion-repo-guard 같은 꼴)
+const OTHER_REPO_GUARD = `#!/bin/bash
+input=$(cat)
+tool=$(jq -r '.tool_name // empty' <<<"$input")
+dirs='acme/billing-back|acme/billing-front'
+repos='ACME/Billing([^-A-Za-z0-9_.]|$)'
+msg="Blocked: billing repos are read-only for us (file an issue)."
+case "$tool" in
+  Edit|Write|MultiEdit)
+    file=$(jq -r '.tool_input.file_path // empty' <<<"$input")
+    if grep -Eq "$dirs" <<<"$file"; then echo "$msg ($file)" >&2; exit 2; fi ;;
+  Bash)
+    cmd=$(jq -r '.tool_input.command // empty' <<<"$input")
+    cwd=$(jq -r '.cwd // empty' <<<"$input")
+    if grep -Eq "gh +pr +merge.*($repos)" <<<"$cmd"; then echo "$msg" >&2; exit 2; fi
+    grep -Eq "$dirs" <<<"$cwd" && { echo "$msg" >&2; exit 2; }
+    ;;
+esac
+exit 0
+`;
+
+describe('hooks: scope (U1 false positives)', () => {
+  const guard = (cmd: string) => ({ hooks: { PreToolUse: [{ matcher: 'Edit|Write|Bash', hooks: [{ type: 'command', command: cmd }] }] } });
+  const g = (cmd: string, over: Partial<ScanWorld> = {}) => world({ settings: [{ scope: 'global', label: '~/.claude/settings.json', json: guard(cmd) }], ...over });
+
+  it('unconditional exit 2 → U1', () => {
+    const fs = detectHooks(g('echo "no" >&2; exit 2'));
+    expect(fs).toHaveLength(1);
+    expect(fs[0]).toMatchObject({ severity: 'unresolvable', code: 'U1' });
+    expect(fs[0]!.with).toContain('조건 없이');
+    const sh = '~/.claude/hooks/deny.sh';
+    expect(detectHooks(g(sh, { scripts: { [sh]: '#!/bin/sh\ncat >/dev/null\necho "denied" >&2\nexit 2\n' } }))[0]).toMatchObject({ code: 'U1' });
+  });
+  it('path-scoped guard for another repo → auto-resolved info, not U1', () => {
+    const sh = '$HOME/.claude/hooks/billing-guard.sh';
+    const fs = detectHooks(g(sh, { scripts: { [sh]: OTHER_REPO_GUARD }, slugs: ['me/app'] }));
+    expect(fs.filter((f) => f.code === 'U1')).toEqual([]);
+    expect(fs).toHaveLength(1);
+    expect(fs[0]).toMatchObject({ severity: 'auto-resolved', level: 'info', item: 'hooks' });
+    expect(fs[0]!.fix[0]).toContain('이 저장소에는 적용되지 않는 훅');
+    expect(fs[0]!.fix[1]).toContain('`acme/billing-back`');
+    expectMessage(fs[0]!);
+  });
+  it('the same guard is U1 inside the repo it protects (path or remote slug)', () => {
+    const sh = '$HOME/.claude/hooks/billing-guard.sh';
+    const inPath = detectHooks(g(sh, { scripts: { [sh]: OTHER_REPO_GUARD }, root: '/src/acme/billing-back' }));
+    expect(inPath[0]).toMatchObject({ code: 'U1' });
+    expect(inPath[0]!.with).toContain('acme/billing-back');
+    const bySlug = detectHooks(g(sh, { scripts: { [sh]: OTHER_REPO_GUARD }, root: '/src/billing', slugs: ['ACME/Billing'] }));
+    expect(bySlug[0]).toMatchObject({ code: 'U1' });
+  });
+  it('deny-by-default (else / *) / || exit 2) → U1 even with path literals', () => {
+    const sh = './g.sh';
+    const allow = '#!/bin/bash\ncwd=$(jq -r .cwd)\ncase "$cwd" in\n  /work/other/*) exit 0 ;;\n  *) exit 2 ;;\nesac\n';
+    expect(detectHooks(g(sh, { scripts: { [sh]: allow } }))[0]).toMatchObject({ code: 'U1' });
+    const orExit = '#!/bin/bash\n[[ "$PWD" == /work/other/* ]] || exit 2\n';
+    expect(detectHooks(g(sh, { scripts: { [sh]: orExit } }))[0]).toMatchObject({ code: 'U1' });
+    const elseExit = '#!/bin/bash\nif [ "$PWD" = "/work/other" ]; then\n  exit 0\nelse\n  exit 2\nfi\n';
+    expect(detectHooks(g(sh, { scripts: { [sh]: elseExit } }))[0]).toMatchObject({ code: 'U1' });
+  });
+  it('conditional block with no readable scope → warning (non-blocking)', () => {
+    const sh = './g.sh';
+    const byCmd = '#!/bin/bash\ncmd=$(jq -r .tool_input.command)\nif echo "$cmd" | grep -q "rm -rf"; then exit 2; fi\n';
+    const fs = detectHooks(g(sh, { scripts: { [sh]: byCmd } }));
+    expect(fs[0]).toMatchObject({ severity: 'auto-resolved', level: 'warning' });
+    expect(fs[0]!.fix.join(' ')).toContain('`oma-*`');
+  });
+  it('unreadable script → warning', () => {
+    const sh = '/nowhere/guard.sh';
+    const fs = detectHooks(g(sh, { unreadable: [sh] }));
+    expect(fs).toHaveLength(1);
+    expect(fs[0]).toMatchObject({ severity: 'auto-resolved', level: 'warning' });
+    expect(fs[0]!.with).toContain('읽을 수 없어');
+    // 역할이 그 도구를 안 쓰면 경고도 없다 (다른 훅 목록에만)
+    const readOnly = roles().map((r) => ({ ...r, permissions: { ...r.permissions, write: false, git: 'read' as const } }));
+    expect(detectHooks(g(sh, { unreadable: [sh], roles: readOnly })).filter((f) => f.level === 'warning')).toEqual([]);
+  });
+  it('mainScript / remote slugs', () => {
+    expect(mainScript('~/.claude/hooks/x.sh', '/r', '/h')).toBe('/h/.claude/hooks/x.sh');
+    expect(mainScript('bash -e "$CLAUDE_PROJECT_DIR/.claude/g.sh"', '/r', '/h')).toBe('/r/.claude/g.sh');
+    expect(mainScript('echo hi; exit 2', '/r', '/h')).toBeUndefined();
+    expect(mainScript('jq -r .x', '/r', '/h')).toBeUndefined();
+    expect(remoteSlugs('[remote "origin"]\n\turl = git@github.com:me/app.git\n[remote "up"]\n\turl = https://github.com/acme/app\n')).toEqual(['me/app', 'acme/app']);
+  });
+  it('blockSites tracks if/case/else/groups', () => {
+    expect(blockSites('exit 2')).toEqual(['unconditional']);
+    expect(blockSites('[ -n "$x" ] && exit 2')).toEqual(['conditional']);
+    expect(blockSites('f() { exit 2; }')).toEqual(['conditional']);
+    expect(blockSites('case $t in\n  Bash) exit 2 ;;\n  *) exit 2 ;;\nesac')).toEqual(['conditional', 'default-deny']);
+    expect(blockSites('echo x >&2; exit 2')).toEqual(['unconditional']);
   });
 });
 

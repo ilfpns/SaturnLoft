@@ -11,7 +11,7 @@ import type { ConflictHolds } from '../runtime/runtime.ts';
 import { detectAll } from './detectors.ts';
 import { firstSeen, loadConflicts, mergeFindings, saveConflicts, type ConflictFile } from './store.ts';
 import type { Effect, Finding, OtherOffice, ScanPane, ScanWorld } from './types.ts';
-import { readDocs, readScripts, readSettings } from './world.ts';
+import { mainScript, readDocs, readRemoteSlugs, readScripts, readSettings } from './world.ts';
 import { listHooks } from './detectors.ts';
 
 /** 5분마다 다시 검사 */
@@ -156,11 +156,9 @@ export class ConflictScanner {
 
   private async world(officeId: string, root: string, config: HarnessConfig, roles: RoleDef[], file: ConflictFile): Promise<ScanWorld> {
     const settings = await readSettings(root, this.home);
-    const scripts = await readScripts(
-      listHooks(settings).map((h) => h.command),
-      root,
-      this.home,
-    );
+    const commands = listHooks(settings).map((h) => h.command);
+    const scripts = await readScripts(commands, root, this.home);
+    const unreadable = commands.filter((c) => scripts[c] === undefined && mainScript(c, root, this.home) !== undefined);
     const rt = this.opts.runtimes?.running(officeId);
     let worktrees: ScanWorld['worktrees'];
     if (this.opts.git) {
@@ -181,6 +179,9 @@ export class ConflictScanner {
       agents: this.opts.agents(),
       settings,
       scripts,
+      unreadable,
+      home: this.home,
+      slugs: await readRemoteSlugs(root),
       docs: await readDocs(root, this.home),
       worktrees,
       runtime: rt ? { tasks: rt.tasks(), worktrees: rt.runtimeState().worktrees === true } : undefined,

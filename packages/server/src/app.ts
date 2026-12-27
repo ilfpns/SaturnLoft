@@ -20,6 +20,10 @@ import { HarnessRuntimes, type HarnessRuntimesOptions } from './harness/runtime/
 import { execHerdr, type HerdrExec } from './harness/runtime/dispatcher.ts';
 import { registerRuntimeRoutes } from './routes/harnessRuntime.ts';
 import { registerConflictRoutes } from './routes/conflicts.ts';
+import { registerRoleRoutes } from './routes/roles.ts';
+import { RoleService } from './harness/oma/roles.ts';
+import { PaneStarter } from './harness/oma/paneStart.ts';
+import { installSkill, skillStatus, type SkillOptions } from './harness/oma/skill.ts';
 import { ConflictScanner, type ConflictScannerOptions } from './harness/conflicts/scanner.ts';
 import type { ScanPane } from './harness/conflicts/types.ts';
 import type { GitPort } from './harness/runtime/worktree.ts';
@@ -54,6 +58,8 @@ export interface AppOptions {
   herdrPanes?: () => readonly ScanPane[];
   /** 충돌 점검 옵션 덮어쓰기 (테스트: 홈 폴더·주기·시계) */
   conflictOptions?: Pick<ConflictScannerOptions, 'home' | 'intervalMs' | 'now'>;
+  /** `/oma-agent` 스킬 설치 위치의 홈·원본 (테스트용; 기본 사용자 홈 + 저장소 skill/) */
+  skillOptions?: Partial<SkillOptions>;
   /** 오피스 하네스 런타임이 부를 herdr CLI (경로 또는 테스트용 함수). 없으면 지시를 보내지 않는다 */
   herdr?: string | HerdrExec;
   /** 런타임 옵션 덮어쓰기 (테스트: 타이머·시계) */
@@ -216,6 +222,17 @@ export async function buildApp(
   );
   registerRuntimeRoutes(app, runtimes, guard);
   registerConflictRoutes(app, scanner, guard);
+  const herdrExec = typeof opts.herdr === 'string' ? execHerdr(opts.herdr) : opts.herdr;
+  const roleService = new RoleService({
+    status: (id) => oma.status(id),
+    ...(opts.herdrPanes ? { panes: opts.herdrPanes } : {}),
+    // pane 띄우기 전 충돌 점검 (이름 공간·권한)
+    ...(herdrExec ? { starter: new PaneStarter({ exec: herdrExec, scan: (id) => scanner.scan(id) }) } : {}),
+    // 역할이 바뀌면 다시 점검 (dev-21 메모 4)
+    onChange: (id) => void scanner.scan(id),
+  });
+  const skillOpts: SkillOptions = { home: opts.skillOptions?.home ?? home, ...(opts.skillOptions?.source ? { source: opts.skillOptions.source } : {}) };
+  registerRoleRoutes(app, roleService, { status: () => skillStatus(skillOpts), install: (body) => installSkill(skillOpts, body) }, guard);
 
   app.get('/ws', { websocket: true }, (socket) => {
     clients.add(socket);

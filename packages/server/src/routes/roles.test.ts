@@ -1,0 +1,160 @@
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import type { OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus } from '@oma/shared';
+import { buildApp } from '../app.ts';
+import { ConnectionStore } from '../connections.ts';
+import { GitRunner } from '../git/exec.ts';
+import { parseRole } from '../harness/oma/roleFile.ts';
+import { OmaService } from '../harness/oma/service.ts';
+import { HerdrCallError, type HerdrExec } from '../harness/runtime/dispatcher.ts';
+
+// 임시 git 저장소 + 가짜 herdr + 임시 홈. 사용자 저장소·herdr·홈은 건드리지 않는다.
+const sh = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const TOKEN = 'test-token';
+const ORIGIN = 'http://127.0.0.1:5173';
+const OFFICE = 'o-demo';
+const H = { origin: ORIGIN, 'x-oma-session': TOKEN };
+
+let app: FastifyInstance | undefined;
+let dir: string;
+let root: string;
+let home: string;
+const calls: string[][] = [];
+let startError: string | undefined;
+
+const herdr: HerdrExec = async (args) => {
+  calls.push(args);
+  const [a, b] = args;
+  if (a === 'agent' && b === 'list') return JSON.stringify({ result: { agents: [] } });
+  if (a === 'agent' && b === 'get') throw new HerdrCallError('{"error":{"code":"agent_not_found"}}', 'agent_not_found');
+  if (a === 'tab' && b === 'list') return JSON.stringify({ result: { tabs: [] } });
+  if (a === 'tab' && b === 'create') return JSON.stringify({ result: { root_pane: { pane_id: 'w9:p1' } } });
+  if (a === 'agent' && b === 'start') {
+    if (startError) throw new HerdrCallError(`{"error":{"code":"${startError}"}}`, startError);
+    return '{}';
+  }
+  return '{}';
+};
+
+beforeEach(async () => {
+  calls.length = 0;
+  startError = undefined;
+  dir = await realpath(await mkdtemp(join(tmpdir(), 'oma-roles-api-')));
+  root = join(dir, 'demo');
+  home = join(dir, 'home');
+  await mkdir(root);
+  await mkdir(home);
+  sh(root, 'init', '-b', 'main');
+  const service = new OmaService({ runner: new GitRunner(), offices: () => [{ id: OFFICE, name: 'demo', path: root }] });
+  const built = await buildApp({
+    connections: new ConnectionStore(join(dir, 'c.json')),
+    harnessOffices: service,
+    herdr,
+    herdrPanes: () => [{ name: 'rdemo-dev', paneId: 'w9:p3', cwd: root, agent: 'claude', status: 'idle' }],
+    runtimeOptions: { scanMs: 0, runtime: { tickMs: 0, watch: false } },
+    conflictOptions: { home, intervalMs: 0 },
+    skillOptions: { home },
+    actionRoutes: { sessionToken: TOKEN, origins: new Set([ORIGIN]) },
+  });
+  app = built.app;
+});
+afterEach(async () => {
+  await app?.close();
+  app = undefined;
+  await rm(dir, { recursive: true, force: true });
+});
+
+const init = async () => {
+  const res = await app!.inject({
+    method: 'POST',
+    url: `/api/offices/${OFFICE}/harness/init`,
+    headers: H,
+    payload: { prefix: 'rdemo', testCommand: '', dailyBudgetUsd: null, lang: { user: 'ko', worker: 'en' }, roleSet: 'preset', addExclude: false },
+  });
+  expect(res.statusCode).toBe(200);
+};
+
+const reviewer: RoleDraft = {
+  name: 'reviewer',
+  kind: 'claude',
+  orchestrator: false,
+  permissions: { write: false, git: 'read', paths: [] },
+  context: { clearAt: 50, keepForFollowUp: false },
+  lang: 'en',
+  body: '# 책임\nPR diff를 읽고 보고한다.\n',
+};
+
+describe('roles API', () => {
+  it('409 before init; list shows roles with linked panes after', async () => {
+    expect((await app!.inject({ url: `/api/offices/${OFFICE}/roles` })).statusCode).toBe(409);
+    await init();
+    const r = (await app!.inject({ url: `/api/offices/${OFFICE}/roles` })).json<OfficeRoles>();
+    expect(r.prefix).toBe('rdemo');
+    expect(r.herdr).toBe(true);
+    expect(r.roles.map((x) => x.role?.name)).toEqual(['dev', 'git', 'master']);
+    expect(r.roles.find((x) => x.role?.name === 'dev')!.panes).toEqual([{ name: 'rdemo-dev', paneId: 'w9:p3', status: 'idle', agent: 'claude' }]);
+    expect(r.roles.find((x) => x.role?.name === 'git')!.panes).toEqual([]);
+  });
+
+  it('preview → create → edit → delete; writes only .oma/roles/', async () => {
+    await init();
+    // CSRF
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/roles`, payload: reviewer })).statusCode).toBe(403);
+    const pv = (await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/roles/preview`, headers: H, payload: reviewer })).json<RolePreview>();
+    expect(pv).toMatchObject({ ok: true, file: '.oma/roles/reviewer.md', exists: false });
+    await expect(stat(join(root, '.oma', 'roles', 'reviewer.md'))).rejects.toThrow(); // 미리보기는 쓰지 않는다
+
+    const created = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/roles`, headers: H, payload: reviewer });
+    expect(created.statusCode).toBe(200);
+    const text = await readFile(join(root, '.oma', 'roles', 'reviewer.md'), 'utf8');
+    expect(text).toBe(pv.text);
+    expect(parseRole(text).role).toMatchObject({ name: 'reviewer', permissions: { git: 'read' } });
+    // 같은 이름 다시 → 400 (이미 있음)
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/roles`, headers: H, payload: reviewer })).statusCode).toBe(400);
+
+    const put = await app!.inject({ method: 'PUT', url: `/api/offices/${OFFICE}/roles/reviewer`, headers: H, payload: { ...reviewer, permissions: { write: false, git: 'write', paths: [] } } });
+    expect(put.statusCode).toBe(200);
+    expect(put.json<RolePreview>().overlaps[0]!.message).toContain('git: write 역할이 여럿');
+    expect(parseRole(await readFile(join(root, '.oma', 'roles', 'reviewer.md'), 'utf8')).role!.permissions.git).toBe('write');
+    expect((await app!.inject({ method: 'PUT', url: `/api/offices/${OFFICE}/roles/nope`, headers: H, payload: reviewer })).statusCode).toBe(404);
+    // 이름 바꾸기 거절
+    expect((await app!.inject({ method: 'PUT', url: `/api/offices/${OFFICE}/roles/reviewer`, headers: H, payload: { ...reviewer, name: 'other' } })).statusCode).toBe(400);
+    // 두 번째 orchestrator 거절
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/roles`, headers: H, payload: { ...reviewer, name: 'boss', orchestrator: true } })).statusCode).toBe(400);
+
+    const del = await app!.inject({ method: 'DELETE', url: `/api/offices/${OFFICE}/roles/reviewer`, headers: H });
+    expect(del.json()).toEqual({ removed: '.oma/roles/reviewer.md' });
+    await expect(stat(join(root, '.oma', 'roles', 'reviewer.md'))).rejects.toThrow();
+    expect((await app!.inject({ method: 'DELETE', url: `/api/offices/${OFFICE}/roles/reviewer`, headers: H })).statusCode).toBe(404);
+    expect((await app!.inject({ method: 'DELETE', url: `/api/offices/${OFFICE}/roles/..%2Fconfig`, headers: H })).statusCode).toBe(404);
+  });
+
+  it('start: preview shows the exact commands, start creates the tab and handles the trust prompt', async () => {
+    await init();
+    const plan = (await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/roles/git/start/preview`, headers: H })).json<PaneStartPlan>();
+    expect(plan.commands).toEqual([
+      `herdr tab create --label rdemo --cwd ${root} --no-focus`,
+      "herdr agent start rdemo-git --kind claude --pane <새 pane> --timeout 60000 -- --append-system-prompt 'Follow .oma/roles/git.md' --permission-mode auto",
+    ]);
+    expect(calls.some((c) => c[1] === 'create' || c[1] === 'start')).toBe(false); // 미리보기는 실행하지 않는다
+    startError = 'agent_not_ready';
+    const r = (await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/roles/git/start`, headers: H })).json<PaneStartResult>();
+    expect(r).toMatchObject({ agent: 'rdemo-git', paneId: 'w9:p1', state: 'trust-pending' });
+    expect(calls.some((c) => c.includes('send-keys') || c.includes('send-text'))).toBe(false);
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/roles/nope/start`, headers: H })).statusCode).toBe(404);
+  });
+
+  it('skill: status + confirm-only install into the (temp) home', async () => {
+    const s = (await app!.inject({ url: '/api/skills/oma-agent' })).json<SkillStatus>();
+    expect(s.state).toBe('missing');
+    expect((await app!.inject({ method: 'POST', url: '/api/skills/oma-agent/install', headers: H, payload: {} })).statusCode).toBe(400);
+    expect((await app!.inject({ method: 'POST', url: '/api/skills/oma-agent/install', payload: { confirm: true } })).statusCode).toBe(403);
+    const ok = await app!.inject({ method: 'POST', url: '/api/skills/oma-agent/install', headers: H, payload: { confirm: true } });
+    expect(ok.json<SkillStatus>().state).toBe('installed');
+    expect(await readFile(join(home, '.claude', 'skills', 'oma-agent', 'SKILL.md'), 'utf8')).toBe(s.source);
+  });
+});
