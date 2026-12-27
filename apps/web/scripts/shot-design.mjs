@@ -1,15 +1,16 @@
 // 오피스 디자인 확인용 스크린샷 (검증용). 데모 오피스에 상태별 에이전트를 넣고 찍는다.
-// 사용: node scripts/shot-design.mjs <office|walk|lobby|sheet|fps|reduced> <출력 경로> [url]
+// 사용: node scripts/shot-design.mjs <office|walk|lobby|sheet|fps|reduced> <출력 경로> [url] [너비]
 import { chromium } from 'playwright';
 
 const mode = process.argv[2] ?? 'office';
 const out = process.argv[3] ?? `design-${mode}.png`;
 const url = process.argv[4] ?? 'http://127.0.0.1:5173/';
+const vw = Number(process.argv[5] ?? 1280);
 const OFFICE = 'design-demo';
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true }).catch(() => chromium.launch({ headless: true }));
 const context = await browser.newContext({
-  viewport: mode === 'fps' ? { width: 1280, height: 900 } : { width: 1280, height: 800 },
+  viewport: mode === 'fps' ? { width: vw, height: 900 } : { width: vw, height: 800 },
   reducedMotion: mode === 'reduced' ? 'reduce' : 'no-preference',
 });
 const page = await context.newPage();
@@ -73,17 +74,14 @@ if (mode === 'lobby') {
   await page.waitForFunction(() => window.__omaScene && document.querySelector('.office canvas'));
   await page.waitForTimeout(mode === 'fps' ? 1500 : 2500);
   if (mode === 'walk' || mode === 'fps' || mode === 'reduced') {
-    // 쉬는 사람 몇 명을 라운지로 보낸다 (걷는 중 / 라운지에서 커피 / 돌아오는 길)
-    const started = await page.evaluate(() =>
-      [
-        ['design-6', 2500],
-        ['design-7', 5200],
-        ['design-17', 9000],
-        ['design-18', 3000],
-      ].map(([id, ms]) => [id, window.__omaScene.startBreakNow(id, ms)]),
-    );
-    console.log('breaks', JSON.stringify(started));
-    await page.waitForTimeout(300);
+    // 쉬던 별 몇 명에게 일을 줘서 책상으로 걷게 하고, 일하던 몇 명은 쉬게 해서 라운지로 보낸다
+    await post([
+      { agentId: 'design-6', name: 'ollama-6', source: 'ollama', kind: 'tool', meta: { office: OFFICE } },
+      { agentId: 'design-7', name: 'claude-code-7', source: 'claude-code', kind: 'thinking', meta: { office: OFFICE } },
+      { agentId: 'design-0', name: 'claude-code-0', source: 'claude-code', kind: 'idle', meta: { office: OFFICE } },
+    ]);
+    await page.waitForTimeout(1500);
+    console.log('walking', await page.evaluate(() => window.__omaScene.walkingCount()));
   }
   if (mode === 'fps') {
     const r = await page.evaluate(

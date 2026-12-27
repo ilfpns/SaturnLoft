@@ -3,6 +3,7 @@ import { dayKey, type AgentState, type RoleDef } from '@oma/shared';
 import { checkPrefix, prefixTakenBy } from '../oma/prefix.ts';
 import { isRoleAgent } from '../runtime/assign.ts';
 import { worktreesRoot } from '../runtime/worktree.ts';
+import { analyzeHook } from './hookScope.ts';
 import type { Detector, DocFile, Finding, ScanPane, ScanWorld, SettingsFile } from './types.ts';
 
 /**
@@ -132,31 +133,86 @@ export const detectHooks: Detector = (w) => {
   const out: Finding[] = [];
   const hooks = listHooks(w.settings).filter((h) => GUARD_EVENTS.has(h.event));
   const passive = new Map<string, HookEntry[]>();
+  const target = { root: w.root, home: w.home, slugs: w.slugs };
+  const unreadable = new Set(w.unreadable ?? []);
   for (const h of hooks) {
     const text = hookText(w, h);
     const hit = w.roles.flatMap((r) => neededTools(r).filter((t) => matcherHits(h.matcher, t)).map((t) => ({ role: r.name, tool: t })));
-    if (hit.length && canBlock(text) && !exempts(text, w.prefix)) {
-      const tools = [...new Set(hit.map((x) => x.tool))];
-      const roles = [...new Set(hit.map((x) => x.role))];
+    const tools = [...new Set(hit.map((x) => x.tool))];
+    const roles = [...new Set(hit.map((x) => x.role))];
+    const label = `${h.file.label}의 ${h.event}(${h.matcher || '*'}) 훅 \`${short(h.command)}\``;
+    const needs = `역할 ${roles.map((r) => `\`${r}\``).join(', ')}에 필요한 도구 ${tools.join('·')}`;
+    const keyTail = `${h.file.label}:${h.event}:${h.matcher}:${h.command}`;
+    const ifBlocked = [`역할 작업이 이 훅에 막히면, 그 훅에 herdr 이름 \`${w.prefix}-*\` 예외를 넣거나 훅을 끄면 해결됩니다`, `(앱은 ${h.file.label}을(를) 수정하지 않습니다)`];
+    if (hit.length && unreadable.has(h.command)) {
       out.push({
-        key: `hooks:block:${h.file.label}:${h.event}:${h.matcher}:${h.command}`,
+        key: `hooks:warn:${keyTail}`,
         item: 'hooks',
-        severity: 'unresolvable',
-        code: 'U1',
-        what: `${h.file.label}의 ${h.event}(${h.matcher || '*'}) 훅 \`${short(h.command)}\``,
-        with: `역할 ${roles.map((r) => `\`${r}\``).join(', ')}에 필요한 도구 ${tools.join('·')} (이 훅이 exit 2로 막을 수 있음)`,
-        fix: [
-          `그 훅에 herdr 이름 \`${w.prefix}-*\` 예외를 넣으면 해결됩니다`,
-          '또는 그 훅을 끄면 해결됩니다',
-          '또는 해당 역할의 권한(write·git)을 줄이면 해결됩니다',
-          `(앱은 ${h.file.label}을(를) 수정하지 않습니다)`,
-        ],
-        actions: [ACCEPT],
+        severity: 'auto-resolved',
+        level: 'warning',
+        what: label,
+        with: `${needs} (스크립트를 읽을 수 없어 막는지 알 수 없음)`,
+        fix: ['막지 않는다고 보고 계속합니다', ...ifBlocked],
+        actions: [],
       });
-    } else {
+      continue;
+    }
+    if (!hit.length || !canBlock(text) || exempts(text, w.prefix)) {
       const k = `${h.file.label}\u0000${h.event}`;
       passive.set(k, [...(passive.get(k) ?? []), h]);
+      continue;
     }
+    // 스크립트를 읽었으면 스크립트로, 아니면 인라인 명령으로 범위를 본다
+    const scope = analyzeHook(w.scripts[h.command] ?? h.command, target);
+    if (scope.kind === 'elsewhere') {
+      out.push({
+        key: `hooks:scope:${keyTail}`,
+        item: 'hooks',
+        severity: 'auto-resolved',
+        level: 'info',
+        what: label,
+        with: `이 저장소 \`${w.root}\``,
+        fix: [
+          '이 저장소에는 적용되지 않는 훅 — 함께 둬도 됩니다',
+          `훅이 막는 범위: ${scope.scopes
+            .slice(0, 4)
+            .map((x) => `\`${x}\``)
+            .join(', ')}`,
+        ],
+        actions: [],
+      });
+      continue;
+    }
+    if (scope.kind === 'unclear') {
+      out.push({
+        key: `hooks:warn:${keyTail}`,
+        item: 'hooks',
+        severity: 'auto-resolved',
+        level: 'warning',
+        what: label,
+        with: `${needs} (조건에 따라 exit 2로 막을 수 있으나 범위를 읽어 낼 수 없음)`,
+        fix: ['막지 않는다고 보고 계속합니다', ...ifBlocked],
+        actions: [],
+      });
+      continue;
+    }
+    const why =
+      scope.reason === 'unconditional' ? '조건 없이 exit 2로 막음' : scope.reason === 'default-deny' ? '목록에 없는 이름·경로는 막음' : `이 저장소가 막는 범위 \`${scope.match ?? ''}\`에 들어감`;
+    out.push({
+      key: `hooks:block:${keyTail}`,
+      item: 'hooks',
+      severity: 'unresolvable',
+      code: 'U1',
+      what: label,
+      with: `${needs} (${why})`,
+      fix: [
+        `그 훅에 herdr 이름 \`${w.prefix}-*\` 예외를 넣으면 해결됩니다`,
+        '또는 그 훅을 끄면 해결됩니다',
+        '또는 해당 역할의 권한(write·git)을 줄이면 해결됩니다',
+        `(앱은 ${h.file.label}을(를) 수정하지 않습니다)`,
+      ],
+      actions: [ACCEPT],
+    });
   }
   // 같은 이벤트의 다른 훅 목록 (막지 않음 → 함께 동작)
   for (const list of passive.values()) {

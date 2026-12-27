@@ -1,4 +1,4 @@
-import type { Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff } from '@oma/shared';
+import type { OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff } from '@oma/shared';
 
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
@@ -66,9 +66,12 @@ export async function guardedFetch(url: string, init: { method: 'POST' | 'DELETE
   return res;
 }
 
-async function postJson<T>(url: string, body: unknown, retry = true, method: 'POST' | 'PATCH' = 'POST'): Promise<T> {
+async function postJson<T>(url: string, body: unknown, retry = true, method: 'POST' | 'PATCH' | 'PUT' | 'DELETE' = 'POST'): Promise<T> {
   const token = await sessionToken();
-  const res = await fetch(url, { method, headers: { 'content-type': 'application/json', 'x-oma-session': token }, body: JSON.stringify(body ?? {}) });
+  const res =
+    method === 'DELETE'
+      ? await fetch(url, { method, headers: { 'x-oma-session': token } })
+      : await fetch(url, { method, headers: { 'content-type': 'application/json', 'x-oma-session': token }, body: JSON.stringify(body ?? {}) });
   const json = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (res.status === 403 && retry && json.error === 'bad session token') {
     await sessionToken(true);
@@ -170,4 +173,38 @@ export function scanConflicts(officeId: string): Promise<OfficeConflicts> {
 
 export function conflictAction(conflictId: string, action: string): Promise<{ conflict: Conflict; conflicts: Conflict[] }> {
   return postJson(`/api/conflicts/${encodeURIComponent(conflictId)}/actions/${encodeURIComponent(action)}`, {});
+}
+
+// ─── 하네스 역할 (역할 폼·pane 띄우기·/oma-agent 스킬) ──────
+
+export function fetchRoles(officeId: string): Promise<OfficeRoles> {
+  return getJson(officeUrl(officeId, '/roles'));
+}
+
+export function previewRoleDraft(officeId: string, draft: RoleDraft, editing?: string): Promise<RolePreview> {
+  return postJson(officeUrl(officeId, `/roles/preview${editing ? `?editing=${encodeURIComponent(editing)}` : ''}`), draft);
+}
+
+export function saveRole(officeId: string, draft: RoleDraft, editing?: string): Promise<RolePreview> {
+  return editing ? postJson(officeUrl(officeId, `/roles/${encodeURIComponent(editing)}`), draft, true, 'PUT') : postJson(officeUrl(officeId, '/roles'), draft);
+}
+
+export function deleteRole(officeId: string, name: string): Promise<{ removed: string }> {
+  return postJson(officeUrl(officeId, `/roles/${encodeURIComponent(name)}`), undefined, true, 'DELETE');
+}
+
+export function planPaneStart(officeId: string, name: string): Promise<PaneStartPlan> {
+  return postJson(officeUrl(officeId, `/roles/${encodeURIComponent(name)}/start/preview`), {});
+}
+
+export function startPane(officeId: string, name: string): Promise<PaneStartResult> {
+  return postJson(officeUrl(officeId, `/roles/${encodeURIComponent(name)}/start`), {});
+}
+
+export function fetchSkill(): Promise<SkillStatus> {
+  return getJson('/api/skills/oma-agent');
+}
+
+export function installSkill(): Promise<SkillStatus> {
+  return postJson('/api/skills/oma-agent/install', { confirm: true });
 }
