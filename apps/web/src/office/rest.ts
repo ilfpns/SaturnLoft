@@ -24,16 +24,27 @@ function h2(a: number, b: number): number {
 
 /** 운영 보드 막대 7줄: 상태별 인원 (idle 줄은 online·done 포함 = 쉬는 인원) */
 export const BOARD_ROWS: readonly AgentKind[] = ['tool', 'thinking', 'writing', 'waiting-user', 'error', 'done', 'idle'];
-/** 막대 최대 길이 */
+/** 막대 최대 길이 (보드 폭 142 기준) */
 export const BAR_MAX = 40;
 /** 스파크라인 폭과 기록 길이 (1초마다 한 칸, 최근 1분) */
 export const SPARK_W = 56;
 export const HISTORY_LEN = 60;
 
-/** 막대 길이: 그 상태 인원 / 가장 많은 상태 인원 × 40 (인원이 있으면 최소 2) */
-export function barLength(count: number, max: number): number {
+/**
+ * 보드 폭에 따른 막대·그래프 칸 (보드 왼쪽 기준). 142보다 넓어진 만큼을 막대와 스파크라인이 반씩 나눠 늘린다.
+ * 142일 때: 막대 +15 · 최대 40, 스파크라인 +76 · 폭 56 (오른쪽 여백 10).
+ */
+export function boardGeom(w: number): { barX: number; barMax: number; sparkX: number; sparkW: number } {
+  const extra = Math.max(0, w - 142);
+  const barMax = BAR_MAX + Math.floor(extra / 2);
+  const sparkW = SPARK_W + (extra - Math.floor(extra / 2));
+  return { barX: 15, barMax, sparkX: w - 10 - sparkW, sparkW };
+}
+
+/** 막대 길이: 그 상태 인원 / 가장 많은 상태 인원 × 최대 길이 (인원이 있으면 최소 2) */
+export function barLength(count: number, max: number, barMax: number = BAR_MAX): number {
   if (count <= 0 || max <= 0) return 0;
-  return Math.max(2, Math.round((BAR_MAX * Math.min(count, max)) / max));
+  return Math.max(2, Math.round((barMax * Math.min(count, max)) / max));
 }
 
 /** 물고기 색 (주황 없음) */
@@ -90,8 +101,7 @@ export class RestZoneView {
     const back = new Graphics();
     const first = st.consoles[0]!;
     drawOpsBoard(back, st.opsBoard, first.y);
-    for (const c of st.consoles.slice(1)) drawSidePanel(back, c);
-    for (const c of st.consoles) drawConsole(back, c);
+    drawConsoles(back, st.consoles);
     for (const s of st.shelves) drawShelf(back, s);
     const a = st.aquarium;
     drawAquariumBack(back, a, st.consoles.length);
@@ -161,9 +171,9 @@ export class RestZoneView {
   }
 
   /** 디버그·테스트용: 막대 길이 (sway 제외) */
-  static bars(counts: readonly number[]): number[] {
+  static bars(counts: readonly number[], barMax: number = BAR_MAX): number[] {
     const max = Math.max(0, ...counts);
-    return counts.map((c) => barLength(c, max));
+    return counts.map((c) => barLength(c, max, barMax));
   }
 }
 
@@ -183,70 +193,67 @@ function drawOpsBoard(g: Graphics, b: Rect, gy: number): void {
   px(g, b.x - 2, b.y - 2, b.w + 4, 1, 0x56607a);
   px(g, b.x, b.y, b.w, b.h, 0x15171c);
   px(g, b.x + 3, b.y + 3, b.w - 6, b.h - 6, 0x0b1018);
-  px(g, b.x + b.w - 66, b.y + 8, 20, 2, 0x9fb0e8);
-  px(g, b.x + b.w - 40, b.y + 8, 12, 2, 0x5a6478);
+  const sx = b.x + boardGeom(b.w).sparkX;
+  px(g, sx, b.y + 8, 20, 2, 0x9fb0e8);
+  px(g, sx + 26, b.y + 8, 12, 2, 0x5a6478);
 }
 
-/** 두 번째 이후 모듈의 작은 상태 패널 (제어 패널 스타일 15×34, 기둥 하나) */
-function drawSidePanel(g: Graphics, c: ConsoleModule): void {
-  const x = c.x + CONSOLE_W / 2 - 7;
-  const y = c.y + 12;
-  px(g, x + 5, y + 34, 5, c.y + REST_SLOT.legEnd - y - 34, 0x343c4c);
-  px(g, x + 5, y + 34, 2, c.y + REST_SLOT.legEnd - y - 34, 0x4a5262);
-  px(g, x + 1, c.y + REST_SLOT.legEnd, 13, 3, 0x2a2f3a);
-  px(g, x, y, 15, 34, 0x3a4252);
-  px(g, x + 1, y + 1, 13, 32, 0x2a3040);
-  px(g, x + 1, y + 1, 13, 1, 0x56607a);
-  px(g, x + 2, y + 3, 11, 7, 0x0d1712);
-  const graph: [number, number][] = [[3, 8], [4, 7], [5, 6], [6, 7], [7, 8], [8, 6], [9, 5], [10, 4], [11, 5]];
-  for (const [gx, gyy] of graph) px(g, x + gx, y + gyy, 1, 1, 0x6fd08c);
-  [0xe0533f, 0xf2c14e, 0x6fd08c].forEach((col, i) => px(g, x + 3 + i * 4, y + 14, 2, 2, col));
-  px(g, x + 5, y + 20, 5, 10, 0x1e2230);
-  px(g, x + 6, y + 23, 3, 3, 0xc8ccd4);
-}
-
-/** 곡선 콘솔: 모니터 2대(회색 코드 줄) + 3단 하이라이트 상판 · 몸통(가운데 줄무늬) · 그림자, 앞판 상태등 9개, 다리 2개 + 발 */
-function drawConsole(g: Graphics, c: ConsoleModule): void {
-  for (const mx0 of CONSOLE_SEATS) {
-    const mx = c.x + mx0;
-    const my = c.y + arcY(mx0 + 20) - 34;
-    px(g, mx, my, 40, 26, 0x15171c);
-    px(g, mx, my, 40, 1, 0x2e323c);
-    px(g, mx, my, 1, 25, 0x2a2e38);
-    px(g, mx + 2, my + 2, 36, 20, 0x0d1118);
-    for (let j = 1; j < 20; j += 3) px(g, mx + 2, my + 2 + j, 6 + (h2(j, mx0 + c.x) % 24), 1, j % 2 ? 0x5b6a90 : 0x3a4458);
-    px(g, mx + 17, my + 26, 6, 5, 0x2a2e38);
-    px(g, mx + 17, my + 26, 2, 5, 0x3a3e4a);
-    px(g, mx + 11, my + 31, 18, 3, 0x343844);
-    px(g, mx + 11, my + 31, 18, 1, 0x4a5060);
-  }
+/**
+ * 곡선 콘솔 묶음: 모니터 2대씩(회색 코드 줄) + 3단 하이라이트 상판 · 몸통(가운데 줄무늬) · 그림자, 모듈마다 앞판 상태등 9개, 다리 2개 + 발.
+ * 상판 호는 묶음 전체 폭에 하나 (arcY span = 모듈 × 178).
+ */
+function drawConsoles(g: Graphics, consoles: readonly ConsoleModule[]): void {
+  const first = consoles[0];
+  if (!first) return;
+  const x0 = first.x;
+  const y0 = first.y;
+  const span = consoles.length * CONSOLE_W;
+  const arc = (dx: number) => arcY(dx, span);
+  for (const c of consoles)
+    for (const mx0 of CONSOLE_SEATS) {
+      const mx = c.x + mx0;
+      const my = y0 + arc(mx - x0 + 20) - 34;
+      px(g, mx, my, 40, 26, 0x15171c);
+      px(g, mx, my, 40, 1, 0x2e323c);
+      px(g, mx, my, 1, 25, 0x2a2e38);
+      px(g, mx + 2, my + 2, 36, 20, 0x0d1118);
+      for (let j = 1; j < 20; j += 3) px(g, mx + 2, my + 2 + j, 6 + (h2(j, mx0 + c.x) % 24), 1, j % 2 ? 0x5b6a90 : 0x3a4458);
+      px(g, mx + 17, my + 26, 6, 5, 0x2a2e38);
+      px(g, mx + 17, my + 26, 2, 5, 0x3a3e4a);
+      px(g, mx + 11, my + 31, 18, 3, 0x343844);
+      px(g, mx + 11, my + 31, 18, 1, 0x4a5060);
+    }
   // 상판 높이가 같은 열끼리 묶어 그린다
   let dx = 0;
-  while (dx < CONSOLE_W) {
-    const y = arcY(dx);
+  while (dx < span) {
+    const y = arc(dx);
     let e = dx + 1;
-    while (e < CONSOLE_W && arcY(e) === y) e++;
-    const x = c.x + dx;
+    while (e < span && arc(e) === y) e++;
+    const x = x0 + dx;
     const w = e - dx;
-    const yT = c.y + y;
+    const yT = y0 + y;
     px(g, x, yT, w, 1, 0xa0a8b8);
     px(g, x, yT + 1, w, 1, 0x8a92a4);
     px(g, x, yT + 2, w, 1, 0x6a7284);
     px(g, x, yT + 3, w, 14, 0x3a4050);
-    for (let s = dx; s < e; s++) if ((c.x + s) % 8 < 5) px(g, c.x + s, yT + 9, 1, 1, 0x2e3442);
+    for (let s = dx; s < e; s++) if ((x0 + s) % 8 < 5) px(g, x0 + s, yT + 9, 1, 1, 0x2e3442);
     px(g, x, yT + 17, w, 1, 0x22262e);
     px(g, x, yT + 18, w, 1, 0x14161c);
     dx = e;
   }
   const leds = [0x6fd08c, 0x5b8def, 0xf2c14e];
-  for (let i = 0; i < 9; i++) {
-    const lx = 14 + i * 19;
-    px(g, c.x + lx, c.y + arcY(lx) + 5, 2, 2, leds[i % 3]!);
-  }
-  for (const lx of [8, CONSOLE_W - 14]) {
-    const ly = c.y + arcY(lx) + 19;
-    px(g, c.x + lx, ly, 6, 7, 0x2a2f3a);
-    px(g, c.x + lx - 3, ly + 7, 12, 2, 0x3a4252);
+  for (const c of consoles) {
+    const off = c.x - x0;
+    for (let i = 0; i < 9; i++) {
+      const lx = off + 14 + i * 19;
+      px(g, x0 + lx, y0 + arc(lx) + 5, 2, 2, leds[i % 3]!);
+    }
+    for (const l of [8, CONSOLE_W - 14]) {
+      const lx = off + l;
+      const ly = y0 + arc(lx) + 19;
+      px(g, x0 + lx, ly, 6, 7, 0x2a2f3a);
+      px(g, x0 + lx - 3, ly + 7, 12, 2, 0x3a4252);
+    }
   }
 }
 
@@ -320,6 +327,36 @@ function drawFish(g: Graphics, col: number): void {
   px(g, 1, -1, 1, 1, 0x0b0d16);
 }
 
+/** 수경 선반 상자 3개의 x·폭, 상자 위 y */
+function shelfBoxes(r: Rect): { boxY: number; bw: number; xs: number[] } {
+  const boxes = 3;
+  const gap = 6;
+  const bw = Math.floor((r.w - 6 - gap * (boxes + 1)) / boxes);
+  return { boxY: r.y + r.h - 12, bw, xs: Array.from({ length: boxes }, (_, b) => r.x + 3 + gap + b * (bw + gap)) };
+}
+
+/**
+ * 수경 선반 식물 배치 (고정 시드): 상자마다 2~3포기 (예전 4포기의 약 60%),
+ * 높이는 상자마다 ±2단(1단 = 잎 간격 3px) + 포기마다 ±1단.
+ */
+export function shelfPlants(r: Rect): { box: number; x: number; h: number }[] {
+  const { boxY, bw, xs } = shelfBoxes(r);
+  const maxH = Math.max(6, boxY - (r.y + 8));
+  const out: { box: number; x: number; h: number }[] = [];
+  xs.forEach((bx, b) => {
+    const seed = h2(bx, r.y);
+    const n = 2 + (seed % 2);
+    const boxDh = ((seed >>> 3) % 5) - 2;
+    const base = Math.round(maxH * 0.6) + boxDh * 3;
+    for (let p = 0; p < n; p++) {
+      const x = bx + 5 + Math.floor(((p + 0.5) * (bw - 12)) / n);
+      const jitter = (h2(x, r.y) % 3) - 1;
+      out.push({ box: b, x, h: Math.max(6, Math.min(maxH - 2, base + jitter * 3)) });
+    }
+  });
+  return out;
+}
+
 /** 수경 선반: 3px 금속 프레임 + 식물등 띠 2px + 화분 상자, 잎은 2~3톤 덩어리 (점 노이즈 없음) */
 export function drawShelf(g: Graphics, r: Rect): void {
   const metal = 0x4a5262;
@@ -334,31 +371,26 @@ export function drawShelf(g: Graphics, r: Rect): void {
   px(g, r.x, boardY, r.w, 3, metal);
   px(g, r.x, boardY, r.w, 1, 0x6a7290);
   px(g, r.x, boardY + 3, r.w, 1, 0x14161c);
-  const boxes = 3;
-  const gap = 6;
-  const bw = Math.floor((r.w - 6 - gap * (boxes + 1)) / boxes);
-  const boxY = boardY - 8;
-  const tones = [0x3f8a46, 0x4f9a4a, 0x6fbf58];
-  const maxH = Math.max(6, boxY - (r.y + 8));
-  for (let b = 0; b < boxes; b++) {
-    const bx = r.x + 3 + gap + b * (bw + gap);
-    // 잎 (상자 뒤로 줄기가 내려간다): 줄기 2px, 3px마다 양쪽 잎 3×2(두 톤 엇갈림), 꼭대기 덩어리 6×4
-    for (let p = 0; p < 4; p++) {
-      const sx = bx + 5 + Math.floor((p * (bw - 10)) / 3);
-      const hh = Math.max(6, Math.round(maxH * (0.45 + (h2(sx, r.y) % 40) / 100)));
-      const tone = tones[(p + b) % 3]!;
-      const other = tones[(p + b + 1) % 3]!;
-      px(g, sx, boxY - hh, 2, hh, shade(tone, 0.7));
-      for (let k = 2; k < hh - 3; k += 3) {
-        const odd = (k / 3 + p) % 2 === 0;
-        px(g, sx - 3, boxY - k - 2, 3, 2, odd ? tone : other);
-        px(g, sx + 2, boxY - k - 3, 3, 2, odd ? other : tone);
-      }
-      px(g, sx - 2, boxY - hh - 3, 6, 4, tone);
-      px(g, sx - 1, boxY - hh - 4, 4, 1, tone);
-      px(g, sx - 1, boxY - hh - 3, 3, 1, mixColor(tone, 0xffffff, 0.25));
-      px(g, sx - 2, boxY - hh, 6, 1, shade(tone, 0.8));
+  const { boxY, bw, xs } = shelfBoxes(r);
+  // 잎은 한 단계 어둡게, 밝은 잎(0x6fbf58)은 꼭대기에만
+  const tones = [0x2f7038, 0x3f8a46, 0x4f9a4a];
+  const tip = 0x6fbf58;
+  // 잎 (상자 뒤로 줄기가 내려간다): 줄기 2px, 3px마다 양쪽 잎 3×2(두 톤 엇갈림), 꼭대기 덩어리 6×4
+  shelfPlants(r).forEach(({ box, x: sx, h: hh }, p) => {
+    const tone = tones[(p + box) % 3]!;
+    const other = tones[(p + box + 1) % 3]!;
+    px(g, sx, boxY - hh, 2, hh, shade(tone, 0.7));
+    for (let k = 2; k < hh - 3; k += 3) {
+      const odd = (k / 3 + p) % 2 === 0;
+      px(g, sx - 3, boxY - k - 2, 3, 2, odd ? tone : other);
+      px(g, sx + 2, boxY - k - 3, 3, 2, odd ? other : tone);
     }
+    px(g, sx - 2, boxY - hh - 3, 6, 4, tone);
+    px(g, sx - 1, boxY - hh - 4, 4, 1, tip);
+    px(g, sx - 1, boxY - hh - 3, 3, 1, tip);
+    px(g, sx - 2, boxY - hh, 6, 1, shade(tone, 0.8));
+  });
+  for (const bx of xs) {
     px(g, bx, boxY, bw, 8, 0x2e3440);
     px(g, bx, boxY, bw, 1, 0x56607a);
     px(g, bx + 2, boxY + 3, bw - 4, 1, 0x3a4050);
@@ -416,20 +448,22 @@ function drawPlants(g: Graphics, a: Rect, modules: number, t: number, reduced: b
 function drawBoardData(g: Graphics, b: Rect, info: RestInfo, t: number, reduced: boolean): void {
   g.clear();
   const max = Math.max(0, ...info.counts);
+  const geo = boardGeom(b.w);
   BOARD_ROWS.forEach((kind, i) => {
     const c = STATUS_COLORS[kind];
     const y = b.y + 7 + i * 4;
     px(g, b.x + 8, y, 4, 2, c);
-    const len = barLength(info.counts[i] ?? 0, max);
+    const len = barLength(info.counts[i] ?? 0, max, geo.barMax);
     const sway = len > 0 && !reduced ? Math.round(Math.sin(t * 0.4 + i) * 3) : 0;
-    px(g, b.x + 15, y, Math.max(len > 0 ? 1 : 0, len + sway), 2, mixColor(0x0b1018, c, 0.6));
+    px(g, b.x + geo.barX, y, Math.max(len > 0 ? 1 : 0, len + sway), 2, mixColor(0x0b1018, c, 0.6));
   });
-  const x0 = b.x + b.w - 66;
+  const x0 = b.x + geo.sparkX;
+  const sparkW = geo.sparkW;
   const base = b.y + 30;
   const hist = info.history;
-  for (let sx = 0; sx < SPARK_W; sx++) {
+  for (let sx = 0; sx < sparkW; sx++) {
     // 기록(최근 1분)을 폭에 펼치고, 3px/s로 흐르는 잔물결을 얹는다
-    const f = hist.length > 1 ? (sx / (SPARK_W - 1)) * (hist.length - 1) : 0;
+    const f = hist.length > 1 ? (sx / (sparkW - 1)) * (hist.length - 1) : 0;
     const i0 = Math.floor(f);
     const v0 = hist[i0] ?? 0;
     const v1 = hist[Math.min(hist.length - 1, i0 + 1)] ?? v0;

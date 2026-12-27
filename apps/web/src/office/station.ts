@@ -99,10 +99,19 @@ export function fixedW(modules = 1): number {
 /** 모듈이 하나일 때의 고정 폭 */
 export const FIXED_W = fixedW(1);
 
-/** 콘솔 상판 높이 (콘솔 왼쪽 기준 dx, 그룹 위 기준): 가운데가 8px 높은 완만한 호 */
-export function arcY(dx: number): number {
-  const u = (dx - CONSOLE_W / 2) / (CONSOLE_W / 2);
+/**
+ * 콘솔 상판 높이 (콘솔 묶음 왼쪽 기준 dx, 그룹 위 기준): 가운데가 8px 높은 완만한 호.
+ * span = 묶음 전체 폭 (모듈 × 178) — 모듈이 여럿이어도 호는 하나다 (W자로 꺼지지 않게).
+ */
+export function arcY(dx: number, span: number = CONSOLE_W): number {
+  const u = (dx - span / 2) / (span / 2);
   return REST_SLOT.arcEnd - Math.round((1 - u * u) * (REST_SLOT.arcEnd - REST_SLOT.arcMid));
+}
+
+/** 운영 보드 화면 폭: 모듈 1개면 142, 2개 이상이면 묶음 폭 − 좌우 여백 18 (최대 2배) */
+export function opsBoardW(modules: number): number {
+  if (modules <= 1) return REST_SLOT.boardW;
+  return Math.min(2 * REST_SLOT.boardW, modules * CONSOLE_W - 2 * 18);
 }
 
 /** 콘솔 자리 (콘솔 왼쪽 기준): 모니터 x, 별 요정은 모니터 + 52 */
@@ -220,7 +229,7 @@ export interface DeskSlot {
   last: boolean;
 }
 
-/** 관제 모듈 하나 (곡선 콘솔 + 위 슬롯: 첫 모듈은 운영 보드, 나머지는 작은 상태 패널) */
+/** 관제 모듈 하나 (곡선 콘솔 자리 2개; 운영 보드는 묶음 위 가운데 하나, 모듈 수에 따라 넓어진다) */
 export interface ConsoleModule {
   /** 콘솔 왼쪽 x */
   x: number;
@@ -337,8 +346,10 @@ export function computeStation(cols: number, rows: number, modules = 1, outsideN
   const x0 = rest.x + AISLE_W + REST_MARGIN;
   const consoles: ConsoleModule[] = Array.from({ length: m }, (_, i) => ({ x: x0 + i * CONSOLE_W, y: gy, board: i === 0 }));
   const seats: Pt[] = [];
-  for (const c of consoles) for (const sx of CONSOLE_SEATS) seats.push({ x: c.x + sx + SEAT_STAR_DX, y: c.y + arcY(sx + SEAT_STAR_DX) - 15 });
-  const opsBoard = { x: x0 + 18, y: gy + REST_SLOT.boardY, w: REST_SLOT.boardW, h: REST_SLOT.boardH };
+  const span = m * CONSOLE_W;
+  for (const c of consoles) for (const sx of CONSOLE_SEATS) seats.push({ x: c.x + sx + SEAT_STAR_DX, y: c.y + arcY(c.x - x0 + sx + SEAT_STAR_DX, span) - 15 });
+  const boardW = opsBoardW(m);
+  const opsBoard = { x: x0 + Math.floor((span - boardW) / 2), y: gy + REST_SLOT.boardY, w: boardW, h: REST_SLOT.boardH };
   const aquarium = { x: x0 + 5, y: gy + REST_SLOT.waterY, w: m * CONSOLE_W - 10, h: REST_SLOT.waterH };
   const floorBottom = inner.y + inner.h;
   const shelves: Rect[] = [];
