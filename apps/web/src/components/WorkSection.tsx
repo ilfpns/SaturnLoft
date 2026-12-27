@@ -8,7 +8,7 @@ import { tRich } from '../i18n/rich.tsx';
 
 const FILE_LIMIT = 8;
 
-/** "이 세션의 개발물": 건드린 파일 · 커밋 안 된 파일 · 만든 커밋 · PR (에이전트 패널·관제 패널) */
+/** "이 세션의 결과물": 건드린 파일 · 커밋 안 된 파일 · 만든 커밋 · PR (에이전트 패널·관제 패널) */
 export function WorkSection({ agent, now, title = t('work.title') }: { agent: AgentState; now: number; title?: string }) {
   const repo = useStore((s) => (agent.office ? s.repos[agent.office.id] : undefined));
   const setRepoOpen = useStore((s) => s.setRepoOpen);

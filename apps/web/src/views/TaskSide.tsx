@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Task, TaskAttention, TaskFiles, TaskPatch, TaskPhase, TaskStatus } from '@oma/shared';
+import type { HerdrCheck, Task, TaskAttention, TaskFiles, TaskPatch, TaskPhase, TaskStatus } from '@oma/shared';
 import { fetchHarness, fetchTaskFiles, patchOfficeTask } from '../api.ts';
 import { useStore } from '../store.ts';
 import { useEscLayer } from '../escape.ts';
 import { labels, msgText, t } from '../i18n/index.ts';
+import { herdrAttentionKey, useLastHerdrCheck } from '../components/HerdrStatus.tsx';
 
 export const STATUS_LABEL: Record<TaskStatus, string> = labels({
   pending: 'ts.pending',
@@ -31,6 +32,11 @@ export const ATTENTION_LABEL: Record<TaskAttention, string> = labels({
   'role-error': 'ta.roleError',
   'conflict-hold': 'ta.conflictHold',
 });
+
+/** Attention chip text; 'herdr-missing' follows the shared herdr check (installed → "waiting for herdr", N-7) */
+export function attentionLabel(a: TaskAttention, herdr: HerdrCheck | undefined): string {
+  return a === 'herdr-missing' ? t(herdrAttentionKey(herdr)) : ATTENTION_LABEL[a];
+}
 
 export const PHASE_LABEL: Record<TaskPhase, string> = labels({ work: 'tp.work', test: 'hx.test', review: 'tp.review', merge: 'tp.merge' });
 
@@ -87,6 +93,7 @@ export function TaskSide({
   onToast: (text: string, kind: 'ok' | 'warn' | 'err') => void;
 }) {
   const apply = useStore((s) => s.apply);
+  const herdr = useLastHerdrCheck();
   const prefix = useStore((s) => s.runtimes[officeId]?.prefix);
   const agents = useStore((s) => s.agents);
   // 지금 보이는 herdr 이름 (meta.displayName) + 이 오피스 Task들이 썼던 담당
@@ -159,7 +166,7 @@ export function TaskSide({
 
       {task.attention && (
         <p className={`task-side-attn${LOUD_ATTENTIONS.has(task.attention) ? ` loud ${task.attention}` : ''}`}>
-          ! {ATTENTION_LABEL[task.attention]}
+          ! {attentionLabel(task.attention, herdr)}
           {task.reason ? ` — ${msgText(task.reasonMsg, task.reason)}` : ''}
         </p>
       )}

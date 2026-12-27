@@ -41,7 +41,55 @@ function miniStar(ctx: CanvasRenderingContext2D, x: number, y: number, a: AgentS
   if (a.status === 'waiting-user' || a.status === 'error') rect(ctx, x + 2, y - 3, 1, 2, STATUS_COLORS[a.status]);
 }
 
-/** 오피스 미니어처: 오피스와 같은 정거장을 축소 — 우주, 헐, 통창, 작업 모듈 · 관측창 휴식 구역 · 갤리. 창밖 행성 자리는 오피스마다 시드 */
+/**
+ * 관제 모듈 축소판 (x, y, w, h = 휴식 구역 바닥 칸): 운영 보드(상태 막대 + 초록 그래프) · 모니터 2대 + 곡선 콘솔(상태등) ·
+ * 어항(물 그라데이션 · 모래 · 수초 · 물고기) · 보라 조명 수경 선반. 색은 office/rest.ts와 같다.
+ */
+function drawMiniControl(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, office: OfficeSummary) {
+  // 운영 보드: 테두리 · 어두운 유리 · 왼쪽 막대 3줄(일하는 중이면 길게) · 오른쪽 초록 선
+  rect(ctx, x, y, w, 9, 0x2a2f3a);
+  rect(ctx, x, y, w, 1, 0x56607a);
+  rect(ctx, x + 1, y + 1, w - 2, 7, 0x0b1018);
+  const bars = [STATUS_COLORS.tool, STATUS_COLORS.thinking, STATUS_COLORS.idle];
+  bars.forEach((c, i) => rect(ctx, x + 3, y + 2 + i * 2, 3 + ((office.working + i) % 3) * 3, 1, mixColor(0x0b1018, c, 0.7)));
+  const sx = x + Math.floor(w / 2) + 2;
+  for (let i = 0; i < w - (sx - x) - 3; i++) rect(ctx, sx + i, y + 4 + Math.round(Math.sin(i * 0.9) * 1), 1, 1, 0x6fd08c);
+  // 모니터 2대 + 곡선 콘솔 (가운데가 1px 높은 호) + 상태등
+  const cy = y + 14;
+  for (const m of [x + 3, x + w - 10]) {
+    rect(ctx, m, cy - 4, 7, 3, 0x15171c);
+    rect(ctx, m + 1, cy - 3, 4, 1, 0x5b6a90);
+  }
+  for (let i = 0; i < w; i++) {
+    const lift = i > 3 && i < w - 4 ? 1 : 0;
+    rect(ctx, x + i, cy - lift, 1, 1, 0xa0a8b8);
+    rect(ctx, x + i, cy + 1 - lift, 1, 3 + lift, 0x3a4050);
+  }
+  const leds = [0x6fd08c, 0x5b8def, 0xf2c14e];
+  for (let i = 0, lx = x + 3; lx < x + w - 2; i++, lx += 5) rect(ctx, lx, cy + 2, 1, 1, leds[i % 3]!);
+  // 어항: 덮개 · 물(위 밝게) · 모래 · 수초 · 물고기 · 프레임
+  const ay = cy + 7;
+  const ah = 7;
+  rect(ctx, x, ay - 1, w, 1, 0x3a4252);
+  for (let k = 0; k < ah; k++) rect(ctx, x + 1, ay + k, w - 2, 1, mixColor(0x1b5a7a, 0x0a2238, k / ah));
+  rect(ctx, x + 1, ay + ah - 1, w - 2, 1, 0xd8c49a);
+  rect(ctx, x, ay, 1, ah, 0x56607a);
+  rect(ctx, x + w - 1, ay, 1, ah, 0x343c4c);
+  rect(ctx, x, ay + ah, w, 1, 0x3a4252);
+  for (const p of [4, 13, w - 6]) rect(ctx, x + p, ay + 3, 1, ah - 4, 0x4f9a4a);
+  const fx = x + 6 + (hashString(office.id || 'office') % Math.max(1, w - 14));
+  rect(ctx, fx, ay + 2, 2, 1, 0xf2d45c);
+  rect(ctx, fx + 6, ay + 4, 2, 1, 0x7fd8ff);
+  // 수경 선반: 보라 조명 띠 + 초록 줄기, 남는 높이만큼 칸을 쌓는다
+  for (let sy = ay + ah + 3; sy + 6 <= y + h; sy += 8) {
+    rect(ctx, x, sy, w, 7, 0x2e3440);
+    rect(ctx, x + 1, sy + 1, w - 2, 1, 0xd6a8ff, 0.85);
+    for (let p = x + 3; p < x + w - 2; p += 4) rect(ctx, p, sy + 3, 1, 3, p % 8 < 4 ? 0x6fbf58 : 0x3f8a46);
+    rect(ctx, x, sy + 6, w, 1, 0x14161c);
+  }
+}
+
+/** 오피스 미니어처: 오피스와 같은 정거장을 축소 — 우주, 헐, 통창, 작업 모듈 · 관제 모듈 휴식 구역 · 갤리. 창밖 행성 자리는 오피스마다 시드 */
 function drawMini(canvas: HTMLCanvasElement, office: OfficeSummary, agents: Record<string, AgentState>) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -114,17 +162,13 @@ function drawMini(canvas: HTMLCanvasElement, office: OfficeSummary, agents: Reco
   rect(ctx, galleyX + 1, floorY - 5, 8, 1, STATION.galleyTop);
   rect(ctx, galleyX + 10, floorY - 11, 3, 11, STATION.rack);
   for (let i = 0; i < 3; i++) rect(ctx, galleyX + 11, floorY - 9 + i * 3, 1, 1, i < office.working ? STATION.rackLed : STATION.rackLedOff);
-  // 휴식 구역: 관측창 (타원 유리 + 금속 링)
-  const vcx = restX + 3 + Math.floor((restW - 3) / 2);
-  const vcy = floorY + 16;
-  for (let y = -5; y <= 5; y++)
-    for (let x = -12; x <= 12; x++) {
-      const e = (x / 12) ** 2 + (y / 5) ** 2;
-      if (e > 1) continue;
-      rect(ctx, vcx + x, vcy + y, 1, 1, e > 0.7 ? (y < 0 ? STATION.rimTop : STATION.rimLow) : hashString(`${x},${y}`) % 9 === 0 ? STATION.glassStar : STATION.glassLow);
-    }
+  // 휴식 구역: 관제 모듈 축소판 (오피스 rest.ts와 같은 순서) — 운영 보드 · 곡선 콘솔 · 어항 · 수경 선반
+  const mx = restX + 5;
+  const mw = ix + iw - 2 - mx;
+  drawMiniControl(ctx, mx, floorY + 2, mw, iy + ih - floorY - 3, office);
+  const seatY = floorY + 14;
 
-  // 책상: 메인 먼저, 쉬는 에이전트는 관측창 위로 (세 자리), offline은 창밖
+  // 책상: 메인 먼저, 쉬는 에이전트는 콘솔 자리로 (세 자리), offline은 창밖
   const ids = [...(office.mainId ? [office.mainId] : []), ...office.agentIds.filter((id) => id !== office.mainId)].filter((id) => agents[id]);
   const cols = Math.max(3, Math.min(6, Math.ceil(ids.length / 2)));
   const cellW = Math.floor((workW - 4) / cols);
@@ -149,7 +193,7 @@ function drawMini(canvas: HTMLCanvasElement, office: OfficeSummary, agents: Reco
       if (outside < 8) rect(ctx, workX + 5 + outside * 5, iy + 6 + (outside % 2) * 2, 1, 1, STATION.starDim, 0.6);
       outside++;
     } else if (isResting(a.status) && resting < 3) {
-      miniStar(ctx, vcx - 7 + resting * 7, vcy - 4 - (resting % 2), a, master);
+      miniStar(ctx, mx + 7 + resting * 10, seatY, a, master);
       resting++;
     } else miniStar(ctx, dx + 7, dy - 3, a, master);
   }

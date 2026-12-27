@@ -8,16 +8,16 @@ import { cssColor } from '../office/palette.ts';
 import { StarIcon } from '../components/StarIcon.tsx';
 import { layoutTasks } from './taskLayout.ts';
 import { ApiError, fetchOfficeTasks, guardedFetch, postOfficeGoal, setHarnessPaused } from '../api.ts';
-import { ATTENTION_LABEL, LOUD_ATTENTIONS, PHASE_LABEL, STATUS_LABEL, TaskFilesModal, TaskSide } from './TaskSide.tsx';
+import { attentionLabel, LOUD_ATTENTIONS, PHASE_LABEL, STATUS_LABEL, TaskFilesModal, TaskSide } from './TaskSide.tsx';
 import { GatesPanel } from './GatesPanel.tsx';
 import { ConflictsPanel } from './ConflictsPanel.tsx';
 import { RolesPanel } from './RolesPanel.tsx';
 import { openConflictCount } from '../harness.ts';
-import { useNow } from '../hooks.ts';
+import { useNow, useStationEmpty } from '../hooks.ts';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
 import { HarnessDialog } from '../components/HarnessDialog.tsx';
-import { EmptyCard, HARNESS_README_URL } from '../components/EmptyState.tsx';
-import { HerdrBanner } from '../components/HerdrStatus.tsx';
+import { EmptyCard, EmptyState, HARNESS_README_URL } from '../components/EmptyState.tsx';
+import { HerdrBanner, useLastHerdrCheck } from '../components/HerdrStatus.tsx';
 import { locale, msgText, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 
@@ -35,6 +35,7 @@ type TaskNode = Node<TaskNodeData, 'task'>;
 
 function TaskNodeView({ data }: NodeProps<TaskNode>) {
   const { task, assigneeName, assigneeStar, selected } = data;
+  const herdr = useLastHerdrCheck();
   return (
     <div className={`task-node ${task.status}${selected ? ' selected' : ''}`}>
       <Handle type="target" position={Position.Left} />
@@ -67,7 +68,7 @@ function TaskNodeView({ data }: NodeProps<TaskNode>) {
       )}
       {task.attention && (
         <div className={`task-attention${LOUD_ATTENTIONS.has(task.attention) ? ` loud ${task.attention}` : ''}`} title={msgText(task.reasonMsg, task.reason)}>
-          ! {ATTENTION_LABEL[task.attention]}
+          ! {attentionLabel(task.attention, herdr)}
           {task.attention === 'approval-waiting' && task.screenTail ? ` · ${t('tg.viewScreen')}` : ''}
         </div>
       )}
@@ -260,6 +261,7 @@ export function TaskGraph() {
   // 하네스가 없으면 목표 입력이 없다. 작업도 없으면 그래프 자리에 안내 카드 (외부 하네스가 Task를 올렸으면 그래프만)
   const showGoal = mode === 'harness' || mode === 'locked' || mode === 'loading';
   const noHarness = mode === 'legacy' && tasks.length === 0;
+  const stationEmpty = useStationEmpty();
   return (
     <section className="view view-graph">
       <BackBar title={t('tab.graph')}>
@@ -345,6 +347,9 @@ export function TaskGraph() {
                 link={{ label: t('tg.noneWhat'), href: HARNESS_README_URL }}
                 note={tRich('tg.noneNote')}
               />
+            ) : stationEmpty ? (
+              // nothing connected yet: the lobby would be empty too, so show the welcome card (N-9)
+              <EmptyState overlay />
             ) : (
               <EmptyCard overlay title={t('tg.pickTitle')} body={t('tg.pickBody')} action={{ label: t('tg.openLobby'), onClick: () => setView('lobby') }} />
             )

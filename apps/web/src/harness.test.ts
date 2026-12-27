@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { interpolate } from '@oma/shared';
 import { ONBOARD_STEPS, parseBudget, permSummary, presetPreview } from './harness.ts';
-import { HerdrRequirement, HERDR_URL } from './components/HerdrStatus.tsx';
+import { HerdrBannerView, herdrAttentionKey, HerdrRequirement, herdrState, HERDR_URL } from './components/HerdrStatus.tsx';
 import { EmptyCard, HARNESS_README_URL } from './components/EmptyState.tsx';
 import { en, enSrv } from './i18n/en.ts';
 import { ko, koSrv } from './i18n/ko.ts';
@@ -54,6 +54,46 @@ describe('harness onboarding without herdr / no-harness graph (qa-3 P1-4, P1-6)'
         // installed after the server started: say a restart is needed
         const later = renderToStaticMarkup(createElement(HerdrRequirement, { check: { installed: true, connected: false }, busy: false, onRecheck: () => {} }));
         expect(later).toContain(cat['hd.restart'].replace(/'/g, '&#x27;'));
+      }
+    } finally {
+      setLang(before, false);
+    }
+  });
+
+  it('herdr banner: one consistent state, Install only when missing, hidden once running (qa-4 N-7)', () => {
+    expect(herdrState(undefined)).toBe('unknown');
+    expect(herdrState({ installed: false, connected: false })).toBe('missing');
+    expect(herdrState({ installed: true, connected: false })).toBe('restart');
+    expect(herdrState({ installed: true, connected: true })).toBe('running');
+    expect(herdrAttentionKey(undefined)).toBe('ta.herdrMissing');
+    expect(herdrAttentionKey({ installed: false, connected: false })).toBe('ta.herdrMissing');
+    expect(herdrAttentionKey({ installed: true, connected: false })).toBe('ta.herdrWaiting');
+    const before = getLang();
+    try {
+      for (const lang of ['en', 'ko'] as const) {
+        setLang(lang, false);
+        const cat = lang === 'en' ? en : ko;
+        const esc = (v: string) => v.replace(/'/g, '&#x27;');
+        const view = (check: Parameters<typeof herdrState>[0], rechecked = false) =>
+          renderToStaticMarkup(createElement(HerdrBannerView, { check, busy: false, rechecked, onRecheck: () => {} }));
+        const missing = view({ installed: false, connected: false });
+        expect(missing).toContain(esc(cat['tg.herdrNotInstalled']));
+        expect(missing).toContain(`href="${HERDR_URL}"`);
+        expect(missing).toContain(cat['hd.recheck']);
+        expect(missing).not.toContain(esc(cat['hd.stillMissing']));
+        expect(view({ installed: false, connected: false }, true)).toContain(esc(cat['hd.stillMissing']));
+        // found after "Check again": restart copy only — no "isn't running", no Install, no "still missing"
+        const restart = view({ installed: true, connected: false }, true);
+        expect(restart).toContain(esc(cat['tg.herdrRestart']));
+        expect(restart).not.toContain(HERDR_URL);
+        expect(restart).not.toContain(esc(cat['tg.herdrNotInstalled']));
+        expect(restart).not.toContain(esc(cat['hd.stillMissing']));
+        expect(restart).toContain(cat['hd.recheck']);
+        // not checked yet: neutral copy, no Install
+        const unknown = view(undefined);
+        expect(unknown).toContain(esc(cat['tg.herdrMissing']));
+        expect(unknown).not.toContain(HERDR_URL);
+        expect(view({ installed: true, connected: true })).toBe('');
       }
     } finally {
       setLang(before, false);

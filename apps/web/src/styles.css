@@ -2698,9 +2698,17 @@ button.palert {
 }
 .psec-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: 4px 8px;
+}
+/* 좁은 패널(360px): 제목이 잘리는 대신 옆 링크가 다음 줄로 내려간다 */
+.psec-head > .psec-title {
+  flex: 0 1 auto;
+}
+.psec-head > :not(.psec-title) {
+  white-space: nowrap;
 }
 .mini-label {
   font-size: 12px;
@@ -3681,7 +3689,7 @@ table.branches {
   color: #9cc0f2;
 }
 
-/* 이 세션의 개발물 */
+/* 이 세션의 결과물 */
 .work-stats {
   display: flex;
   flex-wrap: wrap;
@@ -4182,6 +4190,27 @@ table.branches {
 }
 .hx-step-n {
   font-weight: 700;
+}
+.hx-intro {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 2px 0 8px;
+  min-width: 0;
+}
+/* 저장소 경로 칩: 한 줄, 넘치면 앞쪽을 줄임표로 (끝의 저장소 이름이 남는다) */
+.hx-path {
+  max-width: 100%;
+  padding: 1px 8px;
+  border: 1px solid var(--p-line);
+  background: var(--inset);
+  color: var(--p-label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
 }
 .hx-body {
   min-height: 150px;
