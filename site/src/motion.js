@@ -13,8 +13,8 @@
     const io = new IntersectionObserver((es) => es.forEach((e) => {
       if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
     }), { rootMargin: '0px 0px -8% 0px' });
-    const stagger = new Set(['pgrid', 'offer', 'privacy', 'final']);
-    document.querySelectorAll('.works, .section .head, .privacy > :not(.pgrid), .feature, .pgrid li, .offer > *, .final > *').forEach((el) => {
+    const stagger = new Set(['pgrid', 'plans', 'perks', 'privacy', 'final']);
+    document.querySelectorAll('.works, .section .head, .privacy > :not(.pgrid), .feature, .pgrid li, .teams > :not(.plans, .perks), .plans > *, .perks > *, .final > *').forEach((el) => {
       if (el.getBoundingClientRect().top < innerHeight) return;
       const p = el.parentElement;
       if ([...p.classList].some((c) => stagger.has(c))) el.style.setProperty('--rd', `${Math.min([...p.children].indexOf(el), 4) * 80}ms`);

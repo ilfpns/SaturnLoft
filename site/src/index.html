@@ -57,19 +57,21 @@
 <main id="main">
   <section class="hero">
     <h1 data-i18n="hero.title"><span class="br"><span class="dim">{{NAME}}.</span> See your</span> <span class="br">AI agents at work.</span></h1>
-    <p class="lead" data-i18n="hero.lead"><span class="br">{{NAME}} turns Claude Code, Codex and the other coding agents</span> <span class="br">you already use into a live pixel space station —</span> <span class="br">who's working, who's waiting on you, who's stuck.</span> <span class="br">It runs on your machine.</span></p>
-    <p class="for" data-i18n="hero.for">For developers — and no-code builders who already run Claude Code or Codex.</p>
+    <p class="lead" data-i18n="hero.lead">Watch the <b>Claude Code and Codex</b> agents you already use, in a cozy pixel office.</p>
+    <!-- the three states: colour + glyph, never colour alone -->
+    <ul class="states">
+      <li class="work"><i class="g" aria-hidden="true">▸</i><span data-i18n="hero.s1">Working</span></li>
+      <li class="wait"><i class="g" aria-hidden="true">?</i><span data-i18n="hero.s2">Waiting on you</span></li>
+      <li class="err"><i class="g" aria-hidden="true">!</i><span data-i18n="hero.s3">Stuck</span></li>
+    </ul>
+    <p class="fine" data-i18n="hero.fine">Runs on your machine · Readable without any code</p>
     <div class="install">
       <code id="cmd">npx {{NPM_PACKAGE}}</code>
       <button id="copy" type="button"><svg class="ci" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path class="ci-copy" d="M5.5 5.5h8v8h-8zM2.5 10.5v-8h8" fill="none" stroke="currentColor" stroke-width="1.5"/><path class="ci-check" d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" stroke-width="2"/></svg><span data-i18n="hero.copy" aria-live="polite">Copy</span></button>
     </div>
-    <p class="note" data-i18n="hero.note">Requires Node.js 20.19+. Opens in your browser on localhost.</p>
+    <!-- one action (addendum A): macOS "later" and the coffee button left the hero; coffee stays in the Teams card and footer -->
     <div class="cta-row">
       <a class="btn" href="{{REPO_URL}}" data-i18n="hero.github">★ Star on GitHub</a>
-      <!-- macOS app: postponed (no unsigned DMG). Stays a non-clickable label — no download link. -->
-      <span class="btn ghost" aria-disabled="true" data-i18n="hero.dmg">macOS app — later</span>
-      <!-- "Buy me a coffee": set "sponsorUrl" in site/site.config.json; empty = no button (here and in the footer). -->
-      <!--if:SPONSOR_URL--><a class="btn coffee coffee-cup-host" href="{{SPONSOR_URL}}" target="_blank" rel="noopener noreferrer"><svg class="coffee-cup" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" shape-rendering="crispEdges"><g class="steam"><rect x="4" y="2" width="1" height="2"/><rect x="7" y="1" width="1" height="2"/><rect x="10" y="2" width="1" height="2"/></g><rect x="2" y="6" width="10" height="1" fill="#a3a9bd"/><rect x="3" y="7" width="8" height="1" fill="#8a6a4e"/><rect x="2" y="7" width="1" height="6" fill="#f4f0e2"/><rect x="11" y="7" width="1" height="6" fill="#f4f0e2"/><rect x="3" y="8" width="8" height="5" fill="#f4f0e2"/><rect x="12" y="8" width="2" height="1" fill="#a3a9bd"/><rect x="13" y="9" width="1" height="2" fill="#a3a9bd"/><rect x="12" y="11" width="2" height="1" fill="#a3a9bd"/><rect x="1" y="14" width="13" height="1" fill="#a3a9bd"/></svg><span data-i18n="coffee.short">Buy me a coffee</span></a><!--/if-->
     </div>
     <div class="stage">
       <div class="sky">
@@ -83,7 +85,7 @@
              <video autoplay muted loop playsinline> (data-loop → .webm/.mp4) over it once it plays. -->
         <picture data-loop="assets/station-hero" data-loop-mobile="assets/station-hero-mobile">
           <source media="(max-width: 719px)" srcset="assets/station-hero-mobile.png" width="1700" height="1110">
-          <img class="px" src="assets/station-hero.png" width="2806" height="1110" fetchpriority="low" alt="The {{NAME}} station office: star-sprite agents typing at desks, one raising a ? for input, one with a red ! error, idle ones resting at the control console above an aquarium, an airlock on the left." data-i18n-alt="hero.alt">
+          <img class="px" src="assets/station-hero.png" width="2806" height="1110" fetchpriority="low" alt="Every agent is a little character at a desk: the {{NAME}} station office: star-sprite agents typing at desks, one raising a ? for input, one with a red ! error, idle ones resting at the control console above an aquarium, an airlock on the left." data-i18n-alt="hero.alt">
         </picture>
       </figure>
     </div>
@@ -125,7 +127,7 @@
       <figure class="crop"><img class="px" src="assets/feat-together.png" width="732" height="392" alt="The rest area: idle agents dock at the control console above the aquarium, under the ops board." data-i18n-alt="f4.alt" loading="lazy"></figure>
     </article>
     <article class="feature">
-      <div class="copy"><p class="label"><i class="led wait"></i>05</p><h3 data-i18n="f5.t">No code required</h3><p data-i18n="f5.d">See what every agent is doing, who's waiting on you and what broke — on one screen. Approve the risky steps without juggling terminals or learning config files.</p></div>
+      <div class="copy"><p class="label"><i class="led wait"></i>05</p><h3 data-i18n="f5.t">Friendly even without code</h3><p data-i18n="f5.d">See what every agent is doing, who's waiting on you and what broke — on one screen. Approve the risky steps without juggling terminals or learning config files.</p></div>
       <figure class="crop"><img class="px" src="assets/feat-nocode.png" width="650" height="340" alt="The office with one agent raising a ? and one in error, next to the dashboard card that says which agent is waiting on you and why." data-i18n-alt="f5.alt" loading="lazy"></figure>
     </article>
   </section>
@@ -143,26 +145,47 @@
   </section>
 
   <section id="teams" class="section teams" aria-labelledby="t-h">
-    <div class="offer">
-      <div>
-        <p class="eyebrow"><i class="led wait"></i><span data-i18n="team.eyebrow">Teams · coming soon</span></p>
-        <h2 id="t-h" data-i18n="team.title">Teams: join the early bird</h2>
-        <p class="team-lead" data-i18n="team.lead">Share one office with your team: everyone's agents in one place, one shared budget, and approvals your non-developer teammates can give too.</p>
-        <p class="sub" data-i18n="team.sub"><span class="br">Shared offices, team cost &amp; budgets, approvals for non-developers and conflict diagnosis are coming.</span> <span class="br">Reserve a spot — no payment now.</span></p>
-        <ul class="checks">
-          <li data-i18n="team.1">First 100 teams (or until v1.0) — price locked for life while subscribed</li>
-          <li data-i18n="team.2">Non-developer seats free · teams with 3 or fewer developers free</li>
-          <li data-i18n="team.3">30-day free trial for everyone</li>
+    <p class="eyebrow"><span data-i18n="team.eyebrow">Teams</span><span class="soon" data-i18n="team.badge">Coming soon</span></p>
+    <h2 id="t-h" data-i18n="team.title">Your whole team.<br><span class="grad">One office.</span></h2>
+    <p class="lead" data-i18n="team.lead">Everyone's agents in one place, one shared budget, and approvals your non-developer teammates can give too.</p>
+    <div class="plans">
+      <article class="plan">
+        <h3 data-i18n="plan.p.name">Personal</h3>
+        <p class="desc" data-i18n="plan.p.desc">Today, on your machine.</p>
+        <p class="amount"><span class="n" data-i18n="plan.p.price">Free</span><span class="per">· AGPL-3.0</span></p>
+        <p class="was" data-i18n="plan.p.sub">Open source · no account</p>
+        <ul class="ticks">
+          <li data-i18n="plan.p.1">Claude Code, Codex, Ollama, API keys, webhooks</li>
+          <li data-i18n="plan.p.2">Station office, dashboard, task graph</li>
+          <li data-i18n="plan.p.3">Delegate with the harness (herdr)</li>
         </ul>
-      </div>
-      <div class="price-card">
-        <p class="price">$<span class="num">6</span><span class="per" data-i18n="team.per"> / dev / month</span></p>
-        <p class="was"><s>$12</s> <span data-i18n="team.year">or $60 / year</span></p>
-        <!-- Early-bird form: set "formUrl" in site/site.config.json (filled in at build). Empty = non-clickable "coming soon". -->
-        <a class="btn primary" id="reserve" data-form-url="{{FORM_URL}}" aria-disabled="true" data-i18n="team.soon">Reserve early-bird pricing — coming soon</a>
-        <!-- quiet "or buy a coffee" link: only when "sponsorUrl" is set (same guard as the hero and footer) -->
-        <!--if:SPONSOR_URL--><p class="team-coffee"><a class="coffee-cup-host" href="{{SPONSOR_URL}}" target="_blank" rel="noopener noreferrer"><svg class="coffee-cup" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" shape-rendering="crispEdges"><g class="steam"><rect x="4" y="2" width="1" height="2"/><rect x="7" y="1" width="1" height="2"/><rect x="10" y="2" width="1" height="2"/></g><rect x="2" y="6" width="10" height="1" fill="#a3a9bd"/><rect x="3" y="7" width="8" height="1" fill="#8a6a4e"/><rect x="2" y="7" width="1" height="6" fill="#f4f0e2"/><rect x="11" y="7" width="1" height="6" fill="#f4f0e2"/><rect x="3" y="8" width="8" height="5" fill="#f4f0e2"/><rect x="12" y="8" width="2" height="1" fill="#a3a9bd"/><rect x="13" y="9" width="1" height="2" fill="#a3a9bd"/><rect x="12" y="11" width="2" height="1" fill="#a3a9bd"/><rect x="1" y="14" width="13" height="1" fill="#a3a9bd"/></svg><span data-i18n="team.coffee">Or buy the developer a coffee</span></a></p><!--/if-->
-      </div>
+        <div class="cta"><a class="btn" href="{{REPO_URL}}" data-i18n="plan.p.cta">View on GitHub</a></div>
+      </article>
+      <article class="plan team">
+        <h3 data-i18n="plan.t.name">Team</h3>
+        <p class="desc" data-i18n="plan.t.desc">Early bird · no payment now</p>
+        <!-- static figure (no count-up, user decision) -->
+        <p class="amount"><span class="n">$6</span><span class="per" data-i18n="team.per"> / dev / month</span></p>
+        <p class="was"><s>$12</s> · <span data-i18n="team.year">or $60 / year</span></p>
+        <ul class="ticks">
+          <li data-i18n="plan.t.1">Shared offices</li>
+          <li data-i18n="plan.t.2">Team cost and budgets</li>
+          <li data-i18n="plan.t.3">Approvals by non-developer teammates</li>
+          <li data-i18n="plan.t.4">Conflict diagnosis</li>
+        </ul>
+        <div class="cta">
+          <!-- Early-bird form: set "formUrl" in site/site.config.json (filled in at build). Empty = non-clickable "coming soon". -->
+          <a class="btn primary" id="reserve" data-form-url="{{FORM_URL}}" aria-disabled="true" data-i18n="team.soon">Reserve early-bird pricing — coming soon</a>
+          <small data-i18n="team.3">30-day free trial for everyone</small>
+          <!-- quiet "or buy a coffee" link: only when "sponsorUrl" is set (same guard as the hero and footer) -->
+          <!--if:SPONSOR_URL--><p class="team-coffee"><a class="coffee-cup-host" href="{{SPONSOR_URL}}" target="_blank" rel="noopener noreferrer"><svg class="coffee-cup" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" shape-rendering="crispEdges"><g class="steam"><rect x="4" y="2" width="1" height="2"/><rect x="7" y="1" width="1" height="2"/><rect x="10" y="2" width="1" height="2"/></g><rect x="2" y="6" width="10" height="1" fill="#a3a9bd"/><rect x="3" y="7" width="8" height="1" fill="#8a6a4e"/><rect x="2" y="7" width="1" height="6" fill="#f4f0e2"/><rect x="11" y="7" width="1" height="6" fill="#f4f0e2"/><rect x="3" y="8" width="8" height="5" fill="#f4f0e2"/><rect x="12" y="8" width="2" height="1" fill="#a3a9bd"/><rect x="13" y="9" width="1" height="2" fill="#a3a9bd"/><rect x="12" y="11" width="2" height="1" fill="#a3a9bd"/><rect x="1" y="14" width="13" height="1" fill="#a3a9bd"/></svg><span data-i18n="team.coffee">Or buy the developer a coffee</span></a></p><!--/if-->
+        </div>
+      </article>
+    </div>
+    <div class="perks">
+      <div><b data-i18n="perk.1.t">Price locked for life</b><span data-i18n="perk.1.d">First 100 teams (or until v1.0), while subscribed</span></div>
+      <div><b data-i18n="perk.2.t">Non-developer seats free</b><span data-i18n="perk.2.d">Teammates who only approve don't count</span></div>
+      <div><b data-i18n="perk.3.t">Small teams free</b><span data-i18n="perk.3.d">Teams with 3 or fewer developers</span></div>
     </div>
   </section>
 

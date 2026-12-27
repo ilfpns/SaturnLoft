@@ -9,6 +9,8 @@
   --bg: #07080d; --bg2: #0c0f1c; --panel: #0f1220; --panel2: #141a2e; --line: #1f2438; --line2: #2a3150;
   --text: #eef0f6; --muted: #a3a9bd; --dim: #6a7390; --accent: #6fcf6a; --accent-ink: #07080d; --glow: #7b86ff;
   --wait: #f2c14e; --err: #e0533f; --think: #5b8def;
+  /* satin green (design brief-8, final: the bright green stays): button gradient hi → lo, light tint for badges, rgb for glows */
+  --g-hi: #86dc81; --g: #6fcf6a; --g-lo: #57b553; --sage-2: #c9efc6; --g-rgb: 111,207,106;
   --cjk: "Apple SD Gothic Neo", "Noto Sans KR", "PingFang SC", "Microsoft YaHei", "Hiragino Sans", "Yu Gothic", "Noto Sans CJK";
   --display: "Space Grotesk", system-ui, -apple-system, "Segoe UI", var(--cjk), sans-serif;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, var(--cjk), sans-serif;
@@ -46,14 +48,14 @@ html[lang="ko"] { --display: "Space Grotesk", "OMA Sans KR", system-ui, -apple-s
 /* CJK: Hangul/Han need more leading than Latin; the wide uppercase tracking of the mono labels would pull syllables apart */
 :is(html[lang="ko"], html[lang="zh-Hans"], html[lang="ja"]) body { line-height: 1.7; }
 /* (monospace spaces are as wide as a letter, so CJK labels switch to the proportional body font) */
-:is(html[lang="ko"], html[lang="zh-Hans"], html[lang="ja"]) :is(.eyebrow, .works-label, .links, .tag, .note) { font-family: var(--sans); letter-spacing: .02em; text-transform: none; }
+:is(html[lang="ko"], html[lang="zh-Hans"], html[lang="ja"]) :is(.eyebrow, .works-label, .links, .tag) { font-family: var(--sans); letter-spacing: .02em; text-transform: none; }
 :is(html[lang="ko"], html[lang="zh-Hans"], html[lang="ja"]) :is(.eyebrow, .works-label, .links) { font-size: 13px; }
 html[lang="zh-Hans"] body, html[lang="ja"] body { line-break: strict; }
-html[lang="ja"] :is(h1, h2, h3, .lead, .sub, .for) { word-break: auto-phrase; } /* Chrome 119+: break Japanese at phrase (bunsetsu) boundaries; others fall back to normal */
+html[lang="ja"] :is(h1, h2, h3, .lead, .sub) { word-break: auto-phrase; } /* Chrome 119+: break Japanese at phrase (bunsetsu) boundaries; others fall back to normal */
 h1, h2, h3 { text-wrap: balance; } p { text-wrap: pretty; }
 
-/* status LEDs (pixel squares) */
-.led { display: inline-block; width: 6px; height: 6px; background: var(--accent); box-shadow: 0 0 8px var(--accent); flex: none; }
+/* status LEDs (pixel squares); the green one is matte (brief-8), the status colours keep their glow */
+.led { display: inline-block; width: 6px; height: 6px; background: var(--accent); flex: none; }
 .led.wait { background: var(--wait); box-shadow: 0 0 8px var(--wait); } .led.think { background: var(--think); box-shadow: 0 0 8px var(--think); }
 
 /* header */
@@ -83,17 +85,28 @@ select.pill { appearance: none; padding-right: 26px; cursor: pointer; background
 .hero { text-align: center; padding: clamp(48px, 9vw, 104px) var(--pad) 0; max-width: 1440px; margin: 0 auto; overflow-x: clip; }
 .eyebrow { display: inline-flex; align-items: center; gap: 10px; margin: 0 0 22px; font: 500 12px var(--mono); letter-spacing: .2em; text-transform: uppercase; color: var(--muted); }
 .eyebrow.center { display: flex; justify-content: center; }
-h1 { font: 600 clamp(38px, 7.4vw, 108px)/0.98 var(--display); letter-spacing: -0.035em; margin: 0 auto 26px; }
+h1 { font: 600 clamp(38px, 7.4vw, 108px)/0.98 var(--display); letter-spacing: -0.035em; margin: 0 auto; }
 html[lang="ko"] h1, html[lang="zh-Hans"] h1, html[lang="ja"] h1 { letter-spacing: -0.02em; line-height: 1.2; font-size: clamp(34px, 6.4vw, 92px); }
 .dim { color: var(--dim); }
-.lead { color: var(--muted); font-size: clamp(16px, 1.5vw, 19px); max-width: 44em; margin: 0 auto 32px; }
-/* positioning line under the sub (design dev2-12): its own short line, not part of the paragraph */
-.lead:has(+ .for) { margin-bottom: 0; }
-.for { margin: 10px auto 32px; color: var(--muted); font-size: 14px; text-wrap: balance; } /* two even lines on phones, not a one-word tail */
-.install { display: flex; max-width: 440px; margin: 0 auto; border: 1px solid var(--line2); border-radius: 12px; background: rgba(15,18,32,.85); overflow: hidden; box-shadow: 0 0 0 4px rgba(111,207,106,.04); }
-.install code { flex: 1; min-width: 0; padding: 15px 18px; font: 500 15px var(--mono); text-align: left; white-space: nowrap; overflow-x: auto; }
-.install code::before { content: "$ "; color: var(--dim); }
-.install button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; background: var(--accent); color: var(--accent-ink); font: 700 14px var(--display); padding: 0 20px; cursor: pointer; min-width: 92px; }
+/* hero sub (brief-8 + addendum A): one-sentence lead → three status pills → one fine line → install → GitHub */
+.lead { margin: 28px auto 0; max-width: 34ch; color: #c9cfc8; font: 400 clamp(19px, 1.7vw, 23px)/1.5 var(--sans); letter-spacing: -.01em; text-wrap: balance; }
+.lead b { color: var(--text); font-weight: 600; }
+:is(html[lang="ko"], html[lang="zh-Hans"], html[lang="ja"]) .lead { max-width: 25em; }
+html[lang="ko"] .lead { word-break: keep-all; letter-spacing: -.02em; }
+.states { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin: 24px auto 0; padding: 0; list-style: none; }
+.states li { display: inline-flex; align-items: center; gap: 9px; height: 36px; padding: 0 16px 0 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.08); background: rgba(255,255,255,.03); font: 500 14.5px var(--sans); color: #dfe3de; white-space: nowrap; }
+.states .g { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; font: normal 700 12px/1 var(--mono); color: #07080d; }
+.states .work .g { background: var(--accent); } .states .wait .g { background: var(--wait); } .states .err .g { background: var(--err); color: #fff; }
+/* one fine line (addendum A: was two with icons) */
+.fine { margin: 16px auto 0; color: var(--dim); font-size: 13.5px; text-wrap: balance; }
+.hero > .install { margin-top: 32px; }
+.install { display: flex; max-width: 440px; margin: 0 auto; border: 1px solid rgba(255,255,255,.08); border-radius: 14px; background: rgba(15,18,32,.85); overflow: hidden; box-shadow: 0 0 0 4px rgba(var(--g-rgb),.04); }
+.install code { flex: 1; min-width: 0; display: flex; align-items: center; padding: 0 18px; font: 500 15px var(--mono); text-align: left; white-space: nowrap; overflow-x: auto; }
+.install code::before { content: "$"; margin-right: .6em; color: var(--dim); }
+/* satin buttons (brief-8): copy and the green primary share the satin gradient + inset highlights; matte, no glow at rest */
+.install button, .btn.primary { background: linear-gradient(180deg, var(--g-hi) 0%, var(--g) 52%, var(--g-lo) 100%); color: var(--accent-ink); font-weight: 600; letter-spacing: .005em;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.16), inset 0 -1px 0 rgba(0,0,0,.28), 0 1px 2px rgba(0,0,0,.5); }
+.install button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 52px; border: 0; border-left: 1px solid var(--g-lo); font-size: 14px; font-family: var(--display); padding: 0 20px; cursor: pointer; min-width: 92px; }
 /* copy success: copy icon → check (stroke draw), box border flashes green once */
 .install { position: relative; }
 .install::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--accent); border-radius: inherit; opacity: 0; pointer-events: none; }
@@ -104,13 +117,12 @@ html[lang="ko"] h1, html[lang="zh-Hans"] h1, html[lang="ja"] h1 { letter-spacing
 .done .ci-copy { opacity: 0; } .done .ci-check { stroke-dashoffset: 0; opacity: 1; }
 @keyframes flash { 0%, 30% { opacity: 1; } 100% { opacity: 0; } }
 .install button:hover { filter: brightness(1.08); }
-.note { margin: 12px 0 0; font: 12px var(--mono); color: var(--dim); }
-.cta-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 22px; }
-.btn { position: relative; display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 10px; border: 1px solid var(--line2); background: rgba(15,18,32,.6); color: var(--text); text-decoration: none; font: 600 14px var(--display);
+.cta-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 16px; }
+.btn { position: relative; display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 12px; border: 1px solid rgba(255,255,255,.14); background: rgba(15,18,32,.6); color: var(--text); text-decoration: none; font: 600 14px var(--display);
   transition: border-color 160ms var(--ease-out), transform 160ms var(--ease-out); }
-.btn:hover, .btn:focus-visible { border-color: #4a5480; }
+.btn:hover, .btn:focus-visible { border-color: rgba(255,255,255,.28); }
 /* primary (green): lift 1px + glow (the glow is a pseudo-element so only its opacity animates) */
-.btn.primary::after { content: ""; position: absolute; inset: -1px; border-radius: inherit; box-shadow: 0 6px 24px rgba(111,207,106,.28); opacity: 0; transition: opacity 160ms var(--ease-out); pointer-events: none; }
+.btn.primary::after { content: ""; position: absolute; inset: -1px; border-radius: inherit; box-shadow: 0 6px 24px rgba(var(--g-rgb),.22); opacity: 0; transition: opacity 160ms var(--ease-out); pointer-events: none; }
 .btn.primary:not([aria-disabled="true"]):is(:hover, :focus-visible) { transform: translateY(-1px); }
 .btn.primary:not([aria-disabled="true"]):is(:hover, :focus-visible)::after { opacity: 1; }
 .btn.primary:active { transform: none; }
@@ -120,8 +132,8 @@ html[lang="ko"] h1, html[lang="zh-Hans"] h1, html[lang="ja"] h1 { letter-spacing
 .coffee-cup-host:is(:hover, :focus-visible) .steam { animation: steam 1.2s steps(4, end) infinite; }
 @keyframes steam { from { opacity: .6; transform: translateY(0); } to { opacity: 0; transform: translateY(-4px); } }
 .btn.ghost, .btn[aria-disabled="true"] { color: var(--dim); cursor: default; }
-.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-.btn.primary[aria-disabled="true"] { background: rgba(111,207,106,.18); color: #b8e8b4; border-color: rgba(111,207,106,.35); }
+.btn.primary { border-color: var(--g-lo); }
+.btn.primary[aria-disabled="true"] { background: rgba(var(--g-rgb),.22); color: var(--sage-2); border-color: rgba(var(--g-rgb),.45); box-shadow: none; }
 /* the dock flows in the stage; padding-top = where the planet's middle sits, so the dock overlaps the planet's lower half */
 .stage { position: relative; margin: 32px auto 0; max-width: 1440px; padding-top: 30%; }
 /* hero art: dotted pixel Saturn (assets/saturn-dither.png) — user chose the captured version */
@@ -132,7 +144,7 @@ html[lang="ko"] h1, html[lang="zh-Hans"] h1, html[lang="ja"] h1 { letter-spacing
 /* parallax wrapper (motion.js sets `translate` on it; the canvas pixels are never moved). Same box as the stage, so .art % stay put */
 .sky { position: absolute; inset: 0; pointer-events: none; }
 .dock { position: relative; width: min(1100px, 84%); margin: 0 auto; padding: 6px; border-radius: 16px;
-  background: linear-gradient(180deg, rgba(123,134,255,.38), rgba(111,207,106,.14)); box-shadow: 0 30px 120px rgba(123,134,255,.3), 0 0 0 1px rgba(255,255,255,.06) inset; }
+  background: linear-gradient(180deg, rgba(123,134,255,.38), rgba(var(--g-rgb),.14)); box-shadow: 0 30px 120px rgba(123,134,255,.3), 0 0 0 1px rgba(255,255,255,.06) inset; }
 .dock::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 90px 10px rgba(123,134,255,.4); opacity: 0; pointer-events: none; }
 .dock img { display: block; width: 100%; height: auto; border-radius: 11px; image-rendering: pixelated; }
 /* office loops (motion.js): the video sits exactly over the PNG poster (same size, first frame) and shows once it plays */
@@ -148,12 +160,9 @@ video.loop.on { opacity: 1; }
    so it stays clear of the buttons and the dock just covers more of it. Tall screens and mobile keep the full layout. */
 @media (min-width: 720px) and (max-height: 1100px) {
   .hero { --gap: clamp(56px, 100vh - 820px, 30%); padding-top: clamp(40px, 4.5vw, 64px); }
-  h1 { font-size: clamp(38px, min(7.4vw, 10.6vh), 108px); margin-bottom: 22px; }
+  h1 { font-size: clamp(38px, min(7.4vw, 10.6vh), 108px); }
   html[lang="ko"] h1, html[lang="zh-Hans"] h1, html[lang="ja"] h1 { font-size: clamp(34px, min(6.4vw, 9.2vh), 92px); }
-  .lead { margin-bottom: 24px; }
-  .for { margin: 8px auto 24px; }
-  .note { margin-top: 10px; }
-  .cta-row { margin-top: 18px; }
+  .lead { margin-top: 22px; }
   .stage { margin-top: 28px; padding-top: var(--gap); }
   .art.dots { margin-top: max(-8%, calc(var(--gap) - 30%)); }
 }
@@ -167,9 +176,9 @@ video.loop.on { opacity: 1; }
 /* hero entrance (CSS only, so no-JS still ends fully visible): lines → sub → install → buttons, 80 ms steps; then the stage.
    The office uses `transform`, the parallax uses `translate`, so the two add up. */
 @media (prefers-reduced-motion: no-preference) {
-  .hero h1 > .br, .hero .lead, .hero .for, .hero > .install, .hero .note, .hero .cta-row { animation: rise 600ms var(--ease-out) both; }
+  .hero h1 > .br, .hero .lead, .hero .states, .hero .fine, .hero > .install, .hero .cta-row { animation: rise 600ms var(--ease-out) both; }
   .hero h1 > .br:nth-of-type(1) { animation-delay: 120ms; } .hero h1 > .br:nth-of-type(2) { animation-delay: 200ms; }
-  .hero .lead { animation-delay: 280ms; } .hero .for { animation-delay: 320ms; } .hero > .install { animation-delay: 360ms; } .hero .note { animation-delay: 400ms; } .hero .cta-row { animation-delay: 440ms; }
+  .hero .lead { animation-delay: 280ms; } .hero .states { animation-delay: 320ms; } .hero .fine { animation-delay: 360ms; } .hero > .install { animation-delay: 400ms; } .hero .cta-row { animation-delay: 440ms; }
   @media (max-width: 719px) { .hero h1 { animation: rise 600ms var(--ease-out) 120ms both; } .hero h1 > .br { animation: none; } } /* inline lines can't rise */
   .stage { animation: fade 900ms var(--ease-out) 520ms both; }
   .dock { --rise: 20px; animation: rise 900ms var(--ease-out) 520ms both; }
@@ -223,11 +232,11 @@ video.loop.on { opacity: 1; }
 
 /* sections */
 .section { max-width: var(--max); margin: 0 auto; padding: clamp(72px, 10vw, 128px) var(--pad) 0; }
-/* ambient drift behind the privacy and teams sections: one faint glow (opacity ≤ .06), ≤ 20px over 36 s, transform only */
+/* ambient drift behind the privacy section: one faint glow (opacity ≤ .06), ≤ 20px over 36 s, transform only. Teams: one green glow at the bottom (below) */
 .privacy, .teams { position: relative; }
 .privacy::before, .teams::before { content: ""; position: absolute; z-index: -1; inset: 10% 0 -10%; pointer-events: none; opacity: .06;
-  background: radial-gradient(40% 50% at 30% 40%, #7b86ff, transparent 70%), radial-gradient(35% 45% at 75% 65%, #6fcf6a, transparent 70%); }
-.teams::before { background: radial-gradient(40% 50% at 70% 45%, #6fcf6a, transparent 70%), radial-gradient(35% 45% at 25% 60%, #7b86ff, transparent 70%); }
+  background: radial-gradient(40% 50% at 30% 40%, #7b86ff, transparent 70%), radial-gradient(35% 45% at 75% 65%, var(--accent), transparent 70%); }
+.teams::before { inset: auto -20% -40%; height: 90%; opacity: 1; background: radial-gradient(50% 60% at 50% 100%, rgba(var(--g-rgb),.30), transparent 70%); }
 @media (prefers-reduced-motion: no-preference) { .privacy::before, .teams::before { animation: drift 36s var(--ease-io) infinite alternate; } }
 @keyframes drift { to { transform: translate(20px, -12px); } }
 .head { max-width: 760px; margin-bottom: clamp(32px, 5vw, 56px); }
@@ -244,7 +253,7 @@ html[lang="ko"] h2, html[lang="zh-Hans"] h2, html[lang="ja"] h2 { letter-spacing
 .copy h3 { font: 600 clamp(22px, 2.4vw, 30px)/1.15 var(--display); letter-spacing: -0.02em; margin: 6px 0 12px; }
 .copy p { color: var(--muted); margin: 0; max-width: 34em; }
 .label { display: inline-flex !important; align-items: center; gap: 10px; font: 500 12px var(--mono) !important; letter-spacing: .2em; color: var(--dim) !important; }
-.crop { position: relative; overflow: hidden; margin: 0; padding: 5px; border-radius: 16px; background: linear-gradient(160deg, rgba(123,134,255,.3), rgba(31,36,56,.6) 55%, rgba(111,207,106,.16)); box-shadow: 0 24px 80px rgba(0,0,0,.45), inset 0 0 0 1px transparent; transition: box-shadow 160ms var(--ease-out); }
+.crop { position: relative; overflow: hidden; margin: 0; padding: 5px; border-radius: 16px; background: linear-gradient(160deg, rgba(123,134,255,.3), rgba(31,36,56,.6) 55%, rgba(var(--g-rgb),.16)); box-shadow: 0 24px 80px rgba(0,0,0,.45), inset 0 0 0 1px transparent; transition: box-shadow 160ms var(--ease-out); }
 .crop img { position: relative; display: block; width: 100%; border-radius: 12px; transition: transform 160ms var(--ease-out); }
 .crop video.loop { border-radius: 12px; transition: transform 160ms var(--ease-out), opacity 1ms; }
 /* hover: the frame ring turns #4a5480 (1px inset, no layout shift) and the image lifts 2 whole px. No tilt/scale on pixel art */
@@ -261,22 +270,51 @@ html[lang="ko"] h2, html[lang="zh-Hans"] h2, html[lang="ja"] h2 { letter-spacing
 .pgrid p { margin: 12px 0 0; color: var(--muted); font-size: 15px; } .pgrid b { color: var(--text); }
 .icon { width: 28px; height: 28px; display: block; }
 
-/* teams */
-.offer { display: grid; gap: 32px; align-items: center; }
-@media (min-width: 900px) { .offer { grid-template-columns: 7fr 5fr; } }
-.checks { list-style: none; padding: 0; margin: 22px 0 0; display: grid; gap: 10px; color: var(--muted); }
-.checks li { display: flex; gap: 12px; } .checks li::before { content: ""; flex: none; width: 8px; height: 8px; margin-top: 9px; margin-top: calc((1lh - 8px) / 2); background: var(--accent); } /* centred on the first line at any line-height */
-.price-card { text-align: center; padding: clamp(28px, 4vw, 44px); border-radius: 20px; border: 1px solid rgba(111,207,106,.28);
-  background: radial-gradient(120% 80% at 50% 0%, rgba(111,207,106,.14), rgba(15,18,32,.9) 60%); box-shadow: 0 30px 100px rgba(111,207,106,.10); }
-.price { margin: 0; font: 700 clamp(48px, 6vw, 72px)/1 var(--display); letter-spacing: -0.03em; }
+/* teams (brief-8): centred title, Personal / Team plan cards, three perks */
+.section.teams { padding: 140px 24px 150px; text-align: center; }
+.teams .eyebrow { display: flex; justify-content: center; gap: 0; margin: 0; font: 600 13px var(--sans); letter-spacing: .02em; text-transform: none; color: var(--accent); }
+.teams .soon { margin-left: 8px; padding: 2px 9px; border-radius: 999px; border: 1px solid rgba(var(--g-rgb),.35); font-size: 12px; font-weight: 500; color: var(--sage-2); }
+.section.teams h2 { margin: 18px auto 0; max-width: 14ch; font: 700 clamp(44px, 6.4vw, 84px)/1.02 var(--display); letter-spacing: -.035em; }
+:is(html[lang="ko"], html[lang="zh-Hans"], html[lang="ja"]) .section.teams h2 { line-height: 1.1; letter-spacing: -.02em; }
+html[lang="ko"] .section.teams h2 { letter-spacing: -.045em; }
+.teams .grad { background: linear-gradient(180deg, #eaf8e9 10%, var(--accent) 95%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.teams .lead { max-width: 38ch; }
+:is(html[lang="ko"], html[lang="zh-Hans"], html[lang="ja"]) .teams .lead { max-width: 27em; }
+.plans { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; max-width: 920px; margin: 64px auto 0; text-align: left; }
+.plan { display: flex; flex-direction: column; border-radius: 28px; padding: 40px 40px 36px; background: linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,.012)); border: 1px solid rgba(255,255,255,.08); }
+/* team card: green wash + 1px gradient ring (a masked ::before, so the radius stays exact) */
+.plan.team { position: relative; border-color: transparent; background: linear-gradient(180deg, rgba(var(--g-rgb),.20), rgba(15,20,17,.92) 55%); box-shadow: 0 40px 120px rgba(var(--g-rgb),.18), inset 0 1px 0 rgba(255,255,255,.08); }
+.plan.team::before { content: ""; position: absolute; inset: -1px; padding: 1px; border-radius: inherit; background: linear-gradient(180deg, rgba(201,239,198,.55), rgba(var(--g-rgb),.08) 60%); pointer-events: none;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+.plan h3 { margin: 0; font: 600 22px var(--display); letter-spacing: -.01em; }
+.plan .desc { margin: 6px 0 0; color: var(--muted); font-size: 15px; }
+.amount { display: flex; align-items: baseline; gap: 8px; margin: 28px 0 0; font-family: var(--display); }
+.amount .n { font-size: 64px; font-weight: 700; letter-spacing: -.04em; line-height: 1; }
 .per { font: 500 16px var(--sans); color: var(--muted); letter-spacing: 0; }
-.was { margin: 10px 0 24px; color: var(--muted); } .was s { color: var(--dim); }
+.was { margin: 8px 0 0; color: var(--dim); font-size: 14.5px; } .was s { color: #8a9089; }
+.ticks { list-style: none; margin: 28px 0 32px; padding: 26px 0 0; border-top: 1px solid rgba(255,255,255,.08); display: grid; gap: 13px; }
+.ticks li { display: flex; gap: 12px; font-size: 15.5px; line-height: 1.45; color: #d9ddd8; }
+/* round tick: circle (::before) + a border-drawn check (::after) — data: URIs are blocked by img-src 'self' */
+.ticks li { position: relative; }
+.ticks li::before { content: ""; flex: none; width: 16px; height: 16px; margin-top: calc((1lh - 16px) / 2); border-radius: 50%; background: rgba(var(--g-rgb),.16); }
+.ticks li::after { content: ""; position: absolute; left: 5.5px; top: calc((1lh - 16px) / 2 + 4px); width: 3.5px; height: 6.5px; border: solid var(--accent); border-width: 0 1.6px 1.6px 0; transform: rotate(45deg); }
+.plan .cta { margin-top: auto; text-align: center; }
+.plan .cta .btn { width: 100%; height: 48px; justify-content: center; padding: 0 22px; font: 600 15.5px var(--sans); }
+.plan .cta small { display: block; margin-top: 12px; color: var(--dim); font-size: 13px; }
+.perks { display: grid; grid-template-columns: repeat(3, 1fr); max-width: 920px; margin: 56px auto 0; border-top: 1px solid rgba(255,255,255,.08); }
+.perks > div { padding: 24px 20px 0; }
+.perks > div + div { border-left: 1px solid rgba(255,255,255,.08); }
+.perks b { display: block; font: 600 17px var(--display); letter-spacing: -.01em; color: var(--text); }
+.perks span { display: block; margin-top: 4px; color: var(--muted); font-size: 14px; text-wrap: balance; }
+@media (max-width: 759px) {
+  .section.teams { padding: 96px 20px 110px; }
+  .plans { grid-template-columns: 1fr; } .plan { padding: 32px 26px 28px; }
+  .perks { grid-template-columns: 1fr; } .perks > div { padding: 18px 0; } .perks > div + div { border-left: 0; border-top: 1px solid rgba(255,255,255,.08); }
+}
 /* quiet "or buy a coffee" text link under the reserve button (only built when sponsorUrl is set) */
 .team-coffee { margin: 16px 0 0; font-size: 14px; }
 .team-coffee a { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); text-decoration: none; background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat; transition: background-size 220ms var(--ease-out), color 160ms; }
 .team-coffee a:is(:hover, :focus-visible) { color: var(--text); background-size: 100% 1px; }
-.price .num { display: inline-block; min-width: .62em; font-variant-numeric: tabular-nums; } /* static figure; the fixed width keeps the price line spacing as designed */
-.team-lead { margin: 0 0 14px; max-width: 34em; color: var(--text); font-size: clamp(17px, 1.6vw, 20px); line-height: 1.5; }
 
 /* final cta */
 .final { text-align: center; padding-bottom: clamp(72px, 10vw, 128px); }
