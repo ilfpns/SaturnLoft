@@ -3,8 +3,10 @@ import { type OfficeRoles, type PaneStartPlan, type RoleDraft, type RoleIssue, t
 import { deleteRole, fetchRoles, fetchSkill, installSkill, planPaneStart, previewRoleDraft, saveRole, startPane } from '../api.ts';
 import { Modal } from '../components/RepoActions.tsx';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
-import { GIT_LABEL, LANG_OPTIONS, permSummary } from '../harness.ts';
-import { canStart, emptyDraft, paneLine, parsePaths, rowDraft, sameDraft, sortIssues } from './rolesModel.ts';
+import { GIT_LABEL, LANG_OPTIONS } from '../harness.ts';
+import { canStart, emptyDraft, paneLine, parsePaths, roleLine, roleTitle, rowDraft, sameDraft, sortIssues } from './rolesModel.ts';
+import { MenuButton, More, Notice } from '../components/ui.tsx';
+import { KV } from '../components/panel/parts.tsx';
 import { t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 
@@ -16,7 +18,7 @@ function Issues({ list }: { list: readonly RoleIssue[] }) {
     <ul className="role-issues">
       {sortIssues(list).map((i, n) => (
         <li key={n} className={i.severity === 'error' ? 'err-text' : 'warn-text'}>
-          {i.severity === 'error' ? t('status.errorShort') : t('roles.warning')}
+          {i.severity === 'error' ? t('ez.error') : t('roles.warning')}
           {i.field ? ` · ${i.field}` : ''}: {i.message}
         </li>
       ))}
@@ -163,41 +165,43 @@ function RoleForm({ officeId, initial, editing, onDone, onCancel, onToast }: { o
   );
 }
 
+/** 역할 카드 (brief-10 §3-10): 아이콘 · 쉬운 이름 + 실제 이름 · 한 줄(하는 일 · 코드 · git) · 종류 칩 · (시작) · ··· */
 function RoleCard({ row, herdr, prefix, busy, onEdit, onStart, onDelete }: { row: RoleRow; herdr: boolean; prefix: string; busy: boolean; onEdit: () => void; onStart: () => void; onDelete: () => void }) {
   const r = row.role;
+  const startable = canStart(row, herdr);
   return (
-    <li className={`role-card${row.issues.some((i) => i.severity === 'error') ? ' bad' : ''}`}>
-      <div className="gate-head">
-        <span className="gate-kind mono-sm">{r ? `${prefix}-${r.name}` : row.file}</span>
-        {r?.orchestrator && <span className="pill ok hx-pill">{t('hx.orchestrator')}</span>}
-        {r && <span className="gate-status">{r.kind}</span>}
-        {r?.model && <span className="muted small mono-sm">{r.model}</span>}
-      </div>
-      {r && (
-        <dl className="conflict-parts">
-          <dt>{t('hx.perms')}</dt>
-          <dd>{permSummary(r.permissions)}</dd>
-          <dt>pane</dt>
-          <dd className={row.panes.length ? '' : 'muted'}>
+    <li className={`ez-card ez-role${row.issues.some((i) => i.severity === 'error') ? ' bad' : ''}`}>
+      <span className={`ez-role-icon${r?.orchestrator ? ' lead' : ''}`} aria-hidden>
+        {r?.orchestrator ? '♛' : '✦'}
+      </span>
+      <div className="ez-grow">
+        <div className="ez-row ez-wrap ez-role-name">
+          <b>{r ? roleTitle(r) : row.file}</b>
+          {r && <span className="ez-dim mono-sm">{`${prefix}-${r.name}`}</span>}
+        </div>
+        {r && <div className="ez-sub">{roleLine(r)}</div>}
+        {row.panes.length > 0 && (
+          <div className="ez-dim">
             {row.panes.some((p) => p.status === 'blocked') && <span className="warn-text">● </span>}
             {paneLine(row)}
-          </dd>
-          <dt>{t('hx.stepLang')}</dt>
-          <dd>{r.lang}</dd>
-        </dl>
-      )}
-      <Issues list={row.issues} />
-      <div className="gate-actions">
-        <button className="btn sm primary" type="button" disabled={busy || !canStart(row, herdr)} onClick={onStart} title={!herdr ? t('roles.noHerdr') : row.panes.length ? t('roles.alreadyUp') : undefined}>
+          </div>
+        )}
+        <Issues list={row.issues} />
+      </div>
+      {r && <span className="ez-chip">{r.kind === 'codex' ? 'Codex' : 'Claude'}</span>}
+      {startable && (
+        <button className="btn sm" type="button" disabled={busy} onClick={onStart}>
           {t('roles.start')}
         </button>
-        <button className="btn sm ghost" type="button" disabled={busy || !r} onClick={onEdit}>
-          {t('roles.edit')}
-        </button>
-        <button className="btn sm ghost" type="button" disabled={busy} onClick={onDelete}>
-          {t('common.delete')}
-        </button>
-      </div>
+      )}
+      <MenuButton
+        label={t('ez.moreActions', { name: r?.name ?? row.file })}
+        items={[
+          ...(startable ? [] : [{ label: t('roles.start'), onClick: onStart, disabled: busy || !canStart(row, herdr), title: !herdr ? t('roles.noHerdr') : row.panes.length ? t('roles.alreadyUp') : undefined }]),
+          { label: t('roles.edit'), onClick: onEdit, disabled: busy || !r },
+          { label: t('common.delete'), onClick: onDelete, disabled: busy, danger: true },
+        ]}
+      />
     </li>
   );
 }
@@ -333,7 +337,7 @@ export function RolesPanel({ officeId, onClose, onToast }: { officeId: string; o
 
   return (
     <>
-      <Modal title={form ? (form.editing ? t('roles.editTitle', { name: form.editing }) : t('roles.add')) : t('roles.title')} onClose={onClose}>
+      <Modal title={form ? (form.editing ? t('roles.editTitle', { name: form.editing }) : t('roles.add')) : data ? t('ez.rolesTitle', { n: data.roles.length }) : t('roles.title')} onClose={onClose}>
         {form ? (
           <RoleForm
             officeId={officeId}
@@ -348,26 +352,7 @@ export function RolesPanel({ officeId, onClose, onToast }: { officeId: string; o
           />
         ) : (
           <>
-            <p className="modal-summary small">
-              {tRich('roles.intro')}
-            </p>
-            <div className="gate-actions">
-              <button className="btn sm primary" type="button" disabled={!data} onClick={() => setForm({ draft: emptyDraft(workerLang) })}>
-                {t('roles.add')}
-              </button>
-              <button className="btn sm" type="button" disabled={busy || !skill || skill.state !== 'missing'} onClick={() => setSkillConfirm(true)}>
-                {t('roles.installSkill')}
-              </button>
-              {skill && (
-                <span className={`small ${skill.state === 'conflict' ? 'err-text' : 'muted'}`}>
-                  {skill.state === 'installed'
-                    ? t('roles.skillOk', { path: skill.path })
-                    : skill.state === 'conflict'
-                      ? t('roles.skillConflict', { path: skill.path })
-                      : t('roles.skillMissing', { path: skill.path })}
-                </span>
-              )}
-            </div>
+            <p className="modal-summary muted">{t('ez.rolesIntro')}</p>
             {pending && stillPending && (
               <div className="rt-warn" role="status">
                 {pending.agent}: {t('roles.trustPending')}
@@ -378,13 +363,12 @@ export function RolesPanel({ officeId, onClose, onToast }: { officeId: string; o
             {!error && !data && <p className="modal-summary">{t('common.reading')}</p>}
             {data && (
               <>
-                {!data.herdr && <p className="note warn-text">{t('roles.noHerdrPane')}</p>}
-                <Issues list={data.officeIssues} />
+                {!data.herdr && <Notice tone="wait" title={t('roles.noHerdrPane')} />}
                 {data.roles.length === 0 ? (
                   <p className="modal-summary">{t('roles.none')}</p>
                 ) : (
-                  <ul className="gate-list">
-                    {data.roles.map((row) => (
+                  <ul className="ez-stack ez-list">
+                    {[...data.roles].sort((a, b) => Number(!!b.role?.orchestrator) - Number(!!a.role?.orchestrator)).map((row) => (
                       <RoleCard
                         key={row.file}
                         row={row}
@@ -403,17 +387,51 @@ export function RolesPanel({ officeId, onClose, onToast }: { officeId: string; o
                 )}
               </>
             )}
+            <More screen="roles" title={t('ez.rolesMore')}>
+              <p className="ez-sub">{tRich('roles.intro')}</p>
+              {data && (
+                <KV
+                  items={[
+                    [t('ez.prefix'), <code key="p">{data.prefix}</code>],
+                    ...data.roles.map((row) => [row.role ? `${data.prefix}-${row.role.name}` : row.file, <span key={row.file} className="mono-sm">{`.oma/roles/${row.file}`}{row.role?.model ? ` · ${row.role.model}` : ''}{row.role ? ` · ${row.role.lang}` : ''}</span>] as [string, React.ReactNode]),
+                  ]}
+                />
+              )}
+              {data && <Issues list={data.officeIssues} />}
+              <div className="ez-row ez-wrap">
+                <button className="btn sm" type="button" disabled={!data} onClick={() => setForm({ draft: emptyDraft(workerLang) })}>
+                  {t('roles.add')}
+                </button>
+                <button className="btn sm" type="button" disabled={busy || !skill || skill.state !== 'missing'} onClick={() => setSkillConfirm(true)}>
+                  {t('roles.installSkill')}
+                </button>
+              </div>
+              {skill && (
+                <p className={`small ${skill.state === 'conflict' ? 'err-text' : 'muted'}`}>
+                  {skill.state === 'installed'
+                    ? t('roles.skillOk', { path: skill.path })
+                    : skill.state === 'conflict'
+                      ? t('roles.skillConflict', { path: skill.path })
+                      : t('roles.skillMissing', { path: skill.path })}
+                </p>
+              )}
+            </More>
+            <footer className="modal-foot">
+              <button type="button" className="btn primary" onClick={onClose}>
+                {t('common.close')}
+              </button>
+            </footer>
           </>
         )}
       </Modal>
       {plan && <StartConfirm plan={plan} busy={busy} onClose={() => setPlan(null)} onConfirm={() => void doStart()} />}
       {delName && (
-        <ConfirmModal title={t('roles.deleteTitle')} confirmLabel={t('common.delete')} onClose={() => setDelName(null)} onConfirm={() => void doDelete(delName)}>
+        <ConfirmModal title={t('roles.deleteTitle')} confirmLabel={t('common.delete')} note={t('ez.undoRoleDelete')} onClose={() => setDelName(null)} onConfirm={() => void doDelete(delName)}>
           {tRich('roles.deleteBody', { name: delName })}
         </ConfirmModal>
       )}
       {skillConfirm && skill && (
-        <ConfirmModal title={t('roles.installSkill')} confirmLabel={t('roles.install')} onClose={() => setSkillConfirm(false)} onConfirm={() => void doInstall()}>
+        <ConfirmModal title={t('roles.installSkill')} confirmLabel={t('roles.install')} danger={false} onClose={() => setSkillConfirm(false)} onConfirm={() => void doInstall()}>
           {tRich('roles.installBody', { path: `${skill.path}SKILL.md` })}
         </ConfirmModal>
       )}

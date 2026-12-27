@@ -1,15 +1,122 @@
 import { useEffect } from 'react';
+import type { AgentState } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { relTime } from '../time.ts';
 import { useNow } from '../hooks.ts';
 import { herdrLine } from '../meta.ts';
-import { formatDuration } from '../control.ts';
+import { contextRatio, formatDuration } from '../control.ts';
+import { recentActivity, resumeCommand, sourceName } from '../easy.ts';
+import { STATUS_LABELS } from '../office/palette.ts';
 import { ResizablePanel } from './ResizablePanel.tsx';
 import { WorkSection } from './WorkSection.tsx';
-import { AgentAlert, KV, PanelHeader, RecentLog, ResourceStat, Section, UsageGrid } from './panel/parts.tsx';
-import { locale, officeLabel, t } from '../i18n/index.ts';
+import { CopyButton } from './CopyButton.tsx';
+import { StarIcon } from './StarIcon.tsx';
+import { CopyText, HarnessTaskLine, KV, RecentLog, ResourceStat, Section, UsageGrid } from './panel/parts.tsx';
+import { AgentPill, Label, More, Notice } from './ui.tsx';
+import { detailText, locale, officeLabel, t } from '../i18n/index.ts';
 
-/** 일반 에이전트 패널: 이름·상태 → 지금 하는 일 → 상태 / 사용량 / 리소스 / 최근 로그 */
+/** 머리: 별 아이콘 · 이름 · "Claude Code · 오피스" · 닫기 */
+export function EzPanelHead({ agent, kicker, onClose }: { agent: AgentState; kicker?: string; onClose: () => void }) {
+  const office = officeLabel(agent.office) ?? t('office.lounge');
+  return (
+    <header className="ez-head">
+      <span className="ez-head-icon">
+        <StarIcon agent={agent} size={18} />
+      </span>
+      <div className="ez-grow">
+        {kicker && <div className="ez-kicker">{kicker}</div>}
+        <h2 className="ez-name" title={agent.name}>
+          {agent.name}
+        </h2>
+        {!kicker && (
+          <div className="ez-dim ez-ell">
+            {sourceName(agent.source)} · {office}
+          </div>
+        )}
+      </div>
+      <button type="button" className="icon-btn" onClick={onClose} aria-label={t('rp.closePanel')} title={t('rp.closeEsc')}>
+        ✕
+      </button>
+    </header>
+  );
+}
+
+/**
+ * 상태 블록 (brief-10 §3-3): 기다림·막힘은 문장형 Notice, 그 밖에는 알약 + 하는 일 한 줄.
+ * 대화가 80% 넘게 찼으면 아래에 "대화가 길어요" 안내를 하나 더 붙인다
+ */
+export function EzStatus({ agent, now }: { agent: AgentState; now: number }) {
+  const doing = detailText(agent.detail);
+  const since = t('ez.since', { d: relTime(agent.lastTs, now) });
+  const r = contextRatio(agent.usage);
+  return (
+    <>
+      {agent.status === 'waiting-user' ? (
+        <Notice tone="wait" title={<b>{t('alert.waitingUser')}</b>} sub={since} />
+      ) : agent.status === 'error' ? (
+        <Notice tone="err" title={<b>{t('ez.gotStuck')}</b>} sub={doing ?? since} />
+      ) : (
+        <div className="ez-row">
+          <AgentPill status={agent.status} />
+          {doing && (
+            <span className="ez-grow ez-ell muted" title={doing}>
+              {doing}
+            </span>
+          )}
+        </div>
+      )}
+      <HarnessTaskLine meta={agent.meta} />
+      {r !== undefined && r >= 0.8 && <Notice tone="wait" glyph="!" title={<b>{t('att.context')}</b>} sub={t('ez.ctxSub', { pct: Math.round(r * 100) })} />}
+    </>
+  );
+}
+
+/** 최근 활동: 최대 3줄, 왼쪽 상대시간 */
+export function EzActivity({ agent, now }: { agent: AgentState; now: number }) {
+  const items = recentActivity(agent.log, 3);
+  if (items.length === 0) return null;
+  return (
+    <div className="ez-card">
+      <Label>{t('ez.recent')}</Label>
+      <ol className="ez-activity">
+        {items.map((e, i) => (
+          <li key={`${e.ts}-${i}`}>
+            <span className="ez-activity-time" title={new Date(e.ts).toLocaleString(locale())}>
+              {relTime(e.ts, now)}
+            </span>
+            <span className="ez-grow ez-ell" title={detailText(e.detail)}>
+              {detailText(e.detail) ?? STATUS_LABELS[e.kind]}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+/** 상태별 주 버튼 (§3-16). 터미널 포커스 동작이 없어 "명령 복사"로 대신한다 */
+function NextAction({ agent }: { agent: AgentState }) {
+  const cmd = resumeCommand(agent);
+  const herdr = herdrLine(agent.meta?.herdr);
+  const where = herdr ? t('ez.whereHerdr', { pane: herdr }) : undefined;
+  if (agent.status === 'waiting-user' || agent.status === 'error') {
+    if (!cmd) return where ? <p className="ez-dim ez-center">{where}</p> : null;
+    return (
+      <div className="ez-next">
+        <CopyButton text={cmd} className="btn primary lg block" label={agent.status === 'waiting-user' ? t('ez.answerCopy') : t('ez.openCopy')} />
+        <p className="ez-dim ez-center">{where ?? t('ez.copyHint')}</p>
+      </div>
+    );
+  }
+  if (!cmd) return null;
+  return (
+    <div className="ez-next">
+      <CopyButton text={cmd} className="btn block" label={t('ez.openCopy')} />
+    </div>
+  );
+}
+
+/** 일반 에이전트 패널: 머리 → 상태 → (묻고 있는 것) → 할 일 → 최근 활동 → 자세히 */
 export function SidePanel({ agentId }: { agentId: string }) {
   const agent = useStore((s) => s.agents[agentId]);
   const select = useStore((s) => s.select);
@@ -29,54 +136,56 @@ export function SidePanel({ agentId }: { agentId: string }) {
   const parent = typeof agent.meta?.parent === 'string' ? agent.meta.parent : undefined;
   const herdr = herdrLine(agent.meta?.herdr);
   const u = agent.usage;
+  const question = agent.status === 'waiting-user' ? detailText(agent.detail) : undefined;
 
   return (
-    <ResizablePanel kind="side" className="side" label={t('side.label')}>
-      <PanelHeader agent={agent} onClose={() => select(null)} meta={herdr && <span className="ph-chip">herdr {herdr}</span>} />
-      <AgentAlert agent={agent} />
-
-      <div className="side-grid">
-        <div className="side-main">
-          <Section title={t('team.status')}>
-            <KV
-              items={[
-                [t('tab.office'), officeLabel(agent.office) ?? t('office.lounge')],
-                [t('side.source'), agent.source],
-                ...(u?.model ? ([[t('team.model'), u.model]] as [string, React.ReactNode][]) : []),
-                ...(parent ? ([[t('side.parent'), <span className="mono-sm">{parent}</span>]] as [string, React.ReactNode][]) : []),
-                [t('side.lastActivity'), <span title={new Date(agent.lastTs).toLocaleString(locale())}>{relTime(agent.lastTs, now)}</span>],
-                ...(u?.firstTs !== undefined ? ([[t('usage.session'), t('usage.sessionValue', { d: formatDuration(now - u.firstTs), n: u.turns })]] as [string, React.ReactNode][]) : []),
-              ]}
-            />
-          </Section>
-
-          <Section title={t('side.usage')}>
-            <UsageGrid agent={agent} now={now} />
-          </Section>
-
-          <Section title={t('usage.resources')}>
-            <ResourceStat r={agent.resources} />
-          </Section>
-
-          <WorkSection agent={agent} now={now} />
+    <ResizablePanel kind="side" className="side ez-panel" label={t('side.label')}>
+      <EzPanelHead agent={agent} onClose={() => select(null)} />
+      <EzStatus agent={agent} now={now} />
+      {question && (
+        <div className="ez-card">
+          <Label>{t('ez.asking')}</Label>
+          <p className="ez-quote">“{question}”</p>
         </div>
+      )}
+      <NextAction agent={agent} />
+      <EzActivity agent={agent} now={now} />
 
+      <More screen="agent" end title={t('ez.moreAgent')}>
+        <KV
+          items={[
+            [t('tab.office'), officeLabel(agent.office) ?? t('office.lounge')],
+            [t('side.source'), agent.source],
+            ...(u?.model ? ([[t('team.model'), u.model]] as [string, React.ReactNode][]) : []),
+            ...(parent ? ([[t('side.parent'), <span className="mono-sm">{parent}</span>]] as [string, React.ReactNode][]) : []),
+            [t('side.lastActivity'), <span title={new Date(agent.lastTs).toLocaleString(locale())}>{relTime(agent.lastTs, now)}</span>],
+            ...(u?.firstTs !== undefined ? ([[t('usage.session'), t('usage.sessionValue', { d: formatDuration(now - u.firstTs), n: u.turns })]] as [string, React.ReactNode][]) : []),
+            ...(herdr ? ([['herdr', herdr]] as [string, React.ReactNode][]) : []),
+            [t('parts.agentId'), <CopyText text={agent.id} label={t('parts.agentId')} />],
+          ]}
+        />
+        <Section title={t('side.usage')}>
+          <UsageGrid agent={agent} now={now} />
+        </Section>
+        <Section title={t('usage.resources')}>
+          <ResourceStat r={agent.resources} />
+        </Section>
+        <WorkSection agent={agent} now={now} />
         <Section title={t('side.recentLog')} className="side-log">
           <RecentLog log={agent.log} now={now} />
         </Section>
-      </div>
-
-      <div className="panel-actions">
-        {pinned === agent.id ? (
-          <button className="btn ghost small-btn" onClick={() => setMainPinned(null)}>
-            {t('cp.unpin')}
-          </button>
-        ) : (
-          <button className="btn ghost small-btn" onClick={() => setMainPinned(agent.id)} title={t('side.pinTitle')}>
-            ♛ {t('side.pin')}
-          </button>
-        )}
-      </div>
+        <div className="panel-actions">
+          {pinned === agent.id ? (
+            <button className="btn ghost sm" onClick={() => setMainPinned(null)}>
+              {t('cp.unpin')}
+            </button>
+          ) : (
+            <button className="btn ghost sm" onClick={() => setMainPinned(agent.id)} title={t('side.pinTitle')}>
+              ♛ {t('side.pin')}
+            </button>
+          )}
+        </div>
+      </More>
     </ResizablePanel>
   );
 }

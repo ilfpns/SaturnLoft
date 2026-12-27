@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useStore, type View } from '../store.ts';
-import { buildOffices, otherOfficeAlerts } from '../offices.ts';
+import { attentionSummary, buildOffices } from '../offices.ts';
 import { useNow } from '../hooks.ts';
 import { ConnStatus } from './Brand.tsx';
 import { AboutMenu } from './About.tsx';
@@ -40,7 +40,8 @@ export function TopBar() {
   const now = useNow(5000);
   const offices = useMemo(() => buildOffices(agents, now, pinned), [agents, now, pinned]);
   const current = offices.find((o) => o.id === officeId);
-  const alerts = otherOfficeAlerts(offices, officeId);
+  const attention = attentionSummary(offices);
+  const openAttention = useStore((s) => s.openAttention);
   const [open, setOpen] = useState(false);
   /** 메뉴에서 키보드로 가리키는 항목 (offices.length = 로비) */
   const [active, setActive] = useState(0);
@@ -177,20 +178,14 @@ export function TopBar() {
             </ul>
           )}
         </div>
-        {/* 탭을 밀어내지 않게 칩은 하나만 + 나머지는 "+N" (좁으면 칩이 말줄임으로 줄어든다) */}
-        {alerts.slice(0, 1).map((o) => {
-          const label = [o.name, o.waiting > 0 && t('topbar.waiting', { n: o.waiting }), o.errors > 0 && t('topbar.errors', { n: o.errors })].filter(Boolean).join(' · ');
-          return (
-            <button key={o.id} className="office-alert" onClick={() => enterOffice(o.id)} title={`${t('topbar.goOffice', { name: o.name })} — ${label}`} aria-label={label}>
-              {/* 1000px 미만에서는 이름 대신 "⚠ 개수"만 (CSS) */}
-              <span className="office-alert-label">{label}</span>
-              <span className="office-alert-count" aria-hidden="true">⚠ {o.waiting + o.errors}</span>
-            </button>
-          );
-        })}
-        {alerts.length > 1 && (
-          <button className="office-alert office-alert-more" onClick={() => setView('lobby')} title={t('topbar.moreAlerts', { n: alerts.length - 1 })} aria-label={t('topbar.moreAlerts', { n: alerts.length - 1 })}>
-            +{alerts.length - 1}
+        {/* 확인 필요 알약: 모든 오피스의 대기 + 막힘 합 (0이면 숨김). 누르면 대시보드 "확인 필요" 필터 */}
+        {attention.total > 0 && (
+          <button className="attn-pill" onClick={openAttention} title={t('ez.attnTitle', { list: attention.names })} aria-label={t('ez.attn', { n: attention.total })}>
+            <span className="attn-led" aria-hidden />
+            <span className="attn-label">{t('ez.attn', { n: attention.total })}</span>
+            <span className="attn-count" aria-hidden="true">
+              {attention.total}
+            </span>
           </button>
         )}
       </div>

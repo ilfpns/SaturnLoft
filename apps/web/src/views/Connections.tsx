@@ -3,14 +3,25 @@ import type { SourceStatus } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { BackBar } from '../components/BackBar.tsx';
 import { CopyButton } from '../components/CopyButton.tsx';
+import { HERDR_URL } from '../components/HerdrStatus.tsx';
+import { Label, More, Notice, StatusDot, StatusPill } from '../components/ui.tsx';
+import { hooksLive } from '../easy.ts';
 import { agentEventFields, claudeHookSnippet, pageServerPort, serverOrigin, webhookCurlExample } from './hookSnippet.ts';
 import { useServerInfo } from '../hooks.ts';
-import { ApiKeys } from './ApiKeys.tsx';
+import { ApiKeyDialog, ApiKeyList, useApiKeys } from './ApiKeys.tsx';
 import { License } from './License.tsx';
 import { t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 
 const REFRESH_MS = 10_000;
+
+/** 아직 없는 소스의 설치 안내 (새 탭) */
+const INSTALL_URL: Record<string, string> = {
+  'claude-code': 'https://docs.anthropic.com/en/docs/claude-code/overview',
+  codex: 'https://github.com/openai/codex',
+  ollama: 'https://ollama.com/download',
+  herdr: HERDR_URL,
+};
 
 const sourceInfo = (): Record<string, { title: string; desc: string }> => ({
   'claude-code': { title: 'Claude Code', desc: t('src.claudeDesc') },
@@ -26,9 +37,18 @@ function infoLine(s: SourceStatus): string | undefined {
   const info = s.info ?? {};
   if (s.id === 'herdr' && typeof info.panes === 'number') return t('src.panes', { n: info.panes });
   if (s.id === 'ollama' && typeof info.host === 'string') return t('src.ollamaModels', { host: info.host, n: String(info.models ?? 0) });
-  if (s.id === 'ollama' && !s.detected) return t('src.ollamaOff');
-  if (s.id === 'herdr' && !s.detected) return t('src.herdrMissing');
   return undefined;
+}
+
+/** 연결됨 = 찾았고 돌고 있다 (brief-10 §3-15: Detected·Running → 연결됨) */
+export const isConnected = (s: SourceStatus): boolean => s.detected && s.running;
+
+/** 아직 없음일 때 한 단어: 실행 중 아님 / 키 없음 / 찾지 못함 */
+export function missingWord(s: SourceStatus): string {
+  if (s.id === 'api-key') return t('ez.noKey');
+  if (s.detected && !s.running) return t('src.stopped');
+  if (s.id === 'ollama') return t('src.stopped');
+  return t('src.notDetected');
 }
 
 /** 이 source 카드에 해당하는 에이전트 source 값 */
@@ -39,6 +59,10 @@ export function Connections() {
   const [sources, setSources] = useState<SourceStatus[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [keyOpen, setKeyOpen] = useState(false);
+  const [keyMsg, setKeyMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [code, setCode] = useState(false);
+  const keys = useApiKeys();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -70,100 +94,190 @@ export function Connections() {
   const server = serverOrigin(serverInfo?.port ?? pageServerPort(window.location, import.meta.env.DEV));
   const snippet = claudeHookSnippet(server);
   const curl = webhookCurlExample(server);
+  const live = hooksLive(agents);
+  const all = sources ?? [];
+  // API 키 어댑터는 늘 켜져 있다 → 등록한 키가 있어야 연결됨
+  const connected = (s: SourceStatus) => isConnected(s) && (s.id !== 'api-key' || keys.list.length > 0);
+  const on = all.filter(connected);
+  const off = all.filter((s) => !connected(s));
+
+  const action = (s: SourceStatus) => {
+    if (s.id === 'api-key')
+      return (
+        <button type="button" className="btn sm" onClick={() => setKeyOpen(true)}>
+          {t('ez.keyAddShort')}
+        </button>
+      );
+    const url = INSTALL_URL[s.id];
+    if (!url) return null;
+    return (
+      <a className="btn sm" href={url} target="_blank" rel="noopener noreferrer">
+        {s.id === 'ollama' ? t('ez.howInstall') : t('ez.install')} ↗
+      </a>
+    );
+  };
 
   return (
-    <section className="view view-scroll">
-      <BackBar title={t('tab.connections')} />
+    <section className="view view-scroll ez-page">
+      <BackBar title={t('tab.connections')} sub={t('ez.connSub')}>
+        <button className="btn" onClick={() => void load()} disabled={loading}>
+          {loading ? t('common.checking') : t('ez.findAgain')}
+        </button>
+      </BackBar>
 
-      <div className="conn-section">
-        <div className="section-head">
-          <h2>{t('src.autoDetect')}</h2>
-          <button className="btn ghost" onClick={() => void load()} disabled={loading}>
-            {loading ? t('common.checking') : t('common.reload')}
-          </button>
-        </div>
-        {error && <p className="error-text">{error}</p>}
-        <div className="source-cards">
-          {(sources ?? []).map((s) => {
-            const info = sourceInfo()[s.id] ?? { title: s.id, desc: '' };
-            const n = countBySource(s.id);
-            return (
-              <div key={s.id} className="card source-card">
-                <div className="source-title">{info.title}</div>
-                <div className="badges">
-                  <span className={`pill ${s.detected ? 'ok' : 'off'}`}>{s.detected ? t('src.detected') : t('src.notDetected')}</span>
-                  <span className={`pill ${s.running ? 'ok' : 'off'}`}>{s.running ? t('src.running') : t('src.stopped')}</span>
-                </div>
-                <div className="source-count">
-                  {t('dash.kpiAgents')} <b>{n}</b>
-                </div>
-                {infoLine(s) && <div className="small">{infoLine(s)}</div>}
-                <p className="muted small">{info.desc}</p>
-              </div>
-            );
-          })}
+      {error && <Notice tone="err" title={<b>{error}</b>} action={<button className="btn sm" onClick={() => void load()}>{t('common.retry')}</button>} />}
+      {keyMsg && <Notice tone={keyMsg.ok ? 'done' : 'wait'} glyph={keyMsg.ok ? '✓' : '!'} title={keyMsg.text} action={<button className="btn sm quiet" onClick={() => setKeyMsg(null)}>{t('common.close')}</button>} />}
+
+      <div className="ez-conn">
+        <div className="ez-conn-main">
           {sources === null && !error && <p className="muted">{t('common.checking')}</p>}
+          {on.length > 0 && (
+            <section>
+              <Label>{t('ez.connOn', { n: on.length })}</Label>
+              <div className="ez-src-grid">
+                {on.map((s) => {
+                  const info = sourceInfo()[s.id] ?? { title: s.id, desc: '' };
+                  const n = s.id === 'api-key' ? keys.list.length : countBySource(s.id);
+                  return (
+                    <div key={s.id} className="card ez-src">
+                      <div className="ez-row">
+                        <b className="ez-grow">{info.title}</b>
+                        <StatusPill tone="done">{t('src.detected')}</StatusPill>
+                      </div>
+                      <div className="ez-sub">{s.id === 'api-key' ? t('ez.keysN', { n }) : t('ez.agentsN', { n })}</div>
+                      {infoLine(s) && <div className="ez-dim">{infoLine(s)}</div>}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+          {off.length > 0 && (
+            <section>
+              <Label>{t('ez.connOff', { n: off.length })}</Label>
+              <div className="ez-src-grid">
+                {off.map((s) => {
+                  const info = sourceInfo()[s.id] ?? { title: s.id, desc: '' };
+                  return (
+                    <div key={s.id} className="card ez-src">
+                      <div className="ez-row">
+                        <b className="ez-grow">{info.title}</b>
+                        <span className="ez-dim">{missingWord(s)}</span>
+                      </div>
+                      <div className="ez-sub">{info.desc}</div>
+                      <div>{action(s)}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          <More screen="connections-keys" title={t('ez.keysMore', { n: keys.list.length })}>
+            <ApiKeyList list={keys.list} agents={agents} onChanged={() => void keys.load()} />
+            <div>
+              <button type="button" className="btn sm" onClick={() => setKeyOpen(true)}>
+                {t('ez.keyAddShort')}
+              </button>
+            </div>
+          </More>
+
+          <More screen="connections-webhook" title={t('ez.webhookMore')}>
+            <p className="ez-sub">{tRich('src.webhookP')}</p>
+            <div className="code-block">
+              <div className="code-actions">
+                <CopyButton text={curl} />
+              </div>
+              <pre>{curl}</pre>
+            </div>
+            <table className="fields">
+              <thead>
+                <tr>
+                  <th>{t('src.field')}</th>
+                  <th>{t('src.type')}</th>
+                  <th>{t('src.required')}</th>
+                  <th>{t('src.desc')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {agentEventFields().map((f) => (
+                  <tr key={f.name}>
+                    <td className="mono">{f.name}</td>
+                    <td className="mono muted">{f.type}</td>
+                    <td>{f.required ? t('src.required') : ''}</td>
+                    <td>{f.desc}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </More>
+
+          {/* 팀 기능(ee)이 켜졌을 때만 */}
+          {serverInfo?.ee && <License />}
         </div>
+
+        <aside className="card ez-hook" aria-labelledby="ez-hook-title">
+          {live ? (
+            <div className="ez-row">
+              <StatusPill tone="done">{t('ez.hookOn')}</StatusPill>
+            </div>
+          ) : (
+            <>
+              <div className="ez-row">
+                <b id="ez-hook-title" className="ez-grow ez-hook-title">
+                  {t('src.hookTitle')}
+                </b>
+                <span className="ez-chip ez-chip-good">{t('src.recommended')}</span>
+              </div>
+              <p className="ez-sub">{t('ez.hookWhy')}</p>
+              <ol className="ez-steps">
+                <li>
+                  <StatusDot tone="work" glyph="1" />
+                  <span>{t('ez.hookStep1')}</span>
+                </li>
+                <li>
+                  <span className="sdot ez-step-n" aria-hidden>
+                    2
+                  </span>
+                  <span>{tRich('ez.hookStep2')}</span>
+                </li>
+                <li>
+                  <span className="sdot ez-step-n" aria-hidden>
+                    3
+                  </span>
+                  <span>{t('ez.hookStep3')}</span>
+                </li>
+              </ol>
+              <div className="ez-row">
+                <CopyButton text={snippet} className="btn primary ez-grow" label={t('ez.hookCopy')} />
+                <button type="button" className="btn" aria-expanded={code} onClick={() => setCode((v) => !v)}>
+                  {code ? t('ez.hideCode') : t('ez.showCode')}
+                </button>
+              </div>
+              {code && (
+                <>
+                  <p className="ez-sub">{tRich('src.hookP')}</p>
+                  <p className="ez-dim">{tRich('src.hookNote')}</p>
+                  <div className="code-block">
+                    <pre>{snippet}</pre>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+        </aside>
       </div>
 
-      <div className="conn-section">
-        <div className="section-head">
-          <h2>
-            {t('src.hookTitle')} <span className="pill ok">{t('src.recommended')}</span>
-          </h2>
-        </div>
-        <p>
-          {tRich('src.hookP')}
-        </p>
-        <p className="muted small">
-          {tRich('src.hookNote')}
-        </p>
-        <div className="code-block">
-          <div className="code-actions">
-            <CopyButton text={snippet} />
-          </div>
-          <pre>{snippet}</pre>
-        </div>
-      </div>
-
-      <div className="conn-section">
-        <div className="section-head">
-          <h2>{t('src.webhookTitle')}</h2>
-        </div>
-        <p>
-          {tRich('src.webhookP')}
-        </p>
-        <div className="code-block">
-          <div className="code-actions">
-            <CopyButton text={curl} />
-          </div>
-          <pre>{curl}</pre>
-        </div>
-        <table className="fields">
-          <thead>
-            <tr>
-              <th>{t('src.field')}</th>
-              <th>{t('src.type')}</th>
-              <th>{t('src.required')}</th>
-              <th>{t('src.desc')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {agentEventFields().map((f) => (
-              <tr key={f.name}>
-                <td className="mono">{f.name}</td>
-                <td className="mono muted">{f.type}</td>
-                <td>{f.required ? t('src.required') : ''}</td>
-                <td>{f.desc}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <ApiKeys />
-      {/* 팀 기능(ee)이 켜졌을 때만 */}
-      {serverInfo?.ee && <License />}
+      {keyOpen && (
+        <ApiKeyDialog
+          onClose={() => setKeyOpen(false)}
+          onSaved={(m) => {
+            setKeyMsg(m);
+            void keys.load();
+            void load();
+          }}
+        />
+      )}
     </section>
   );
 }
