@@ -60,6 +60,8 @@ while i < len(lines):
 s = "\n".join(out)
 s = re.sub(r"\x27[^\x27]*\x27", "\x27\x27", s)
 s = re.sub(r"\"(?:\\.|[^\"\\])*\"", "\"\"", s)
+s = re.sub(r"git( +-C +\S+)? +worktree +list\b", "", s)
+s = re.sub(r"git( +-C +\S+)? +branch +(--show-current|--list|-a|-v|-vv|-r)\b", "", s)
 print(s)' 2>/dev/null || printf '%s' "$cmd")
     if [ "$role" != git ] && grep -Eq "$git_write" <<<"$code"; then
       echo "Blocked: git 쓰기 명령은 git 담당만 한다 — master를 통해 git pane에 맡겨라" >&2; exit 2
