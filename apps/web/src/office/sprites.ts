@@ -2,7 +2,7 @@ import type { Graphics } from 'pixi.js';
 import type { AgentKind } from '@oma/shared';
 import { mixColor, OFFICE, shade, STATION as S, STATUS_COLORS } from './palette.ts';
 import type { Rect } from './layout.ts';
-import { CEIL_H, CROSS_AISLE_H, DESK_GEOM, DESK_W, type Station } from './station.ts';
+import { AIRLOCK_FRAME, AISLE_W, CEIL_H, CROSS_AISLE_H, DESK_GEOM, DESK_W, type Station } from './station.ts';
 
 /**
  * 정거장 오피스 그림 (PixiJS Graphics). 모든 그림은 논리 픽셀 사각형으로 직접 찍는다.
@@ -321,16 +321,18 @@ export function drawFloor(g: Graphics, st: Station): void {
         for (let vx = pxx + 14; vx < pxx + 34; vx += 2) px(g, vx, py + 11, 1, 9, S.ventDark);
       }
     }
-  // 세로 통로 (작업 구역 | 휴식 구역)
+  // 세로 통로 (작업 구역 | 휴식 구역): 경고선 3 + 금속 판(32×25) + 경고선 3 (brief-6 §3-2)
   const ax = st.rest.x;
-  metalPanels(g, ax + 2, y0, 12, y1 - y0, S.walkway, 22, 25);
-  hazard(g, ax, y0, 2, y1 - y0, true);
-  hazard(g, ax + 14, y0, 2, y1 - y0, true);
-  // 가로 통로 (벽 아래)
-  metalPanels(g, x0, y0, st.inner.w, CROSS_AISLE_H - 2, S.walkway, 50, 20);
-  hazard(g, x0, y0 + CROSS_AISLE_H - 2, st.inner.w, 2);
+  metalPanels(g, ax + 3, y0, AISLE_W - 6, y1 - y0, S.walkway, 32, 25);
+  hazard(g, ax, y0, 3, y1 - y0, true);
+  hazard(g, ax + AISLE_W - 3, y0, 3, y1 - y0, true);
+  // 가로 통로 (벽 아래): 판 + 경고선 3 + 그림자 1
+  metalPanels(g, x0, y0, st.inner.w, CROSS_AISLE_H - 4, S.walkway, 50, 25);
+  hazard(g, x0, y0 + CROSS_AISLE_H - 4, st.inner.w, 3);
+  px(g, x0, y0 + CROSS_AISLE_H - 1, st.inner.w, 1, S.panelRivetShadow);
+  // 에어록 앞 경고 띠 = 문틀 폭, 두께 4
   const a = st.hotspots.airlock;
-  hazard(g, a.x - 3, y0, a.w + 6, 3);
+  hazard(g, a.x - AIRLOCK_FRAME, y0, a.w + 2 * AIRLOCK_FRAME, 4);
 }
 
 // ─── 책상 (금속 벤치 한 자리) ─────────────────────────────────────
@@ -465,7 +467,7 @@ export function drawScreenOverlay(g: Graphics, line: number, cursor: boolean, se
 export function drawGalley(g: Graphics, st: Station): void {
   const gx = st.galley.x + 4;
   const F = st.floorY;
-  const w = 56;
+  const w = 50;
   px(g, gx, F - 30, w, 3, S.galleyTop);
   px(g, gx, F - 27, w, 25, S.galleyCabinet);
   const dw = Math.floor((w - 4) / 3);
@@ -476,7 +478,7 @@ export function drawGalley(g: Graphics, st: Station): void {
     px(g, dx + dw - 3, F - 16, 1, 4, S.galleyTop);
   }
   // 커피 머신
-  const mx = gx + 30;
+  const mx = gx + 26;
   px(g, mx, F - 52, 18, 22, S.machine);
   px(g, mx + 2, F - 50, 14, 6, S.machineFace);
   px(g, mx + 5, F - 48, 1, 1, 0x6fd08c);
@@ -685,21 +687,22 @@ export function drawCommsLamps(g: Graphics, r: Rect, lit: number, lever: number,
   }
 }
 
-/** 에어록 문틀 (LOBBY): 3px 경고 줄무늬 틀(위·양옆) + 모서리 리벳. 문짝·상태등은 drawAirlockDoor */
+/** 에어록 문틀 (LOBBY): 5px 경고 줄무늬 틀(위·양옆, brief-6 §3-2) + 위 그림자 + 모서리 리벳. 문짝·상태등은 drawAirlockDoor */
 export function drawAirlock(g: Graphics, r: Rect): void {
-  hazard(g, r.x - 3, r.y - 3, r.w + 6, 3);
-  hazard(g, r.x - 3, r.y, 3, r.h, true);
-  hazard(g, r.x + r.w, r.y, 3, r.h, true);
-  px(g, r.x + r.w / 2 - 5, r.y - 11, 10, 5, S.portholeEdge);
-  rivet(g, r.x + 1, r.y + 3);
-  rivet(g, r.x + r.w - 3, r.y + 3);
-  rivet(g, r.x + 1, r.y + r.h - 4);
-  rivet(g, r.x + r.w - 3, r.y + r.h - 4);
+  const f = AIRLOCK_FRAME;
+  hazard(g, r.x - f, r.y - f, r.w + 2 * f, f);
+  hazard(g, r.x - f, r.y, f, r.h, true);
+  hazard(g, r.x + r.w, r.y, f, r.h, true);
+  px(g, r.x - f - 1, r.y - f - 1, r.w + 2 * f + 2, 1, S.panelRivetShadow);
+  rivet(g, r.x + 2, r.y + 4);
+  rivet(g, r.x + r.w - 4, r.y + 4);
+  rivet(g, r.x + 2, r.y + r.h - 5);
+  rivet(g, r.x + r.w - 4, r.y + r.h - 5);
 }
 
 /**
  * 에어록 문 (brief-3 §3-2·3-3): open 0~1 만큼 양쪽 문짝이 미끄러지고, 안쪽은 파란 조명 + 바닥 안내등.
- * 닫혀 있으면 가운데 원형 창(반지름 6.5, 안에 별). 문 위 상태등: 평소 초록 깜빡임, 열릴 때 호박색.
+ * 닫혀 있으면 가운데 원형 창(반지름 8.8 = v3.2의 1.35배, 안에 별). 문 위 상태등: 평소 초록 깜빡임, 열릴 때 호박색.
  */
 export function drawAirlockDoor(g: Graphics, r: Rect, open: number, ledOn: boolean): void {
   g.clear();
@@ -724,16 +727,18 @@ export function drawAirlockDoor(g: Graphics, r: Rect, open: number, ledOn: boole
   leaf(r.x - slide, false);
   leaf(cx + slide, true);
   if (open < 0.05) {
-    const py = r.y + 22;
-    paintRows(g, cx - 8, py - 8, 17, 17, (x, y) => {
+    const py = r.y + 23;
+    paintRows(g, cx - 11, py - 11, 23, 23, (x, y) => {
       const d = Math.hypot(x - cx + 0.5, y - py);
-      if (d < 6.5) return h2(x - cx + 50, y - py + 50) % 100 < 6 ? S.glassStar : mixColor(S.spaceTop, 0x14183a, (y - py + 8) / 16);
-      if (d < 8) return d < 7.2 ? S.porthole : S.portholeEdge;
+      if (d < 8.8) return h2(x - cx + 50, y - py + 50) % 100 < 6 ? S.glassStar : mixColor(S.spaceTop, 0x14183a, (y - py + 10) / 20);
+      if (d < 10.8) return d < 9.8 ? S.porthole : S.portholeEdge;
       return -1;
     });
   }
   const c = open > 0.05 ? (ledOn ? S.doorLedOpen : S.doorLedOpenDim) : ledOn ? S.doorLedClosed : S.doorLedClosedDim;
-  px(g, cx - 3, r.y - 10, 6, 3, c);
+  // 문 위 상태등 12×5 (받침 + 등). 문짝 레이어는 문틀 아래라 받침도 여기서 그린다
+  px(g, cx - 6, r.y - AIRLOCK_FRAME - 7, 12, 5, S.portholeEdge);
+  px(g, cx - 4, r.y - AIRLOCK_FRAME - 6, 8, 3, c);
 }
 
 /** 문 앞 빛 고리 (k = 반지름 진행 0~1, 커지거나 줄어든다) */

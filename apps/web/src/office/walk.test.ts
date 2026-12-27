@@ -24,10 +24,10 @@ function clearOfDesks(st: Station, path: Pt[], own?: number): void {
 }
 
 describe('routeBetween', () => {
-  it('desk → viewport: seat → corridor above the row → aisle → into the rest zone', () => {
+  it('desk → console seat: seat → corridor above the row → aisle → into the rest zone', () => {
     const st = computeStation(3, 2);
     const d = st.desks[4]!;
-    const to = { x: st.viewports[0]!.cx, y: st.viewports[0]!.cy - 16 };
+    const to = restPoint(st, 0);
     const path = routeBetween(st, { kind: 'desk', desk: 4 }, d.seat, { kind: 'rest', slot: 0 }, to);
     expect(path).toEqual([d.seat, { x: d.seat.x, y: d.corridorY }, { x: st.aisleX, y: d.corridorY }, { x: st.aisleX, y: to.y }, to]);
   });
@@ -51,7 +51,7 @@ describe('routeBetween', () => {
         expect(back[back.length - 1]).toEqual(d.seat);
         clearOfDesks(st, back, d.index);
         for (let s = 0; s < st.restCap; s++) {
-          const to = restPoint(st, s, 0);
+          const to = restPoint(st, s);
           const p = routeBetween(st, { kind: 'desk', desk: d.index }, d.seat, { kind: 'rest', slot: s }, to);
           clearOfDesks(st, p, d.index);
           expect(p[p.length - 1]).toEqual(to);
@@ -64,15 +64,15 @@ describe('routeBetween', () => {
 
   it('door → rest goes along the cross aisle under the wall, then down the aisle', () => {
     const st = computeStation(4, 3);
-    const to = { x: st.viewports[0]!.cx + 20, y: st.viewports[0]!.cy - 20 };
+    const to = restPoint(st, 1);
     const p = routeBetween(st, { kind: 'door' }, st.doorPoint, { kind: 'rest', slot: 1 }, to);
     expect(p).toEqual([st.doorPoint, { x: st.doorX, y: st.crossY }, { x: st.aisleX, y: st.crossY }, { x: st.aisleX, y: to.y }, to]);
   });
 
   it('inside the rest zone stars float straight to the next spot', () => {
     const st = computeStation(3, 2);
-    const a = { x: st.viewports[0]!.cx - 30, y: st.viewports[0]!.cy - 20 };
-    const b = { x: st.viewports[0]!.cx + 30, y: st.viewports[0]!.cy - 10 };
+    const a = restPoint(st, 0);
+    const b = restPoint(st, 1);
     expect(routeBetween(st, { kind: 'rest', slot: 0 }, a, { kind: 'rest', slot: 1 }, b)).toEqual([a, b]);
   });
 
