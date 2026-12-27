@@ -1,0 +1,116 @@
+// {{NAME}} landing — language switch, copy button, early-bird link. No network, no cookies; the language choice is kept in localStorage only.
+'use strict';
+
+const KO = {
+  'skip': '본문으로 건너뛰기',
+  'nav.features': '기능', 'nav.privacy': '개인정보 보호', 'nav.teams': '팀',
+  'hero.title': 'AI 에이전트가 일하는 모습을 보세요.', 'hero.lead': '{{NAME}}는 이미 쓰고 있는 Claude Code, Codex 같은 코딩 에이전트를 살아 움직이는 픽셀 우주 정거장 속 캐릭터로 보여 줘요. 누가 일하고, 누가 내 답을 기다리고, 누가 막혔는지 한눈에 보여요. 모두 내 컴퓨터에서 돌아가요.',
+  'hero.copy': '복사', 'hero.note': 'Node.js 20.19 이상 필요. 브라우저에서 localhost 주소로 열려요.', 'hero.github': '★ GitHub에서 스타 주기', 'hero.dmg': 'macOS 앱 — 준비 중',
+  'hero.caption': '별 하나가 에이전트 하나예요. 책상: 일하는 중 · ?: 내 입력을 기다리는 중 · !: 오류 · 창가: 쉬는 중 · 어두워짐: 잠든 상태',
+  'feat.title': '모든 에이전트를 한 오피스에서', 'feat.sub': '지금 쓰는 도구 그대로. 계정도 클라우드도 필요 없어요.',
+  'f1.t': '오피스 보기', 'f1.d': '세션마다 별 요정이 책상에 앉아요. 입력이 필요하거나 오류가 난 에이전트를 한눈에 보고, 클릭하면 지금 하는 일과 토큰·비용을 볼 수 있어요.',
+  'f2.t': 'git 모니터링', 'f2.d': '저장소마다 정거장 하나. 브랜치, 커밋하지 않은 변경 사항, CI 상태, 세션이 수정한 파일과 커밋까지 한눈에 봐요. fetch·브랜치 전환·커밋·푸시·PR 같은 작업은 항상 내 확인을 받은 뒤에 실행해요.',
+  'f3.t': '하네스로 나눠 맡기기', 'f3.d': '목표를 주면 리더 에이전트가 다른 에이전트들에게 일을 나눠 주고, 위험한 단계는 내가 승인해요. 일을 넘겨주는 모습이 오피스 안에서 그대로 보여요.',
+  'f4.t': '다른 하네스와 함께', 'f4.d': '이미 다른 하네스나 터미널 멀티플렉서를 쓰고 있나요? {{NAME}}는 그 흐름을 가로채지 않고 함께 동작해요. 서로 부딪히면 원인과 해결 방법을 알려 줘요.',
+  'priv.title': '아무것도 내 컴퓨터 밖으로 나가지 않아요.', 'priv.sub': '{{NAME}}는 로컬 웹앱이에요. 코드, 프롬프트, 대화 기록은 내 컴퓨터에 머물러요.',
+  'priv.1': '이미 있는 에이전트 로그(Claude Code, Codex)는 <b>읽기만</b> 해요.', 'priv.2': '<b>API 키는 로컬에만</b>, 나만 읽을 수 있는 설정 파일에 저장해요.', 'priv.3': '기본적으로 <b>통계를 보내지 않아요</b>. 이 웹사이트에도 추적기나 쿠키가 없어요.', 'priv.4': 'AGPL-3.0 <b>오픈소스</b> — 무엇을 하는지 직접 확인할 수 있어요.',
+  'team.title': '팀 플랜 얼리버드', 'team.sub': '공유 오피스, 팀 비용·예산, 비개발자 승인, 충돌 진단이 곧 나와요. 지금 자리를 예약하세요. 결제는 나중에 해요.',
+  'team.1': '선착순 100팀 또는 v1.0 출시 전까지 · 구독을 유지하는 동안 평생 이 가격', 'team.2': '비개발자 좌석 무료 · 개발자 3명 이하 팀은 무료', 'team.3': '모든 팀 30일 무료 체험', 'team.per': ' / 개발자 1명 / 월', 'team.year': '또는 연 $60', 'team.cta': '얼리버드 가격 예약하기', 'team.soon': '얼리버드 가격 예약 — 곧 열려요',
+  'foot.privacy': '개인정보 보호',
+};
+const ZH = {
+  'skip': '跳到正文',
+  'nav.features': '功能', 'nav.privacy': '隐私', 'nav.teams': '团队',
+  'hero.title': '看你的 AI 智能体工作。', 'hero.lead': '{{NAME}} 把你已经在用的 Claude Code、Codex 等编程智能体变成一座实时的像素空间站——谁在工作、谁在等你、谁卡住了，一目了然。全部在你的电脑上运行。',
+  'hero.copy': '复制', 'hero.note': '需要 Node.js 20.19+。在浏览器的 localhost 中打开。', 'hero.github': '★ 在 GitHub 上加星', 'hero.dmg': 'macOS 应用——稍后推出',
+  'hero.caption': '每颗星就是一个智能体。工位 = 工作中 · ? = 等你回复 · ! = 出错 · 观景窗上方 = 空闲 · 变暗 = 休眠',
+  'feat.title': '所有智能体，一个办公室', 'feat.sub': '沿用你现有的工具。无需账号，无需云端。',
+  'f1.t': '查看办公室', 'f1.d': '每个会话都是坐在工位上的星之精灵。一眼看出谁需要输入、谁出错了——点击即可查看它在做什么、token 用量和费用。',
+  'f2.t': '监控 git', 'f2.d': '每个仓库就是一座空间站。分支、未提交的改动、CI，以及每个会话改过的文件和提交——还有执行前一定会先征求你确认的安全操作（fetch、切换分支、commit、push、创建 PR）。',
+  'f3.t': '用 harness 分派任务', 'f3.d': '给出目标，由主智能体拆分任务交给其他智能体，高风险步骤由你批准。交接过程就在地板上发生。',
+  'f4.t': '与其他工具共存', 'f4.d': '已经在用别的 harness 或终端复用器？{{NAME}} 与它并行工作，不会接管。智能体之间发生冲突时，它会指出冲突并告诉你如何解决。',
+  'priv.title': '任何数据都不会离开你的电脑。', 'priv.sub': '{{NAME}} 是本地 Web 应用。你的代码、提示词和对话记录都留在你的电脑上。',
+  'priv.1': '对你已有的智能体日志（Claude Code、Codex）<b>只读</b>访问。', 'priv.2': '<b>API 密钥只存本地</b>，保存在只有你能读取的配置文件中。', 'priv.3': '默认<b>不收集任何统计</b>。本网站也没有追踪器或 Cookie。', 'priv.4': '基于 AGPL-3.0 <b>开源</b>——它做了什么，你都能看到。',
+  'team.title': '团队：抢先体验价', 'team.sub': '共享办公室、团队费用与预算、非开发者审批、冲突诊断即将推出。现在预约名额——无需付款。',
+  'team.1': '前 100 个团队（或 v1.0 之前）——订阅期间价格终身锁定', 'team.2': '非开发者席位免费 · 开发者不超过 3 人的团队免费', 'team.3': '所有团队 30 天免费试用', 'team.per': ' / 开发者 / 月', 'team.year': '或 $60 / 年', 'team.cta': '预约抢先体验价', 'team.soon': '预约抢先体验价——即将开放',
+  'foot.privacy': '隐私',
+};
+const JA = {
+  'skip': '本文へスキップ',
+  'nav.features': '機能', 'nav.privacy': 'プライバシー', 'nav.teams': 'チーム',
+  'hero.title': 'AI エージェントが働く姿を見よう。', 'hero.lead': '{{NAME}} は、いま使っている Claude Code や Codex などのコーディングエージェントを、動くピクセルの宇宙ステーションに変えます。誰が作業中で、誰があなたを待っていて、誰が止まっているか。すべてあなたのマシン上で動きます。',
+  'hero.copy': 'コピー', 'hero.note': 'Node.js 20.19 以上が必要です。ブラウザの localhost で開きます。', 'hero.github': '★ GitHub でスター', 'hero.dmg': 'macOS アプリ — 後日',
+  'hero.caption': '星ひとつがエージェントひとつ。デスク = 作業中 · ? = あなたの返答待ち · ! = エラー · 観測窓の上 = 待機 · 暗い = スリープ',
+  'feat.title': 'すべてのエージェントをひとつのオフィスに', 'feat.sub': 'いまのツールのまま。アカウントもクラウドも不要です。',
+  'f1.t': 'オフィスを見る', 'f1.d': 'セッションごとに星の精がデスクに座ります。入力待ちやエラーがひと目でわかり、クリックすれば作業内容・トークン・コストを確認できます。',
+  'f2.t': 'git をモニタリング', 'f2.d': 'リポジトリごとにひとつのステーション。ブランチ、未コミットの変更、CI、各セッションが触ったファイルとコミットまで。fetch・ブランチ切り替え・コミット・プッシュ・PR 作成などの操作は、必ずあなたの確認を取ってから実行します。',
+  'f3.t': 'ハーネスで任せる', 'f3.d': 'ゴールを渡すと、リードエージェントがタスクに分けて他のエージェントに割り振り、危険な手順はあなたが承認します。引き継ぎの様子がフロアで見えます。',
+  'f4.t': '他のツールと共存', 'f4.d': 'すでに別のハーネスやマルチプレクサを使っていますか？{{NAME}} は乗っ取らずに一緒に動きます。エージェント同士がぶつかったときは、競合とその解決方法を示します。',
+  'priv.title': '何もあなたのマシンの外に出ません。', 'priv.sub': '{{NAME}} はローカルの Web アプリです。コード、プロンプト、会話履歴はあなたのコンピューターに残ります。',
+  'priv.1': '既存のエージェントログ（Claude Code、Codex）は<b>読み取りのみ</b>。', 'priv.2': '<b>API キーはローカルのみ</b>、あなただけが読める設定ファイルに保存。', 'priv.3': 'デフォルトで<b>テレメトリなし</b>。このサイトにもトラッカーや Cookie はありません。', 'priv.4': 'AGPL-3.0 の<b>オープンソース</b> — 何をしているか確かめられます。',
+  'team.title': 'チーム：早期割引に登録', 'team.sub': '共有オフィス、チームのコストと予算、非開発者の承認、競合の診断がまもなく登場します。いま予約しましょう — 支払いは不要です。',
+  'team.1': '先着 100 チーム（または v1.0 まで）— 購読を続けるかぎり価格はずっとそのまま', 'team.2': '非開発者の席は無料 · 開発者 3 人以下のチームは無料', 'team.3': 'すべてのチームに 30 日間の無料トライアル', 'team.per': ' / 開発者 / 月', 'team.year': 'または年 $60', 'team.cta': '早期割引価格を予約', 'team.soon': '早期割引価格を予約 — 近日受付開始',
+  'foot.privacy': 'プライバシー',
+};
+// EN is the HTML itself; keys that only appear after a state change are added here.
+const EN = { 'team.cta': 'Reserve early-bird pricing', 'team.soon': 'Reserve early-bird pricing — coming soon' };
+const DICT = { en: EN, ko: KO, zh: ZH, ja: JA };
+const HTML_LANG = { en: 'en', ko: 'ko', zh: 'zh-Hans', ja: 'ja' };
+const COPIED = { en: 'Copied', ko: '복사됨', zh: '已复制', ja: 'コピーしました' };
+
+const root = document.documentElement;
+const sel = document.getElementById('lang');
+const copyBtn = document.getElementById('copy');
+const cmd = document.getElementById('cmd');
+const reserve = document.getElementById('reserve');
+let lang = 'en';
+
+document.querySelectorAll('[data-i18n]').forEach((el) => { if (!(el.dataset.i18n in EN)) EN[el.dataset.i18n] = el.innerHTML; });
+const t = (key) => DICT[lang][key] ?? EN[key];
+
+// early-bird form: the URL lives only in the button's data-form-url; empty → non-clickable "coming soon"
+const formUrl = (reserve.dataset.formUrl || '').trim();
+if (/^https:\/\/\S+$/.test(formUrl)) {
+  reserve.href = formUrl;
+  reserve.rel = 'noopener';
+  reserve.removeAttribute('aria-disabled');
+  reserve.dataset.i18n = 'team.cta';
+}
+
+function setLang(l) {
+  lang = DICT[l] ? l : 'en';
+  root.lang = HTML_LANG[lang];
+  sel.value = lang;
+  document.querySelectorAll('[data-i18n]').forEach((el) => { el.innerHTML = t(el.dataset.i18n); });
+  try { localStorage.setItem('lang', lang); } catch { /* storage blocked: choice lasts this visit only */ }
+}
+sel.addEventListener('change', () => setLang(sel.value));
+
+// copy: Clipboard API when allowed; otherwise select the text (and try the legacy copy command) — never throws
+let copyTimer = 0;
+copyBtn.addEventListener('click', async () => {
+  let ok = false;
+  try {
+    if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(cmd.textContent); ok = true; }
+  } catch { ok = false; }
+  if (!ok) {
+    const range = document.createRange();
+    range.selectNodeContents(cmd);
+    const s = window.getSelection();
+    if (s) { s.removeAllRanges(); s.addRange(range); }
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+  }
+  if (!ok) return; // text stays selected for a manual copy
+  copyBtn.textContent = COPIED[lang];
+  clearTimeout(copyTimer);
+  copyTimer = setTimeout(() => { copyBtn.innerHTML = t('hero.copy'); }, 1500);
+});
+
+// reduced motion: pause any hero video (CSS also swaps it for the poster image)
+if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) document.querySelectorAll('video').forEach((v) => { v.autoplay = false; v.pause(); });
+
+// first visit: follow the browser language (no network); later visits: the saved choice
+let saved = null;
+try { saved = localStorage.getItem('lang'); } catch { /* ignore */ }
+const browser = (navigator.language || 'en').slice(0, 2).toLowerCase();
+setLang(saved || (DICT[browser] ? browser : 'en'));

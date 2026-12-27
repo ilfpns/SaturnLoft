@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+<!--if:SITE_URL-->
+Sitemap: {{SITE_URL}}sitemap.xml<!--/if-->

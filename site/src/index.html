@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{NAME}} — See your AI agents at work</title>
+<meta name="description" content="{{NAME}} shows Claude Code, Codex and your other AI coding agents as a live pixel space-station office. Delegate with a harness. Runs on your machine — nothing leaves it.">
+<meta name="theme-color" content="#0b0d16">
+<!-- Double-brace tokens are filled from site/site.config.json by site/build.mjs. "if:SITE_URL" blocks are dropped while siteUrl is empty. -->
+<!--if:SITE_URL--><link rel="canonical" href="{{SITE_URL}}">
+<meta property="og:url" content="{{SITE_URL}}"><!--/if-->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="{{NAME}}">
+<meta property="og:title" content="{{NAME}} — See your AI agents at work">
+<meta property="og:description" content="Your AI coding agents as a live pixel space-station office. Local-first, open source (AGPL-3.0).">
+<meta property="og:image" content="{{SITE_URL}}og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="632">
+<meta property="og:image:alt" content="{{NAME}} — your AI coding agents as a pixel space-station office">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{NAME}} — See your AI agents at work">
+<meta name="twitter:description" content="Your AI coding agents as a live pixel space-station office. Local-first, open source (AGPL-3.0).">
+<meta name="twitter:image" content="{{SITE_URL}}og-image.png">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+<script src="main.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main" data-i18n="skip">Skip to content</a>
+<div class="wrap">
+  <nav aria-label="Main">
+    <a class="brand" href="#main"><img src="assets/saturn.svg" alt="" width="32" height="32"><span>{{WORDMARK_A}}<b>{{WORDMARK_B}}</b></span></a>
+    <div class="navlinks">
+      <a class="opt" href="#features" data-i18n="nav.features">Features</a>
+      <a class="opt" href="#privacy" data-i18n="nav.privacy">Privacy</a>
+      <a class="opt" href="#teams" data-i18n="nav.teams">Teams</a>
+      <a href="{{REPO_URL}}">GitHub</a>
+      <select class="lang" id="lang" aria-label="Language"><option value="en">English</option><option value="ko">한국어</option><option value="zh">简体中文</option><option value="ja">日本語</option></select>
+    </div>
+  </nav>
+
+  <main id="main">
+    <div class="hero">
+      <div>
+        <h1 data-i18n="hero.title">See your AI agents at work.</h1>
+        <p class="lead" data-i18n="hero.lead">{{NAME}} turns Claude Code, Codex and the other coding agents you already use into a live pixel space station — who's working, who's waiting on you, who's stuck. It runs on your machine.</p>
+        <div class="install">
+          <code id="cmd">npx {{NPM_PACKAGE}}</code>
+          <button id="copy" type="button" data-i18n="hero.copy">Copy</button>
+        </div>
+        <p class="install-note" data-i18n="hero.note">Requires Node.js 20.19+. Opens in your browser on localhost.</p>
+        <div class="cta-row">
+          <a class="btn" href="{{REPO_URL}}" data-i18n="hero.github">★ Star on GitHub</a>
+          <!-- macOS app: postponed (no unsigned DMG). Stays a non-clickable label — no download link. -->
+          <span class="btn" aria-disabled="true" data-i18n="hero.dmg">macOS app — later</span>
+        </div>
+      </div>
+      <figure class="shot">
+        <!-- launch video (optional): <video muted loop playsinline autoplay poster="assets/station.png"> with webm/mp4 sources,
+             plus class="poster-fallback" on this img; reduced motion hides the video and shows the PNG. -->
+        <img class="px" src="assets/station.png" width="1200" height="676" alt="The {{NAME}} station office: star-sprite agents typing at desks, one raising a hand for input, one in error, idle ones floating over a floor viewport, an airlock on the right.">
+        <figcaption data-i18n="hero.caption">Each star is an agent. Desk = working · ? = waiting for you · ! = error · over the viewport = idle · dim = asleep.</figcaption>
+      </figure>
+    </div>
+
+    <section id="features" aria-labelledby="f-h">
+      <h2 id="f-h" data-i18n="feat.title">One office for every agent</h2>
+      <p class="sub" data-i18n="feat.sub">Works with the tools you already run. No account, no cloud.</p>
+      <div class="grid">
+        <article class="card">
+          <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><rect x="2" y="3" width="12" height="8" fill="none" stroke="#6fcf6a"/><rect x="7" y="12" width="2" height="2" fill="#6fcf6a"/><rect x="4" y="5" width="5" height="1" fill="#6fcf6a"/><rect x="4" y="7" width="7" height="1" fill="#6fcf6a"/></svg>
+          <h3 data-i18n="f1.t">See the office</h3>
+          <p data-i18n="f1.d">Every session is a star sprite at a desk. Spot who needs input or hit an error at a glance — then click to see what it's doing, its tokens and cost.</p>
+        </article>
+        <article class="card">
+          <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><circle cx="4" cy="4" r="2" fill="none" stroke="#5b8def"/><circle cx="4" cy="12" r="2" fill="none" stroke="#5b8def"/><circle cx="12" cy="8" r="2" fill="none" stroke="#5b8def"/><path d="M4 6v4M6 12c4 0 6-1 6-2" fill="none" stroke="#5b8def"/></svg>
+          <h3 data-i18n="f2.t">Monitor git</h3>
+          <p data-i18n="f2.d">Each repo is its own station. Branches, uncommitted changes, CI and the files and commits each session touched — plus safe actions (fetch, switch, commit, push, open a PR) that always ask you first.</p>
+        </article>
+        <article class="card">
+          <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><circle cx="8" cy="4" r="2" fill="#f2c14e"/><circle cx="3" cy="12" r="1.5" fill="none" stroke="#f2c14e"/><circle cx="8" cy="12" r="1.5" fill="none" stroke="#f2c14e"/><circle cx="13" cy="12" r="1.5" fill="none" stroke="#f2c14e"/><path d="M8 6v4M8 7L3 10M8 7l5 3" fill="none" stroke="#f2c14e"/></svg>
+          <h3 data-i18n="f3.t">Delegate with the harness</h3>
+          <p data-i18n="f3.d">Give a goal, let a lead agent split it into tasks for other agents, and approve the risky steps. Watch the hand-offs happen on the floor.</p>
+        </article>
+        <article class="card">
+          <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><rect x="2" y="2" width="5" height="5" fill="none" stroke="#e8e4da"/><rect x="9" y="9" width="5" height="5" fill="none" stroke="#e8e4da"/><path d="M7 4h3v3M9 12H6V9" fill="none" stroke="#6fcf6a"/></svg>
+          <h3 data-i18n="f4.t">Plays well with others</h3>
+          <p data-i18n="f4.d">Already using another harness or multiplexer? {{NAME}} works alongside it without taking over — and when agents collide, it shows the conflict and how to fix it.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="privacy" aria-labelledby="p-h">
+      <div class="privacy">
+        <div>
+          <h2 class="big" id="p-h" data-i18n="priv.title">Nothing leaves your machine.</h2>
+          <p class="sub tight-top" data-i18n="priv.sub">{{NAME}} is a local web app. Your code, prompts and transcripts stay on your computer.</p>
+        </div>
+        <ul>
+          <li data-i18n="priv.1"><b>Read-only</b> access to the agent logs you already have (Claude Code, Codex).</li>
+          <li data-i18n="priv.2"><b>API keys stay local</b> in a config file only you can read.</li>
+          <li data-i18n="priv.3"><b>No telemetry</b> by default. This website has no trackers or cookies either.</li>
+          <li data-i18n="priv.4"><b>Open source</b> under AGPL-3.0 — read exactly what it does.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="teams" aria-labelledby="t-h">
+      <div class="offer">
+        <div>
+          <h2 id="t-h" data-i18n="team.title">Teams: join the early bird</h2>
+          <p class="sub tight-bottom" data-i18n="team.sub">Shared offices, team cost &amp; budgets, approvals for non-developers and conflict diagnosis are coming. Reserve a spot — no payment now.</p>
+          <ul>
+            <li data-i18n="team.1">First 100 teams (or until v1.0) — price locked for life while subscribed</li>
+            <li data-i18n="team.2">Non-developer seats free · teams with 3 or fewer developers free</li>
+            <li data-i18n="team.3">30-day free trial for everyone</li>
+          </ul>
+        </div>
+        <div class="card center">
+          <div class="price">$6<span class="per" data-i18n="team.per"> / dev / month</span><s>$12</s></div>
+          <p class="price-year" data-i18n="team.year">or $60 / year</p>
+          <!-- Early-bird form: set "formUrl" in site/site.config.json (filled in at build). Empty = non-clickable "coming soon". -->
+          <a class="btn primary" id="reserve" data-form-url="{{FORM_URL}}" aria-disabled="true" data-i18n="team.soon">Reserve early-bird pricing — coming soon</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span class="brand small"><img src="assets/saturn.svg" alt="" width="20" height="20"><span>{{WORDMARK_A}}<b>{{WORDMARK_B}}</b></span></span>
+    <span><a href="{{REPO_URL}}">GitHub</a> · <a href="{{REPO_URL}}/blob/main/LICENSE">AGPL-3.0</a> · <a href="{{REPO_URL}}/blob/main/PRIVACY.md" data-i18n="foot.privacy">Privacy</a></span>
+  </footer>
+</div>
+</body>
+</html>
