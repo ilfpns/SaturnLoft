@@ -1,6 +1,7 @@
 /** 저장소 조작 버튼의 사용 가능 여부·문구 (순수 함수) */
 import { CLAUDE_TRAILER, type GitActionKind, type GitActionsInfo, type RepoState } from '@oma/shared';
-import { labels, msgText, t } from './i18n/index.ts';
+import { labels, t } from './i18n/index.ts';
+import { ghReasonText } from './repo.ts';
 
 export type BarAction = 'fetch' | 'switch' | 'commit' | 'push' | 'pr' | 'delegate';
 
@@ -58,7 +59,7 @@ export function availability(repo: RepoState, info: GitActionsInfo | null, busy:
 
   const r = repo.remote;
   if (r.provider !== 'github') out.pr = no(t('act.noGithub'));
-  else if (!r.available) out.pr = no(t('act.githubUnavailable', { reason: msgText(r.reasonMsg, r.reason) }));
+  else if (!r.available) out.pr = no(t('act.githubUnavailable', { reason: ghReasonText(r.reason ?? '', r.reasonMsg) }));
   else if (repo.detached || !repo.branch) out.pr = no(t('act.detached'));
   else if (repo.branch === (repo.defaultBranch ?? r.defaultBranch)) out.pr = no(t('act.prOnDefault'));
   else if (!repo.upstream || repo.ahead) out.pr = no(t('act.pushFirst'));
@@ -111,4 +112,14 @@ export function delegateText(preset: DelegatePreset, repo: RepoState): string {
     case 'free':
       return `${where}: `;
   }
+}
+
+/** Git 보드 추천 행동 (brief-10 §3-14): 바뀐 파일 → 커밋, 앞서 있음 → 올리기, 뒤처짐 → 가져오기, 깨끗 → 없음 */
+export type RecommendedAction = 'commit' | 'push' | 'fetch';
+
+export function recommendedAction(repo: RepoState): RecommendedAction | null {
+  if (repo.changes.length > 0) return 'commit';
+  if (!repo.detached && repo.branch && hasRemote(repo) && (repo.ahead ?? 0) > 0) return 'push';
+  if (hasRemote(repo) && (repo.behind ?? 0) > 0) return 'fetch';
+  return null;
 }

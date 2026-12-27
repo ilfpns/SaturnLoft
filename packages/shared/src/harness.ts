@@ -109,7 +109,8 @@ export interface HarnessStatus {
   limits?: HarnessLimit[];
 }
 
-export type HarnessRoleSet = 'preset' | 'empty';
+/** preset = master·dev·git, small = master·dev (합치기는 사용자가), empty = 역할 없음 */
+export type HarnessRoleSet = 'preset' | 'small' | 'empty';
 
 /** POST /api/offices/:id/harness/init */
 export interface HarnessInitRequest {

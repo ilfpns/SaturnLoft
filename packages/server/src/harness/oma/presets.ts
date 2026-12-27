@@ -78,10 +78,12 @@ function role(name: RoleDef['name'], lang: string, over: Partial<RoleDef>): Role
   };
 }
 
-export function presetRoles(lang: HarnessLang): RoleDef[] {
-  return [
+/** set = 'small'이면 master·dev만 (git 역할 없음 — 합치기는 사용자가 직접) */
+export function presetRoles(lang: HarnessLang, set: 'preset' | 'small' = 'preset'): RoleDef[] {
+  const all = [
     role('master', lang.user, { orchestrator: true, permissions: { write: false, git: 'read', paths: [] } }),
     role('dev', lang.worker, { permissions: { write: true, git: 'none', paths: [] } }),
     role('git', lang.worker, { permissions: { write: false, git: 'write', paths: [] } }),
   ];
+  return set === 'small' ? all.filter((r) => r.name !== 'git') : all;
 }

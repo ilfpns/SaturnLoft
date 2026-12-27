@@ -58,14 +58,14 @@ describe('attention', () => {
 });
 
 describe('attention strip cap (B12)', () => {
-  it(`shows ${ATTENTION_CAP} cards then a "+N 더 보기" expander`, () => {
+  it(`shows ${ATTENTION_CAP} cards then a "나머지 N개 보기" expander`, () => {
     const items = attentionItems(Array.from({ length: 16 }, (_, i) => A(`w${i}`, { status: 'waiting-user', statusSince: NOW - i * M })));
     const html = renderToStaticMarkup(createElement(AttentionStrip, { items, now: NOW, onOpen: () => undefined }));
     expect(html.match(/class="att-card/g)).toHaveLength(ATTENTION_CAP);
-    expect(html).toContain(`+${16 - ATTENTION_CAP} 더 보기`);
+    expect(html).toContain(`나머지 ${16 - ATTENTION_CAP}개 보기`);
     expect(html).toContain('aria-expanded="false"');
     const few = renderToStaticMarkup(createElement(AttentionStrip, { items: items.slice(0, 3), now: NOW, onOpen: () => undefined }));
-    expect(few).not.toContain('더 보기');
+    expect(few).not.toContain('개 보기');
   });
 
   it('caps harness + agent cards together, harness first', () => {
@@ -74,8 +74,8 @@ describe('attention strip cap (B12)', () => {
     const html = renderToStaticMarkup(createElement(AttentionStrip, { items, harness, now: NOW, onOpen: () => undefined }));
     expect(html.match(/class="att-card/g)).toHaveLength(ATTENTION_CAP);
     expect(html.match(/class="att-card harness/g)).toHaveLength(3);
-    expect(html).toContain(`+${8 - ATTENTION_CAP} 더 보기`);
-    expect(html).toContain('<span class="att-count">8</span>');
+    expect(html).toContain(`나머지 ${8 - ATTENTION_CAP}개 보기`);
+    expect(html).toContain('확인 필요 · 8</p>');
   });
 });
 

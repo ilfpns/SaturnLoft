@@ -1,10 +1,16 @@
 import { useState } from 'react';
-import { leftKo, type AttentionItem, type HarnessAttentionItem } from '../dashModel.ts';
+import { useMedia } from '../../hooks.ts';
+import { agentRank, harnessRank, leftKo, shortReason, type AttentionItem, type HarnessAttentionItem } from '../dashModel.ts';
+import { GATE_QUESTION } from '../GatesPanel.tsx';
+import { STEP_FAILED } from '../TaskSide.tsx';
 import { durationKo } from '../../time.ts';
 import { officeLabel, t } from '../../i18n/index.ts';
+import { Label, Notice, type Tone } from '../../components/ui.tsx';
 
-/** 접힌 상태에서 보여 줄 카드 수 (16개면 KPI·표가 화면 밖으로 밀린다) */
-export const ATTENTION_CAP = 6;
+/** 접힌 상태에서 보여 줄 카드 수 (1440: 3열 1줄, 1024: 2열, 390: 1열 — 목록이 밀리지 않게) */
+export const ATTENTION_CAP = 3;
+/** ≤600: 1열 2장 */
+const NARROW_CAP = 2;
 const EXPANDED_KEY = 'oma.attentionExpanded';
 
 function readExpanded(): boolean {
@@ -42,7 +48,29 @@ const HARNESS_KIND_KEY = {
 
 export const harnessKindLabel = (k: HarnessAttentionItem['kind']): string => t(HARNESS_KIND_KEY[k]);
 
-/** 맨 위 "주의 필요" 띠: 사람이 지금 봐야 할 것만 (에이전트 + 오피스 하네스) */
+/** 에이전트 알림 → 상태 톤 (색 + 글리프 + 단어) */
+const KIND_TONE: Record<AttentionItem['kind'], Tone> = { waiting: 'wait', error: 'err', context: 'think' };
+const harnessTone = (k: HarnessAttentionItem['kind']): Tone => (k === 'gate-pending' || k === 'approval-waiting' || k === 'stalled' || k === 'budget-stop' || k === 'rate-limited' ? 'wait' : 'err');
+
+type Card = { h: HarnessAttentionItem; a?: undefined; rank: number } | { a: AttentionItem; h?: undefined; rank: number };
+
+/** 하네스 카드 → 쉬운 말 제목·보조 줄 (brief-10 fix-2 P1-1) */
+function harnessCopy(it: HarnessAttentionItem, now: number): { title: string; sub: string } {
+  const ago = it.since !== undefined ? ` · ${t('time.ago', { d: durationKo(now - it.since) })}` : '';
+  if (it.kind === 'gate-pending' && it.gate) {
+    const more = it.count && it.count > 1 ? ` · ${t('hatt.gatesMore', { n: it.count - 1 })}` : '';
+    return { title: GATE_QUESTION[it.gate], sub: `${t('hatt.gateAsk', { office: it.officeName })}${more}` };
+  }
+  if (it.kind === 'gate-failed') {
+    const reason = shortReason(it.text);
+    return { title: it.title, sub: `${it.step ? STEP_FAILED[it.step] : t('ta.gateFailed')}${reason ? ` · ${reason}` : ''}${ago}` };
+  }
+  const left = it.until !== undefined ? ` · ${t('att.left', { d: leftKo(it.until - now) })}` : '';
+  return { title: `${it.title} · ${it.officeName}`, sub: `${harnessKindLabel(it.kind)} — ${it.text}${ago}${left}` };
+}
+
+/** 맨 위 "확인 필요" 카드 줄 (brief-10 §3-5): 사람이 지금 봐야 할 것만 (에이전트 + 오피스 하네스). 0이면 블록을 숨긴다.
+ *  순서는 사람에게 묻는 것 → 막힘·실패 → 경고, 접힌 상태는 최대 ATTENTION_CAP장 */
 export function AttentionStrip({
   items,
   harness = [],
@@ -58,69 +86,74 @@ export function AttentionStrip({
 }) {
   // 펼침 상태는 탭(세션) 동안 기억한다
   const [expanded, setExpandedState] = useState(readExpanded);
+  const cap = useMedia('(max-width: 600px)') ? NARROW_CAP : ATTENTION_CAP;
   const setExpanded = (on: boolean) => {
     writeExpanded(on);
     setExpandedState(on);
   };
-  if (items.length === 0 && harness.length === 0) {
-    return (
-      <div className="att-ok" role="status">
-        <span className="att-ok-dot" aria-hidden />
-        {t('att.allGood')}
-      </div>
-    );
-  }
-  // 하네스 카드가 먼저, 상한은 합계 기준
-  const total = items.length + harness.length;
+  if (items.length === 0 && harness.length === 0) return null;
+  // 같은 순위 안에서는 하네스 먼저 (안정 정렬)
+  const cards: Card[] = [...harness.map((h): Card => ({ h, rank: harnessRank(h.kind) })), ...items.map((a): Card => ({ a, rank: agentRank(a.kind) }))].sort((x, y) => x.rank - y.rank);
+  const total = cards.length;
+  const shown = expanded ? cards : cards.slice(0, cap);
   return (
     <section className="att" aria-label={t('cp.attention')}>
-      <h2 className="att-title">
-        {t('cp.attention')} <span className="att-count">{total}</span>
-      </h2>
+      <Label className="att-title">
+        {t('cp.attention')} · {total}
+      </Label>
       <ul className="att-list">
-        {(expanded ? harness : harness.slice(0, ATTENTION_CAP)).map((it) => (
-          <li key={it.key} className={`att-card harness ${it.kind}`}>
-            <div className="att-head">
-              <span className="att-kind">{harnessKindLabel(it.kind)}</span>
-              {it.since !== undefined && <span className="att-since">{t('time.ago', { d: durationKo(now - it.since) })}</span>}
-              {it.until !== undefined && <span className="att-since">{t('att.left', { d: leftKo(it.until - now) })}</span>}
-            </div>
-            <div className="att-name" title={it.taskId}>
-              {it.title}
-              <span className="att-office">{it.officeName}</span>
-            </div>
-            <p className="att-text" title={it.text}>
-              {it.text}
-            </p>
-            {onOpenTask && (
-              <button className="att-go" onClick={() => onOpenTask(it.officeId, it.taskId, it.kind === 'gate-pending' ? 'gates' : it.kind === 'conflict' ? 'conflicts' : undefined)}>
-                {it.kind === 'gate-pending' ? t('att.viewGates') : it.kind === 'conflict' ? t('att.viewConflicts') : t('att.viewGraph')}
-              </button>
-            )}
-          </li>
-        ))}
-        {(expanded ? items : items.slice(0, Math.max(0, ATTENTION_CAP - harness.length))).map((it) => (
-          <li key={`${it.kind}-${it.agent.id}`} className={`att-card ${it.kind}`}>
-            <div className="att-head">
-              <span className="att-kind">{t(KIND_KEY[it.kind])}</span>
-              {it.since !== undefined && <span className="att-since">{t('time.for', { d: durationKo(now - it.since) })}</span>}
-            </div>
-            <div className="att-name" title={it.agent.id}>
-              {it.agent.name}
-              <span className="att-office">{officeLabel(it.office)}</span>
-            </div>
-            <p className="att-text" title={it.text}>
-              {it.text}
-            </p>
-            <button className="att-go" onClick={() => onOpen(it.agent.id)}>
-              {t('att.viewOffice')}
-            </button>
-          </li>
-        ))}
+        {shown.map((c) => {
+          if (c.h) {
+            const it = c.h;
+            const copy = harnessCopy(it, now);
+            return (
+              <li key={it.key} className={`att-card harness ${it.kind}`}>
+                <Notice
+                  tone={harnessTone(it.kind)}
+                  title={<span title={it.taskId ?? it.officeName}>{copy.title}</span>}
+                  sub={<span title={it.text}>{copy.sub}</span>}
+                  action={
+                    onOpenTask && (
+                      <button className="btn sm" onClick={() => onOpenTask(it.officeId, it.taskId, it.kind === 'gate-pending' ? 'gates' : it.kind === 'conflict' ? 'conflicts' : undefined)}>
+                        {it.kind === 'gate-pending' ? t('att.viewGates') : it.kind === 'conflict' ? t('att.viewConflicts') : t('att.viewGraph')}
+                      </button>
+                    )
+                  }
+                />
+              </li>
+            );
+          }
+          const it = c.a;
+          return (
+            <li key={`${it.kind}-${it.agent.id}`} className={`att-card ${it.kind}`}>
+              <Notice
+                tone={KIND_TONE[it.kind]}
+                title={
+                  <span title={it.agent.id}>
+                    {it.agent.name}
+                    <span className="att-office"> · {officeLabel(it.office)}</span>
+                  </span>
+                }
+                sub={
+                  <span title={it.text}>
+                    <span className="sr-only">{t(KIND_KEY[it.kind])}: </span>
+                    {it.text}
+                    {it.since !== undefined && ` · ${t('time.for', { d: durationKo(now - it.since) })}`}
+                  </span>
+                }
+                action={
+                  <button className="btn sm" onClick={() => onOpen(it.agent.id)}>
+                    {t('att.viewOffice')}
+                  </button>
+                }
+              />
+            </li>
+          );
+        })}
       </ul>
-      {total > ATTENTION_CAP && (
+      {total > cap && (
         <button className="link-btn att-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-          {expanded ? t('common.collapse') : t('att.more', { n: total - ATTENTION_CAP })}
+          {expanded ? t('common.collapse') : t('att.more', { n: total - cap })}
         </button>
       )}
     </section>

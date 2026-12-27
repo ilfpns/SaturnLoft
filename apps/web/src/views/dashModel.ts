@@ -1,6 +1,7 @@
-import { costToday, HUMAN_ATTENTIONS, isOpenConflict, LOUNGE_OFFICE, type AgentOffice, type Conflict, type AgentState, type HarnessRuntimeState, type Task, type TaskAttention } from '@oma/shared';
+import { costToday, HUMAN_ATTENTIONS, isOpenConflict, LOUNGE_OFFICE, type AgentOffice, type Conflict, type AgentState, type Gate, type GateKind, type HarnessRuntimeState, type Task, type TaskAttention } from '@oma/shared';
 import { contextRatio } from '../control.ts';
 import { statusRank, WORKING_KINDS } from './dashboardModel.ts';
+import { taskTimeline, type StepId } from './taskBoard.ts';
 import { conflictText, detailText, msgText, t } from '../i18n/index.ts';
 
 /** 공용 라운지 이름은 지금 언어로 */
@@ -64,6 +65,29 @@ export interface HarnessAttentionItem {
   since?: number;
   /** 쿨다운이 끝나는 시각 (rate-limited: 카드가 남은 시간을 그린다) */
   until?: number;
+  /** gate-failed: 실패한 단계 (검사·리뷰·합치기) */
+  step?: StepId;
+  /** gate-pending: 가장 오래 기다린 승인 게이트 종류 (질문 문구) */
+  gate?: GateKind;
+  /** gate-pending: 기다리는 게이트 수 */
+  count?: number;
+}
+
+/** 카드 보조 줄용 짧은 이유: 첫 줄의 " — " 앞까지 (작업 경로·브랜치 같은 뒷부분은 뺀다) */
+export function shortReason(text: string): string {
+  const first = (text.split('\n')[0] ?? '').split(/\s+[—–]\s+/)[0]!.trim();
+  return first.length > 90 ? `${first.slice(0, 89)}…` : first;
+}
+
+/** 확인 필요 카드 순서: 사람에게 묻는 것(대기·승인·결정) → 막힘·실패 → 경고 */
+export function harnessRank(k: HarnessAttentionItem['kind']): number {
+  if (k === 'gate-pending' || k === 'approval-waiting' || k === 'needs-human') return 0;
+  if (k === 'stalled' || k === 'budget-stop' || k === 'rate-limited') return 2;
+  return 1;
+}
+
+export function agentRank(k: AttentionItem['kind']): number {
+  return k === 'waiting' ? 0 : k === 'error' ? 1 : 2;
 }
 
 const HARNESS_ORDER: readonly HarnessAttentionItem['kind'][] = [
@@ -100,6 +124,7 @@ export function harnessAttentionItems(
   officeName: (id: string) => string,
   officeIds?: ReadonlySet<string>,
   conflicts: Readonly<Record<string, readonly Conflict[]>> = {},
+  gates: Readonly<Record<string, readonly Gate[] | undefined>> = {},
 ): HarnessAttentionItem[] {
   const out: HarnessAttentionItem[] = [];
   const keep = (id: string) => !officeIds || officeIds.has(id);
@@ -125,6 +150,10 @@ export function harnessAttentionItems(
     const item: HarnessAttentionItem = { key: `${t.office}:${t.id}`, kind, officeId: t.office, officeName: officeName(t.office), title: t.title, text: msgText(t.reasonMsg, t.reason), taskId: t.id };
     const since = kind === 'needs-human' || kind === 'merge-conflict' || kind === 'gate-failed' ? t.endedAt : t.startedAt;
     if (since !== undefined) item.since = since;
+    if (kind === 'gate-failed') {
+      const step = taskTimeline(t).find((s) => s.state === 'failed');
+      if (step && step.id !== 'work' && step.id !== 'assigned') item.step = step.id;
+    }
     out.push(item);
   }
   for (const r of Object.values(runtimes)) {
@@ -160,7 +189,9 @@ export function harnessAttentionItems(
             until: l.until,
           });
     }
-    if (keep(r.officeId) && r.gatesPending)
+    if (keep(r.officeId) && r.gatesPending) {
+      // 가장 오래 기다린 게이트의 질문 ("main에 합칠까요?") — 게이트 목록을 아직 못 받았으면 개수만
+      const oldest = (gates[r.officeId] ?? []).filter((g) => g.status === 'pending').sort((a, b) => a.createdAt - b.createdAt)[0];
       out.push({
         key: `${r.officeId}:gates`,
         kind: 'gate-pending',
@@ -168,7 +199,10 @@ export function harnessAttentionItems(
         officeName: officeName(r.officeId),
         title: t('hatt.gatesTitle', { n: r.gatesPending }),
         text: t('hatt.gatesText'),
+        count: r.gatesPending,
+        ...(oldest ? { gate: oldest.kind, since: oldest.createdAt } : {}),
       });
+    }
     if (!keep(r.officeId) || r.budget?.state !== 'stop') continue;
     const waiting = tasks.filter((t) => t.office === r.officeId && t.status === 'queued').length;
     out.push({
@@ -268,4 +302,25 @@ export function matchesQuery(a: AgentState, query: string): boolean {
   if (words.length === 0) return true;
   const hay = [a.name, a.detail, officeOf(a).name, a.usage?.model, a.id, a.source].filter(Boolean).join(' ').toLowerCase();
   return words.every((w) => hay.includes(w));
+}
+
+// ─── 대시보드 목록 필터 (brief-10 §3-5) ─────────────────────
+
+export type DashGroup = 'attention' | 'working' | 'resting';
+
+/** 기다림·막힘 → 확인 필요, 생각·도구·작성 → 일하는 중, 나머지(쉬는 중·자리 비움) → 쉬는 중 */
+export function dashGroup(a: AgentState): DashGroup {
+  if (a.status === 'waiting-user' || a.status === 'error') return 'attention';
+  if (WORKING_KINDS.has(a.status)) return 'working';
+  return 'resting';
+}
+
+export function matchesDashFilter(a: AgentState, f: DashGroup | 'all'): boolean {
+  return f === 'all' || dashGroup(a) === f;
+}
+
+export function dashFilterCounts(agents: readonly AgentState[]): Record<DashGroup | 'all', number> {
+  const c = { all: agents.length, attention: 0, working: 0, resting: 0 };
+  for (const a of agents) c[dashGroup(a)]++;
+  return c;
 }

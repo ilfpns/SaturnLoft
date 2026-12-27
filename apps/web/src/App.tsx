@@ -13,6 +13,7 @@ import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { t } from './i18n/index.ts';
 import { DisconnectedBanner, EmptyState } from './components/EmptyState.tsx';
 import { useDisconnected, useStationEmpty } from './hooks.ts';
+import { reconnectNow } from './ws.ts';
 import { retryableLazy, RouteBoundary } from './routes.tsx';
 // 오피스 외 뷰는 열 때 불러온다 (작업 그래프의 xyflow 등으로 첫 화면이 무거워지지 않게).
 // 첫 연결 뒤 한가할 때 미리 받아 둔다: 조각도 같은 서버가 주므로, 끊긴 뒤 처음 여는 뷰가 오류 화면이 되지 않게
@@ -229,7 +230,7 @@ function AppMain() {
   return (
     <div className="app">
       <TopBar />
-      {disconnected && <DisconnectedBanner />}
+      {disconnected && <DisconnectedBanner onReconnect={reconnectNow} />}
       <main className="main">
         {/* 오피스는 다른 뷰로 가도 내리지 않는다 (Pixi 재초기화 방지) */}
         <OfficeView active={view === 'office'} />

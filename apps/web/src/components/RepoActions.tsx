@@ -175,7 +175,8 @@ export function ActionBar({ repo, ctl, onCommit }: { repo: RepoState; ctl: Actio
   const av = availability(repo, ctl.info, ctl.busy);
   const staged = stagedCount(repo);
   const btn = (key: keyof typeof av, label: ReactNode, onClick: () => void, title: string) => (
-    <button type="button" className="act-btn" disabled={!av[key].ok} title={av[key].ok ? title : av[key].reason} aria-label={typeof label === 'string' ? label : title} onClick={onClick}>
+    // 이름 = 보이는 글자 (WCAG 2.5.3), 툴팁·못 누르는 이유는 설명으로 (qa-7 P2-3)
+    <button type="button" className="act-btn" disabled={!av[key].ok} title={av[key].ok ? title : av[key].reason} onClick={onClick}>
       {label}
     </button>
   );

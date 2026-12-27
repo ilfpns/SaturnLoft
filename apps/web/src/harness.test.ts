@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { interpolate } from '@oma/shared';
-import { ONBOARD_STEPS, parseBudget, permSummary, presetPreview } from './harness.ts';
+import { WIZARD_STEPS, parseBudget, permSummary, presetPreview } from './harness.ts';
 import { HerdrBannerView, herdrAttentionKey, HerdrRequirement, herdrState, HERDR_URL } from './components/HerdrStatus.tsx';
 import { EmptyCard, HARNESS_README_URL } from './components/EmptyState.tsx';
 import { en, enSrv } from './i18n/en.ts';
@@ -31,9 +31,9 @@ describe('harness onboarding helpers', () => {
 });
 
 describe('harness onboarding without herdr / no-harness graph (qa-3 P1-4, P1-6)', () => {
-  it('wizard starts with step 0 "About" (7 steps, 0–6)', () => {
-    expect(ONBOARD_STEPS.length).toBe(7);
-    expect(ONBOARD_STEPS[0]).toBe(t('hx.stepAbout'));
+  it('wizard starts with step 0 "About" (3 steps, brief-10)', () => {
+    expect(WIZARD_STEPS.length).toBe(3);
+    expect(WIZARD_STEPS[0]).toBe(t('hx.wStepAbout'));
   });
 
   it('herdr requirement row: icon and text change with the state, install + check again only when missing', () => {

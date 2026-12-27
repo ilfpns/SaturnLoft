@@ -9,9 +9,9 @@ export const EZ_PANEL_MAX = 560;
 
 export type PanelKind = 'side' | 'control' | 'repo';
 
-/** 에이전트·관제 패널: 1280 이상 400, 그 아래 340 (≤900 전체 폭은 CSS). 저장소: 화면 절반(최대 640) */
+/** 에이전트·관제 패널: 1280 이상 400, 그 아래 340 (≤900 전체 폭은 CSS). Git 보드(저장소): 440 (brief-10 §3-14) */
 export function defaultPanelWidth(kind: PanelKind, viewport: number): number {
-  return clampPanelWidth(kind === 'repo' ? Math.min(640, viewport * 0.5) : viewport >= 1280 ? 400 : 340, viewport, kind);
+  return clampPanelWidth(kind === 'repo' ? 440 : viewport >= 1280 ? 400 : 340, viewport, kind);
 }
 
 /** 최소 320px, 최대 화면의 75% (화면이 아주 좁으면 화면 폭까지). 에이전트·관제 패널은 560까지 */

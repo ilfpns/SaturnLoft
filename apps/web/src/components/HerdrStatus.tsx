@@ -60,7 +60,7 @@ export function herdrAttentionKey(check: HerdrCheck | undefined): 'ta.herdrMissi
   return check?.installed ? 'ta.herdrWaiting' : 'ta.herdrMissing';
 }
 
-function HerdrButtons({ busy, onRecheck, install = true }: { busy: boolean; onRecheck: () => void; install?: boolean }) {
+function HerdrButtons({ busy, onRecheck, install = true, recheck = true }: { busy: boolean; onRecheck: () => void; install?: boolean; recheck?: boolean }) {
   return (
     <span className="herdr-actions">
       {install && (
@@ -68,15 +68,18 @@ function HerdrButtons({ busy, onRecheck, install = true }: { busy: boolean; onRe
           {t('hd.install')} ↗
         </a>
       )}
-      <button type="button" className="btn sm" onClick={onRecheck} disabled={busy}>
-        {busy ? t('hd.checking') : t('hd.recheck')}
-      </button>
+      {recheck && (
+        <button type="button" className="btn sm" onClick={onRecheck} disabled={busy}>
+          {busy ? t('hd.checking') : t('hd.recheck')}
+        </button>
+      )}
     </span>
   );
 }
 
-/** Wizard step 0 requirement row: ✓ found / ! missing (icon + text change, not color alone) */
-export function HerdrRequirement({ check, busy, onRecheck }: { check: HerdrCheck | undefined; busy: boolean; onRecheck: () => void }) {
+/** Wizard step 0 requirement row: ✓ found / ! missing (icon + text change, not color alone).
+ *  `inlineRecheck` false: the dialog footer has its own "Check again" primary button */
+export function HerdrRequirement({ check, busy, onRecheck, inlineRecheck = true }: { check: HerdrCheck | undefined; busy: boolean; onRecheck: () => void; inlineRecheck?: boolean }) {
   if (!check)
     return (
       <div className="herdr-req" role="status">
@@ -92,7 +95,7 @@ export function HerdrRequirement({ check, busy, onRecheck }: { check: HerdrCheck
           </span>
           {check.installed ? t('hx.herdrFound') : t('hx.herdrMissing')}
         </span>
-        {!check.installed && <HerdrButtons busy={busy} onRecheck={onRecheck} />}
+        {!check.installed && <HerdrButtons busy={busy} onRecheck={onRecheck} recheck={inlineRecheck} />}
       </div>
       {check.installed && !check.connected && <p className="note small">{t('hd.restart')}</p>}
     </>

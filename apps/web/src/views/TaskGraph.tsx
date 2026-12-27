@@ -1,15 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Background, Controls, Handle, Position, ReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import type { AgentState, HarnessBudget, HarnessLimit, Task, TaskStatus } from '@oma/shared';
+import type { AgentState, Gate, HarnessBudget, HarnessLimit, Task, TaskStatus } from '@oma/shared';
 import { useStore } from '../store.ts';
-import { BackBar } from '../components/BackBar.tsx';
 import { cssColor } from '../office/palette.ts';
 import { StarIcon } from '../components/StarIcon.tsx';
 import { layoutTasks } from './taskLayout.ts';
-import { ApiError, fetchOfficeTasks, guardedFetch, postOfficeGoal, setHarnessPaused } from '../api.ts';
+import { ApiError, approveGate, fetchGates, fetchOfficeTasks, guardedFetch, postOfficeGoal, setHarnessPaused } from '../api.ts';
 import { attentionLabel, LOUD_ATTENTIONS, PHASE_LABEL, STATUS_LABEL, TaskFilesModal, TaskSide } from './TaskSide.tsx';
-import { GatesPanel } from './GatesPanel.tsx';
+import { GATE_QUESTION, GatesPanel } from './GatesPanel.tsx';
 import { ConflictsPanel } from './ConflictsPanel.tsx';
 import { RolesPanel } from './RolesPanel.tsx';
 import { openConflictCount } from '../harness.ts';
@@ -20,6 +19,10 @@ import { EmptyCard, EmptyState, HARNESS_README_URL } from '../components/EmptySt
 import { HerdrBanner, useLastHerdrCheck } from '../components/HerdrStatus.tsx';
 import { locale, msgText, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
+import { StatusPill, Seg } from '../components/ui.tsx';
+import { MenuButton, type MenuItem } from '../components/Menu.tsx';
+import { isTaskViewMode, TASK_VIEW_KEY, usePref, type TaskViewMode } from '../prefs.ts';
+import { TaskBoard } from './TaskBoard.tsx';
 
 export const TASK_COLORS: Record<TaskStatus, number> = {
   pending: 0x8d8a83,
@@ -124,9 +127,10 @@ export function LimitChips({ limits, now }: { limits: HarnessLimit[]; now: numbe
 type Toast = { text: string; kind: 'ok' | 'warn' | 'err' };
 /**
  * harness = 이 오피스에 `.oma/` 하네스가 있음, legacy = 하네스 없음 (외부 하네스가 PUT /api/tasks로 올린 목록만, 목표 입력 없음),
- * locked = 다른 SaturnLoft 서버가 이 오피스 하네스를 잡고 있음 (이 서버는 Task가 없다)
+ * locked = 다른 SaturnLoft 서버가 이 오피스 하네스를 잡고 있음 (이 서버는 Task가 없다),
+ * unreachable = 하네스 오피스인데 서버에 닿지 않음 (끊김) — 마지막으로 받은 Task를 읽기 전용으로 보이고, 다시 연결되면 다시 받는다 (qa-7 P2-2)
  */
-type Mode = 'loading' | 'harness' | 'legacy' | 'locked';
+type Mode = 'loading' | 'harness' | 'legacy' | 'locked' | 'unreachable';
 
 export function TaskGraph() {
   const officeId = useStore((s) => s.officeId);
@@ -138,6 +142,7 @@ export function TaskGraph() {
   const taskFocus = useStore((s) => s.taskFocus);
   const clearTaskFocus = useStore((s) => s.clearTaskFocus);
   const now = useNow(15_000);
+  const connected = useStore((s) => s.connected);
   const [mode, setMode] = useState<Mode>('loading');
   const [goal, setGoal] = useState('');
   const [confirmClear, setConfirmClear] = useState(false);
@@ -149,6 +154,9 @@ export function TaskGraph() {
   const [conflictsOpen, setConflictsOpen] = useState(false);
   const [rolesOpen, setRolesOpen] = useState(false);
   const [harnessOpen, setHarnessOpen] = useState(false);
+  const [confirmGate, setConfirmGate] = useState<Gate | null>(null);
+  const [viewMode, setViewMode] = usePref<TaskViewMode>(TASK_VIEW_KEY, 'board', isTaskViewMode);
+  const gates = useStore((s) => (officeId ? s.gates[officeId] : undefined));
   const openConflicts = useStore((s) => (officeId ? openConflictCount(s.conflicts[officeId]) : 0));
 
   useEffect(() => {
@@ -161,6 +169,8 @@ export function TaskGraph() {
   // 런타임은 WS(snapshot·harness-runtime)로 알려지므로, 없는 오피스는 요청하지 않는다 (404 콘솔 오류 없이 외부 하네스 모드).
   // 나중에 런타임이 생기면(하네스 만들기) hasRuntime이 바뀌어 다시 받는다
   const hasRuntime = !!runtime;
+  // 끊긴 동안 열었으면(unreachable) 다시 연결될 때 다시 받는다 (그 밖의 연결 변화로는 다시 받지 않는다)
+  const retryKey = mode === 'unreachable' ? connected : null;
   const locked = runtime?.state === 'locked';
   useEffect(() => {
     setSelectedId(null);
@@ -181,11 +191,12 @@ export function TaskGraph() {
         for (const task of r.tasks) apply({ type: 'task', officeId, task });
         setMode('harness');
       })
-      .catch(() => alive && setMode('legacy'));
+      // 서버가 답했는데 하네스가 없으면 외부 하네스 모드, 닿지 않으면(끊김) "하네스 없음"으로 바꾸지 않는다
+      .catch((e: unknown) => alive && setMode(e instanceof ApiError && e.status < 500 ? 'legacy' : 'unreachable'));
     return () => {
       alive = false;
     };
-  }, [officeId, hasRuntime, locked, apply]);
+  }, [officeId, hasRuntime, locked, apply, retryKey]);
 
   // 대시보드 "작업 그래프에서 보기": 목록을 받은 뒤 그 Task를 연다
   useEffect(() => {
@@ -196,7 +207,36 @@ export function TaskGraph() {
     clearTaskFocus();
   }, [mode, taskFocus, officeId, clearTaskFocus]);
 
-  const tasks = useMemo(() => (mode === 'harness' || mode === 'locked' ? allTasks.filter((t) => t.office === officeId) : allTasks.filter((t) => !t.office)), [allTasks, mode, officeId]);
+  // 보드 "내 승인 필요" 열: 승인 대기 게이트 (이후는 WS 'gates'로 갱신)
+  const worktrees = !!runtime?.worktrees;
+  const gatesPending = runtime?.gatesPending ?? 0;
+  useEffect(() => {
+    if (mode !== 'harness' || !officeId || !worktrees) return;
+    let alive = true;
+    fetchGates(officeId)
+      .then((r) => alive && apply({ type: 'gates', officeId, gates: r.gates }))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [mode, officeId, worktrees, gatesPending, apply]);
+
+  // 병합 게이트 승인: 확인 창을 거친 뒤에만 (push·PR은 승인 화면이 저장소 미리보기·확인 창을 연다)
+  const approveFromBoard = (g: Gate) => {
+    if (g.kind === 'merge-main') setConfirmGate(g);
+    else setGatesOpen(true);
+  };
+  const approveMerge = async (g: Gate) => {
+    if (!officeId) return;
+    try {
+      await approveGate(officeId, g.id);
+      setToast({ text: t('gate.merged', { to: g.detail?.to ?? 'main' }), kind: 'ok' });
+    } catch (e) {
+      setToast({ text: t('gate.notMerged', { error: (e as Error).message }), kind: 'warn' });
+    }
+  };
+
+  const tasks = useMemo(() => (mode === 'harness' || mode === 'locked' || mode === 'unreachable' ? allTasks.filter((t) => t.office === officeId) : allTasks.filter((t) => !t.office)), [allTasks, mode, officeId]);
   const selected = selectedId ? tasks.find((t) => t.id === selectedId) : undefined;
 
   const { nodes, edges } = useMemo(() => {
@@ -262,67 +302,80 @@ export function TaskGraph() {
   const showGoal = mode === 'harness' || mode === 'locked' || mode === 'loading';
   const noHarness = mode === 'legacy' && tasks.length === 0;
   const stationEmpty = useStationEmpty();
+  // "하네스 ▾": 역할 · 승인 · 충돌 · 일시정지/재개 · 하네스 설정 (예전 한 줄 버튼들)
+  const harnessItems: MenuItem[] = [
+    { id: 'roles', label: t('tg.roles'), title: t('tg.rolesTip'), onSelect: () => setRolesOpen(true) },
+    ...(runtime?.worktrees
+      ? [{ id: 'gates', label: <>{t('tg.gates')}{runtime.gatesPending ? <span className="pop-n warn">{runtime.gatesPending}</span> : null}</>, title: t('tg.gatesTip'), onSelect: () => setGatesOpen(true) }]
+      : []),
+    { id: 'conflicts', label: <>{t('tg.conflicts')}{openConflicts ? <span className="pop-n err">{openConflicts}</span> : null}</>, title: t('tg.conflictsTip'), onSelect: () => setConflictsOpen(true) },
+    { id: 'pause', label: paused ? t('tg.resume') : t('tg.pause'), onSelect: () => void togglePause(), separated: true },
+    { id: 'settings', label: t('tb.harnessSettings'), onSelect: () => setHarnessOpen(true) },
+  ];
+  const menuBadge = (runtime?.gatesPending ?? 0) + openConflicts;
   return (
-    <section className="view view-graph">
-      <BackBar title={t('tab.graph')}>
-        {showGoal && (
-          <form
-            className="goal"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void send();
-            }}
-          >
-            <input className="input" placeholder={t('tg.goalPhHarness')} value={goal} onChange={(e) => setGoal(e.target.value)} />
-            <button className="btn primary" type="submit" disabled={!goal.trim() || sending || mode !== 'harness'}>
-              {sending ? t('tg.sending') : t('ra.send')}
-            </button>
-          </form>
-        )}
+    <section className="view view-graph tasks">
+      <header className="tasks-head">
+        <h1 className="view-title">{t('tab.graph')}</h1>
         {mode === 'locked' && runtime ? (
-          <span className="rt-state locked" title={t('hx.chipPrefix', { p: runtime.prefix })}>
-            {t('tg.lockedChip')} · {runtime.prefix}-*
-          </span>
+          <StatusPill tone="wait" title={t('hx.chipPrefix', { p: runtime.prefix })}>
+            {t('tg.lockedChip')}
+          </StatusPill>
         ) : mode === 'harness' && runtime ? (
           <>
-            <span className={`rt-state ${runtime.state}`} title={t('tg.rtTip', { p: runtime.prefix })}>
-              {paused ? t('tg.paused') : t('src.running')} · {runtime.prefix}-*
-            </span>
+            <StatusPill tone={paused ? 'rest' : 'work'} title={t('tg.rtTip', { p: runtime.prefix })}>
+              {paused ? t('tb.harnessPaused') : t('tb.harnessRunning')}
+            </StatusPill>
             {runtime.budget && <BudgetMeter budget={runtime.budget} />}
             <LimitChips limits={runtime.limits ?? []} now={now} />
-            <button className="btn ghost" type="button" onClick={() => setRolesOpen(true)} title={t('tg.rolesTip')}>
-              {t('tg.roles')}
-            </button>
-            {runtime.worktrees && (
-              <button
-                className={`btn ${runtime.gatesPending ? 'gate-btn pending' : 'ghost'}`}
-                type="button"
-                onClick={() => setGatesOpen(true)}
-                title={t('tg.gatesTip')}
-              >
-                {t('tg.gates')}{runtime.gatesPending ? ` ${runtime.gatesPending}` : ''}
-              </button>
-            )}
-            <button
-              className={`btn ${openConflicts ? 'gate-btn conflict' : 'ghost'}`}
-              type="button"
-              onClick={() => setConflictsOpen(true)}
-              title={t('tg.conflictsTip')}
-            >
-              {t('tg.conflicts')}{openConflicts ? ` ${openConflicts}` : ''}
-            </button>
-            <button className="btn ghost" type="button" onClick={() => void togglePause()}>
-              {paused ? t('tg.resume') : t('tg.pause')}
-            </button>
           </>
+        ) : null}
+        <span className="tasks-head-gap" />
+        {tasks.length > 0 && (
+          <Seg<TaskViewMode>
+            label={t('tb.viewLabel')}
+            value={viewMode}
+            onChange={setViewMode}
+            items={[
+              { value: 'board', label: t('tb.board') },
+              { value: 'graph', label: t('tb.graph') },
+            ]}
+          />
+        )}
+        {mode === 'harness' && runtime ? (
+          <MenuButton
+            ariaLabel={t('tb.harnessMenu')}
+            label={
+              <>
+                {t('rp.harness')} <span aria-hidden>▾</span>
+                {menuBadge > 0 && <span className="pop-n warn">{menuBadge}</span>}
+              </>
+            }
+            items={harnessItems}
+          />
         ) : (
+          mode === 'legacy' &&
           tasks.length > 0 && (
             <button className="btn ghost" type="button" onClick={() => setConfirmClear(true)}>
               {t('tg.clearAll')}
             </button>
           )
         )}
-      </BackBar>
+      </header>
+      {showGoal && (
+        <form
+          className="tasks-goal"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send();
+          }}
+        >
+          <input className="input" placeholder={t('tb.goalPh')} aria-label={t('tb.goalLabel')} value={goal} onChange={(e) => setGoal(e.target.value)} />
+          <button className="btn primary lg" type="submit" disabled={!goal.trim() || sending || mode !== 'harness'}>
+            {sending ? t('tg.sending') : t('tb.assign')}
+          </button>
+        </form>
+      )}
       {mode === 'harness' && runtime?.herdrMissing && <HerdrBanner />}
       {mode === 'harness' && runtime?.roleErrors?.length ? (
         <div className="rt-warn" role="alert">
@@ -353,11 +406,25 @@ export function TaskGraph() {
             ) : (
               <EmptyCard overlay title={t('tg.pickTitle')} body={t('tg.pickBody')} action={{ label: t('tg.openLobby'), onClick: () => setView('lobby') }} />
             )
+          ) : mode === 'unreachable' && tasks.length === 0 ? (
+            <div className="empty" role="status">
+              <h2>{t('tb.offlineTitle')}</h2>
+              <p>{t('tb.offlineBody')}</p>
+            </div>
           ) : tasks.length === 0 ? (
             <div className="empty">
               <h2>{t('tg.emptyTitle')}</h2>
               {mode === 'locked' ? <p>{t('tg.emptyLocked')}</p> : mode === 'harness' ? <p>{t('tg.emptyHarness', { prefix: runtime?.prefix ?? '' })}</p> : null}
             </div>
+          ) : viewMode === 'board' ? (
+            <TaskBoard
+              tasks={tasks}
+              gates={gates ?? []}
+              agents={agents}
+              {...(mode === 'harness' ? { onOpen: setSelectedId } : {})}
+              onApprove={approveFromBoard}
+              onReview={() => setGatesOpen(true)}
+            />
           ) : (
             <ReactFlow
               nodes={nodes}
@@ -394,6 +461,11 @@ export function TaskGraph() {
       {gatesOpen && officeId && <GatesPanel officeId={officeId} onClose={() => setGatesOpen(false)} onToast={(text, kind) => setToast({ text, kind })} />}
       {harnessOpen && officeId && <HarnessDialog officeId={officeId} onClose={() => setHarnessOpen(false)} />}
       {filesFor && officeId && <TaskFilesModal officeId={officeId} taskId={filesFor} onClose={() => setFilesFor(null)} />}
+      {confirmGate && (
+        <ConfirmModal title={GATE_QUESTION[confirmGate.kind]} confirmLabel={t('tb.mergeConfirm')} onClose={() => setConfirmGate(null)} onConfirm={() => void approveMerge(confirmGate)}>
+          {t('tb.mergeBody', { from: confirmGate.detail?.from ?? 'oma/integration', to: confirmGate.detail?.to ?? 'main' })}
+        </ConfirmModal>
+      )}
       {confirmClear && (
         <ConfirmModal title={t('tg.clearTitle')} confirmLabel={t('tg.clearAll')} onClose={() => setConfirmClear(false)} onConfirm={() => void clearAll()}>
           {t('tg.clearBody', { n: tasks.length })}

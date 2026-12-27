@@ -1,6 +1,6 @@
 /** 저장소 패널·게시판·카드용 순수 함수 */
-import { repoCiState, type AgentState, type AgentWork, type ChangeGroup, type RepoCommit, type RepoFileChange, type RepoState } from '@oma/shared';
-import { labels, t } from './i18n/index.ts';
+import { repoCiState, type Msg, type AgentState, type AgentWork, type ChangeGroup, type RepoCommit, type RepoFileChange, type RepoState } from '@oma/shared';
+import { labels, msgText, t } from './i18n/index.ts';
 
 export type CiState = ReturnType<typeof repoCiState>;
 
@@ -198,3 +198,16 @@ export function boardBranch(name: string, max: number): string {
   const up = name.toUpperCase().replace(/[^A-Z0-9/_.\-@]/g, '?');
   return up.length > max ? `${up.slice(0, max - 1)}~` : up;
 }
+
+/** gh가 없어서 GitHub를 못 읽음 (서버 ghFailureReason의 ENOENT 문구 "…설치…", qa-7 P2-4) — 로그인 대신 설치를 안내한다 */
+export function ghMissing(reason: string | undefined, reasonMsg?: Msg): boolean {
+  if (reasonMsg?.code === 'gh.notInstalled') return true;
+  return !!reason && /\uC124\uCE58|not installed|ENOENT/i.test(reason) && /gh/i.test(reason);
+}
+
+/** gh 사용 불가 이유: 설치 안 됨은 쉬운 말로, 나머지는 서버 메시지 코드 → 지금 언어 */
+export function ghReasonText(reason: string, reasonMsg?: Msg): string {
+  return ghMissing(reason, reasonMsg) ? t('rp2.ghMissing') : msgText(reasonMsg, reason);
+}
+
+export const GH_INSTALL_URL = 'https://cli.github.com/';

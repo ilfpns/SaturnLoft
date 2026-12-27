@@ -14,6 +14,21 @@ export function useNow(ms = 1000): number {
   return now;
 }
 
+/** 미디어 쿼리가 맞는지 (창 크기 변화 반영). matchMedia가 없으면(SSR·테스트) false */
+export function useMedia(query: string): boolean {
+  const get = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
+  const [on, setOn] = useState(get);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia(query);
+    const sync = () => setOn(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, [query]);
+  return on;
+}
+
 /** 서버 설정 (/api/info). 받기 전·실패하면 null — 화면은 기본값으로 */
 export function useServerInfo(): ServerInfo | null {
   const [info, setInfo] = useState<ServerInfo | null>(null);
@@ -30,20 +45,22 @@ export function useServerInfo(): ServerInfo | null {
   return info;
 }
 
-/** 끊김 배너를 띄우기 전 기다리는 시간 — 페이지를 막 연 순간(아직 WS 연결 전)에 깜빡이지 않게 */
-const DISCONNECT_GRACE_MS = 1500;
+/** 끊김 배너를 띄우기 전 기다리는 시간 (brief-10 §3-17: ws 끊김 3초 이상일 때만 — 짧은 재연결·첫 연결 전에는 깜빡이지 않게) */
+export const DISCONNECT_GRACE_MS = 3000;
 
-/** 서버와 끊겼는지 (한 번 연결된 뒤 끊김은 바로, 처음 연결은 잠깐 기다렸다가) */
+/** 서버와 3초 넘게 끊겼는지 (처음 연결 전도 같은 기준) */
 export function useDisconnected(): boolean {
   const connected = useStore((s) => s.connected);
-  const loaded = useStore((s) => s.loaded);
   const [graceOver, setGraceOver] = useState(false);
   useEffect(() => {
-    if (connected) return;
+    if (connected) {
+      setGraceOver(false);
+      return;
+    }
     const t = setTimeout(() => setGraceOver(true), DISCONNECT_GRACE_MS);
     return () => clearTimeout(t);
   }, [connected]);
-  return !connected && (loaded || graceOver);
+  return !connected && graceOver;
 }
 
 /** 환영 카드를 띄울지 (offices.ts stationEmpty, 오래된 offline이 빠지도록 5초마다 다시 본다) */

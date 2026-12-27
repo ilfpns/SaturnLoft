@@ -1,0 +1,143 @@
+import { useMemo } from 'react';
+import type { AgentState, Gate, Task } from '@oma/shared';
+import { StarIcon } from '../components/StarIcon.tsx';
+import { StatusDot, type Tone } from '../components/ui.tsx';
+import { useLastHerdrCheck } from '../components/HerdrStatus.tsx';
+import { BOARD_COLUMNS, buildBoard, columnCount, taskTimeline, type BoardColumn } from './taskBoard.ts';
+import { attentionLabel, PHASE_LABEL, STEP_FAILED } from './TaskSide.tsx';
+import { GATE_QUESTION } from './GatesPanel.tsx';
+import { labels, msgText, t } from '../i18n/index.ts';
+
+const COLUMN_TONE: Record<BoardColumn, Tone> = { todo: 'rest', doing: 'work', approval: 'wait', done: 'done' };
+const COLUMN_LABEL: Record<BoardColumn, string> = labels({ todo: 'tb.todo', doing: 'tb.doing', approval: 'tb.approval', done: 'tb.done' });
+const COLUMN_GLYPH: Record<BoardColumn, string> = { todo: '·', doing: '▸', approval: '?', done: '✓' };
+
+/** 게이트 카드 한 줄: 테스트·리뷰 결과 */
+function gateLine(g: Gate): string | undefined {
+  const d = g.detail;
+  if (!d) return undefined;
+  const parts: string[] = [];
+  if (d.tests.length) parts.push(d.tests.every((x) => x.ok) ? t('tb.testsPassed') : t('tb.testsFailed'));
+  if (d.reviews.length) parts.push(d.reviews.every((r) => r.blocking === 0) ? t('tb.reviewPassed') : t('tb.reviewBlocked'));
+  if (d.files.length) parts.push(t('tb.files', { n: d.files.length }));
+  return parts.length ? parts.join(' · ') : undefined;
+}
+
+/** 실패 줄: 검사·리뷰·합치기에서 실패했으면 그 단계 이름, 아니면 알림 이름 */
+function failedLine(task: Task, herdr: ReturnType<typeof useLastHerdrCheck>): string {
+  const step = taskTimeline(task).find((s) => s.state === 'failed');
+  if (step && step.id !== 'work' && step.id !== 'assigned') return STEP_FAILED[step.id];
+  return task.attention ? attentionLabel(task.attention, herdr) : t('tb.failed');
+}
+
+type Who = Pick<AgentState, 'id' | 'source' | 'name' | 'status'>;
+
+function Assignee({ task, agents }: { task: Task; agents: Record<string, AgentState> }) {
+  const a = task.assignee ? agents[task.assignee] : undefined;
+  const name = task.assigneeName ?? a?.name ?? task.assignee ?? task.role;
+  if (!name) return null;
+  const star: Who | undefined = task.assignee ? { id: task.assignee, source: a?.source ?? 'webhook', name, status: a?.status ?? 'offline' } : undefined;
+  return (
+    <span className="tb-who">
+      {star ? <StarIcon agent={star} size={14} /> : <span aria-hidden>☆</span>}
+      {name}
+    </span>
+  );
+}
+
+function TaskCard({ task, tasks, agents, onOpen }: { task: Task; tasks: readonly Task[]; agents: Record<string, AgentState>; onOpen?: (id: string) => void }) {
+  const herdr = useLastHerdrCheck();
+  // 선택적 한 줄: 기다리는 선행 작업 / 하는 일 / 단계
+  const waitingOn = task.status === 'pending' || task.status === 'queued' ? task.deps.map((d) => tasks.find((x) => x.id === d)).filter((x): x is Task => !!x && x.status !== 'done') : [];
+  const line =
+    waitingOn.length > 0
+      ? t('tb.after', { names: waitingOn.map((x) => x.assigneeName ?? x.title).join(', ') })
+      : task.status === 'running'
+        ? (task.detail ?? (task.phase ? PHASE_LABEL[task.phase] : undefined))
+        : task.status === 'done' && task.test?.ok && task.test.command
+          ? t('tb.testsPassed')
+          : task.status === 'skipped'
+            ? t('ts.skipped')
+            : task.detail;
+  const failed = task.status === 'failed';
+  const body = (
+    <>
+      <span className="tb-title">{task.title}</span>
+      <Assignee task={task} agents={agents} />
+      {failed ? (
+        <span className="tb-fail" title={msgText(task.reasonMsg, task.reason)}>
+          <StatusDot tone="err" /> {failedLine(task, herdr)}
+        </span>
+      ) : task.attention && task.status !== 'done' ? (
+        <span className="tb-line warn-text">{attentionLabel(task.attention, herdr)}</span>
+      ) : (
+        line && <span className="tb-line">{line}</span>
+      )}
+    </>
+  );
+  return onOpen ? (
+    <button type="button" className={`tb-card ${task.status}`} onClick={() => onOpen(task.id)} title={task.title}>
+      {body}
+    </button>
+  ) : (
+    <div className={`tb-card ${task.status}`}>{body}</div>
+  );
+}
+
+/**
+ * 작업 보드 (brief-10 §3-6): 할 일 · 진행 중 · 내 승인 필요 · 끝남.
+ * 승인 대기 게이트는 "내 승인 필요" 열 맨 위 — 승인은 항상 확인 창(병합) 또는 승인 화면(push·PR 미리보기)을 거친다.
+ */
+export function TaskBoard({
+  tasks,
+  gates,
+  agents,
+  onOpen,
+  onApprove,
+  onReview,
+}: {
+  tasks: readonly Task[];
+  gates: readonly Gate[];
+  agents: Record<string, AgentState>;
+  onOpen?: (taskId: string) => void;
+  onApprove: (g: Gate) => void;
+  onReview: (g: Gate) => void;
+}) {
+  const board = useMemo(() => buildBoard(tasks, gates), [tasks, gates]);
+  return (
+    <div className="tb" role="list" aria-label={t('tb.label')}>
+      {BOARD_COLUMNS.map((col) => (
+        <section key={col} className={`tb-col tb-${col}`} role="listitem" aria-label={`${COLUMN_LABEL[col]} · ${columnCount(board, col)}`}>
+          <h2 className="tb-head">
+            <StatusDot tone={COLUMN_TONE[col]} glyph={COLUMN_GLYPH[col]} />
+            {COLUMN_LABEL[col]} · {columnCount(board, col)}
+          </h2>
+          <div className="tb-list">
+            {col === 'approval' &&
+              board.gates.map((g) => (
+                <div key={g.id} className="tb-card gate">
+                  <span className="tb-title">{GATE_QUESTION[g.kind]}</span>
+                  <span className="tb-who">
+                    <span aria-hidden>♛</span>
+                    {g.detail ? `${g.detail.from} → ${g.detail.to}` : msgText(g.summaryMsg, g.summary)}
+                  </span>
+                  {gateLine(g) && <span className="tb-line">{gateLine(g)}</span>}
+                  <div className="tb-btns">
+                    <button type="button" className="btn sm primary" onClick={() => onApprove(g)}>
+                      {t('tb.approve')}
+                    </button>
+                    <button type="button" className="btn sm" onClick={() => onReview(g)}>
+                      {t('tb.review')}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            {board.columns[col].map((task) => (
+              <TaskCard key={task.id} task={task} tasks={tasks} agents={agents} {...(onOpen ? { onOpen } : {})} />
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}

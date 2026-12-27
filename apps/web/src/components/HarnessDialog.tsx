@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
 import type { HarnessInitResult, HarnessLang, HarnessRoleSet, HarnessStatus, PrefixCheck, RoleIssue } from '@oma/shared';
 import { checkHarnessPrefix, fetchHarness, initHarness } from '../api.ts';
-import { LANG_OPTIONS, ONBOARD_STEPS, parseBudget, permSummary, presetPreview } from '../harness.ts';
+import { advancedSummary, LANG_OPTIONS, parseBudget, permSummary, presetPreview, TEAM_PRESETS, WIZARD_STEPS } from '../harness.ts';
+import { More } from './ui.tsx';
 import { Modal } from './RepoActions.tsx';
 import { getLang, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 import { HerdrRequirement, useHerdrCheck } from './HerdrStatus.tsx';
 
 /**
- * 오피스 하네스 (H1): 아직 `.oma/`가 없으면 온보딩 7단계 (0 소개·herdr 확인 + 6단계) → 만든 파일 목록, 있으면 읽기 전용 역할 목록.
+ * 오피스 하네스 (H1): 아직 `.oma/`가 없으면 3단계 설정 (소개·herdr 확인 → 팀 고르기 → 확인, brief-10 §3-11) → 만든 파일 목록, 있으면 읽기 전용 역할 목록.
  * 역할 편집·pane 띄우기는 이후 단계(H6)에서.
  */
 export function HarnessDialog({ officeId, onClose }: { officeId: string; onClose: () => void }) {
@@ -48,8 +49,10 @@ export function HarnessDialog({ officeId, onClose }: { officeId: string; onClose
 
 function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; status: HarnessStatus; onDone: (r: HarnessInitResult) => void; onClose: () => void }) {
   const [step, setStep] = useState(0);
+  // 자동 기본값: 언어 = 앱 언어, 이름 = 폴더 이름(서버 제안), 테스트 = package.json 감지, 예산 = 없음
   const [lang, setLang] = useState<HarnessLang>({ user: getLang(), worker: 'en' });
   const [prefix, setPrefix] = useState(status.suggestedPrefix);
+  const [prefixEdited, setPrefixEdited] = useState(false);
   const [check, setCheck] = useState<PrefixCheck & { for: string }>();
   const [testCommand, setTestCommand] = useState(status.suggestedTestCommand);
   const [budget, setBudget] = useState('');
@@ -75,11 +78,16 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
       clearTimeout(t);
     };
   }, [officeId, prefix]);
+  // 직접 고치지 않은 기본 이름이 이미 쓰이고 있으면 서버 추천으로 바꾼다 (고급 설정을 열지 않아도 진행되게)
+  useEffect(() => {
+    if (!prefixEdited && check?.for === prefix && !check.ok && check.suggestion && check.suggestion !== prefix) setPrefix(check.suggestion);
+  }, [check, prefix, prefixEdited]);
 
   const budgetValue = parseBudget(budget);
   const prefixReady = check?.for === prefix && check.ok;
-  const canNext = step === 2 ? prefixReady : step === 4 ? budgetValue !== undefined : true;
-  const last = step === ONBOARD_STEPS.length - 1;
+  const canNext = step === 1 ? prefixReady && budgetValue !== undefined : true;
+  const last = step === WIZARD_STEPS.length - 1;
+  const team = presetPreview(lang, roleSet);
 
   const submit = async () => {
     if (budgetValue === undefined) return;
@@ -96,19 +104,19 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
 
   return (
     <Modal title={t('hx.startTitle')} onClose={onClose}>
-      <ol className="hx-steps" aria-label={t('hx.steps')}>
-        {ONBOARD_STEPS.map((s, i) => (
-          <li key={s} className={i === step ? 'on' : i < step ? 'done' : ''} aria-current={i === step ? 'step' : undefined}>
-            <span className="hx-step-n">{i}</span> {s}
-          </li>
-        ))}
-      </ol>
-      <div className="hx-intro">
-        <p className="modal-summary small muted">{tRich('hx.intro')}</p>
-        {/* one muted line; the start of a long path is cut (the repo name at the end stays), full path on hover */}
-        <span className="hx-path mono-sm" title={status.root}>
-          <bdi dir="ltr">{status.root}</bdi>
-        </span>
+      <div className="hx-progress" aria-label={t('hx.steps')}>
+        <div className="hx-bars" aria-hidden>
+          {WIZARD_STEPS.map((s, i) => (
+            <span key={s} className={i <= step ? 'on' : ''} />
+          ))}
+        </div>
+        <ol className="hx-bar-labels">
+          {WIZARD_STEPS.map((s, i) => (
+            <li key={s} className={i === step ? 'on' : ''} aria-current={i === step ? 'step' : undefined}>
+              {['①', '②', '③'][i]} {s}
+            </li>
+          ))}
+        </ol>
       </div>
 
       <div className="modal-form hx-body" key={step}>
@@ -116,133 +124,134 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
           <>
             <h3 className="hx-about-title">{t('hx.aboutTitle')}</h3>
             <p className="hx-about-body">{tRich('hx.aboutBody')}</p>
-            <HerdrRequirement check={herdr.check} busy={herdr.busy} onRecheck={() => void herdr.recheck()} />
+            <p className="hx-about-dim">{tRich('hx.intro')}</p>
+            <HerdrRequirement check={herdr.check} busy={herdr.busy} onRecheck={() => void herdr.recheck()} inlineRecheck={false} />
           </>
         )}
 
         {step === 1 && (
           <>
-            <label>
-              {t('hx.userLang')}
-              <select className="input" value={lang.user} onChange={(e) => setLang({ ...lang, user: e.target.value })}>
-                {LANG_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {t('hx.workerLang')}
-              <select className="input" value={lang.worker} onChange={(e) => setLang({ ...lang, worker: e.target.value })}>
-                {LANG_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p className="note">{t('hx.workerLangNote')}</p>
+            <div className="hx-team" role="radiogroup" aria-label={t('hx.roleSet')}>
+              {TEAM_PRESETS.map((p) => (
+                <label key={p.id} className={`hx-team-card${roleSet === p.id ? ' on' : ''}`}>
+                  <input type="radio" name="roleSet" className="sr-only" checked={roleSet === p.id} onChange={() => setRoleSet(p.id)} />
+                  <span className="hx-team-check" aria-hidden>
+                    {roleSet === p.id ? '✓' : ''}
+                  </span>
+                  <span className="ez-grow">
+                    <b>{p.title}</b>
+                    <span className="ez-sub">{p.body}</span>
+                  </span>
+                  {p.size > 0 && <span className="chip">{t('hx.people', { n: p.size })}</span>}
+                </label>
+              ))}
+            </div>
+            {!prefixReady && check?.for === prefix && (
+              <p className="note err-text" role="alert">
+                {check.error ?? t('hx.prefixTaken', { by: check.takenBy ?? '' })} — {t('hx.fixInAdvanced')}
+              </p>
+            )}
+            {budgetValue === undefined && (
+              <p className="note err-text" role="alert">
+                {t('hx.budgetInvalid')} — {t('hx.fixInAdvanced')}
+              </p>
+            )}
+            <More screen="harness-advanced" title={`${t('hx.advanced')} — ${advancedSummary({ lang, prefix, testCommand, budget: budgetValue })}`}>
+              <div className="modal-form hx-adv">
+                <label>
+                  {t('hx.userLang')}
+                  <select className="input" value={lang.user} onChange={(e) => setLang({ ...lang, user: e.target.value })}>
+                    {LANG_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  {t('hx.workerLang')}
+                  <select className="input" value={lang.worker} onChange={(e) => setLang({ ...lang, worker: e.target.value })}>
+                    {LANG_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p className="note">{t('hx.workerLangNote')}</p>
+                <label>
+                  {t('hx.prefixLabel')}
+                  <input
+                    className="input mono-sm"
+                    value={prefix}
+                    onChange={(e) => {
+                      setPrefixEdited(true);
+                      setPrefix(e.target.value.trim());
+                    }}
+                    maxLength={12}
+                    spellCheck={false}
+                    autoComplete="off"
+                  />
+                </label>
+                <p className="note">{t('hx.prefixHelp')}</p>
+                <p className="note mono-sm">
+                  {t('hx.eg')} {prefix || '…'}-master · {prefix || '…'}-dev · {prefix || '…'}-git
+                </p>
+                {check?.for !== prefix ? (
+                  <p className="note">{t('common.checking')}</p>
+                ) : check.ok ? (
+                  <p className="note ok-text">✓ {t('hx.prefixOk')}</p>
+                ) : (
+                  <div className="note err-text">
+                    {check.error ?? t('hx.prefixTaken', { by: check.takenBy ?? '' })}{' '}
+                    {check.suggestion !== prefix && (
+                      <button type="button" className="btn sm" onClick={() => setPrefix(check.suggestion)}>
+                        {t('hx.useSuggestion', { s: check.suggestion })}
+                      </button>
+                    )}
+                  </div>
+                )}
+                <label>
+                  {t('hx.testLabel')}
+                  <input className="input mono-sm" value={testCommand} onChange={(e) => setTestCommand(e.target.value)} placeholder={t('hx.testPh')} spellCheck={false} autoComplete="off" />
+                </label>
+                <p className="note">
+                  {status.suggestedTestCommand ? t('hx.testFound', { cmd: status.suggestedTestCommand }) : t('hx.testNotFound')} {t('hx.testEmpty')}
+                </p>
+                <label>
+                  {t('hx.budgetLabel')}
+                  <input className="input mono-sm" value={budget} onChange={(e) => setBudget(e.target.value)} placeholder={t('hx.budgetPh')} inputMode="decimal" autoComplete="off" />
+                </label>
+                {budgetValue !== undefined && <p className="note">{budgetValue === null ? t('hx.budgetNone') : t('hx.budgetStop', { usd: budgetValue })}</p>}
+                <p className="note small">
+                  {t('hx.folder')}{' '}
+                  <span className="hx-path mono-sm" title={status.root}>
+                    <bdi dir="ltr">{status.root}</bdi>
+                  </span>
+                </p>
+              </div>
+            </More>
           </>
         )}
 
         {step === 2 && (
           <>
-            <label>
-              {t('hx.prefixLabel')}
-              <input className="input mono-sm" value={prefix} onChange={(e) => setPrefix(e.target.value.trim())} maxLength={12} spellCheck={false} autoComplete="off" />
-            </label>
-            <p className="note">{t('hx.prefixHelp')}</p>
-            <p className="note mono-sm">{t('hx.eg')} {prefix || '…'}-master · {prefix || '…'}-dev · {prefix || '…'}-git</p>
-            {check?.for !== prefix ? (
-              <p className="note">{t('common.checking')}</p>
-            ) : check.ok ? (
-              <p className="note ok-text">✓ {t('hx.prefixOk')}</p>
-            ) : (
-              <div className="note err-text">
-                {check.error ?? t('hx.prefixTaken', { by: check.takenBy ?? '' })}{' '}
-                {check.suggestion !== prefix && (
-                  <button type="button" className="btn sm" onClick={() => setPrefix(check.suggestion)}>
-                    {t('hx.useSuggestion', { s: check.suggestion })}
-                  </button>
-                )}
-              </div>
-            )}
-          </>
-        )}
-
-        {step === 3 && (
-          <>
-            <label>
-              {t('hx.testLabel')}
-              <input className="input mono-sm" value={testCommand} onChange={(e) => setTestCommand(e.target.value)} placeholder={t('hx.testPh')} spellCheck={false} autoComplete="off" />
-            </label>
-            <p className="note">{status.suggestedTestCommand ? t('hx.testFound', { cmd: status.suggestedTestCommand }) : t('hx.testNotFound')} {t('hx.testEmpty')}</p>
-          </>
-        )}
-
-        {step === 4 && (
-          <>
-            <label>
-              {t('hx.budgetLabel')}
-              <input className="input mono-sm" value={budget} onChange={(e) => setBudget(e.target.value)} placeholder={t('hx.budgetPh')} inputMode="decimal" autoComplete="off" />
-            </label>
-            {budgetValue === undefined ? (
-              <p className="note err-text">{t('hx.budgetInvalid')}</p>
-            ) : (
-              <p className="note">{budgetValue === null ? t('hx.budgetNone') : t('hx.budgetStop', { usd: budgetValue })}</p>
-            )}
-          </>
-        )}
-
-        {step === 5 && (
-          <>
-            <div className="hx-choice" role="radiogroup" aria-label={t('hx.roleSet')}>
-              <label className={roleSet === 'preset' ? 'on' : ''}>
-                <input type="radio" name="roleSet" checked={roleSet === 'preset'} onChange={() => setRoleSet('preset')} /> {t('hx.preset')}
-              </label>
-              <label className={roleSet === 'empty' ? 'on' : ''}>
-                <input type="radio" name="roleSet" checked={roleSet === 'empty'} onChange={() => setRoleSet('empty')} /> {t('hx.emptySet')}
-              </label>
-            </div>
-            {roleSet === 'preset' && (
-              <table className="hx-table">
-                <thead>
-                  <tr>
-                    <th>{t('hx.role')}</th>
-                    <th>{t('hx.kind')}</th>
-                    <th>{t('hx.perms')}</th>
-                    <th>{t('hx.stepLang')}</th>
-                    <th>{t('hx.duty')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {presetPreview(lang).map((r) => (
-                    <tr key={r.name}>
-                      <td className="mono-sm">
-                        {r.name}
-                        {r.orchestrator && <span className="pill ok hx-pill">{t('hx.orchestrator')}</span>}
-                      </td>
-                      <td>{r.kind}</td>
-                      <td>{permSummary(r)}</td>
-                      <td>{r.lang}</td>
-                      <td className="small">{r.duty}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </>
-        )}
-
-        {step === 6 && (
-          <>
+            <h4 className="modal-sub">{t('hx.willCreate')}</h4>
+            <ul className="hx-create">
+              <li>{tRich('hx.createFolder')}</li>
+              <li>
+                {team.length ? t('hx.createRoles', { list: team.map((r) => `${prefix}-${r.name}`).join(', ') }) : t('hx.createNoRoles')}
+              </li>
+              <li>{advancedSummary({ lang, prefix, testCommand, budget: budgetValue })}</li>
+            </ul>
             <label className="hx-check">
               <input type="checkbox" checked={addExclude} onChange={(e) => setAddExclude(e.target.checked)} />
               <span>
                 {tRich('hx.exclude')}
                 <br />
                 <span className="muted small">{t('hx.excludeNote')}</span>
+                <br />
+                <span className="hx-check-path mono-sm">.git/info/exclude</span>
               </span>
             </label>
             <label className="hx-check">
@@ -253,52 +262,43 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
                 <span className="muted small">{t('hx.hooksNote')}</span>
               </span>
             </label>
-            <h4 className="modal-sub">{t('hx.summary')}</h4>
-            <dl className="modal-kv">
-              <dt>{t('hx.stepLang')}</dt>
-              <dd>
-                {t('hx.langSummary', { user: lang.user, worker: lang.worker })}
-              </dd>
-              <dt>{t('hx.stepPrefix')}</dt>
-              <dd className="mono-sm">{prefix}</dd>
-              <dt>{t('hx.test')}</dt>
-              <dd className="mono-sm">{testCommand || t('hx.gitNone')}</dd>
-              <dt>{t('hx.budget')}</dt>
-              <dd>{budgetValue == null ? t('hx.noLimit') : t('hx.perDay', { usd: budgetValue })}</dd>
-              <dt>{t('hx.role')}</dt>
-              <dd>{roleSet === 'preset' ? 'master / dev / git' : t('hx.empty')}</dd>
-            </dl>
           </>
         )}
       </div>
 
       {error && <p className="note err-text">{t('hx.createFailed', { error })}</p>}
-      <footer className="modal-foot">
-        {step > 0 ? (
-          <button type="button" className="btn ghost" onClick={() => setStep(step - 1)} disabled={busy}>
-            {t('hx.prev')}
-          </button>
-        ) : (
-          <button type="button" className="btn ghost" onClick={onClose}>
-            {t('common.cancel')}
-          </button>
-        )}
-        {last ? (
-          <button type="button" className="btn primary" onClick={() => void submit()} disabled={busy || !prefixReady || budgetValue === undefined}>
-            {busy ? t('common.creating') : t('common.create')}
-          </button>
-        ) : step === 0 && herdrMissing ? (
-          <span className="hx-anyway">
-            <button type="button" className="btn" onClick={() => setStep(1)}>
-              {t('hx.setupAnyway')}
+      {/* 버튼 줄은 오른쪽 정렬, 모달이 길어지면 아래에 붙어 있다 (fix-2 P1-4) */}
+      <footer className="modal-foot hx-foot">
+        {step === 0 && herdrMissing && <p className="hx-foot-note">{t('hx.setupAnywayNote')}</p>}
+        <div className="hx-foot-btns">
+          {step > 0 ? (
+            <button type="button" className="btn ghost" onClick={() => setStep(step - 1)} disabled={busy}>
+              {t('hx.prev')}
             </button>
-            <span className="hx-anyway-note">{t('hx.setupAnywayNote')}</span>
-          </span>
-        ) : (
-          <button type="button" className="btn primary" onClick={() => setStep(step + 1)} disabled={!canNext}>
-            {t('hx.next')}
-          </button>
-        )}
+          ) : (
+            <button type="button" className="btn ghost" onClick={onClose}>
+              {t('common.cancel')}
+            </button>
+          )}
+          {last ? (
+            <button type="button" className="btn primary" onClick={() => void submit()} disabled={busy || !prefixReady || budgetValue === undefined}>
+              {busy ? t('common.creating') : t('common.create')}
+            </button>
+          ) : step === 0 && herdrMissing ? (
+            <>
+              <button type="button" className="btn" onClick={() => setStep(1)}>
+                {t('hx.setupAnyway')}
+              </button>
+              <button type="button" className="btn primary" onClick={() => void herdr.recheck()} disabled={herdr.busy}>
+                {herdr.busy ? t('hd.checking') : t('hd.recheck')}
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn primary" onClick={() => setStep(step + 1)} disabled={!canNext}>
+              {t('hx.next')}
+            </button>
+          )}
+        </div>
       </footer>
     </Modal>
   );

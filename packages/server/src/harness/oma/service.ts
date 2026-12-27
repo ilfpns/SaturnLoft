@@ -227,8 +227,8 @@ export class OmaService {
     await writeConfig(root, config);
     created.push(`${OMA_DIR}/config.json`);
 
-    if (req.roleSet === 'preset') {
-      for (const role of presetRoles(req.lang)) {
+    if (req.roleSet !== 'empty') {
+      for (const role of presetRoles(req.lang, req.roleSet)) {
         const rel = `${OMA_DIR}/roles/${role.name}.md`;
         try {
           await writeFile(join(root, rel), serializeRole(role), { flag: 'wx' });
@@ -258,7 +258,7 @@ export function parseInit(body: unknown): HarnessInitRequest | string {
     (typeof b.testCommand !== 'string' ? 'testCommand는 문자열이어야 합니다' : undefined) ??
     budgetError(b.dailyBudgetUsd ?? null) ??
     langError(b.lang) ??
-    (b.roleSet !== 'preset' && b.roleSet !== 'empty' ? "roleSet은 'preset' | 'empty'여야 합니다" : undefined) ??
+    (b.roleSet !== 'preset' && b.roleSet !== 'small' && b.roleSet !== 'empty' ? "roleSet은 'preset' | 'small' | 'empty'여야 합니다" : undefined) ??
     (typeof b.addExclude !== 'boolean' ? 'addExclude는 true/false여야 합니다' : undefined) ??
     (b.hooksConsent !== undefined && typeof b.hooksConsent !== 'boolean' ? 'hooksConsent는 true/false여야 합니다' : undefined) ??
     (b.prefixPinned !== undefined && typeof b.prefixPinned !== 'boolean' ? 'prefixPinned는 true/false여야 합니다' : undefined);

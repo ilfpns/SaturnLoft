@@ -129,6 +129,16 @@ describe('harness API', () => {
     expect(await readFile(join(root, '.git/info/exclude'), 'utf8')).not.toContain('.oma');
   });
 
+  it('small role set: master + dev only (no git role), same files otherwise', async () => {
+    const r = (await init({ ...body, roleSet: 'small' })).json() as HarnessInitResult;
+    expect(r.created).toEqual(['.oma/', '.oma/roles/', '.oma/tasks/', '.oma/config.json', '.oma/roles/master.md', '.oma/roles/dev.md', '.git/info/exclude']);
+    expect(r.status.roles.map((f) => [f.file, f.role?.name, f.issues])).toEqual([
+      ['dev.md', 'dev', []],
+      ['master.md', 'master', []],
+    ]);
+    expect(r.status.officeIssues).toEqual([]);
+  });
+
   it('reports role validation and office issues', async () => {
     await init(body);
     await writeFile(join(root, '.oma/roles/boss.md'), '---\nname: boss\nkind: claude\norchestrator: true\n---\n');

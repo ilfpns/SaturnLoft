@@ -102,5 +102,6 @@ describe('clampPanelWidth', () => {
     expect(clampPanelWidth(5000, 1440, 'side')).toBe(560);
     expect(clampPanelWidth(5000, 1440, 'repo')).toBe(1080);
     expect(clampPanelWidth(400, 300, 'side')).toBe(300);
+    expect(defaultPanelWidth('repo', 1440)).toBe(440);
   });
 });
