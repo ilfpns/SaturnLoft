@@ -75,6 +75,11 @@ export function colsFor(viewW: number, scale: number): number {
   return Math.max(MIN_COLS, Math.min(MAX_COLS, Math.floor((viewW / scale - FIXED_W) / CELL)));
 }
 
+/** 에이전트 수로 정한 열 상한: 두 줄을 채우는 만큼 (작은 팀은 작업 모듈이 넓게 비지 않게) */
+export function colsCap(desks: number): number {
+  return Math.max(MIN_COLS, Math.ceil(desks / MIN_ROWS));
+}
+
 /** 줄 수 = max(2, ceil(책상 수 / cols)) */
 export function rowsFor(desks: number, cols: number): number {
   return Math.max(MIN_ROWS, Math.ceil(desks / cols));
@@ -91,7 +96,7 @@ export interface StationFit {
 }
 
 /**
- * 화면(CSS px) + 책상 수 → 배율·열·줄.
+ * 화면(CSS px) + 책상 수 → 배율·열·줄. 열은 화면 폭으로 정하되 colsCap(책상 수)를 넘지 않는다.
  * 배율 = 정거장 전체(헐 포함)가 들어가는 가장 큰 s ∈ {4,3,2}. s=2에서도 넘치면 s=2 (스크롤).
  * prev를 주면 올릴 때만 FIT_SLACK 여유를 요구한다 (내릴 때는 바로).
  */
@@ -101,6 +106,7 @@ export function stationFit(availW: number, availH: number, desks: number, prev?:
   const at = (s: number, w: number, h: number) => {
     let cols = colsFor(w, s);
     if (prev && prev.scale === s && cols > prev.cols) cols = Math.max(prev.cols, colsFor(w - FIT_SLACK, s));
+    cols = Math.min(cols, colsCap(desks));
     const rows = rowsFor(desks, cols);
     const size = stationSize(cols, rows);
     return { scale: s, cols, rows, width: size.w, height: size.h, fits: size.w * s <= w && size.h * s <= h };

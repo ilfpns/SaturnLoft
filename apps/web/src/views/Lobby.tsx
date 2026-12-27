@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { AgentState } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { buildOffices, type OfficeSummary } from '../offices.ts';
-import { cssColor, hashString, lookFor, mixColor, OFFICE, shade, STATION, STATUS_COLORS } from '../office/palette.ts';
+import { cssColor, hashString, mixColor, shade, STATION, STATUS_COLORS } from '../office/palette.ts';
+import { StarIcon } from '../components/StarIcon.tsx';
 import { loungeColors } from '../office/station.ts';
 import { isResting, starColor } from '../office/star.ts';
 import { useNow } from '../hooks.ts';
@@ -146,26 +147,6 @@ function MiniOffice({ office, agents }: { office: OfficeSummary; agents: Record<
   return <canvas ref={ref} className="mini" width={MINI_W} height={MINI_H} style={{ width: MINI_W * MINI_SCALE, height: MINI_H * MINI_SCALE }} />;
 }
 
-/** 메인 에이전트 얼굴 (작은 픽셀 아바타) */
-function Avatar({ agent }: { agent: AgentState }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const ctx = ref.current?.getContext('2d');
-    if (!ctx) return;
-    const look = lookFor(agent.id, agent.source);
-    ctx.clearRect(0, 0, 8, 8);
-    rect(ctx, 2, 0, 1, 1, OFFICE.crown);
-    rect(ctx, 5, 0, 1, 1, OFFICE.crown);
-    rect(ctx, 2, 1, 4, 1, OFFICE.crown);
-    rect(ctx, 1, 2, 6, 2, look.hair);
-    rect(ctx, 2, 3, 4, 3, look.skin);
-    rect(ctx, 3, 4, 1, 1, OFFICE.eye);
-    rect(ctx, 5, 4, 1, 1, OFFICE.eye);
-    rect(ctx, 1, 6, 6, 2, look.shirt);
-  }, [agent.id, agent.source]);
-  return <canvas ref={ref} className="avatar" width={8} height={8} />;
-}
-
 /** 로비: 건물 안의 오피스(작업)들을 방 카드로 보여 주고, 누르면 그 오피스로 들어간다 */
 export function Lobby() {
   const agents = useStore((s) => s.agents);
@@ -200,7 +181,7 @@ export function Lobby() {
                 </span>
                 {main && (
                   <span className="oc-main">
-                    <Avatar agent={main} />
+                    <StarIcon agent={main} master />
                     {main.name}
                   </span>
                 )}

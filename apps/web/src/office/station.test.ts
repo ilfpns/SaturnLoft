@@ -19,24 +19,27 @@ import {
 const H = (w: number) => (w >= 1920 ? 1000 : w >= 1440 ? 840 : 740);
 
 describe('stationFit (A-4: room follows agent count, not viewport)', () => {
-  it('cols = clamp(3, 8, floor((W/s − fixed)/92)), rows = max(2, ceil(desks/cols))', () => {
+  it('cols = min(clamp(3, 8, floor((W/s − fixed)/92)), max(3, ceil(desks/2))), rows = max(2, ceil(desks/cols))', () => {
     const table: Record<string, { scale: number; cols: number; rows: number }> = {};
     for (const w of [1280, 1440, 1920])
-      for (const n of [5, 30, 50]) {
+      for (const n of [5, 7, 30, 50]) {
         const f = stationFit(w, H(w), n);
         table[`${w}/${n}`] = { scale: f.scale, cols: f.cols, rows: f.rows };
-        expect(f.cols).toBe(Math.max(MIN_COLS, Math.min(MAX_COLS, Math.floor((w / f.scale - FIXED_W) / CELL))));
+        expect(f.cols).toBe(Math.min(Math.max(MIN_COLS, Math.min(MAX_COLS, Math.floor((w / f.scale - FIXED_W) / CELL))), Math.max(MIN_COLS, Math.ceil(n / 2))));
         expect(f.rows).toBe(Math.max(2, Math.ceil(n / f.cols)));
         expect(f.cols * f.rows).toBeGreaterThanOrEqual(n);
       }
     expect(table).toEqual({
       '1280/5': { scale: 2, cols: 3, rows: 2 },
+      '1280/7': { scale: 2, cols: 3, rows: 3 },
       '1280/30': { scale: 2, cols: 3, rows: 10 },
       '1280/50': { scale: 2, cols: 3, rows: 17 },
-      '1440/5': { scale: 2, cols: 4, rows: 2 },
+      '1440/5': { scale: 2, cols: 3, rows: 2 }, // 폭은 4열이지만 5명이면 3열
+      '1440/7': { scale: 2, cols: 4, rows: 2 },
       '1440/30': { scale: 2, cols: 4, rows: 8 },
       '1440/50': { scale: 2, cols: 4, rows: 13 },
       '1920/5': { scale: 3, cols: 3, rows: 2 },
+      '1920/7': { scale: 2, cols: 4, rows: 2 }, // 폭은 6열이지만 7명이면 4열
       '1920/30': { scale: 2, cols: 6, rows: 5 },
       '1920/50': { scale: 2, cols: 6, rows: 9 },
     });

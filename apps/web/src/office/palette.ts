@@ -1,4 +1,4 @@
-import type { AgentKind, AgentSource } from '@oma/shared';
+import type { AgentKind } from '@oma/shared';
 
 /** 상태 색 — 오피스(모니터·상태 점)와 사이드 패널이 같이 쓴다. */
 export const STATUS_COLORS: Record<AgentKind, number> = {
@@ -171,8 +171,6 @@ export const OFFICE = {
   moon: 0xe6dfc0,
   cloud: 0x2c3858,
   cloudLight: 0x3a4870,
-  // 러그 (책상 구역마다 하나, agentId로 고름)
-  rugs: [0x3a4658, 0x4a3b4f, 0x384d45, 0x504036] as const,
   whiteboard: 0xe6e2d6,
   whiteboardFrame: 0x8f897d,
   ink: [0x3d6fb8, 0xc0483a, 0x3f8a4e] as const,
@@ -246,73 +244,9 @@ export const OFFICE = {
   plate: 0x2a211b,
   plateEdge: 0x8a6a48,
   plateBoss: 0x3a2a14,
-  // 왕관
-  crown: 0xf5c542,
-  crownDark: 0xb07d1e,
-  crownLight: 0xfff0b0,
-  gem: 0xe0533f,
-  gemBlue: 0x5b8def,
-  // 캐릭터 공통
   outline: 0x16131a,
-  eye: 0x1f1b22,
-  mouth: 0x6e3a34,
   white: 0xffffff,
-  shirtWhite: 0xe8e4da,
-  shoe: 0x221e1c,
-  // source 소품
-  headsetBand: 0x1f2026,
-  headsetCup: 0xe8763a,
-  capTop: 0x22b5a0,
-  capBrim: 0x14786a,
-  tieRed: 0xd8342e,
-  tieDark: 0x9a201c,
-  tieClip: 0xf2c14e,
-  glassFrame: 0x101014,
-  glassLens: 0xcdeefb,
-  badgeCard: 0xf4f1ea,
-  badgeStrap: 0x3d6fb8,
 };
-
-export const SKIN_TONES = [0xf6d3b3, 0xe8b48f, 0xc98e66, 0xa06a45, 0x7a4b2e, 0xf1c7a0] as const;
-/** 머리색: 금색 계열은 뺐다 (멀리서 왕관처럼 보이지 않게) */
-export const HAIR_COLORS = [0x2b2220, 0x5a3a24, 0x9a5d2d, 0xc46a8a, 0x8c8c8c, 0xa8342e, 0x34495e, 0x6a4a8c] as const;
-export const SHIRT_COLORS = [0x3f7cac, 0xc05746, 0x5c946e, 0xd6a03e, 0x7a5c99, 0x4a6670, 0xb4656f, 0x6d8a3b, 0x2f5d8a, 0x9c6b3f] as const;
-export const PANTS_COLORS = [0x2e3440, 0x3b4a6b, 0x4a3f35, 0x2f3a30, 0x3a3346] as const;
-
-export type Prop = 'headset' | 'cap' | 'tie' | 'glasses' | 'badge';
-
-/** source별 소품 하나 */
-export const SOURCE_PROPS: Record<AgentSource, Prop> = {
-  'claude-code': 'headset',
-  codex: 'cap',
-  api: 'tie',
-  ollama: 'glasses',
-  webhook: 'badge',
-  mcp: 'badge',
-};
-
-/** 헤어스타일: 짧은 머리, 긴 머리, 뾰족 머리, 단발, 포니테일, 삭발, 곱슬, 옆 가르마 */
-export const HAIR_STYLES = ['crop', 'long', 'spiky', 'bob', 'ponytail', 'buzz', 'curly', 'swept'] as const;
-export type HairStyle = (typeof HAIR_STYLES)[number];
-/** 체형: 마름, 보통, 넓음 (몸통 폭 8/10/12px) */
-export const BODY_TYPES = ['slim', 'regular', 'broad'] as const;
-export type BodyType = (typeof BODY_TYPES)[number];
-/** 옷: 무지, 줄무늬, 후드, 셔츠+타이 */
-export const OUTFITS = ['plain', 'stripe', 'hoodie', 'shirt'] as const;
-export type Outfit = (typeof OUTFITS)[number];
-
-export interface Look {
-  skin: number;
-  hair: number;
-  shirt: number;
-  pants: number;
-  hairStyle: HairStyle;
-  body: BodyType;
-  outfit: Outfit;
-  /** 책상 러그 색 번호 (OFFICE.rugs) */
-  rug: number;
-  prop: Prop;
-}
 
 /** FNV-1a 32bit. 같은 문자열 → 항상 같은 값. */
 export function hashString(s: string): number {
@@ -322,35 +256,4 @@ export function hashString(s: string): number {
     h = Math.imul(h, 0x01000193);
   }
   return h >>> 0;
-}
-
-/** 32bit 정수 섞기 (항목마다 다른 소금으로 독립적인 값을 뽑는다) */
-function mix(h: number, salt: number): number {
-  let x = (h ^ Math.imul(salt, 0x9e3779b1)) >>> 0;
-  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
-  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
-  return (x ^ (x >>> 16)) >>> 0;
-}
-
-/** agentId → 외모. 같은 에이전트는 항상 같은 모습. */
-export function lookFor(agentId: string, source: AgentSource): Look {
-  const h = hashString(agentId);
-  // 항목마다 소금을 달리해 서로 덜 엮이게
-  const pick = <T,>(arr: readonly T[], salt: number): T => arr[mix(h, salt) % arr.length]!;
-  return {
-    skin: pick(SKIN_TONES, 1),
-    hair: pick(HAIR_COLORS, 2),
-    shirt: pick(SHIRT_COLORS, 3),
-    pants: pick(PANTS_COLORS, 4),
-    hairStyle: pick(HAIR_STYLES, 5),
-    body: pick(BODY_TYPES, 6),
-    outfit: pick(OUTFITS, 7),
-    rug: mix(h, 8) % OFFICE.rugs.length,
-    prop: SOURCE_PROPS[source],
-  };
-}
-
-/** 외모를 문자열 키로 (그림 캐시용) */
-export function lookKey(l: Look): string {
-  return `${l.skin}.${l.hair}.${l.shirt}.${l.pants}.${l.hairStyle}.${l.body}.${l.outfit}.${l.prop}`;
 }

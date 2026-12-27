@@ -6,7 +6,7 @@ import { relTime } from '../time.ts';
 import { ApiError, draftCommit, executeAction, fetchActionInfo, previewAction, setAutoFetch } from '../api.ts';
 import { ACTION_LABEL, availability, DELEGATE_PRESETS, delegateText, isDirty, prDefaults, stagedCount, withTrailer, type DelegatePreset } from '../repoActions.ts';
 import { touchedBy } from '../repo.ts';
-import { AgentAvatar } from './AgentAvatar.tsx';
+import { StarIcon } from './StarIcon.tsx';
 import { StatusBadge } from './panel/parts.tsx';
 
 // ─── 상태 (패널 하나당 하나) ─────────────────────────────────
@@ -571,7 +571,7 @@ function DelegateDialog({ repo, ctl }: { repo: RepoState; ctl: ActionCtl }) {
     <Modal title="git 에이전트에게 부탁" onClose={close}>
       {ga ? (
         <div className="delegate-agent">
-          {agent && <AgentAvatar agent={agent} size={24} />}
+          {agent && <StarIcon agent={agent} size={24} />}
           <b>{ga.name}</b>
           {agent ? <StatusBadge status={agent.status} size="sm" /> : <span className="muted small">{ga.status}</span>}
           {agent?.detail && <span className="muted small trunc">{agent.detail}</span>}

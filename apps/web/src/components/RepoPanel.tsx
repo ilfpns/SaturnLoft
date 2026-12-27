@@ -7,7 +7,7 @@ import { agentsInOffice } from '../offices.ts';
 import { fetchCommit, fetchDiff } from '../api.ts';
 import { CI_LABEL, commitAuthors, commitGraph, foldDiff, GROUP_LABEL, groupChanges, parseDiff, repoSummary, touchedBy, type CiState, type DiffLine, type GraphRow } from '../repo.ts';
 import { ResizablePanel } from './ResizablePanel.tsx';
-import { AgentAvatar } from './AgentAvatar.tsx';
+import { StarIcon } from './StarIcon.tsx';
 import { CopyText, KV, Section } from './panel/parts.tsx';
 import { HarnessDialog } from './HarnessDialog.tsx';
 import { ActionBar, ActionDialogs, ActionLog, ActionToasts, AutoFetchToggle, CommitComposer, StageAll, StageBox, useActionCtl, type ActionCtl } from './RepoActions.tsx';
@@ -39,7 +39,7 @@ function Avatars({ ids, agents, max = 3 }: { ids: string[] | undefined; agents: 
   return (
     <span className="avatars" aria-label={`건드린 에이전트: ${shown.map((a) => a.name).join(', ')}`}>
       {shown.slice(0, max).map((a) => (
-        <AgentAvatar key={a.id} agent={a} size={16} />
+        <StarIcon key={a.id} agent={a} size={16} />
       ))}
       {shown.length > max && <span className="muted small">+{shown.length - max}</span>}
     </span>
