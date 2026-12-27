@@ -70,6 +70,8 @@ export interface SceneInput {
   repo?: Omit<GitBoardInfo, 'branch'> & { branch: string } | undefined;
   /** 오피스 id: 바닥 장식 배치의 시드 (새로고침해도 같은 자리) */
   officeId?: string | null | undefined;
+  /** 다른 하네스와의 해결 불가 충돌 수 (배전반 경고등) */
+  conflicts?: number | undefined;
 }
 
 export interface Ambient extends BoardInfo {
@@ -784,10 +786,11 @@ export class OfficeScene {
         drawRackLeds(this.leds, this.ledRect, frame, activity);
       }
     }
-    const lampKey = String(amb?.sources ?? 0);
+    const warn = (this.input.conflicts ?? 0) > 0;
+    const lampKey = `${amb?.sources ?? 0}|${warn}`;
     if (lampKey !== this.drawn.lamps) {
       this.drawn.lamps = lampKey;
-      drawPanelLamps(this.lamps, l.objects.panel, amb?.sources ?? 0);
+      drawPanelLamps(this.lamps, l.objects.panel, amb?.sources ?? 0, warn);
     }
     const info: BoardInfo = { tasksDone: amb?.tasksDone ?? 0, tasksTotal: amb?.tasksTotal ?? 0, working: amb?.working ?? 0, waiting: amb?.waiting ?? 0 };
     const boardKey = `${info.tasksDone}/${info.tasksTotal}|${info.working}|${info.waiting}`;

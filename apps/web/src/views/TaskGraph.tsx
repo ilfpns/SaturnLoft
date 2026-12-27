@@ -9,6 +9,8 @@ import { layoutTasks } from './taskLayout.ts';
 import { ApiError, fetchOfficeTasks, postOfficeGoal, setHarnessPaused } from '../api.ts';
 import { ATTENTION_LABEL, LOUD_ATTENTIONS, PHASE_LABEL, STATUS_LABEL, TaskFilesModal, TaskSide } from './TaskSide.tsx';
 import { GatesPanel } from './GatesPanel.tsx';
+import { ConflictsPanel } from './ConflictsPanel.tsx';
+import { openConflictCount } from '../harness.ts';
 import { useNow } from '../hooks.ts';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
 
@@ -135,6 +137,8 @@ export function TaskGraph() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filesFor, setFilesFor] = useState<string | null>(null);
   const [gatesOpen, setGatesOpen] = useState(false);
+  const [conflictsOpen, setConflictsOpen] = useState(false);
+  const openConflicts = useStore((s) => (officeId ? openConflictCount(s.conflicts[officeId]) : 0));
 
   useEffect(() => {
     if (!toast) return;
@@ -177,6 +181,7 @@ export function TaskGraph() {
     if (mode !== 'harness' || !taskFocus || taskFocus.officeId !== officeId) return;
     if (taskFocus.taskId) setSelectedId(taskFocus.taskId);
     if (taskFocus.gates) setGatesOpen(true);
+    if (taskFocus.conflicts) setConflictsOpen(true);
     clearTaskFocus();
   }, [mode, taskFocus, officeId, clearTaskFocus]);
 
@@ -295,6 +300,14 @@ export function TaskGraph() {
                 게이트{runtime.gatesPending ? ` ${runtime.gatesPending}` : ''}
               </button>
             )}
+            <button
+              className={`btn ${openConflicts ? 'gate-btn conflict' : 'ghost'}`}
+              type="button"
+              onClick={() => setConflictsOpen(true)}
+              title="다른 하네스와의 충돌 (해결 필요 + 자동 처리 기록)"
+            >
+              충돌{openConflicts ? ` ${openConflicts}` : ''}
+            </button>
             <button className="btn ghost" type="button" onClick={() => void togglePause()}>
               {paused ? '재개' : '일시정지'}
             </button>
@@ -366,6 +379,7 @@ export function TaskGraph() {
         )}
       </div>
 
+      {conflictsOpen && officeId && <ConflictsPanel officeId={officeId} onClose={() => setConflictsOpen(false)} onToast={(text, kind) => setToast({ text, kind })} />}
       {gatesOpen && officeId && <GatesPanel officeId={officeId} onClose={() => setGatesOpen(false)} onToast={(text, kind) => setToast({ text, kind })} />}
       {filesFor && officeId && <TaskFilesModal officeId={officeId} taskId={filesFor} onClose={() => setFilesFor(null)} />}
       {confirmClear && (

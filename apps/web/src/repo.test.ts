@@ -111,7 +111,7 @@ describe('commitGraph', () => {
 });
 
 describe('store: repo messages', () => {
-  const empty: Data = { agents: {}, tasks: [], events: [], firstSeen: [], repos: {}, runtimes: {}, gates: {} };
+  const empty: Data = { agents: {}, tasks: [], events: [], firstSeen: [], repos: {}, runtimes: {}, gates: {}, conflicts: {} };
   it('snapshot fills repos, repo message replaces one office', () => {
     const d = { ...empty, ...reduceMessage(empty, { type: 'snapshot', agents: [], tasks: [], repos: [repo()] }) };
     expect(Object.keys(d.repos)).toEqual(['o1']);

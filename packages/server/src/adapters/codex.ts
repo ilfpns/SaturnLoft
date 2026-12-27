@@ -154,6 +154,10 @@ interface FileInfo {
   usage: CodexUsageState;
   cwd?: string;
   lastKind?: AgentKind;
+  /** turn_context.sandbox_policy.type (read-only, workspace-write, danger-full-access) */
+  sandbox?: string;
+  /** turn_context.approval_policy */
+  approval?: string;
 }
 
 export interface CodexOptions {
@@ -263,6 +267,11 @@ export class CodexAdapter implements Adapter {
     if (typeof p.cwd === 'string' && p.cwd && (obj.type === 'session_meta' || (obj.type === 'turn_context' && !info.cwd))) {
       info.cwd = p.cwd;
     }
+    // 하네스 충돌 점검: Codex는 훅이 없어 sandbox가 역할 경계를 대신한다
+    if (obj.type === 'turn_context') {
+      if (isRecord(p.sandbox_policy) && typeof p.sandbox_policy.type === 'string') info.sandbox = p.sandbox_policy.type;
+      if (typeof p.approval_policy === 'string') info.approval = p.approval_policy;
+    }
   }
 
   private async handle(file: string, lines: string[], replay: boolean, emit: Emit): Promise<void> {
@@ -287,6 +296,8 @@ export class CodexAdapter implements Adapter {
       } else {
         e.meta = { transcript: file };
       }
+      if (info.sandbox) e.meta.sandbox = info.sandbox;
+      if (info.approval) e.meta.approval = info.approval;
       const limit = detectCodexLimit(obj, parsed.ts ?? this.now());
       if (limit) e.meta.rateLimit = limit;
       out.push(e);
