@@ -31,9 +31,8 @@ const KO = {
   // dev2-12: positioning (design + business review)
   'f5.d': '에이전트마다 무슨 일을 하는지, 누가 나를 기다리는지, 어디서 막혔는지 한 화면에서 보여요. 터미널을 오가거나 설정 파일을 배우지 않아도 위험한 단계를 승인할 수 있어요.',
   'f5.alt': '에이전트 하나는 ?를, 하나는 오류를 띄운 오피스와, 어떤 에이전트가 왜 나를 기다리는지 알려 주는 대시보드 카드.',
-  // dev-33 (brief-8): hero lead + states + fine print, plan cards, perks
-  'hero.lead': '이미 쓰고 있는 <b>Claude Code·Codex</b> 에이전트를 정겨운 도트 사무실에서 지켜보세요.', 'hero.s1': '일하는 중', 'hero.s2': '내 답을 기다리는 중',
-  'hero.s3': '막힘', 'hero.fine': '모두 내 컴퓨터에서 · 코드를 몰라도 한눈에',
+  // dev-33 (brief-8): hero lead, plan cards, perks (dev-35: states + fine print removed)
+  'hero.lead': '이미 쓰고 있는 <b>Claude Code·Codex</b> 에이전트들을 노코드 툴로 편하게 관리하세요.',
   'f5.t': '코드를 몰라도 친근하게', 'team.eyebrow': '팀', 'team.badge': '곧 출시',
   'team.title': '팀 전체가<br><span class="grad">하나의 오피스에서.</span>', 'team.lead': '모두의 에이전트를 한곳에서 보고, 예산은 함께 쓰고, 승인은 개발자가 아닌 팀원도 할 수 있어요.', 'plan.p.name': '개인',
   'plan.p.desc': '지금 바로, 내 컴퓨터에서.', 'plan.p.price': '무료', 'plan.p.sub': '오픈 소스 · 계정 필요 없음',
@@ -41,7 +40,7 @@ const KO = {
   'plan.p.cta': 'GitHub에서 보기', 'plan.t.name': '팀', 'plan.t.desc': '얼리버드 · 결제는 나중에',
   'plan.t.1': '함께 쓰는 오피스', 'plan.t.2': '팀 비용과 예산', 'plan.t.3': '개발자가 아닌 팀원의 승인',
   'plan.t.4': '충돌 진단', 'perk.1.t': '평생 가격 고정', 'perk.1.d': '처음 100팀 (또는 v1.0까지), 구독하는 동안',
-  'perk.2.t': '비개발자 좌석 무료', 'perk.2.d': '승인만 하는 팀원은 비용 없음', 'perk.3.t': '3명 이하 팀 무료',
+  'perk.2.t': '비개발자는 무료', 'perk.2.d': '승인만 하는 팀원은 요금이 들지 않아요', 'perk.3.t': '3명 이하 팀 무료',
   'perk.3.d': '개발자 3명 이하',
 };
 const ZH = {
@@ -72,9 +71,8 @@ const ZH = {
   'f4.alt': '休息区：空闲的智能体停靠在运营看板下方、水族箱上方的控制台旁。',
   'f5.d': '每个智能体在做什么、谁在等你、哪里出错，一屏看清。无需在终端间来回切换或学习配置文件，就能批准高风险步骤。',
   'f5.alt': '办公室里一个智能体举着 ?、一个出错了，旁边的仪表盘卡片写明哪个智能体在等你以及原因。',
-  // dev-33 (brief-8): hero lead + states + fine print, plan cards, perks
-  'hero.lead': '在温馨的像素办公室里，看着你已在使用的 <b>Claude Code、Codex</b> 智能体工作。', 'hero.s1': '工作中', 'hero.s2': '等你回复',
-  'hero.s3': '卡住了', 'hero.fine': '完全本地运行 · 不懂代码也一目了然',
+  // dev-33 (brief-8): hero lead, plan cards, perks (dev-35: states + fine print removed)
+  'hero.lead': '用无代码工具，轻松管理你已在使用的 <b>Claude Code 和 Codex</b> 智能体。',
   'f5.t': '不懂代码也很亲切', 'team.eyebrow': '团队', 'team.badge': '即将推出',
   'team.title': '整个团队，<br><span class="grad">一个办公室。</span>', 'team.lead': '所有人的智能体集中一处，预算共享，非开发者同事也能审批。', 'plan.p.name': '个人',
   'plan.p.desc': '现在就能用，在你的电脑上。', 'plan.p.price': '免费', 'plan.p.sub': '开源 · 无需账号',
@@ -82,7 +80,7 @@ const ZH = {
   'plan.p.cta': '在 GitHub 查看', 'plan.t.name': '团队', 'plan.t.desc': '早鸟价 · 现在无需付款',
   'plan.t.1': '共享办公室', 'plan.t.2': '团队费用与预算', 'plan.t.3': '非开发者同事审批',
   'plan.t.4': '冲突诊断', 'perk.1.t': '终身锁定价格', 'perk.1.d': '前 100 个团队（或至 v1.0），订阅期间有效',
-  'perk.2.t': '非开发者席位免费', 'perk.2.d': '只做审批的同事不计费', 'perk.3.t': '小团队免费',
+  'perk.2.t': '非开发者免费', 'perk.2.d': '只负责审批的成员不收费', 'perk.3.t': '小团队免费',
   'perk.3.d': '开发者不超过 3 人的团队',
 };
 const JA = {
@@ -113,9 +111,8 @@ const JA = {
   'f4.alt': '休憩エリア：待機中のエージェントが、運用ボードの下、アクアリウムの上にあるコントロールコンソールに集まっています。',
   'f5.d': 'どのエージェントが何をしているか、誰があなたを待っているか、どこで止まったかを1画面で。ターミナルを行き来したり設定ファイルを覚えたりせずに、危ない手順を承認できます。',
   'f5.alt': '? を掲げたエージェントとエラーのエージェントがいるオフィスと、どのエージェントがなぜあなたを待っているかを示すダッシュボードのカード。',
-  // dev-33 (brief-8): hero lead + states + fine print, plan cards, perks
-  'hero.lead': 'いつもの <b>Claude Code・Codex</b> のエージェントを、あたたかいドットのオフィスで見守りましょう。', 'hero.s1': '作業中', 'hero.s2': 'あなたの返事待ち',
-  'hero.s3': '行き詰まり', 'hero.fine': 'すべてローカルで動作 · コードを知らなくてもひと目で',
+  // dev-33 (brief-8): hero lead, plan cards, perks (dev-35: states + fine print removed)
+  'hero.lead': 'いま使っている <b>Claude Code・Codex</b> のエージェントを、ノーコードツールで手軽に管理。',
   'f5.t': 'コードを知らなくても、やさしく', 'team.eyebrow': 'チーム', 'team.badge': '近日公開',
   'team.title': 'チーム全員で、<br><span class="grad">ひとつのオフィスを。</span>', 'team.lead': 'みんなのエージェントを一か所に、予算は共通で、承認は開発者でないメンバーにも。', 'plan.p.name': '個人',
   'plan.p.desc': '今すぐ、あなたのPCで。', 'plan.p.price': '無料', 'plan.p.sub': 'オープンソース · アカウント不要',
@@ -123,7 +120,7 @@ const JA = {
   'plan.p.cta': 'GitHubで見る', 'plan.t.name': 'チーム', 'plan.t.desc': '早期割引 · 今は支払い不要',
   'plan.t.1': '共有オフィス', 'plan.t.2': 'チームのコストと予算', 'plan.t.3': '開発者でないメンバーの承認',
   'plan.t.4': '競合の診断', 'perk.1.t': '価格をずっと固定', 'perk.1.d': '先着100チーム（またはv1.0まで）、購読中',
-  'perk.2.t': '非開発者の席は無料', 'perk.2.d': '承認だけのメンバーは無料', 'perk.3.t': '小さなチームは無料',
+  'perk.2.t': '非開発者は無料', 'perk.2.d': '承認だけするメンバーには料金がかかりません', 'perk.3.t': '小さなチームは無料',
   'perk.3.d': '開発者3人以下のチーム',
 };
 // EN is the HTML itself; keys that only appear after a state change are added here.

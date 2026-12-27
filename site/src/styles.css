@@ -88,17 +88,11 @@ select.pill { appearance: none; padding-right: 26px; cursor: pointer; background
 h1 { font: 600 clamp(38px, 7.4vw, 108px)/0.98 var(--display); letter-spacing: -0.035em; margin: 0 auto; }
 html[lang="ko"] h1, html[lang="zh-Hans"] h1, html[lang="ja"] h1 { letter-spacing: -0.02em; line-height: 1.2; font-size: clamp(34px, 6.4vw, 92px); }
 .dim { color: var(--dim); }
-/* hero sub (brief-8 + addendum A): one-sentence lead → three status pills → one fine line → install → GitHub */
+/* hero sub (brief-8 + addendum A, dev-35): one-sentence lead → install → GitHub */
 .lead { margin: 28px auto 0; max-width: 34ch; color: #c9cfc8; font: 400 clamp(19px, 1.7vw, 23px)/1.5 var(--sans); letter-spacing: -.01em; text-wrap: balance; }
 .lead b { color: var(--text); font-weight: 600; }
 :is(html[lang="ko"], html[lang="zh-Hans"], html[lang="ja"]) .lead { max-width: 25em; }
 html[lang="ko"] .lead { word-break: keep-all; letter-spacing: -.02em; }
-.states { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin: 24px auto 0; padding: 0; list-style: none; }
-.states li { display: inline-flex; align-items: center; gap: 9px; height: 36px; padding: 0 16px 0 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.08); background: rgba(255,255,255,.03); font: 500 14.5px var(--sans); color: #dfe3de; white-space: nowrap; }
-.states .g { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; font: normal 700 12px/1 var(--mono); color: #07080d; }
-.states .work .g { background: var(--accent); } .states .wait .g { background: var(--wait); } .states .err .g { background: var(--err); color: #fff; }
-/* one fine line (addendum A: was two with icons) */
-.fine { margin: 16px auto 0; color: var(--dim); font-size: 13.5px; text-wrap: balance; }
 .hero > .install { margin-top: 32px; }
 .install { display: flex; max-width: 440px; margin: 0 auto; border: 1px solid rgba(255,255,255,.08); border-radius: 14px; background: rgba(15,18,32,.85); overflow: hidden; box-shadow: 0 0 0 4px rgba(var(--g-rgb),.04); }
 .install code { flex: 1; min-width: 0; display: flex; align-items: center; padding: 0 18px; font: 500 15px var(--mono); text-align: left; white-space: nowrap; overflow-x: auto; }
@@ -176,9 +170,9 @@ video.loop.on { opacity: 1; }
 /* hero entrance (CSS only, so no-JS still ends fully visible): lines → sub → install → buttons, 80 ms steps; then the stage.
    The office uses `transform`, the parallax uses `translate`, so the two add up. */
 @media (prefers-reduced-motion: no-preference) {
-  .hero h1 > .br, .hero .lead, .hero .states, .hero .fine, .hero > .install, .hero .cta-row { animation: rise 600ms var(--ease-out) both; }
+  .hero h1 > .br, .hero .lead, .hero > .install, .hero .cta-row { animation: rise 600ms var(--ease-out) both; }
   .hero h1 > .br:nth-of-type(1) { animation-delay: 120ms; } .hero h1 > .br:nth-of-type(2) { animation-delay: 200ms; }
-  .hero .lead { animation-delay: 280ms; } .hero .states { animation-delay: 320ms; } .hero .fine { animation-delay: 360ms; } .hero > .install { animation-delay: 400ms; } .hero .cta-row { animation-delay: 440ms; }
+  .hero .lead { animation-delay: 280ms; } .hero > .install { animation-delay: 360ms; } .hero .cta-row { animation-delay: 440ms; }
   @media (max-width: 719px) { .hero h1 { animation: rise 600ms var(--ease-out) 120ms both; } .hero h1 > .br { animation: none; } } /* inline lines can't rise */
   .stage { animation: fade 900ms var(--ease-out) 520ms both; }
   .dock { --rise: 20px; animation: rise 900ms var(--ease-out) 520ms both; }
