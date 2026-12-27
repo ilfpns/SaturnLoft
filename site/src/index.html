@@ -25,6 +25,7 @@
 <link rel="preload" href="fonts/SpaceGrotesk-var.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css">
 <script src="main.js" defer></script>
+<script src="saturn.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
@@ -54,7 +55,6 @@
 
 <main id="main">
   <section class="hero">
-    <p class="eyebrow"><i class="led"></i><span data-i18n="hero.eyebrow">Open source · runs on your machine</span></p>
     <h1 data-i18n="hero.title"><span class="br"><span class="dim">{{NAME}}.</span> See your</span> <span class="br">AI agents at work.</span></h1>
     <p class="lead" data-i18n="hero.lead"><span class="br">{{NAME}} turns Claude Code, Codex and the other coding agents</span> <span class="br">you already use into a live pixel space station —</span> <span class="br">who's working, who's waiting on you, who's stuck.</span> <span class="br">It runs on your machine.</span></p>
     <div class="install">
@@ -68,7 +68,8 @@
       <span class="btn ghost" aria-disabled="true" data-i18n="hero.dmg">macOS app — later</span>
     </div>
     <div class="stage">
-      <img class="art dots" src="assets/saturn-dither.png" alt="" width="1600" height="760">
+      <img class="art dots" id="saturn-still" src="assets/saturn-dither.png" alt="" width="1600" height="760">
+      <canvas class="art dots live" id="saturn" width="1600" height="760" aria-hidden="true"></canvas>
       <figure class="dock">
         <p class="tag"><i class="led wait"></i><span data-i18n="dock.tag">Live · 7 agents · 1 waiting</span></p>
         <!-- office capture (user-provided, full station; mobile crop under 720px).
@@ -78,7 +79,6 @@
           <source media="(max-width: 719px)" srcset="assets/station-user-mobile.png" width="1700" height="1110">
           <img class="px" src="assets/station-user.png" width="2806" height="1110" alt="The {{NAME}} station office: star-sprite agents typing at desks, one raising a hand for input, one in error, idle ones resting in the rest area, an airlock on the left.">
         </picture>
-        <figcaption data-i18n="hero.caption">Each star is an agent. Desk = working · ? = waiting for you · ! = error · over the viewport = idle · dim = asleep.</figcaption>
       </figure>
     </div>
   </section>
@@ -129,7 +129,7 @@
       <div>
         <p class="eyebrow"><i class="led wait"></i><span data-i18n="team.eyebrow">Teams · coming soon</span></p>
         <h2 id="t-h" data-i18n="team.title">Teams: join the early bird</h2>
-        <p class="sub" data-i18n="team.sub">Shared offices, team cost &amp; budgets, approvals for non-developers and conflict diagnosis are coming. Reserve a spot — no payment now.</p>
+        <p class="sub" data-i18n="team.sub"><span class="br">Shared offices, team cost &amp; budgets, approvals for non-developers and conflict diagnosis are coming.</span> <span class="br">Reserve a spot — no payment now.</span></p>
         <ul class="checks">
           <li data-i18n="team.1">First 100 teams (or until v1.0) — price locked for life while subscribed</li>
           <li data-i18n="team.2">Non-developer seats free · teams with 3 or fewer developers free</li>

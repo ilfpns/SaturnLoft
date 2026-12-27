@@ -231,7 +231,7 @@ describe('prefix', () => {
         { name: 'oma2-dev', cwd: '/w/other' },
         { name: 'demo-dev', cwd: '/w/demo/packages/x' },
         { name: 'demo-git', cwd: '/w/demo.oma-wt/demo-git' },
-        { name: 'spear-code' },
+        { name: 'lance-code' },
       ],
       others: [{ prefix: 'web', root: '/w/web' }],
     };
@@ -239,7 +239,7 @@ describe('prefix', () => {
     expect(sameRepo('/w/demo2', root)).toBe(false);
     expect(checkPrefix('demo', world)).toEqual({ ok: true, suggestion: 'demo' });
     expect(checkPrefix('oma', world)).toEqual({ ok: false, takenBy: 'herdr oma-dev (/w/Oh-my-Agents)', suggestion: 'oma3' });
-    expect(checkPrefix('spear', world)).toMatchObject({ ok: false, takenBy: 'herdr spear-code', suggestion: 'spear2' });
+    expect(checkPrefix('lance', world)).toMatchObject({ ok: false, takenBy: 'herdr lance-code', suggestion: 'lance2' });
     expect(checkPrefix('web', world)).toMatchObject({ ok: false, takenBy: '오피스 /w/web', suggestion: 'web2' });
     expect(checkPrefix('om', world)).toMatchObject({ ok: true });
     expect(checkPrefix('Bad!', world)).toMatchObject({ ok: false, error: expect.any(String) as string, suggestion: 'bad' });

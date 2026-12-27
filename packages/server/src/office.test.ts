@@ -106,7 +106,7 @@ Pages occupied by compressor:                 100000.
 describe('stable office cwd', () => {
   it('firstCwd reads the first cwd in the head of a transcript (with escapes)', async () => {
     const { firstCwd } = await import('./adapters/claudeCode.ts');
-    expect(firstCwd('{"type":"mode"}\n{"cwd":"/w/spear","x":1}\n{"cwd":"/w/spear/core"}')).toBe('/w/spear');
+    expect(firstCwd('{"type":"mode"}\n{"cwd":"/w/lance","x":1}\n{"cwd":"/w/lance/core"}')).toBe('/w/lance');
     expect(firstCwd('{"cwd":"/w/a \\"q\\""}')).toBe('/w/a "q"');
     expect(firstCwd('{"type":"mode"}')).toBeUndefined();
   });
@@ -120,23 +120,23 @@ describe('stable office cwd', () => {
     await mkdir(join(root, 'p'));
     const ts = new Date().toISOString();
     const line = (cwd: string, text: string) => JSON.stringify({ type: 'user', uuid: text, timestamp: ts, cwd, message: { content: text } });
-    await writeFile(join(root, 'p', 's.jsonl'), [line('/w/spear', 'a'), line('/w/spear/core', 'b'), line('/w/spear/sdk', 'c')].join('\n') + '\n');
+    await writeFile(join(root, 'p', 's.jsonl'), [line('/w/lance', 'a'), line('/w/lance/core', 'b'), line('/w/lance/sdk', 'c')].join('\n') + '\n');
     const metas: unknown[] = [];
     const adapter = new ClaudeCodeAdapter({ root, usePolling: true });
     await adapter.start((e) => metas.push(e.meta?.cwd));
     await adapter.stop();
     await rm(root, { recursive: true, force: true });
     expect(metas.length).toBeGreaterThan(0);
-    expect(new Set(metas)).toEqual(new Set(['/w/spear']));
+    expect(new Set(metas)).toEqual(new Set(['/w/lance']));
   });
 
   it('herdr keeps its pane cwd under meta.herdr (transcript start folder decides the office)', async () => {
     const { diffHerdrAgents, parseHerdrList } = await import('./adapters/herdr.ts');
-    const panes = parseHerdrList({ result: { agents: [{ agent: 'claude', agent_session: { value: 's' }, agent_status: 'idle', pane_id: 'p', cwd: '/w/spear' }] } })!;
+    const panes = parseHerdrList({ result: { agents: [{ agent: 'claude', agent_session: { value: 's' }, agent_status: 'idle', pane_id: 'p', cwd: '/w/lance' }] } })!;
     const [e] = diffHerdrAgents(new Map(), panes, 1);
     expect(e!.meta!.cwd).toBeUndefined();
-    expect((e!.meta!.herdr as { cwd: string }).cwd).toBe('/w/spear');
+    expect((e!.meta!.herdr as { cwd: string }).cwd).toBe('/w/lance');
     // 트랜스크립트가 없을 때는 herdr cwd로 오피스가 정해진다
-    expect(officeFor({ id: 'cc:s', meta: e!.meta! }, none, git).path).toBe('/w/spear');
+    expect(officeFor({ id: 'cc:s', meta: e!.meta! }, none, git).path).toBe('/w/lance');
   });
 });

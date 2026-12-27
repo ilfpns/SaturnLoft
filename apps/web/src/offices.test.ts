@@ -5,7 +5,7 @@ import { clampPanelWidth, defaultPanelWidth, PANEL_MIN } from './panel.ts';
 
 const OMA: AgentOffice = { id: 'o-oma', name: 'Oh-my-Agents', path: '/w/oma' };
 const CUDA: AgentOffice = { id: 'o-cuda', name: 'CUDA&ROS2', path: '/w/cuda' };
-const SPEAR: AgentOffice = { id: 'o-spear', name: 'Spear', path: '/w/spear' };
+const LANCE: AgentOffice = { id: 'o-lance', name: 'Lance', path: '/w/lance' };
 const NOW = 100 * 60_000;
 const A = (id: string, office: AgentOffice | undefined, extra: Partial<AgentState> = {}): AgentState => ({
   id,
@@ -26,8 +26,8 @@ describe('buildOffices', () => {
     A('dev', OMA, { status: 'tool' }),
     A('git', OMA),
     A('cuda', CUDA, { status: 'done' }),
-    A('s1', SPEAR, { status: 'thinking' }),
-    A('s2', SPEAR, { status: 'waiting-user' }),
+    A('s1', LANCE, { status: 'thinking' }),
+    A('s2', LANCE, { status: 'waiting-user' }),
     A('api', undefined),
     A('old', CUDA, { status: 'offline', statusSince: 0 }), // 오래된 offline은 세지 않음
     A('gone', { id: 'o-gone', name: 'gone', path: '' }, { status: 'offline', statusSince: 0 }),
@@ -36,7 +36,7 @@ describe('buildOffices', () => {
   it('groups by office, counts, picks a main per office, attention first', () => {
     const offices = buildOffices(agents, NOW);
     expect(offices.map((o) => [o.name, o.total, o.working, o.waiting, o.mainId ?? '-'])).toEqual([
-      ['Spear', 2, 1, 1, '-'], // 대기가 있어 맨 앞
+      ['Lance', 2, 1, 1, '-'], // 대기가 있어 맨 앞
       ['Oh-my-Agents', 3, 1, 0, 'master'],
       ['CUDA&ROS2', 1, 0, 0, '-'],
       ['공용 라운지', 1, 0, 0, '-'],
@@ -62,11 +62,11 @@ describe('buildOffices', () => {
 
   it('prev/next cycles; alerts list other offices with waiting/error', () => {
     const offices = buildOffices(agents, NOW);
-    expect(neighborOffice(offices, 'o-spear', 1)).toBe('o-oma');
-    expect(neighborOffice(offices, 'o-spear', -1)).toBe('lounge');
-    expect(neighborOffice(offices, 'nope', 1)).toBe('o-spear');
-    expect(otherOfficeAlerts(offices, 'o-oma').map((o) => o.name)).toEqual(['Spear']);
-    expect(otherOfficeAlerts(offices, 'o-spear')).toEqual([]);
+    expect(neighborOffice(offices, 'o-lance', 1)).toBe('o-oma');
+    expect(neighborOffice(offices, 'o-lance', -1)).toBe('lounge');
+    expect(neighborOffice(offices, 'nope', 1)).toBe('o-lance');
+    expect(otherOfficeAlerts(offices, 'o-oma').map((o) => o.name)).toEqual(['Lance']);
+    expect(otherOfficeAlerts(offices, 'o-lance')).toEqual([]);
   });
 });
 
