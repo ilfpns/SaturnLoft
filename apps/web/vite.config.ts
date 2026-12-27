@@ -2,7 +2,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-const SERVER = 'http://127.0.0.1:4317';
+const SERVER = `http://127.0.0.1:${process.env.OMA_PORT ?? 4317}`;
 
 export default defineConfig({
   plugins: [react()],

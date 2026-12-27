@@ -1,5 +1,5 @@
 /** 저장소 하나의 상태를 모은다 (읽기 전용 git/gh 호출만, GitRunner 경유) */
-import { open, stat } from 'node:fs/promises';
+import { lstat, open, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { ChangeGroup, GithubPr, RepoBranch, RepoCommit, RepoCommitDetail, RepoCommitFile, RepoDiff, RepoRemote, RepoState, RepoWorktree } from '@oma/shared';
 import type { GitRunner } from './exec.ts';
@@ -168,7 +168,7 @@ async function mtime(p: string): Promise<number | undefined> {
 /** 추적 안 된 텍스트 파일은 줄 수를 +로 센다 (바이너리면 binary) */
 async function countUntracked(file: string, c: { added?: number; binary?: boolean }): Promise<void> {
   try {
-    const s = await stat(file);
+    const s = await lstat(file);
     if (!s.isFile() || s.size > UNTRACKED_COUNT_MAX) return;
     const buf = await readLimited(file, s.size);
     if (buf.subarray(0, 8000).includes(0)) {
@@ -246,7 +246,9 @@ export async function fileDiff(git: GitRunner, root: string, change: { path: str
     if (change.path.endsWith('/')) return base;
     const file = join(root, change.path);
     try {
-      const s = await stat(file);
+      // lstat: an untracked symlink must not show its target's content (may point outside the repo); FIFOs would hang
+      const s = await lstat(file);
+      if (!s.isFile()) return base;
       const buf = await readFileLimited(file, s.size);
       if (buf.subarray(0, 8000).includes(0)) return { ...base, binary: true };
       const text = buf.toString('utf8');

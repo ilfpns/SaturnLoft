@@ -54,6 +54,23 @@ export async function suggestTestCommand(root: string): Promise<string> {
 }
 
 /**
+ * Is `.oma/` part of the committed tree (HEAD)? A cloned repo that ships `.oma/config.json` + `.oma/tasks/state.json`
+ * would otherwise make the runtime auto-dispatch repo-authored instructions to the user's herdr agents (prompt injection
+ * without any click). `.oma/` created by onboarding is never committed (exclude), so committed = untrusted.
+ */
+export async function omaCommitted(runner: GitRunner, root: string): Promise<boolean> {
+  try {
+    await runner.git(['rev-parse', '--verify', '--quiet', `HEAD:${OMA_DIR}`], { cwd: root });
+    return true;
+  } catch {
+    return false; // not in HEAD (or no commits yet)
+  }
+}
+
+export const OMA_COMMITTED_ERROR =
+  '이 저장소는 .oma/를 git에 커밋해 두었습니다. 저장소가 보낸 지시를 에이전트에게 자동으로 보내지 않도록 하네스 런타임을 시작하지 않습니다 (.oma/를 추적에서 빼면 다시 시작됩니다: git rm -r --cached .oma).';
+
+/**
  * 오피스(git 저장소)마다 `.oma/` 하네스 형식을 읽고 만든다 (H1: 런타임 없음).
  * - 쓰는 곳: `.oma/` 아래와 (동의했을 때) `<git-common-dir>/info/exclude`뿐. `.gitignore`·`.claude/`는 건드리지 않는다.
  */
@@ -78,6 +95,7 @@ export class OmaService {
     const root = o.dirs.root;
     const cfg = await readConfig(root);
     if (!cfg) return { error: '하네스가 초기화되지 않은 오피스입니다 (.oma/config.json 없음)', status: 409 };
+    if (await omaCommitted(this.opts.runner, root)) return { error: OMA_COMMITTED_ERROR, status: 409 };
     if ('error' in cfg) return { error: `.oma/config.json: ${cfg.error}`, status: 409 };
     const roles = async () => (await this.readRoles(root, cfg.lang.worker)).flatMap((r) => (r.role ? [r.role] : []));
     // 예산·멈춤 기준은 바뀔 수 있어 매번 읽는다 (깨졌으면 throw → 런타임은 지난 값 유지)

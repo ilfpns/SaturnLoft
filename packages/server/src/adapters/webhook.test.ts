@@ -141,7 +141,7 @@ describe('HTTP routes', () => {
     await app.ready();
     bus.emit({ agentId: 'x', source: 'webhook', kind: 'offline', ts: 0 });
     const msgs: ServerMessage[] = [];
-    const ws = await app.injectWS('/ws', {}, {
+    const ws = await app.injectWS('/ws', { headers: { host: '127.0.0.1:4317' } }, {
       onInit: (s) => s.on('message', (d: Buffer) => msgs.push(JSON.parse(d.toString()) as ServerMessage)),
     });
     await vi.waitFor(() => expect(msgs[0]?.type).toBe('snapshot'));
