@@ -8,7 +8,7 @@
   Claude Code · Codex · herdr panes · API keys · Ollama · any webhook
 </p>
 
-> 🇰🇷 연결된 AI 에이전트가 지금 무엇을 하는지 픽셀 오피스 캐릭터로 보여 주고, 일을 역할별로 나눠 맡기는 하네스까지 담은 로컬 웹앱입니다. 앱 화면은 한국어입니다.
+> 🇰🇷 연결된 AI 에이전트가 지금 무엇을 하는지 픽셀 오피스 캐릭터로 보여 주고, 일을 역할별로 나눠 맡기는 하네스까지 담은 로컬 웹앱입니다. 앱과 소개 사이트는 영어가 기본이고, 오른쪽 위에서 한국어로 바꿀 수 있습니다.
 
 <p align="center">
   <img src="docs/images/demo-office.png" alt="Pixel office: each agent is a character at a desk; status shows on the monitor, speech bubbles and pose" width="100%">
@@ -116,7 +116,7 @@ This project is itself built by a team of agents in [herdr](https://herdr.dev) �
 
 ## License
 
-SaturnLoft is licensed under the **GNU AGPL-3.0-only** — see [`LICENSE`](LICENSE). Bundled third-party components and their licenses are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md); the pixel font is [Silkscreen](apps/web/src/assets/fonts/OFL.txt) under the SIL Open Font License 1.1.
+SaturnLoft is licensed under the **GNU AGPL-3.0-only** — see [`LICENSE`](LICENSE). The exception is the team-features directory [`ee/`](ee/), which is source-available under the [Elastic License 2.0](ee/LICENSE.txt): you may use and modify it, but not offer it as a hosted service or remove or circumvent its license-key checks. Personal features never need a key. Bundled third-party components and their licenses are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md); the pixel font is [Silkscreen](apps/web/src/assets/fonts/OFL.txt) under the SIL Open Font License 1.1.
 
 ## Teams — early bird
 
@@ -128,6 +128,6 @@ Shared offices, teammates' sessions, team cost & budgets, approvals for non-deve
 - [x] Git monitoring and safe actions
 - [x] Harness runtime: dispatch → verify → integration merge → approval gates
 - [x] Conflict scanner and resolution guidance
-- [ ] Space-station office redesign
+- [x] Space-station office redesign, English/Korean UI
 - [ ] Team mode: shared offices, teammates' sessions, team approvals and budgets
 - [ ] macOS app (signed and notarized)

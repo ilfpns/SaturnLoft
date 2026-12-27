@@ -23,6 +23,7 @@ The app **never writes** to `~/.claude`, `~/.codex`, or your global settings.
 | What | Where |
 |---|---|
 | API keys you add, connection settings, price overrides | `~/.oh-my-agents/config.json` (file mode `600`, directory `700`) |
+| Team license key and last check result (only if you enter one) | `~/.oh-my-agents/license.json` (file mode `600`) |
 | Log of git actions you ran from the UI | `~/.oh-my-agents/git-actions.log` |
 | Harness files (only in repos where you ran harness onboarding) | `<repo>/.oma/` — excluded from git via `.git/info/exclude`; your `.gitignore` is never modified |
 | UI preferences (panel widths, last office) | Your browser's `localStorage` |
@@ -40,6 +41,7 @@ The server listens on `127.0.0.1` only. It makes outbound requests **only** in t
 | You add an API key, and once per saved key each time the app starts | The provider you chose (Anthropic, OpenAI, Google, or your custom base URL) | A request to list models, to check the key |
 | You use "commit message draft" with an API key connected | That provider | The staged diff (up to 12 KB) |
 | *(upcoming)* The harness plans a goal with a server-side model because no orchestrator agent is running | That provider / your local Ollama | The goal text and role names |
+| Only if team features are enabled (`OMA_EE=1`) and you enter a team license key: on entry, then at most once a day | The license provider (Polar) | The key, a random per-install ID and the product's public organization ID — nothing else. If the provider can't be reached, team features keep working for 14 days |
 | Always, every 5 seconds | `127.0.0.1:11434` (local Ollama), or the host in `OLLAMA_HOST` if you set it | Request for the loaded-model list |
 
 The web UI makes **no third-party requests**: fonts and images are bundled with the app, and the page only talks to its own local server.
