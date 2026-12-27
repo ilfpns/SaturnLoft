@@ -1,0 +1,37 @@
+{
+  "name": "saturnhub",
+  "displayName": "SaturnHub",
+  "version": "0.1.0",
+  "description": "SaturnHub — see your AI agents (Claude Code, Codex, API keys, Ollama, webhooks) at work in a local pixel office.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "bin": {
+    "saturnhub": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20.19"
+  },
+  "keywords": [
+    "ai",
+    "agents",
+    "claude-code",
+    "codex",
+    "dashboard",
+    "pixel-art"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "prepack": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.0",
+    "vitest": "^5.1.2"
+  }
+}

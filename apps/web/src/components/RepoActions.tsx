@@ -534,7 +534,7 @@ function PrDialog({ repo, ctl }: { repo: RepoState; ctl: ActionCtl }) {
           본문
           <textarea className="input" rows={6} value={body} onChange={(e) => setBody(e.target.value)} />
         </label>
-        <p className="note small">본문 끝에 “Oh-my-Agents에서 만듦” 한 줄이 붙습니다.</p>
+        <p className="note small">본문 끝에 “SaturnHub로 만듦” 한 줄이 붙습니다.</p>
         <label>
           대상(base) 브랜치
           <select className="select mono-sm" value={base} onChange={(e) => setBase(e.target.value)}>

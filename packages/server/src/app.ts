@@ -11,7 +11,7 @@ import { noopHarness, type Harness, type HarnessContext } from './harness/index.
 import { registerTaskRoutes } from './routes/tasks.ts';
 import { registerConnectionRoutes } from './routes/connections.ts';
 import { registerRepoRoutes, type RepoSource } from './routes/repos.ts';
-import { registerActionRoutes, type ActionRouteOptions, type ActionSource } from './routes/actions.ts';
+import { allowedOrigins, registerActionRoutes, type ActionRouteOptions, type ActionSource } from './routes/actions.ts';
 import { registerHarnessRoutes, type HarnessSource } from './routes/harness.ts';
 import { isOmaError, OmaService } from './harness/oma/service.ts';
 import type { NamedPane } from './harness/oma/prefix.ts';
@@ -22,10 +22,11 @@ import { registerRuntimeRoutes } from './routes/harnessRuntime.ts';
 import type { GitPort } from './harness/runtime/worktree.ts';
 import { serverVersion } from './version.ts';
 import { defaultActionLog } from './git/actions.ts';
+import { registerStatic } from './static.ts';
 
 export interface AppOptions {
   bus?: Bus;
-  logger?: boolean;
+  logger?: boolean | { level: string };
   /** 트랜스크립트 어댑터 등의 상태 (GET /api/sources) */
   sources?: () => SourceStatus[];
   /** API 키 저장소 (기본 OMA_CONFIG 또는 ~/.oh-my-agents/config.json — 요청이 올 때만 읽는다) */
@@ -57,6 +58,8 @@ export interface AppOptions {
   runtimeGit?: GitPort | false;
   /** GET /api/info·snapshot.version 덮어쓰기 (기본: OMA_PORT 또는 4317, serverVersion(), defaultActionLog()) */
   info?: Partial<ServerInfo>;
+  /** 빌드된 웹 앱 폴더를 같은 포트에서 내보낸다 (CLI 전용). 이때 이 서버 주소(info.port)도 허용 Origin이 된다 */
+  webDir?: string;
 }
 
 const NO_ACTIONS: ActionSource = {
@@ -132,7 +135,8 @@ export async function buildApp(
   registerConnectionRoutes(app, store, apiKey, emit, (id) => bus.remove(id));
   registerRepoRoutes(app, opts.repos ?? EMPTY_REPOS);
   const actions = typeof opts.actions === 'function' ? opts.actions(llm, store) : (opts.actions ?? NO_ACTIONS);
-  const { guard } = registerActionRoutes(app, actions, opts.actionRoutes);
+  const origins = opts.actionRoutes?.origins ?? allowedOrigins(process.env, opts.webDir ? info.port : undefined);
+  const { guard } = registerActionRoutes(app, actions, { ...opts.actionRoutes, origins });
   const offices = () => {
     const map = new Map<string, AgentOffice>();
     for (const a of bus.snapshot().agents) if (a.office) map.set(a.office.id, a.office);
@@ -188,6 +192,7 @@ export async function buildApp(
     guard,
   );
   registerRuntimeRoutes(app, runtimes, guard);
+  if (opts.webDir) registerStatic(app, opts.webDir);
 
   app.get('/ws', { websocket: true }, (socket) => {
     clients.add(socket);

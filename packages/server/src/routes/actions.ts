@@ -15,9 +15,13 @@ export interface ActionSource {
 
 export const SESSION_HEADER = 'x-oma-session';
 
-/** 웹 앱 주소 (vite). OMA_WEB_ORIGIN=쉼표 목록으로 더할 수 있다 */
-export function allowedOrigins(env: NodeJS.ProcessEnv = process.env): Set<string> {
+/**
+ * 웹 앱 주소 (vite). OMA_WEB_ORIGIN=쉼표 목록으로 더할 수 있다.
+ * selfPort: 서버가 웹 빌드를 직접 내보낼 때(CLI) 그 실제 포트의 주소도 허용한다.
+ */
+export function allowedOrigins(env: NodeJS.ProcessEnv = process.env, selfPort?: number): Set<string> {
   const set = new Set(['http://127.0.0.1:5173', 'http://localhost:5173']);
+  if (selfPort !== undefined) for (const h of ['127.0.0.1', 'localhost']) set.add(`http://${h}:${selfPort}`);
   for (const o of (env.OMA_WEB_ORIGIN ?? '').split(',')) if (o.trim()) set.add(o.trim().replace(/\/$/, ''));
   return set;
 }

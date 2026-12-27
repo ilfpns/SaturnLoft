@@ -111,7 +111,7 @@ export function isProtectedBranch(branch: string, defaultBranch: string | undefi
 }
 
 /** PR 본문 끝에 붙는 한 줄 */
-export const PR_FOOTER = '— Created from Oh-my-Agents';
+export const PR_FOOTER = '— Created with SaturnHub';
 
 /** Co-Authored-By 토글이 붙이는 트레일러 */
 export const CLAUDE_TRAILER = 'Co-Authored-By: Claude <noreply@anthropic.com>';

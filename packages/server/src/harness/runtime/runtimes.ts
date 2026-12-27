@@ -126,10 +126,10 @@ export class HarnessRuntimes {
   private async create(officeId: string): Promise<HarnessRuntime | OmaError> {
     const info = await this.opts.info(officeId);
     if (isOmaError(info)) return info;
-    // 오피스 하네스는 한 서버만 (D21): 다른 Oh-my-Agents 서버가 살아서 잡고 있으면 띄우지 않는다 (worktree·머지가 겹치지 않게)
+    // 오피스 하네스는 한 서버만 (D21): 다른 SaturnHub 서버가 살아서 잡고 있으면 띄우지 않는다 (worktree·머지가 겹치지 않게)
     const lock = await acquireLock(info.root, this.opts.lockEnv).catch((e: Error) => ({ ok: false as const, error: e.message }));
     if (!lock.ok) {
-      const why = 'heldBy' in lock ? `다른 Oh-my-Agents 서버(pid ${lock.heldBy.pid}, ${lock.heldBy.host})가 이 오피스 하네스를 실행 중입니다` : `.oma/lock을 잡지 못했습니다: ${lock.error}`;
+      const why = 'heldBy' in lock ? `다른 SaturnHub 서버(pid ${lock.heldBy.pid}, ${lock.heldBy.host})가 이 오피스 하네스를 실행 중입니다` : `.oma/lock을 잡지 못했습니다: ${lock.error}`;
       if ('heldBy' in lock) this.markLocked(officeId, info.config.prefix, lock.heldBy);
       return { error: why, status: 409 };
     }
