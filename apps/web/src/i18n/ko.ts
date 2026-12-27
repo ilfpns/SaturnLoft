@@ -872,6 +872,14 @@ export const ko: Record<keyof typeof en, string> = {
   'about.licenseCore': '(코어)',
   'about.licenseEe': '(ee/)',
   'about.coffee': '개발자에게 커피 사주기',
+  'bug.report': '버그 제보',
+  'bug.errorHint': '계속 이러나요?',
+  'bug.diagnostics': '진단 정보 복사',
+  'bug.diagTitle': '진단 정보',
+  'bug.diagIntro': '이슈에 붙여 넣기 전에 내용을 확인하세요. 경로·저장소 이름·키는 가려져 있고, 어디로도 보내지 않습니다.',
+  'bug.diagLoading': '모으는 중…',
+  'bug.diagFailed': '서버에 연결할 수 없어요 — 진단 정보는 서버가 켜져 있어야 볼 수 있습니다.',
+  'bug.diagCopy': '클립보드에 복사',
   // @end-ui
 };
 

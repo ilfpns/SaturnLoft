@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { t } from '../i18n/index.ts';
+import { DiagnosticsButton, ReportBugLink } from './ReportBug.tsx';
 
 interface State {
   error: Error | null;
@@ -46,6 +47,11 @@ export function ErrorFallback({ error, onRetry }: { error: Error; onRetry?: () =
         <summary>{t('error.details')}</summary>
         <pre>{`${error.name}: ${error.message}${error.stack ? `\n\n${error.stack}` : ''}`}</pre>
       </details>
+      <p className="error-report muted">
+        {t('bug.errorHint')} <ReportBugLink />
+        <span aria-hidden="true"> · </span>
+        <DiagnosticsButton className="link-btn" />
+      </p>
     </div>
   );
 }

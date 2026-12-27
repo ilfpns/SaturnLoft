@@ -871,6 +871,14 @@ export const en = {
   'about.licenseCore': '(core)',
   'about.licenseEe': '(ee/)',
   'about.coffee': 'Buy the developer a coffee',
+  'bug.report': 'Report a bug',
+  'bug.errorHint': 'Keeps happening?',
+  'bug.diagnostics': 'Copy diagnostics',
+  'bug.diagTitle': 'Diagnostics',
+  'bug.diagIntro': 'Check this text before you paste it into an issue. Paths, repo names and keys are masked; nothing is sent anywhere.',
+  'bug.diagLoading': 'Collecting…',
+  'bug.diagFailed': 'Couldn\'t reach the server — diagnostics need it running.',
+  'bug.diagCopy': 'Copy to clipboard',
   // @end-ui
 };
 

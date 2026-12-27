@@ -4395,6 +4395,27 @@ table.branches {
   border: 1px solid var(--line);
   padding: 8px;
 }
+/* "Report a bug" / "Copy diagnostics" (B38) under the error screens */
+.error-report {
+  font-size: 12px;
+}
+.error-report a {
+  color: var(--primary);
+}
+.modal-foot a.btn {
+  text-decoration: none;
+}
+.diag-preview {
+  max-height: 50vh;
+  overflow: auto;
+  margin: 10px 0;
+  padding: 8px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
 .version-banner {
   position: fixed;
   top: 48px;

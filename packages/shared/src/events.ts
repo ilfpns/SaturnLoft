@@ -117,6 +117,10 @@ export interface ServerInfo {
   actionsLogPath: string;
   /** Team features (ee/) are on: OMA_EE=1 or config `ee.enabled` (default off) */
   ee?: boolean;
+  /** Server Node version (`process.version`) — "Report a bug" prefill */
+  node?: string;
+  /** OS family: `macOS` / `Linux` / `Windows` (or the raw platform) — "Report a bug" prefill */
+  os?: string;
 }
 
 /** GET /api/herdr — live herdr check (harness wizard step 0, graph banner "Check again") */

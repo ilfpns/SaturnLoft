@@ -5,11 +5,14 @@ import { useEscLayer } from '../escape.ts';
 import { REPO_URL, safeHttpsUrl, SPONSOR_URL } from '../config.ts';
 import { Brand } from './Brand.tsx';
 import { CoffeeCup } from './CoffeeCup.tsx';
+import { DiagnosticsDialog, ReportBugLink } from './ReportBug.tsx';
 
 /** 헤더 로고 = About 버튼. 작은 팝오버: 버전, GitHub, 개인정보, 라이선스, 커피 링크(SPONSOR_URL이 있을 때만) */
 export function AboutMenu() {
   const version = useStore((s) => s.serverVersion);
   const [open, setOpen] = useState(false);
+  // lives outside the popover: the dialog stays open after the popover closes
+  const [diag, setDiag] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -79,6 +82,20 @@ export function AboutMenu() {
             <span aria-hidden="true"> · </span>
             {link(`${REPO_URL}/blob/main/PRIVACY.md`, t('about.privacy'))}
           </p>
+          <p className="about-links about-bug">
+            <ReportBugLink />
+            <span aria-hidden="true"> · </span>
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => {
+                setOpen(false);
+                setDiag(true);
+              }}
+            >
+              {t('bug.diagnostics')}
+            </button>
+          </p>
           {coffee && (
             <a className="about-coffee coffee-cup-host" href={coffee} target="_blank" rel="noopener noreferrer">
               <CoffeeCup />
@@ -87,6 +104,7 @@ export function AboutMenu() {
           )}
         </div>
       )}
+      {diag && <DiagnosticsDialog onClose={() => setDiag(false)} />}
     </div>
   );
 }

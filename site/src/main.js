@@ -13,6 +13,7 @@ const KO = {
   'priv.1': '이미 있는 에이전트 로그(Claude Code, Codex)는 <b>읽기만</b> 해요.', 'priv.2': '<b>API 키는 로컬에만</b>, 나만 읽을 수 있는 설정 파일에 저장해요.', 'priv.3': '기본적으로 <b>통계를 보내지 않아요</b>. 이 웹사이트에도 추적기나 쿠키가 없어요.', 'priv.4': 'AGPL-3.0 <b>오픈소스</b> — 무엇을 하는지 직접 확인할 수 있어요.',
   'team.3': '모든 팀 30일 무료 체험', 'team.per': ' / 개발자 1명 / 월', 'team.year': '또는 연 $60', 'team.cta': '얼리버드 가격 예약하기', 'team.soon': '얼리버드 가격 예약 — 곧 열려요',
   'foot.privacy': '개인정보 보호',
+  'foot.bug': '버그 제보',
   'foot.tm': 'Claude Code는 Anthropic, PBC의, Codex는 OpenAI의, Ollama는 Ollama, Inc.의 상표입니다. 그 밖의 이름도 각 소유자의 것입니다. {{NAME}}는 독립 프로젝트이며 이들과 제휴하거나 보증받지 않았습니다.',
   // v2 (brief-5): new keys + phrase breaks ('|')
   "nav.lang": "언어",
@@ -55,6 +56,7 @@ const ZH = {
   'priv.1': '对你已有的智能体日志（Claude Code、Codex）<b>只读</b>访问。', 'priv.2': '<b>API 密钥只存本地</b>，保存在只有你能读取的配置文件中。', 'priv.3': '默认<b>不收集任何统计</b>。本网站也没有追踪器或 Cookie。', 'priv.4': '基于 AGPL-3.0 <b>开源</b>——它做了什么，你都能看到。',
   'team.3': '所有团队 30 天免费试用', 'team.per': ' / 开发者 / 月', 'team.year': '或 $60 / 年', 'team.cta': '预约抢先体验价', 'team.soon': '预约抢先体验价——即将开放',
   'foot.privacy': '隐私',
+  'foot.bug': '报告问题',
   'foot.tm': 'Claude Code 是 Anthropic, PBC 的商标，Codex 是 OpenAI 的商标，Ollama 是 Ollama, Inc. 的商标。其他名称均归各自所有者所有。{{NAME}} 是独立项目，与上述公司无关联，也未获其认可。',
   // v2 (brief-5): new keys + phrase breaks ('|')
   "nav.lang": "语言",
@@ -95,6 +97,7 @@ const JA = {
   'priv.1': '既存のエージェントログ（Claude Code、Codex）は<b>読み取りのみ</b>。', 'priv.2': '<b>API キーはローカルのみ</b>、あなただけが読める設定ファイルに保存。', 'priv.3': 'デフォルトで<b>テレメトリなし</b>。このサイトにもトラッカーや Cookie はありません。', 'priv.4': 'AGPL-3.0 の<b>オープンソース</b> — 何をしているか確かめられます。',
   'team.3': 'すべてのチームに 30 日間の無料トライアル', 'team.per': ' / 開発者 / 月', 'team.year': 'または年 $60', 'team.cta': '早期割引価格を予約', 'team.soon': '早期割引価格を予約 — 近日受付開始',
   'foot.privacy': 'プライバシー',
+  'foot.bug': 'バグを報告',
   'foot.tm': 'Claude Code は Anthropic, PBC の、Codex は OpenAI の、Ollama は Ollama, Inc. の商標です。その他の名称もそれぞれの所有者に帰属します。{{NAME}} は独立したプロジェクトであり、これらの企業と提携しておらず、承認も受けていません。',
   // v2 (brief-5): new keys + phrase breaks ('|')
   "nav.lang": "言語",
