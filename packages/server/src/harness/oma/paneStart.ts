@@ -1,8 +1,8 @@
-import { isOpenConflict, isWriteRole, TRUST_PENDING_MESSAGE, type Conflict, type PaneStartPlan, type PaneStartResult, type RoleDef } from '@oma/shared';
+import { isOpenConflict, isWriteRole, koText, msg, TRUST_PENDING_MESSAGE, type Conflict, type Msg, type PaneStartPlan, type PaneStartResult, type RoleDef } from '@oma/shared';
 import { isRecord } from '../../adapters/summary.ts';
 import { HerdrCallError, type HerdrExec } from '../runtime/dispatcher.ts';
 import { OMA_DIR } from './config.ts';
-import type { OmaError } from './service.ts';
+import { omaError, type OmaError } from './service.ts';
 
 /**
  * 역할 pane 띄우기 (D6, D26, plan-2 §6): 오피스 herdr 탭(라벨 = 접두사, 없으면 만든다)에 pane을 나누고
@@ -11,7 +11,7 @@ import type { OmaError } from './service.ts';
  */
 
 export const AGENT_START_TIMEOUT_MS = 60_000;
-const PLACEHOLDER = '<새 pane>';
+const PLACEHOLDER = koText(msg('ph.newPane'));
 
 /** 셸에 그대로 붙여 넣을 수 있게 */
 export function shellQuote(s: string): string {
@@ -36,6 +36,15 @@ export function agentStartArgv(prefix: string, role: RoleDef, paneId: string): s
 }
 
 export const showCommand = (argv: readonly string[]) => ['herdr', ...argv].map((a) => (a === PLACEHOLDER ? a : shellQuote(a))).join(' ');
+
+/** 보여 줄 명령 → 코드 (새 pane 자리표시자만 언어마다) */
+export function commandMsg(cmd: string): Msg {
+  const i = cmd.indexOf(PLACEHOLDER);
+  if (i < 0) return msg('raw', { s: cmd });
+  return msg('cmd.ph', { before: cmd.slice(0, i), ph: msg('ph.newPane'), after: cmd.slice(i + PLACEHOLDER.length) });
+}
+
+const joinSlash = (parts: readonly Msg[]): Msg | string => (parts.length ? parts.slice(1).reduce<Msg>((a, b) => msg('join.slash', { a, b }), parts[0]!) : '');
 
 interface Tab {
   tabId: string;
@@ -118,7 +127,7 @@ export class PaneStarter {
   }
 
   /** 열린 충돌 중 이 역할 시작을 막는 것 (이름 공간 전부, 이 역할·pane을 말하는 권한 항목) */
-  private async blockers(t: StartTarget): Promise<string[]> {
+  private async blockers(t: StartTarget): Promise<Msg[]> {
     if (!this.opts.scan) return [];
     const r = await this.opts.scan(t.officeId);
     if (!Array.isArray(r)) return [];
@@ -126,7 +135,11 @@ export class PaneStarter {
     return r
       .filter(isOpenConflict)
       .filter((c) => c.item === 'namespace' || (c.item === 'permission' && (c.what.includes(agent) || c.what.includes(`\`${t.role.name}\``) || c.with.includes(`\`${t.role.name}\``))))
-      .map((c) => `${c.code ? `${c.code} ` : ''}${c.what} ↔ ${c.with}`);
+      .map((c) => {
+        const what = c.whatMsg ?? c.what;
+        const w = c.withMsg ?? c.with;
+        return c.code ? msg('pane.blockerCode', { code: c.code, what, with: w }) : msg('pane.blocker', { what, with: w });
+      });
   }
 
   private async live(agent: string): Promise<boolean> {
@@ -143,40 +156,45 @@ export class PaneStarter {
   async plan(t: StartTarget): Promise<PaneStartPlan> {
     const layout = await this.layout(t);
     const agent = `${t.prefix}-${t.role.name}`;
+    const commands = [showCommand(layout.argv), showCommand(agentStartArgv(t.prefix, t.role, PLACEHOLDER))];
+    const blockersMsg = await this.blockers(t);
+    if (await this.live(agent)) blockersMsg.unshift(msg('pane.alreadyRunning', { agent }));
     const plan: PaneStartPlan = {
       agent,
       tab: { label: t.prefix, exists: layout.kind === 'split', ...(layout.kind === 'split' ? { tabId: layout.tab.tabId } : {}) },
-      commands: [showCommand(layout.argv), showCommand(agentStartArgv(t.prefix, t.role, PLACEHOLDER))],
+      commands,
+      commandsMsg: commands.map(commandMsg),
       cwd: t.root,
-      blockers: await this.blockers(t),
+      blockers: blockersMsg.map(koText),
+      blockersMsg,
     };
     if (t.role.kind === 'claude') plan.permissionMode = isWriteRole(t.role) ? 'auto' : 'default';
-    if (await this.live(agent)) plan.blockers.unshift(`herdr 에이전트 \`${agent}\`가 이미 떠 있습니다`);
     return plan;
   }
 
   /** 실제로 띄운다. 막는 충돌이 있거나 이미 떠 있으면 409 */
   async start(t: StartTarget): Promise<PaneStartResult | OmaError> {
     const agent = `${t.prefix}-${t.role.name}`;
-    if (await this.live(agent)) return { error: `herdr 에이전트 '${agent}'가 이미 떠 있습니다`, status: 409 };
+    if (await this.live(agent)) return omaError(409, msg('pane.alreadyRunning', { agent }));
     const blockers = await this.blockers(t);
-    if (blockers.length) return { error: `충돌을 먼저 해결하세요: ${blockers.join(' / ')}`, status: 409 };
+    if (blockers.length) return omaError(409, msg('pane.resolveFirst', { list: joinSlash(blockers) }));
     const layout = await this.layout(t);
     let paneId: string | undefined;
     try {
       paneId = createdPaneId(await this.opts.exec(layout.argv, this.timeoutMs));
     } catch (e) {
-      return { error: `pane을 만들지 못했습니다: ${(e as Error).message}`, status: 502 };
+      return omaError(502, msg('pane.createFailed', { error: (e as Error).message }));
     }
-    if (!paneId) return { error: 'herdr가 새 pane id를 돌려주지 않았습니다', status: 502 };
+    if (!paneId) return omaError(502, msg('pane.noPaneId'));
     try {
       await this.opts.exec(agentStartArgv(t.prefix, t.role, paneId), AGENT_START_TIMEOUT_MS + 10_000);
-      return { agent, paneId, state: 'ready', message: `${agent}를 띄웠습니다 (pane ${paneId})` };
+      const started = msg('pane.started', { agent, pane: paneId });
+      return { agent, paneId, state: 'ready', message: koText(started), messageMsg: started };
     } catch (e) {
       // 승인 화면(폴더 신뢰 등)에서 멈춤: 이름은 잡혀 있다. 승인은 사용자가 그 pane에서 직접
       if (e instanceof HerdrCallError && (e.code === 'agent_not_ready' || e.code === 'agent_blocked'))
-        return { agent, paneId, state: 'trust-pending', message: TRUST_PENDING_MESSAGE };
-      return { error: `에이전트를 시작하지 못했습니다 (pane ${paneId}): ${(e as Error).message}`, status: 502 };
+        return { agent, paneId, state: 'trust-pending', message: TRUST_PENDING_MESSAGE, messageMsg: msg('pane.trustPending') };
+      return omaError(502, msg('pane.startFailed', { pane: paneId, error: (e as Error).message }));
     }
   }
 }

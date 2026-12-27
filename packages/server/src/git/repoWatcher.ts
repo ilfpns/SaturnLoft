@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { watch, type FSWatcher } from 'chokidar';
-import type { AgentOffice, ChangeGroup, RepoCommitDetail, RepoDiff, RepoRemote, RepoState } from '@oma/shared';
+import { koText, msg, type AgentOffice, type ChangeGroup, type RepoCommitDetail, type RepoDiff, type RepoRemote, type RepoState } from '@oma/shared';
 import type { GitRunner } from './exec.ts';
 import { collectGithub, collectLocal, commitDetail, fileDiff, newLocalCache, resolveRepo, type LocalCache, type RepoDirs } from './collect.ts';
 
@@ -229,7 +229,7 @@ export class RepoWatcher {
     try {
       const { remoteUrl, slug, ...local } = await collectLocal(this.opts.runner, e.dirs, e.cache, { now, ...(defaultBranch ? { defaultBranch } : {}) });
       if (!slug) e.remote = remoteUrl ? { provider: 'local', url: remoteUrl } : { provider: 'local' };
-      else if (e.remote.provider !== 'github') e.remote = { provider: 'github', available: false, reason: 'GitHub 정보를 불러오는 중', repo: slug };
+      else if (e.remote.provider !== 'github') e.remote = { provider: 'github', available: false, reason: koText(msg('gh.loading')), reasonMsg: msg('gh.loading'), repo: slug };
       state = { officeId: e.office.id, name: e.office.name, path: e.dirs.root, ...local, remote: e.remote, updatedAt: now };
       if (slug) this.maybeGithub(e, slug, local.branch);
     } catch (err) {

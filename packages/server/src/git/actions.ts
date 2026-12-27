@@ -167,6 +167,11 @@ interface Plan {
 const err = (status: number, error: string | Msg): ActionError => (typeof error === 'string' ? { status, error } : { status, error: koText(error), errorMsg: error });
 /** 미리보기 한 줄 (한국어 + 코드) */
 const sum = (m: Msg): { summary: string; summaryMsg: Msg } => ({ summary: koText(m), summaryMsg: m });
+/** 자리표시자(`<메시지>` 등)가 든 명령 (한국어 + 코드) */
+const cmdWith = (before: string, ph: Msg, after = ''): { command: string; commandMsg: Msg } => {
+  const m = msg('cmd.ph', { before, ph, after });
+  return { command: koText(m), commandMsg: m };
+};
 
 const clipOut = (s: string) => (s.length > OUTPUT_LIMIT ? `${s.slice(0, OUTPUT_LIMIT)}\n… (잘림)` : s);
 
@@ -327,7 +332,9 @@ export class GitActions {
           preview: {
             kind: req.kind,
             ...sum(msg(stage ? 'git.stageSummary' : 'git.unstageSummary', { n: paths.length })),
-            command: `git ${args.slice(0, stage ? 2 : 3).join(' ')} ${paths.length === 1 ? paths[0] : `<${paths.length}개>`}`,
+            ...(paths.length === 1
+              ? { command: `git ${args.slice(0, stage ? 2 : 3).join(' ')} ${paths[0]}` }
+              : cmdWith(`git ${args.slice(0, stage ? 2 : 3).join(' ')} `, msg('ph.files', { n: paths.length }))),
             files,
           },
           run: async () => ({ output: await git(args) }),
@@ -342,7 +349,7 @@ export class GitActions {
           preview: {
             kind: 'commit',
             ...sum(msg('git.commitSummary', { branch: st.branch ?? msg('git.detachedHead'), n: files.length })),
-            command: 'git commit -m <메시지>',
+            ...cmdWith('git commit -m ', msg('ph.message')),
             files,
             message,
             target: st.branch ? { branch: st.branch } : {},
@@ -428,7 +435,7 @@ export class GitActions {
   private async planPr(root: string, state: RepoState, st: StatusInfo, req: Extract<GitActionRequest, { kind: 'pr' }>): Promise<Plan | ActionError> {
     const r = state.remote;
     if (r.provider !== 'github') return err(409, msg('git.noGithub'));
-    if (!r.available) return err(409, msg('git.githubUnavailable', { reason: r.reason ?? '' }));
+    if (!r.available) return err(409, msg('git.githubUnavailable', { reason: r.reasonMsg ?? r.reason ?? '' }));
     if (st.detached || !st.branch) return err(409, msg('git.prDetached'));
     if (!st.upstream) return err(409, msg('git.notOnRemote'));
     if (st.ahead) return err(409, msg('git.unpushed', { n: st.ahead }));

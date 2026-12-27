@@ -1,6 +1,6 @@
 /** 저장소 조작 버튼의 사용 가능 여부·문구 (순수 함수) */
 import { CLAUDE_TRAILER, type GitActionKind, type GitActionsInfo, type RepoState } from '@oma/shared';
-import { labels, t } from './i18n/index.ts';
+import { labels, msgText, t } from './i18n/index.ts';
 
 export type BarAction = 'fetch' | 'switch' | 'commit' | 'push' | 'pr' | 'delegate';
 
@@ -58,7 +58,7 @@ export function availability(repo: RepoState, info: GitActionsInfo | null, busy:
 
   const r = repo.remote;
   if (r.provider !== 'github') out.pr = no(t('act.noGithub'));
-  else if (!r.available) out.pr = no(t('act.githubUnavailable', { reason: r.reason ?? '' }));
+  else if (!r.available) out.pr = no(t('act.githubUnavailable', { reason: msgText(r.reasonMsg, r.reason) }));
   else if (repo.detached || !repo.branch) out.pr = no(t('act.detached'));
   else if (repo.branch === (repo.defaultBranch ?? r.defaultBranch)) out.pr = no(t('act.prOnDefault'));
   else if (!repo.upstream || repo.ahead) out.pr = no(t('act.pushFirst'));

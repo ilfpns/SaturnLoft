@@ -43,6 +43,8 @@ export interface GitActionPreview {
   summaryMsg?: Msg;
   /** 실제로 실행할 명령 (보여 주기용) */
   command: string;
+  /** command in the active language (placeholders like `<message>` are translated) */
+  commandMsg?: Msg;
   needsConfirm: boolean;
   /** 기본 브랜치로 push: 이 글자(브랜치 이름)를 그대로 입력해야 실행된다 */
   confirmText?: string;

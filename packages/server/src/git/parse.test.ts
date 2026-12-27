@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { checkState, repoCiState, type RepoState } from '@oma/shared';
+import { checkState, koText, repoCiState, type RepoState } from '@oma/shared';
 import {
   attachNumstat,
   ghFailureReason,
@@ -210,8 +210,10 @@ describe('gh JSON', () => {
   });
 
   it('maps gh failures to readable reasons', () => {
-    expect(ghFailureReason({ code: 'ENOENT' })).toMatch(/설치/);
-    expect(ghFailureReason({ code: 1, stderr: 'To get started with GitHub CLI, please run:  gh auth login' })).toMatch(/로그인/);
-    expect(ghFailureReason({ code: 1, stderr: 'API rate limit exceeded' })).toMatch(/한도/);
+    expect(ghFailureReason({ code: 'ENOENT' })).toEqual({ code: 'gh.notInstalled' });
+    expect(ghFailureReason({ code: 1, stderr: 'To get started with GitHub CLI, please run:  gh auth login' })).toEqual({ code: 'gh.notLoggedIn' });
+    expect(ghFailureReason({ code: 1, stderr: 'API rate limit exceeded' })).toEqual({ code: 'gh.rateLimited' });
+    expect(ghFailureReason({ code: 1, stderr: 'boom\nmore' })).toEqual({ code: 'gh.failed', params: { error: 'boom' } });
+    expect(koText(ghFailureReason({ code: 'ENOENT' }))).toMatch(/설치/);
   });
 });

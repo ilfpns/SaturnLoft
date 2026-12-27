@@ -73,8 +73,7 @@ export async function omaCommitted(runner: GitRunner, root: string): Promise<boo
   }
 }
 
-export const OMA_COMMITTED_ERROR =
-  '이 저장소는 .oma/를 git에 커밋해 두었습니다. 저장소가 보낸 지시를 에이전트에게 자동으로 보내지 않도록 하네스 런타임을 시작하지 않습니다 (.oma/를 추적에서 빼면 다시 시작됩니다: git rm -r --cached .oma).';
+export const OMA_COMMITTED_ERROR = koText(msg('oma.committed'));
 
 /**
  * 오피스(git 저장소)마다 `.oma/` 하네스 형식을 읽고 만든다 (H1: 런타임 없음).
@@ -86,9 +85,9 @@ export class OmaService {
   private async office(officeId: string): Promise<Office | OmaError> {
     const office = this.opts.offices().find((o) => o.id === officeId);
     if (!office) return { error: 'unknown office', status: 404 };
-    if (office.id === LOUNGE_OFFICE.id || !office.path) return { error: '이 오피스는 저장소 폴더가 없습니다 (라운지·이름만 있는 오피스)', status: 400 };
+    if (office.id === LOUNGE_OFFICE.id || !office.path) return omaError(400, msg('oma.noRepoFolder'));
     const dirs = await resolveRepo(this.opts.runner, office.path);
-    if (!dirs) return { error: '이 오피스 폴더는 git 저장소 최상위가 아닙니다', status: 400 };
+    if (!dirs) return omaError(400, msg('oma.notRepoRoot'));
     return { office, dirs };
   }
 
@@ -103,7 +102,7 @@ export class OmaService {
     const root = o.dirs.root;
     const cfg = await readConfig(root);
     if (!cfg) return omaError(409, msg('harness.none'));
-    if (await omaCommitted(this.opts.runner, root)) return { error: OMA_COMMITTED_ERROR, status: 409 };
+    if (await omaCommitted(this.opts.runner, root)) return omaError(409, msg('oma.committed'));
     if ('error' in cfg) return { error: `.oma/config.json: ${cfg.error}`, status: 409 };
     const roles = async () => (await this.readRoles(root, cfg.lang.worker)).flatMap((r) => (r.role ? [r.role] : []));
     // 예산·멈춤 기준은 바뀔 수 있어 매번 읽는다 (깨졌으면 throw → 런타임은 지난 값 유지)
@@ -202,9 +201,9 @@ export class OmaService {
     const o = await this.office(officeId);
     if (isOmaError(o)) return o;
     const root = o.dirs.root;
-    if (!req.force && (await exists(configPath(root)))) return { error: '이미 초기화된 오피스입니다 (.oma/config.json)', status: 409 };
+    if (!req.force && (await exists(configPath(root)))) return omaError(409, msg('oma.alreadyInit'));
     const check = await this.prefixFor(o.office, o.dirs, req.prefix);
-    if (!check.ok) return { error: check.error ?? `접두사 '${req.prefix}'를 이미 ${check.takenBy}이(가) 쓰고 있습니다 (추천: ${check.suggestion})`, status: 409 };
+    if (!check.ok) return check.error ? { error: check.error, status: 409 } : omaError(409, msg('oma.prefixTaken', { prefix: req.prefix, takenBy: check.takenBy ?? '', suggestion: check.suggestion }));
 
     const created: string[] = [];
     const skipped: string[] = [];

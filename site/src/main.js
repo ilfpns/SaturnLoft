@@ -58,7 +58,7 @@ const ZH = {
   'foot.tm': 'Claude Code 是 Anthropic, PBC 的商标，Codex 是 OpenAI 的商标，Ollama 是 Ollama, Inc. 的商标。其他名称均归各自所有者所有。{{NAME}} 是独立项目，与上述公司无关联，也未获其认可。',
   // v2 (brief-5): new keys + phrase breaks ('|')
   "nav.lang": "语言",
-  "hero.title": "<span class=\"dim\">{{NAME}}.</span>看你的|AI 智能体工作。",
+  "hero.title": "<span class=\"dim\">{{NAME}}.</span> 看你的|AI 智能体工作。",
   "dock.tag": "实时 · 7 个智能体 · 1 个等待中",
   "works.label": "支持",
   "feat.eyebrow": "功能",
