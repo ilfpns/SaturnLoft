@@ -1,4 +1,4 @@
-import type { Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff } from '@oma/shared';
+import type { Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff } from '@oma/shared';
 
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
@@ -137,4 +137,18 @@ export function approveGate(officeId: string, gateId: string, note?: string): Pr
 
 export function rejectGate(officeId: string, gateId: string, reason: string): Promise<Gate> {
   return postJson(officeUrl(officeId, `/gates/${encodeURIComponent(gateId)}/reject`), { reason });
+}
+
+// ─── 하네스 충돌 (다른 하네스와의 공존) ─────────────────────
+
+export function fetchConflicts(officeId: string): Promise<OfficeConflicts> {
+  return getJson(officeUrl(officeId, '/conflicts'));
+}
+
+export function scanConflicts(officeId: string): Promise<OfficeConflicts> {
+  return postJson(officeUrl(officeId, '/conflicts/scan'), {});
+}
+
+export function conflictAction(conflictId: string, action: string): Promise<{ conflict: Conflict; conflicts: Conflict[] }> {
+  return postJson(`/api/conflicts/${encodeURIComponent(conflictId)}/actions/${encodeURIComponent(action)}`, {});
 }

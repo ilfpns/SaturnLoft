@@ -36,6 +36,7 @@ export const HARNESS_KIND_LABEL: Record<HarnessAttentionItem['kind'], string> = 
   'rate-limited': '하네스 · 레이트리밋',
   'role-error': '하네스 · 역할 설정 오류',
   locked: '하네스 · 다른 서버가 실행 중',
+  conflict: '하네스 · 다른 하네스와 충돌',
 };
 
 /** 맨 위 "주의 필요" 띠: 사람이 지금 봐야 할 것만 (에이전트 + 오피스 하네스) */
@@ -50,7 +51,7 @@ export function AttentionStrip({
   harness?: HarnessAttentionItem[];
   now: number;
   onOpen: (agentId: string) => void;
-  onOpenTask?: (officeId: string, taskId?: string, gates?: boolean) => void;
+  onOpenTask?: (officeId: string, taskId?: string, panel?: 'gates' | 'conflicts') => void;
 }) {
   // 펼침 상태는 탭(세션) 동안 기억한다
   const [expanded, setExpandedState] = useState(readExpanded);
@@ -89,8 +90,8 @@ export function AttentionStrip({
               {it.text}
             </p>
             {onOpenTask && (
-              <button className="att-go" onClick={() => onOpenTask(it.officeId, it.taskId, it.kind === 'gate-pending')}>
-                {it.kind === 'gate-pending' ? '게이트 보기' : '작업 그래프에서 보기'}
+              <button className="att-go" onClick={() => onOpenTask(it.officeId, it.taskId, it.kind === 'gate-pending' ? 'gates' : it.kind === 'conflict' ? 'conflicts' : undefined)}>
+                {it.kind === 'gate-pending' ? '게이트 보기' : it.kind === 'conflict' ? '충돌 보기' : '작업 그래프에서 보기'}
               </button>
             )}
           </li>

@@ -53,6 +53,7 @@ export function validateConfig(v: unknown): HarnessConfig | string {
   const stall = v.stall as HarnessStall | undefined;
   return {
     prefix: v.prefix as string,
+    ...(v.prefixPinned === true ? { prefixPinned: true } : {}),
     testCommand: v.testCommand,
     dailyBudgetUsd: (v.dailyBudgetUsd as number | null | undefined) ?? null,
     lang: { user: lang.user, worker: lang.worker },

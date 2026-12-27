@@ -5,7 +5,7 @@ import type { Harness, HarnessContext } from '../types.ts';
 import { configPath } from '../oma/config.ts';
 import { isOmaError, type OmaError } from '../oma/service.ts';
 import { HerdrDispatcher, type HerdrExec } from './dispatcher.ts';
-import { HarnessRuntime, type HarnessAssignment, type HarnessRuntimeOptions } from './runtime.ts';
+import { HarnessRuntime, type ConflictHolds, type HarnessAssignment, type HarnessRuntimeOptions } from './runtime.ts';
 import { TASKS_DIR } from './instruction.ts';
 import { RateLimits } from './rateLimit.ts';
 import type { GitPort } from './worktree.ts';
@@ -42,6 +42,10 @@ export interface HarnessRuntimesOptions {
   lockEnv?: LockEnv;
   /** 종류별 레이트리밋 (테스트에서 주입). 없으면 만든다 */
   limits?: RateLimits;
+  /** 충돌 점검이 정한 배정 보류 (오피스마다) */
+  holds?: (officeId: string) => ConflictHolds;
+  /** 런타임을 띄웠다 (오피스 첫 활성화 → 충돌 점검) */
+  onStarted?: (officeId: string) => void;
   log?: (msg: string, extra?: Record<string, unknown>) => void;
 }
 
@@ -61,6 +65,8 @@ export class HarnessRuntimes {
   private ready: HarnessRuntime[] = [];
   /** 다른 서버가 `.oma/lock`을 잡고 있어 띄우지 않은 오피스 (WS·대시보드에 locked로 알린다. 주기 점검이 다시 시도) */
   private readonly locked = new Map<string, HarnessRuntimeState>();
+  /** 죽은 pid의 `.oma/lock`을 회수해서 띄운 오피스 → 회수한 잠금 (충돌 점검이 자동 처리 기록으로 남긴다) */
+  private readonly reclaimedLocks = new Map<string, { at: number }>();
   private timer: NodeJS.Timeout | undefined;
   readonly limits: RateLimits;
   private readonly offs: (() => void)[] = [];
@@ -134,6 +140,7 @@ export class HarnessRuntimes {
       return { error: why, status: 409 };
     }
     if (this.locked.delete(officeId)) this.opts.log?.('harness lock acquired', { office: officeId });
+    if (lock.reclaimed) this.reclaimedLocks.set(officeId, { at: this.opts.runtime?.now?.() ?? Date.now() });
     const prefix = info.config.prefix;
     const rt = new HarnessRuntime({
       officeId,
@@ -151,6 +158,7 @@ export class HarnessRuntimes {
       ...(this.opts.onAssign ? { onAssign: this.opts.onAssign } : {}),
       ...(this.opts.git ? { git: this.opts.git } : {}),
       onGates: (g) => this.opts.onGates?.(officeId, g),
+      ...(this.opts.holds ? { holds: () => this.opts.holds!(officeId) } : {}),
       ...(this.opts.log ? { log: this.opts.log } : {}),
       ...this.opts.runtime,
     });
@@ -159,7 +167,32 @@ export class HarnessRuntimes {
     this.opts.onState?.(rt.runtimeState());
     for (const t of rt.tasks()) this.opts.onTask?.(officeId, t);
     void rt.tick();
+    this.opts.onStarted?.(officeId);
     return rt;
+  }
+
+  /** 띄워 둔 런타임 (동기, 없으면 undefined) */
+  running(officeId: string): HarnessRuntime | undefined {
+    return this.ready.find((r) => r.officeId === officeId);
+  }
+
+  /** 시작할 때 죽은 pid의 잠금을 회수했나 */
+  reclaimedLock(officeId: string): { at: number } | undefined {
+    return this.reclaimedLocks.get(officeId);
+  }
+
+  /** 런타임을 내렸다가 다시 띄운다 (접두사 변경 등 config를 새로 읽어야 할 때). 잠금은 그대로 유지 */
+  async restart(officeId: string): Promise<HarnessRuntime | OmaError> {
+    const have = this.map.get(officeId);
+    if (have) {
+      this.map.delete(officeId);
+      const r = await have;
+      if (!isOmaError(r)) {
+        this.ready = this.ready.filter((x) => x !== r);
+        await r.stop();
+      }
+    }
+    return this.get(officeId);
   }
 
   /** 잠금을 못 잡은 오피스: 상태 locked로 알린다 (잡은 서버가 바뀌었을 때만 다시) */

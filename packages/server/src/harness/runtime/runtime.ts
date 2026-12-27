@@ -53,6 +53,8 @@ export interface HarnessRuntimeOptions {
   runTest?: TestRunner;
   /** 게이트 목록이 바뀜 */
   onGates?: (gates: Gate[]) => void;
+  /** 충돌 점검(ConflictScanner)이 정한 보류: 배정에서 뺄 담당, 쓰기 Task 보류 사유 */
+  holds?: () => ConflictHolds;
   now?: () => number;
   /** 담당이 idle이 된 뒤 결과 파일을 기다리는 시간 */
   noResultMs?: number;
@@ -65,6 +67,14 @@ export interface HarnessRuntimeOptions {
   /** /clear 뒤 idle을 기다리는 시간 */
   clearWaitMs?: number;
   log?: (msg: string, extra?: Record<string, unknown>) => void;
+}
+
+/** 충돌로 인한 배정 보류 (ConflictScanner → 런타임) */
+export interface ConflictHolds {
+  /** herdr 이름 → 사유 (외부 사용 중, 승인 모드 등) */
+  agents: Readonly<Record<string, string>>;
+  /** 있으면 쓰기 역할 Task를 보류 (메인 트리를 다른 하네스가 쓰는 중이고 worktree가 없음) */
+  writeTasks?: string;
 }
 
 export const NO_RESULT_MS = 60_000;
@@ -87,10 +97,11 @@ const ATTENTION_TEXT: Record<TaskAttention, string> = {
   'merge-conflict': '병합 충돌',
   'gate-failed': '게이트 불통과',
   'role-error': '역할 설정 오류',
+  'conflict-hold': '충돌로 보류',
 };
 
 /** 대기 중인 Task의 배정 알림 (배정이 되거나 상황이 바뀌면 지운다) */
-const WAIT_ATTENTIONS: ReadonlySet<TaskAttention | undefined> = new Set(['no-agent-for-role', 'agent-busy', 'agent-blocked', 'dispatch-failed', 'herdr-missing', 'budget-stop', 'rate-limited', 'role-error']);
+const WAIT_ATTENTIONS: ReadonlySet<TaskAttention | undefined> = new Set(['no-agent-for-role', 'agent-busy', 'agent-blocked', 'dispatch-failed', 'herdr-missing', 'budget-stop', 'rate-limited', 'role-error', 'conflict-hold']);
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
@@ -560,7 +571,19 @@ export class HarnessRuntime {
         if (!task.attention && !task.reason) changed = this.update(task, { reason: SERIAL_REASON }) || changed;
         continue;
       }
-      const r = assign({ task, role, candidates: candidates(live, agents, this.prefix, role, roleNames), busy, limitedKinds });
+      // 충돌 점검이 보류한 것 (외부 사용 중인 담당, 메인 트리 점유 중 쓰기 Task)
+      const holds = this.opts.holds?.();
+      if (holds?.writeTasks && role.permissions.write) {
+        changed = this.flag(task, 'conflict-hold', holds.writeTasks) || changed;
+        continue;
+      }
+      const all = candidates(live, agents, this.prefix, role, roleNames);
+      const usable = holds ? all.filter((c) => !holds.agents[c.name]) : all;
+      if (all.length && !usable.length) {
+        changed = this.flag(task, 'conflict-hold', all.map((c) => `${c.name}: ${holds?.agents[c.name] ?? ''}`).join(' · ').slice(0, 500)) || changed;
+        continue;
+      }
+      const r = assign({ task, role, candidates: usable, busy, limitedKinds });
       if (!r.ok) {
         if (r.attention === 'needs-human') {
           this.update(task, { status: 'failed', attention: 'needs-human', reason: r.reason, endedAt: this.now() });

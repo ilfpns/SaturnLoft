@@ -193,6 +193,7 @@ export class OmaService {
     }
     const config: HarnessConfig = {
       prefix: req.prefix,
+      ...(req.prefixPinned ? { prefixPinned: true } : {}),
       testCommand: req.testCommand,
       dailyBudgetUsd: req.dailyBudgetUsd,
       lang: req.lang,
@@ -236,7 +237,8 @@ export function parseInit(body: unknown): HarnessInitRequest | string {
     langError(b.lang) ??
     (b.roleSet !== 'preset' && b.roleSet !== 'empty' ? "roleSet은 'preset' | 'empty'여야 합니다" : undefined) ??
     (typeof b.addExclude !== 'boolean' ? 'addExclude는 true/false여야 합니다' : undefined) ??
-    (b.hooksConsent !== undefined && typeof b.hooksConsent !== 'boolean' ? 'hooksConsent는 true/false여야 합니다' : undefined);
+    (b.hooksConsent !== undefined && typeof b.hooksConsent !== 'boolean' ? 'hooksConsent는 true/false여야 합니다' : undefined) ??
+    (b.prefixPinned !== undefined && typeof b.prefixPinned !== 'boolean' ? 'prefixPinned는 true/false여야 합니다' : undefined);
   if (bad) return bad;
   const lang = b.lang as HarnessInitRequest['lang'];
   const req: HarnessInitRequest = {
@@ -249,5 +251,6 @@ export function parseInit(body: unknown): HarnessInitRequest | string {
     hooksConsent: b.hooksConsent === true,
   };
   if (b.force === true) req.force = true;
+  if (b.prefixPinned === true) req.prefixPinned = true;
   return req;
 }

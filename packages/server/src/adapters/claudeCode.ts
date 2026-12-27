@@ -146,6 +146,16 @@ function userText(obj: unknown): string | undefined {
   return typeof text === 'string' ? text : undefined;
 }
 
+/**
+ * 사람·오케스트레이터가 보낸 프롬프트 (충돌 점검: 우리가 보내지 않은 지시). 도구 결과·메타·명령 줄(`<command-name>` 등)은 뺀다
+ */
+export function promptText(obj: Record<string, unknown>): string | undefined {
+  if (obj.type !== 'user' || obj.isMeta === true || obj.isSidechain === true) return undefined;
+  const text = userText(obj)?.trim();
+  if (!text || text.startsWith('<')) return undefined;
+  return text.slice(0, 200);
+}
+
 /** 파일 앞부분에서 처음 나오는 "cwd" 값 */
 export function firstCwd(head: string): string | undefined {
   const m = /"cwd":"((?:[^"\\]|\\.)*)"/.exec(head);
@@ -186,6 +196,10 @@ interface FileInfo {
   lastTs?: number;
   /** 끝나지 않은 백그라운드 작업 id (meta.background) */
   background: Set<string>;
+  /** 마지막 줄의 permissionMode (default, plan, acceptEdits, auto, bypassPermissions …) */
+  permissionMode?: string;
+  /** 마지막 사용자 프롬프트 (충돌 점검) */
+  lastPrompt?: { text: string; ts: number };
 }
 
 /**
@@ -349,6 +363,9 @@ export class ClaudeCodeAdapter implements Adapter {
       info.acc.add(obj, { skipSidechain: !info.parent }); // 스캔과 겹친 줄은 누적기가 걸러 낸다
       info.work.add(obj, { skipSidechain: !info.parent });
       trackBackground(obj, info.background);
+      if (typeof obj.permissionMode === 'string' && obj.permissionMode) info.permissionMode = obj.permissionMode;
+      const prompt = info.parent ? undefined : promptText(obj);
+      if (prompt) info.lastPrompt = { text: prompt, ts: lineTs(obj, this.now()) };
       const parsed = parseClaudeLine(obj, this.now());
       if (!parsed) continue;
       endedHere = false;
@@ -363,6 +380,8 @@ export class ClaudeCodeAdapter implements Adapter {
       if (info.parent) meta.parent = info.parent;
       // 하네스: idle이어도 백그라운드 작업을 기다리는 중이면 턴이 끝난 게 아니다 (항상 실어서 비면 지운다)
       meta.background = [...info.background];
+      if (info.permissionMode) meta.permissionMode = info.permissionMode;
+      if (info.lastPrompt) meta.lastPrompt = info.lastPrompt;
       const limit = detectClaudeLimit(obj, parsed.ts);
       if (limit) meta.rateLimit = limit;
       e.meta = meta;

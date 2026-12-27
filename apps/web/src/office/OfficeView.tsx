@@ -6,6 +6,7 @@ import { agentsInOffice } from '../offices.ts';
 import { WORKING_KINDS } from '../views/dashboardModel.ts';
 import type { AgentState, Task } from '@oma/shared';
 import { repoSummary } from '../repo.ts';
+import { openConflictCount } from '../harness.ts';
 
 /** 방 분위기 숫자: 이 오피스의 일하는/대기 수와 작업 진행, 건물 전체 활동량과 연결된 source 수 */
 export function ambientFor(all: Record<string, AgentState>, scoped: Record<string, AgentState>, tasks: readonly Task[]): Ambient {
@@ -91,6 +92,7 @@ export function OfficeView({ active }: { active: boolean }) {
             ambient,
             repo: s.officeId ? repoSummary(s.repos[s.officeId]) : undefined,
             officeId: s.officeId,
+            conflicts: s.officeId ? openConflictCount(s.conflicts[s.officeId]) : 0,
           });
         };
         push(useStore.getState());

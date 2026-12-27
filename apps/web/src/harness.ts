@@ -1,4 +1,4 @@
-import type { HarnessLang, RoleDef, RoleGitPerm } from '@oma/shared';
+import { isOpenConflict, type Conflict, type HarnessLang, type RoleDef, type RoleGitPerm } from '@oma/shared';
 
 /** 하네스 온보딩 (순수 함수) */
 
@@ -43,3 +43,6 @@ export function permSummary(p: { write: boolean; git: RoleGitPerm; paths?: strin
   const w = p.write ? (p.paths?.length ? `쓰기(${p.paths.join(', ')})` : '쓰기') : '읽기 전용';
   return `${w} · git ${GIT_LABEL[p.git]}`;
 }
+
+/** 다른 하네스와의 해결 불가 충돌 수 (작업 그래프 "충돌" 버튼·오피스 배전반 경고등) */
+export const openConflictCount = (list: readonly Conflict[] | undefined): number => list?.filter(isOpenConflict).length ?? 0;
