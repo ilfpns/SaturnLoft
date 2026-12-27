@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { AttentionItem, HarnessAttentionItem } from '../dashModel.ts';
+import { leftKo, type AttentionItem, type HarnessAttentionItem } from '../dashModel.ts';
 import { durationKo } from '../../time.ts';
 
 /** 접힌 상태에서 보여 줄 카드 수 (16개면 KPI·표가 화면 밖으로 밀린다) */
@@ -33,6 +33,9 @@ export const HARNESS_KIND_LABEL: Record<HarnessAttentionItem['kind'], string> = 
   'approval-waiting': '하네스 · 승인 대기',
   stalled: '하네스 · 멈춤 경고',
   'budget-stop': '하네스 · 예산 중지',
+  'rate-limited': '하네스 · 레이트리밋',
+  'role-error': '하네스 · 역할 설정 오류',
+  locked: '하네스 · 다른 서버가 실행 중',
 };
 
 /** 맨 위 "주의 필요" 띠: 사람이 지금 봐야 할 것만 (에이전트 + 오피스 하네스) */
@@ -76,6 +79,7 @@ export function AttentionStrip({
             <div className="att-head">
               <span className="att-kind">{HARNESS_KIND_LABEL[it.kind]}</span>
               {it.since !== undefined && <span className="att-since">{durationKo(now - it.since)} 전</span>}
+              {it.until !== undefined && <span className="att-since">{leftKo(it.until - now)} 남음</span>}
             </div>
             <div className="att-name" title={it.taskId}>
               {it.title}

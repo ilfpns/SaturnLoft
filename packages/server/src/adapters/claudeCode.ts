@@ -78,6 +78,9 @@ export function parseClaudeLine(obj: unknown, now: number = Date.now()): Parsed 
   }
 
   if (obj.type === 'user') {
+    // Esc로 중단: 턴이 끝났다 (다음 사용자 입력까지 쉰다)
+    if (INTERRUPTED_RE.test(typeof content === 'string' ? content : blocksOfType(content, 'text').map((b) => (typeof b.text === 'string' ? b.text : '')).join(' ')))
+      return { kind: 'idle', ts, detail: '사용자가 중단함' };
     if (typeof content === 'string') return { kind: 'thinking', ts, detail: '사용자 요청 처리 중' };
     const results = blocksOfType(content, 'tool_result');
     if (results.length > 0) {
@@ -88,6 +91,50 @@ export function parseClaudeLine(obj: unknown, now: number = Date.now()): Parsed 
     return null;
   }
   return null;
+}
+
+const INTERRUPTED_RE = /^\s*\[Request interrupted by user/;
+const BG_STARTED_RE = /^Command running in background with ID: ([\w-]+)/m;
+const NOTIFICATION_RE = /<task-notification>([\s\S]*?)<\/task-notification>/g;
+
+function textOf(content: unknown[] | string): string {
+  if (typeof content === 'string') return content;
+  return content
+    .flatMap((b) => {
+      if (!isRecord(b)) return [];
+      if (typeof b.text === 'string') return [b.text];
+      if (b.type === 'tool_result') return [typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? textOf(b.content) : ''];
+      return [];
+    })
+    .join('\n');
+}
+
+/**
+ * 끝나지 않은 백그라운드 작업 (Claude Code `run_in_background`)을 따라간다:
+ * 시작 = tool_result의 `toolUseResult.backgroundTaskId` (또는 "running in background with ID: <id>"),
+ * 끝 = `<task-notification>`의 `<task-id>`와 running이 아닌 `<status>`. 바뀌었으면 true
+ */
+export function trackBackground(obj: Record<string, unknown>, pending: Set<string>): boolean {
+  if (obj.type !== 'user') return false;
+  const content = contentBlocks(obj.message);
+  if (content === undefined) return false;
+  const before = pending.size;
+  let changed = false;
+  if (Array.isArray(content) && blocksOfType(content, 'tool_result').length > 0) {
+    const r = obj.toolUseResult;
+    // toolUseResult가 있으면 그것만 믿는다 (본문 문구는 cat 출력 등에도 나올 수 있다)
+    const id = isRecord(r) ? (typeof r.backgroundTaskId === 'string' && r.backgroundTaskId ? r.backgroundTaskId : undefined) : BG_STARTED_RE.exec(textOf(content))?.[1];
+    if (id) pending.add(id);
+  }
+  const text = textOf(content);
+  if (text.includes('<task-notification>')) {
+    for (const m of text.matchAll(NOTIFICATION_RE)) {
+      const id = /<task-id>([^<]+)<\/task-id>/.exec(m[1]!)?.[1]?.trim();
+      const status = /<status>([^<]+)<\/status>/.exec(m[1]!)?.[1]?.trim();
+      if (id && status !== 'running' && pending.delete(id)) changed = true;
+    }
+  }
+  return changed || pending.size !== before;
 }
 
 /** 사용자 메시지 첫 텍스트 (서브에이전트 이름용) */
@@ -137,6 +184,8 @@ interface FileInfo {
   workRev: number;
   /** 마지막으로 낸 이벤트 시각 (세션 종료 offline의 시각으로) */
   lastTs?: number;
+  /** 끝나지 않은 백그라운드 작업 id (meta.background) */
+  background: Set<string>;
 }
 
 /**
@@ -259,7 +308,7 @@ export class ClaudeCodeAdapter implements Adapter {
     const where = classifyClaudePath(rel);
     if (!where) return undefined;
     const main = `cc:${where.sessionId}`;
-    const fresh = () => ({ acc: new ClaudeUsageAccumulator(), work: new WorkAccumulator(), workRev: 0 });
+    const fresh = () => ({ acc: new ClaudeUsageAccumulator(), work: new WorkAccumulator(), workRev: 0, background: new Set<string>() });
     const info: FileInfo = where.subagentId ? { agentId: `${main}:${where.subagentId}`, parent: main, ...fresh() } : { agentId: main, ...fresh() };
     // 세션을 시작한 폴더 = 파일 앞쪽의 첫 cwd (끝 64KB만 재생하므로 앞을 따로 본다)
     const startCwd = firstCwd(await readHead(file));
@@ -299,6 +348,7 @@ export class ClaudeCodeAdapter implements Adapter {
 
       info.acc.add(obj, { skipSidechain: !info.parent }); // 스캔과 겹친 줄은 누적기가 걸러 낸다
       info.work.add(obj, { skipSidechain: !info.parent });
+      trackBackground(obj, info.background);
       const parsed = parseClaudeLine(obj, this.now());
       if (!parsed) continue;
       endedHere = false;
@@ -311,6 +361,8 @@ export class ClaudeCodeAdapter implements Adapter {
       const meta: Record<string, unknown> = { transcript: file };
       if (info.cwd) meta.cwd = info.cwd;
       if (info.parent) meta.parent = info.parent;
+      // 하네스: idle이어도 백그라운드 작업을 기다리는 중이면 턴이 끝난 게 아니다 (항상 실어서 비면 지운다)
+      meta.background = [...info.background];
       const limit = detectClaudeLimit(obj, parsed.ts);
       if (limit) meta.rateLimit = limit;
       e.meta = meta;

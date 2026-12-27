@@ -11,6 +11,7 @@ import { detectLimitText, RateLimits } from './rateLimit.ts';
 import { decideRetry, failureNote } from './retry.ts';
 import { lastEventTs, stallState } from './stall.ts';
 import { emptyState, loadState, saveState, type RuntimeState } from './store.ts';
+import { midTurn, turnState, elapsedKo } from './turn.ts';
 import { TaskFileWatcher, type ResultFile } from './watcher.ts';
 import { gitErrorText, INTEGRATION_BRANCH, Worktrees, type GitPort } from './worktree.ts';
 import { isReviewRole, loadGates, parseBlocking, pruneGates, runTestCommand, saveGates, TEST_TIMEOUT_MIN, type TestRunner } from './gates.ts';
@@ -31,6 +32,8 @@ export interface HarnessRuntimeOptions {
   prefix: string;
   /** 지금의 역할 정의 (dispatch마다 다시 읽는다) */
   roles: () => Promise<RoleDef[]>;
+  /** 역할 설정 오류 (파일·오피스 단위 error만, tick마다 다시 읽는다). 하나라도 있으면 새 배정 중지 */
+  roleErrors?: () => Promise<string[]>;
   /** 지금의 `.oma/config.json` (예산·멈춤 기준, tick마다 다시 읽는다). 없으면 예산 없음·기본 멈춤 기준 */
   config?: () => Promise<HarnessConfig | null>;
   /** herdr가 없으면 undefined → Task는 대기열에 남는다 */
@@ -83,10 +86,11 @@ const ATTENTION_TEXT: Record<TaskAttention, string> = {
   'rate-limited': '레이트리밋 쿨다운',
   'merge-conflict': '병합 충돌',
   'gate-failed': '게이트 불통과',
+  'role-error': '역할 설정 오류',
 };
 
 /** 대기 중인 Task의 배정 알림 (배정이 되거나 상황이 바뀌면 지운다) */
-const WAIT_ATTENTIONS: ReadonlySet<TaskAttention | undefined> = new Set(['no-agent-for-role', 'agent-busy', 'agent-blocked', 'dispatch-failed', 'herdr-missing', 'budget-stop', 'rate-limited']);
+const WAIT_ATTENTIONS: ReadonlySet<TaskAttention | undefined> = new Set(['no-agent-for-role', 'agent-busy', 'agent-blocked', 'dispatch-failed', 'herdr-missing', 'budget-stop', 'rate-limited', 'role-error']);
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
@@ -154,7 +158,9 @@ interface Watch {
  * - 대기열에서 deps가 끝난 Task → 배정 규칙(D13, assign.ts)으로 담당을 골라 지시 파일을 쓰고 prompt → running.
  *   담당마다 하나. 이미 실행 중인 Task가 있으면 역할이 모두 다르고 write가 없을 때만 함께 돈다 (worktree는 H4).
  * - `.oma/tasks/*-result.md` 마지막 줄 `<역할> done|failed` → done, 또는 failed → 재시도 (같은 담당 1회 → 다른 담당 → 사람, D16).
- * - 담당이 idle인데 결과 파일이 noResultMs 동안 없으면 pane 출력을 모아 실패로 본다 (재시도 대상).
+ * - 담당이 idle이고 트랜스크립트의 턴도 끝났는데(백그라운드 작업 없음) 결과 파일이 그 뒤 noResultMs 동안 없으면
+ *   pane 출력을 모아 실패로 본다 (재시도 대상). 턴 진행 중·백그라운드 대기면 기다리고 오래 조용하면 멈춤 경고만.
+ * - 역할 설정 오류(error)가 있으면 새 배정을 멈춘다 (role-error).
  * - 멈춤 감지: working인데 오래 이벤트 없음 → stalled, 오래 blocked → approval-waiting (+ 화면 끝부분).
  * - 오피스 일일 예산 100%↑ 또는 종류 레이트리밋이면 새 배정을 멈춘다 (실행 중인 것은 끝까지).
  * - 완료 후 컨텍스트 정책(D14): clearAt 이상이고 같은 기능 후속이 아니면 `/clear` (claude).
@@ -177,6 +183,7 @@ export class HarnessRuntime {
   private readonly finishing = new Set<string>();
   private config: HarnessConfig | null = null;
   private budget: HarnessBudget = { todayUsd: 0, limitUsd: null, state: 'none' };
+  private roleErrors: string[] = [];
   private stateKey = '';
   private ticking: Promise<void> | undefined;
   private again = false;
@@ -242,6 +249,7 @@ export class HarnessRuntime {
     if (!this.opts.dispatcher) s.herdrMissing = true;
     s.budget = { ...this.budget };
     s.limits = this.limits.active();
+    if (this.roleErrors.length) s.roleErrors = [...this.roleErrors];
     if (this.wt) {
       s.worktrees = true;
       s.gatesPending = this.gateList.filter((g) => g.status === 'pending').length;
@@ -307,7 +315,7 @@ export class HarnessRuntime {
       return task;
     });
     this.state.tasks.push(...added);
-    for (const t of added) this.opts.onTask?.({ ...t });
+    for (const t of added) this.emit(t);
     await this.persist();
     void this.tick();
     return added;
@@ -319,6 +327,9 @@ export class HarnessRuntime {
     if (task.status === 'running') return { error: '실행 중인 Task는 편집할 수 없습니다', status: 409 };
     if (typeof body !== 'object' || body === null || Array.isArray(body)) return { error: 'body must be an object', status: 400 };
     const b = body as Record<keyof TaskPatch, unknown>;
+    // 끝난 Task는 다시 대기열에 넣을 때만 (그때 함께 고칠 수 있다)
+    if ((task.status === 'done' || task.status === 'skipped') && b.status !== 'queued')
+      return { error: `${task.status === 'done' ? '끝난' : '건너뛴'} Task는 편집할 수 없습니다 — "다시 시도"로 대기열에 넣으세요`, status: 409 };
     const next: Task = { ...task };
     for (const k of ['title', 'goal', 'scope', 'doneCriteria', 'feature'] as const) {
       if (b[k] === undefined) continue;
@@ -363,6 +374,7 @@ export class HarnessRuntime {
       } else if (b.status === 'skipped') {
         next.status = 'skipped';
         delete next.attention;
+        next.reason = '사용자가 건너뜀';
         next.endedAt = this.now();
       } else return { error: "status must be 'queued' | 'skipped'", status: 400 };
     }
@@ -370,7 +382,7 @@ export class HarnessRuntime {
     if ((next.role !== task.role || next.pin !== task.pin) && WAIT_ATTENTIONS.has(next.attention)) delete next.attention;
     Object.assign(task, next);
     for (const k of Object.keys(task) as (keyof Task)[]) if (!(k in next)) delete task[k];
-    this.opts.onTask?.({ ...task });
+    this.emit(task);
     await this.persist();
     void this.tick();
     return { ...task };
@@ -418,10 +430,17 @@ export class HarnessRuntime {
         // 읽지 못하면 지난 값 유지
       }
     }
+    if (this.opts.roleErrors) {
+      try {
+        this.roleErrors = await this.opts.roleErrors();
+      } catch {
+        // 읽지 못하면 지난 값 유지
+      }
+    }
     const today = officeCostToday(this.opts.ctx.agents(), this.officeId, this.now());
     this.budget = budgetState(today, this.config?.dailyBudgetUsd ?? null);
     const s = this.runtimeState();
-    const key = JSON.stringify([s.budget?.state, s.budget?.todayUsd.toFixed(2), s.budget?.limitUsd, s.limits?.map((l) => [l.kind, l.until])]);
+    const key = JSON.stringify([s.budget?.state, s.budget?.todayUsd.toFixed(2), s.budget?.limitUsd, s.limits?.map((l) => [l.kind, l.until]), s.roleErrors]);
     if (key !== this.stateKey) {
       const first = this.stateKey === '';
       this.stateKey = key;
@@ -468,8 +487,14 @@ export class HarnessRuntime {
         changed = true;
       }
     }
-    if (changed) this.opts.onTask?.({ ...task });
+    if (changed) this.emit(task);
     return changed;
+  }
+
+  /** 바뀐 Task 알리기 (판 번호를 올린다 — 웹은 더 낮은 판의 응답을 버린다) */
+  private emit(task: Task): void {
+    task.rev = (task.rev ?? 0) + 1;
+    this.opts.onTask?.({ ...task });
   }
 
   private flag(task: Task, attention: TaskAttention, reason?: string): boolean {
@@ -477,8 +502,8 @@ export class HarnessRuntime {
   }
 
   /** 대기 알림 지우기 (needs-human 등 사람 알림은 그대로) */
-  private unflag(task: Task, only?: TaskAttention): boolean {
-    if (!task.attention || !WAIT_ATTENTIONS.has(task.attention) || (only && task.attention !== only)) return false;
+  private unflag(task: Task, ...only: TaskAttention[]): boolean {
+    if (!task.attention || !WAIT_ATTENTIONS.has(task.attention) || (only.length && !only.includes(task.attention))) return false;
     return this.update(task, {}, ['attention', 'reason']);
   }
 
@@ -489,6 +514,13 @@ export class HarnessRuntime {
     let changed = false;
     if (!d) {
       for (const t of ready) changed = this.flag(t, 'herdr-missing') || changed;
+      if (changed) await this.persist();
+      return;
+    }
+    if (this.roleErrors.length) {
+      // 역할 파일이 틀린 채로 배정하면 어느 정의를 쓸지 모른다 → 고칠 때까지 (경고는 막지 않는다)
+      const why = `역할 설정 오류 — 고칠 때까지 배정 중지: ${this.roleErrors.join(' · ')}`.slice(0, 500);
+      for (const t of ready) changed = this.flag(t, 'role-error', why) || changed;
       if (changed) await this.persist();
       return;
     }
@@ -511,6 +543,10 @@ export class HarnessRuntime {
     const runningRoles = running.map((t) => roleOf(t.role));
     const limitedKinds = new Set(this.limits.active().map((l) => l.kind as string));
     const agents = this.opts.ctx.agents();
+    // herdr는 idle인데 트랜스크립트는 턴 진행 중 → working으로 본다 (턴 중간에 새 지시를 끼워 넣지 않는다)
+    const byId = new Map(agents.map((a) => [a.id, a]));
+    const now = this.now();
+    const live = panes.map((p) => ((p.status === 'idle' || p.status === 'done') && midTurn(byId.get(p.agentId), now) ? { ...p, status: 'working' as const } : p));
     for (const task of ready) {
       const role = roleOf(task.role);
       if (!role) {
@@ -520,11 +556,11 @@ export class HarnessRuntime {
       // worktree가 있으면 담당마다 하나씩 병렬 (D12). 없으면 예전 규칙 (쓰기·같은 역할은 하나씩)
       if (!this.wt && !canRunAlongside(role, runningRoles)) {
         // 다른 Task가 끝나길 기다린다 (예산·리밋 알림은 지금 상황이 아니면 지운다)
-        changed = this.unflag(task, 'budget-stop') || this.unflag(task, 'rate-limited') || changed;
+        changed = this.unflag(task, 'budget-stop', 'rate-limited', 'role-error') || changed;
         if (!task.attention && !task.reason) changed = this.update(task, { reason: SERIAL_REASON }) || changed;
         continue;
       }
-      const r = assign({ task, role, candidates: candidates(panes, agents, this.prefix, role, roleNames), busy, limitedKinds });
+      const r = assign({ task, role, candidates: candidates(live, agents, this.prefix, role, roleNames), busy, limitedKinds });
       if (!r.ok) {
         if (r.attention === 'needs-human') {
           this.update(task, { status: 'failed', attention: 'needs-human', reason: r.reason, endedAt: this.now() });
@@ -663,8 +699,7 @@ export class HarnessRuntime {
       const agent = this.opts.ctx.agents().find((a) => a.id === pane.agentId);
       const last = Math.max(task.startedAt ?? 0, w.workingSince, lastEventTs(agent) ?? 0);
       if (stallState({ status: 'working', lastActivity: last, blockedSince: undefined, now, cfg }) === 'stalled') {
-        const min = Math.floor((now - last) / 60_000);
-        changed = this.flag(task, 'stalled', `${name}: ${min}분 동안 이벤트 없음 (working)`);
+        changed = this.flag(task, 'stalled', `${name}: ${elapsedKo(now - last)} 동안 이벤트 없음 (working)`);
       } else if (task.attention === 'stalled' || task.attention === 'agent-blocked' || task.attention === 'approval-waiting') {
         changed = this.update(task, {}, ['attention', 'reason', 'screenTail']);
       }
@@ -684,24 +719,41 @@ export class HarnessRuntime {
       if (stallState({ status: 'blocked', lastActivity: 0, blockedSince: w.blockedSince, now, cfg }) === 'approval-waiting') {
         if (task.attention !== 'approval-waiting') {
           const tail = await d.read(name, SCREEN_TAIL_LINES).catch((e: Error) => `(herdr agent read 실패: ${e.message.slice(0, 200)})`);
-          const min = Math.floor((now - w.blockedSince) / 60_000);
-          changed = this.update(task, { attention: 'approval-waiting', reason: `${name}: ${min}분째 승인/질문 대기`, screenTail: tail.split('\n').slice(-SCREEN_TAIL_LINES).join('\n') });
+          changed = this.update(task, { attention: 'approval-waiting', reason: `${name}: ${elapsedKo(now - w.blockedSince)}째 승인/질문 대기`, screenTail: tail.split('\n').slice(-SCREEN_TAIL_LINES).join('\n') });
         }
       } else if (task.attention !== 'agent-blocked') changed = this.flag(task, 'agent-blocked', `${name}: 승인/질문 대기 중`);
       if (changed) await this.persist();
       return;
     }
     delete w.blockedSince;
+
+    // herdr는 idle이어도 트랜스크립트로 보면 아직 일하는 중일 수 있다 (백그라운드 작업 완료 알림 대기, 턴 진행 중).
+    // 그동안은 결과 없음으로 보지 않고 기다린다 — 너무 오래 조용하면 멈춤 경고만 (H3 멈춤 기준)
+    const agent = pane ? this.opts.ctx.agents().find((a) => a.id === pane.agentId) : undefined;
+    const turn = turnState(agent);
+    if (turn.kind === 'background' || turn.kind === 'in-turn') {
+      delete w.idleSince;
+      const last = Math.max(task.startedAt ?? 0, lastEventTs(agent) ?? 0);
+      const what = turn.kind === 'background' ? `백그라운드 작업 ${turn.ids.length}개 대기` : '턴 진행 중';
+      if (stallState({ status: 'working', lastActivity: last, blockedSince: undefined, now, cfg }) === 'stalled') {
+        changed = this.flag(task, 'stalled', `${name}: ${elapsedKo(now - last)} 동안 이벤트 없음 (idle, ${what})`);
+      } else if (task.attention === 'stalled' || task.attention === 'agent-blocked' || task.attention === 'approval-waiting') {
+        changed = this.update(task, {}, ['attention', 'reason', 'screenTail']);
+      }
+      if (changed) await this.persist();
+      return;
+    }
     if (task.attention === 'agent-blocked' || task.attention === 'approval-waiting' || task.attention === 'stalled') {
       if (this.update(task, {}, ['attention', 'reason', 'screenTail'])) await this.persist();
     }
 
-    // idle·done·사라짐: 결과 파일을 기다린다
+    // idle·done·사라짐 + 턴 끝: 결과 파일을 기다린다 (턴이 끝난 시각부터 noResultMs)
     if (w.idleSince === undefined) {
       w.idleSince = now;
       return;
     }
-    if (now - w.idleSince < this.noResultMs) return;
+    const since = turn.kind === 'ended' ? Math.max(w.idleSince, turn.at) : w.idleSince;
+    if (now - since < this.noResultMs) return;
     if (task.resultPath && (await this.watcher.check(task.resultPath))) return;
     if (task.status !== 'running' || this.finishing.has(task.id)) return;
     this.finishing.add(task.id);
@@ -889,7 +941,7 @@ export class HarnessRuntime {
     if (task.branch) review.branch = task.branch;
     if (task.feature) review.feature = task.feature;
     this.state.tasks.push(review);
-    this.opts.onTask?.({ ...review });
+    this.emit(review);
     this.update(task, { phase: 'review', reviewTask: id });
     this.opts.log?.('harness review queued', { office: this.officeId, task: task.id, review: id, role: reviewer.name });
     return review;

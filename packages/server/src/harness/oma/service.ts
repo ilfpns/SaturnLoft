@@ -1,5 +1,5 @@
 import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { basename, isAbsolute, join, relative, sep } from 'node:path';
 import { LOUNGE_OFFICE, type AgentOffice, type HarnessConfig, type HarnessInitRequest, type HarnessInitResult, type HarnessStatus, type PrefixCheck, type RoleDef, type RoleFileInfo } from '@oma/shared';
 import type { GitRunner } from '../../git/exec.ts';
 import { resolveRepo, type RepoDirs } from '../../git/collect.ts';
@@ -72,7 +72,9 @@ export class OmaService {
   /** 런타임용: 초기화된 오피스의 저장소·설정·역할 (초기화 전이면 409) */
   async runtimeInfo(
     officeId: string,
-  ): Promise<{ root: string; config: HarnessConfig; roles: () => Promise<RoleDef[]>; readConfig: () => Promise<HarnessConfig | null> } | OmaError> {
+  ): Promise<
+    { root: string; config: HarnessConfig; roles: () => Promise<RoleDef[]>; roleErrors: () => Promise<string[]>; readConfig: () => Promise<HarnessConfig | null> } | OmaError
+  > {
     const o = await this.office(officeId);
     if (isOmaError(o)) return o;
     const root = o.dirs.root;
@@ -86,7 +88,15 @@ export class OmaService {
       if (c && 'error' in c) throw new Error(c.error);
       return c;
     };
-    return { root, config: cfg, roles, readConfig: reread };
+    // 역할 파일·오피스 단위 error (경고 제외): 런타임은 있으면 배정을 멈춘다
+    const roleErrors = async () => {
+      const files = await this.readRoles(root, cfg.lang.worker);
+      return [
+        ...files.flatMap((f) => f.issues.filter((i) => i.severity === 'error').map((i) => `${f.file}${i.field ? ` ${i.field}` : ''}: ${i.message}`)),
+        ...checkOfficeRoles(files).filter((i) => i.severity === 'error').map((i) => i.message),
+      ];
+    };
+    return { root, config: cfg, roles, roleErrors, readConfig: reread };
   }
 
   async status(officeId: string): Promise<HarnessStatus | OmaError> {
@@ -206,8 +216,10 @@ export class OmaService {
       }
     }
     if (req.addExclude) {
-      const path = excludePath(o.dirs.commonDir);
-      ((await ensureExcluded(o.dirs.commonDir)) ? created : skipped).push(path);
+      // 다른 항목처럼 저장소 기준 상대 경로로 (`.git/info/exclude`). 연결된 worktree라 밖에 있으면 절대 경로
+      const abs = excludePath(o.dirs.commonDir);
+      const rel = relative(root, abs);
+      ((await ensureExcluded(o.dirs.commonDir)) ? created : skipped).push(rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel.split(sep).join('/') : abs);
     }
     return { created, skipped, status: await this.read(o) };
   }

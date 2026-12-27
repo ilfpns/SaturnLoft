@@ -680,7 +680,8 @@ table.fields {
   font-weight: 600;
 }
 .task-attention.needs-human,
-.task-attention.budget-stop {
+.task-attention.budget-stop,
+.task-attention.role-error {
   background: #9c3a2c;
 }
 .task-attention.approval-waiting {
@@ -889,7 +890,8 @@ table.fields {
   padding: 4px 8px;
 }
 .task-side-attn.needs-human,
-.task-side-attn.budget-stop {
+.task-side-attn.budget-stop,
+.task-side-attn.role-error {
   background: #4a2520;
   border-left-color: #e0533f;
 }
@@ -946,6 +948,10 @@ table.fields {
 .rt-state.paused {
   border-color: #8a6d24;
   color: var(--accent);
+}
+.rt-state.locked {
+  border-color: #9c3a2c;
+  color: #ef7a68;
 }
 .budget-meter {
   display: inline-flex;
@@ -1666,8 +1672,13 @@ kbd {
   border-left-color: #b8862a;
 }
 .att-card.harness.needs-human,
-.att-card.harness.budget-stop {
+.att-card.harness.budget-stop,
+.att-card.harness.role-error,
+.att-card.harness.locked {
   border-left-color: #e0533f;
+}
+.att-card.harness.rate-limited {
+  border-left-color: #8a76d0;
 }
 .att-card.harness.stalled {
   border-left-color: #b8862a;

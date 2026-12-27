@@ -113,8 +113,11 @@ export function LimitChips({ limits, now }: { limits: HarnessLimit[]; now: numbe
 }
 
 type Toast = { text: string; kind: 'ok' | 'warn' | 'err' };
-/** harness = 이 오피스에 `.oma/` 하네스가 있음, legacy = 외부 하네스(PUT /api/tasks)·noop 전역 목록 */
-type Mode = 'loading' | 'harness' | 'legacy';
+/**
+ * harness = 이 오피스에 `.oma/` 하네스가 있음, legacy = 외부 하네스(PUT /api/tasks)·noop 전역 목록,
+ * locked = 다른 Oh-my-Agents 서버가 이 오피스 하네스를 잡고 있음 (이 서버는 Task가 없다)
+ */
+type Mode = 'loading' | 'harness' | 'legacy' | 'locked';
 
 export function TaskGraph() {
   const officeId = useStore((s) => s.officeId);
@@ -144,10 +147,15 @@ export function TaskGraph() {
   // 런타임은 WS(snapshot·harness-runtime)로 알려지므로, 없는 오피스는 요청하지 않는다 (404 콘솔 오류 없이 외부 하네스 모드).
   // 나중에 런타임이 생기면(하네스 만들기) hasRuntime이 바뀌어 다시 받는다
   const hasRuntime = !!runtime;
+  const locked = runtime?.state === 'locked';
   useEffect(() => {
     setSelectedId(null);
     if (!officeId || !hasRuntime) {
       setMode('legacy');
+      return;
+    }
+    if (locked) {
+      setMode('locked');
       return;
     }
     let alive = true;
@@ -163,7 +171,7 @@ export function TaskGraph() {
     return () => {
       alive = false;
     };
-  }, [officeId, hasRuntime, apply]);
+  }, [officeId, hasRuntime, locked, apply]);
 
   // 대시보드 "작업 그래프에서 보기": 목록을 받은 뒤 그 Task를 연다
   useEffect(() => {
@@ -173,7 +181,7 @@ export function TaskGraph() {
     clearTaskFocus();
   }, [mode, taskFocus, officeId, clearTaskFocus]);
 
-  const tasks = useMemo(() => (mode === 'harness' ? allTasks.filter((t) => t.office === officeId) : allTasks.filter((t) => !t.office)), [allTasks, mode, officeId]);
+  const tasks = useMemo(() => (mode === 'harness' || mode === 'locked' ? allTasks.filter((t) => t.office === officeId) : allTasks.filter((t) => !t.office)), [allTasks, mode, officeId]);
   const selected = selectedId ? tasks.find((t) => t.id === selectedId) : undefined;
 
   const { nodes, edges } = useMemo(() => {
@@ -263,11 +271,15 @@ export function TaskGraph() {
             value={goal}
             onChange={(e) => setGoal(e.target.value)}
           />
-          <button className="btn" type="submit" disabled={!goal.trim() || sending || mode === 'loading'}>
+          <button className="btn" type="submit" disabled={!goal.trim() || sending || mode === 'loading' || mode === 'locked'}>
             {sending ? '보내는 중…' : '보내기'}
           </button>
         </form>
-        {mode === 'harness' && runtime ? (
+        {mode === 'locked' && runtime ? (
+          <span className="rt-state locked" title={`접두사 ${runtime.prefix}`}>
+            다른 서버가 실행 중 · {runtime.prefix}-*
+          </span>
+        ) : mode === 'harness' && runtime ? (
           <>
             <span className={`rt-state ${runtime.state}`} title={`접두사 ${runtime.prefix} · 계획 ${runtime.planner}`}>
               {paused ? '일시정지' : '실행 중'} · {runtime.prefix}-*
@@ -295,13 +307,25 @@ export function TaskGraph() {
         )}
       </BackBar>
       {mode === 'harness' && runtime?.herdrMissing && <div className="rt-warn">herdr를 찾을 수 없어 지시를 보낼 수 없습니다. Task는 대기열에 남습니다.</div>}
+      {mode === 'harness' && runtime?.roleErrors?.length ? (
+        <div className="rt-warn" role="alert">
+          역할 설정 오류 {runtime.roleErrors.length}개 — 고칠 때까지 새 배정을 멈춥니다: {runtime.roleErrors.join(' · ')}
+        </div>
+      ) : null}
+      {mode === 'locked' && runtime?.lockedBy && (
+        <div className="rt-warn" role="status">
+          다른 Oh-my-Agents 서버(pid {runtime.lockedBy.pid}, {runtime.lockedBy.host})가 이 오피스 하네스를 실행 중입니다. 이 서버는 지시를 보내지 않으며, 그 서버를 끄면 이어서 맡습니다.
+        </div>
+      )}
 
       <div className="graph-wrap">
         <div className="graph-area">
           {tasks.length === 0 ? (
             <div className="empty">
               <h2>아직 작업이 없습니다</h2>
-              {mode === 'harness' ? (
+              {mode === 'locked' ? (
+                <p>이 오피스의 Task는 하네스를 실행 중인 다른 서버 화면에서 볼 수 있습니다.</p>
+              ) : mode === 'harness' ? (
                 <p>목표를 입력하면 하네스가 Task로 나눠 역할 담당(herdr {runtime?.prefix}-&lt;역할&gt;)에게 보냅니다.</p>
               ) : (
                 <>
