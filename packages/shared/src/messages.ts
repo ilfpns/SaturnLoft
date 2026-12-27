@@ -105,7 +105,8 @@ export const SRV_KO = {
   // ─── runtime / lock ───
   'lock.heldBy': '다른 SaturnLoft 서버(pid {pid}, {host})가 이 오피스 하네스를 실행 중입니다',
   'lock.failed': '.oma/lock을 잡지 못했습니다: {error}',
-  'harness.planFailed': '하네스({id})가 계획에 실패했습니다',
+  'harness.planFailed': '하네스가 목표를 작업으로 나누지 못했어요',
+  'harness.none': '이 오피스에는 하네스가 없어요',
   'limit.codex': 'Codex {key} 한도 {pct}% 사용',
 
   // ─── conflicts ───

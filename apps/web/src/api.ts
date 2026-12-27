@@ -1,4 +1,4 @@
-import type { OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff, Msg } from '@oma/shared';
+import type { OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff, Msg, HerdrCheck } from '@oma/shared';
 import { msgText } from './i18n/index.ts';
 
 /** 오류 본문 → 지금 언어 문구 (서버가 코드를 보냈으면 번역) */
@@ -9,7 +9,7 @@ function errorText(body: { error?: string; errorMsg?: Msg }, status: number): st
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
   const body = (await res.json().catch(() => ({}))) as T & { error?: string; errorMsg?: Msg };
-  if (!res.ok) throw new ApiError(errorText(body, res.status), res.status);
+  if (!res.ok) throw new ApiError(errorText(body, res.status), res.status, body.errorMsg?.code);
   return body;
 }
 
@@ -22,6 +22,11 @@ export function fetchServerInfo(): Promise<ServerInfo> {
     infoCache.catch(() => (infoCache = undefined));
   }
   return infoCache;
+}
+
+/** GET /api/herdr — live check (the server looks for herdr again on every call) */
+export function fetchHerdr(): Promise<HerdrCheck> {
+  return getJson('/api/herdr');
 }
 
 /** 변경 파일 하나의 diff (서버가 현재 변경 목록에 있는 경로만 받는다) */
@@ -39,6 +44,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** server message code (errorMsg.code), e.g. `harness.none` */
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -83,7 +90,7 @@ async function postJson<T>(url: string, body: unknown, retry = true, method: 'PO
     await sessionToken(true);
     return postJson(url, body, false, method);
   }
-  if (!res.ok) throw new ApiError(errorText(json, res.status), res.status);
+  if (!res.ok) throw new ApiError(errorText(json, res.status), res.status, json.errorMsg?.code);
   return json;
 }
 

@@ -26,17 +26,29 @@ const ui = { origin: 'http://127.0.0.1:5173', 'x-oma-session': TOKEN };
 const okFetch = (async () => new Response('{}', { status: 200 })) as typeof fetch;
 
 describe('tasks API', () => {
-  it('POST /api/goals → noop harness makes one pending task', async () => {
+  it('POST /api/goals without a harness (noop) → 409 harness.none, no task created', async () => {
     const built = await buildApp({ connections: new ConnectionStore(join(dir, 'c.json')), actionRoutes });
     app = built.app;
     const res = await app.inject({ method: 'POST', url: '/api/goals', headers: ui, payload: { goal: '픽셀 오피스 다듬기' } });
-    expect(res.statusCode).toBe(200);
-    const body = res.json() as { harness: string; tasks: { title: string; status: string; deps: string[] }[] };
-    expect(body.harness).toBe('noop');
-    expect(body.tasks).toHaveLength(1);
-    expect(body.tasks[0]).toMatchObject({ title: '픽셀 오피스 다듬기', status: 'pending', deps: [] });
-    expect((await app.inject('/api/tasks')).json()).toEqual(body.tasks);
+    expect(res.statusCode).toBe(409);
+    const body = res.json() as { error: string; errorMsg: { code: string } };
+    expect(body.errorMsg.code).toBe('harness.none');
+    expect(JSON.stringify(body)).not.toContain('noop');
+    expect((await app.inject('/api/tasks')).json()).toEqual([]);
     expect((await app.inject({ method: 'POST', url: '/api/goals', headers: ui, payload: { goal: '  ' } })).statusCode).toBe(400);
+  });
+
+  it('GET /api/herdr re-runs detection on every request', async () => {
+    let installed = false;
+    const built = await buildApp({ connections: new ConnectionStore(join(dir, 'c.json')), actionRoutes, herdrInstalled: () => installed });
+    app = built.app;
+    expect((await app.inject('/api/herdr')).json()).toEqual({ installed: false, connected: false });
+    installed = true;
+    expect((await app.inject('/api/herdr')).json()).toEqual({ installed: true, connected: false });
+    await app.close();
+    const wired = await buildApp({ connections: new ConnectionStore(join(dir, 'c.json')), actionRoutes, herdrInstalled: () => false, herdr: async () => '' });
+    app = wired.app;
+    expect((await app.inject('/api/herdr')).json()).toEqual({ installed: true, connected: true });
   });
 
   it('PUT /api/tasks upserts one or many; DELETE clears', async () => {

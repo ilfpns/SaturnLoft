@@ -229,7 +229,7 @@ export class HarnessRuntimes {
       return { planner: this.opts.planner.id, tasks: redactDeep(await r.plan(goal)) };
     } catch (err) {
       this.opts.log?.('harness.plan failed', { err: String(err), harness: this.opts.planner.id });
-      return omaError(500, msg('harness.planFailed', { id: this.opts.planner.id }));
+      return omaError(500, msg('harness.planFailed'));
     }
   }
 

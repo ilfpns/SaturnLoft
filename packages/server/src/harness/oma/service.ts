@@ -1,6 +1,6 @@
 import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, sep } from 'node:path';
-import { koText, LOUNGE_OFFICE, type Msg, type AgentOffice, type HarnessConfig, type HarnessInitRequest, type HarnessInitResult, type HarnessStatus, type PrefixCheck, type RoleDef, type RoleFileInfo } from '@oma/shared';
+import { koText, msg, LOUNGE_OFFICE, type Msg, type AgentOffice, type HarnessConfig, type HarnessInitRequest, type HarnessInitResult, type HarnessStatus, type PrefixCheck, type RoleDef, type RoleFileInfo } from '@oma/shared';
 import type { GitRunner } from '../../git/exec.ts';
 import { resolveRepo, type RepoDirs } from '../../git/collect.ts';
 import { budgetError, configPath, langError, OMA_DIR, prefixError, readConfig, writeConfig } from './config.ts';
@@ -100,7 +100,7 @@ export class OmaService {
     if (isOmaError(o)) return o;
     const root = o.dirs.root;
     const cfg = await readConfig(root);
-    if (!cfg) return { error: '하네스가 초기화되지 않은 오피스입니다 (.oma/config.json 없음)', status: 409 };
+    if (!cfg) return omaError(409, msg('harness.none'));
     if (await omaCommitted(this.opts.runner, root)) return { error: OMA_COMMITTED_ERROR, status: 409 };
     if ('error' in cfg) return { error: `.oma/config.json: ${cfg.error}`, status: 409 };
     const roles = async () => (await this.readRoles(root, cfg.lang.worker)).flatMap((r) => (r.role ? [r.role] : []));

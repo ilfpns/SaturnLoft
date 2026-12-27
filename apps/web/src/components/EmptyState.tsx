@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useStore } from '../store.ts';
 import { SaturnMark } from './Brand.tsx';
 import { tRich } from '../i18n/rich.tsx';
@@ -5,6 +6,46 @@ import { t } from '../i18n/index.ts';
 
 /** "How it works" 링크 (새 탭) */
 export const README_URL = 'https://github.com/ilfpns/SaturnLoft#readme';
+/** "What is a harness?" — README's Delegate list lives under Features (no dedicated harness section yet) */
+export const HARNESS_README_URL = 'https://github.com/ilfpns/SaturnLoft#features';
+
+export interface EmptyCardProps {
+  title: string;
+  body: string;
+  /** primary button */
+  action: { label: string; onClick: () => void };
+  /** secondary link (new tab, ↗ appended) */
+  link?: { label: string; href: string };
+  /** small note under the actions */
+  note?: ReactNode;
+  /** center over the parent (station canvas / graph area) instead of a padded block */
+  overlay?: boolean;
+}
+
+/** 빈 상태 카드 하나 — 오피스·로비·대시보드·작업 그래프가 같은 모양을 쓴다 */
+export function EmptyCard({ title, body, action, link, note, overlay = false }: EmptyCardProps) {
+  const card = (
+    <div className="empty-card" role="region" aria-labelledby="empty-card-title">
+      <SaturnMark className="empty-card-mark" />
+      <h2 id="empty-card-title" className="empty-card-title">
+        {title}
+      </h2>
+      <p className="empty-card-body">{body}</p>
+      <div className="empty-card-actions">
+        <button type="button" className="empty-card-primary" onClick={action.onClick}>
+          {action.label}
+        </button>
+        {link && (
+          <a className="empty-card-link" href={link.href} target="_blank" rel="noopener noreferrer">
+            {link.label} ↗
+          </a>
+        )}
+      </div>
+      {note && <p className="empty-card-note">{note}</p>}
+    </div>
+  );
+  return overlay ? <div className="empty-overlay">{card}</div> : <div className="empty-wrap">{card}</div>;
+}
 
 /**
  * 연결된 AI가 하나도 없을 때의 환영 카드 — 오피스·로비·대시보드가 같은 카드를 쓴다.
@@ -12,24 +53,15 @@ export const README_URL = 'https://github.com/ilfpns/SaturnLoft#readme';
  */
 export function EmptyState({ overlay = false }: { overlay?: boolean }) {
   const setView = useStore((s) => s.setView);
-  const card = (
-    <div className="empty-card" role="region" aria-labelledby="empty-card-title">
-      <SaturnMark className="empty-card-mark" />
-      <h2 id="empty-card-title" className="empty-card-title">
-        {t('empty.title')}
-      </h2>
-      <p className="empty-card-body">{t('empty.body')}</p>
-      <div className="empty-card-actions">
-        <button type="button" className="empty-card-primary" onClick={() => setView('connections')}>
-          {t('empty.open')}
-        </button>
-        <a className="empty-card-link" href={README_URL} target="_blank" rel="noopener noreferrer">
-          {t('empty.how')} ↗
-        </a>
-      </div>
-    </div>
+  return (
+    <EmptyCard
+      overlay={overlay}
+      title={t('empty.title')}
+      body={t('empty.body')}
+      action={{ label: t('empty.open'), onClick: () => setView('connections') }}
+      link={{ label: t('empty.how'), href: README_URL }}
+    />
   );
-  return overlay ? <div className="empty-overlay">{card}</div> : <div className="empty-wrap">{card}</div>;
 }
 
 /** 서버와 끊겼을 때 헤더 아래 전체 폭 배너 */
