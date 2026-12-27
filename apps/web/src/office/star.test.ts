@@ -11,6 +11,8 @@ import {
   poseFor,
   poseFrame,
   satellites,
+  starShape,
+  breathSpeed,
   SLEEP_AFTER_MS,
   starColor,
   starSeed,
@@ -62,21 +64,53 @@ describe('session seed', () => {
     for (const id of ids) expect(hasTriangle('tri', starSeed(id))).toBe(true);
   });
 
-  it('up to 4 satellites at 4–8 px ×1.6 (vertical ×0.8), brightness 0.55–1', () => {
+  it('R1: up to 4 nearest stars, proportions kept (only shrunk to 13 px, ×0.85 vertical), brightness 0.55–1', () => {
     for (const kind of ['tri', 'grid', 'chain', 'ring', 'hub'] as const) {
       for (let s = 1; s < 40; s++) {
-        const sats = satellites(kind, s);
+        const c = constellation(kind, s);
+        const core = c.pts[c.core]!;
+        const { sats } = starShape(kind, s);
         expect(sats.length).toBeGreaterThan(0);
         expect(sats.length).toBeLessThanOrEqual(4);
+        const ks = new Set<string>();
         for (const q of sats) {
-          const d = Math.hypot(q.x / 1.6, q.y / (0.8 * 1.6));
-          expect(d).toBeGreaterThanOrEqual(4 - 1e-9);
-          expect(d).toBeLessThanOrEqual(8 + 1e-9);
+          expect(Math.hypot(q.x, q.y / 0.85)).toBeLessThanOrEqual(13 + 1e-9);
           expect(q.mag).toBeGreaterThanOrEqual(0.55);
           expect(q.mag).toBeLessThanOrEqual(1);
+          // 같은 배율 k로 줄였는지: 원래 별자리 점(밝기로 찾는다)과 방향이 같고 비율이 모두 같다
+          const i = c.mag.findIndex((m, j) => j !== c.core && m === q.mag);
+          const src = c.pts[i]!;
+          expect(Math.abs((src[0] - core[0]) * (q.y / 0.85) - (src[1] - core[1]) * q.x)).toBeLessThan(1e-6);
+          const d = Math.hypot(src[0] - core[0], src[1] - core[1]);
+          if (d > 0) ks.add((Math.hypot(q.x, q.y / 0.85) / d).toFixed(6));
         }
+        expect(ks.size).toBeLessThanOrEqual(1);
       }
     }
+  });
+
+  it('R1: links follow the family edges; every satellite is linked', () => {
+    let triInner = 0;
+    for (let s = 1; s < 40; s++) {
+      for (const kind of ['tri', 'grid', 'chain', 'ring', 'hub'] as const) {
+        const { sats, edges } = starShape(kind, s);
+        for (const [a, b] of edges) {
+          expect(a).toBeGreaterThanOrEqual(-1);
+          expect(b).toBeLessThan(sats.length);
+        }
+        sats.forEach((_, j) => expect(edges.some((e) => e[0] === j || e[1] === j)).toBe(true));
+        // 방사형(webhook/mcp)은 모든 살이 중심별에서 나온다
+        if (kind === 'hub') expect(edges.some((e) => e.includes(-1))).toBe(true);
+        if (kind === 'tri' && edges.some(([a, b]) => a >= 0 && b >= 0)) triInner++;
+      }
+    }
+    // 삼각 계열은 위성별끼리도 잇는다 (부채꼴이 아니다)
+    expect(triInner).toBeGreaterThan(30);
+  });
+
+  it('five providers draw different shapes for the same agent id', () => {
+    const shapes = (['tri', 'grid', 'chain', 'ring', 'hub'] as const).map((k) => JSON.stringify(starShape(k, starSeed('same-id'))));
+    expect(new Set(shapes).size).toBe(5);
   });
 });
 
@@ -173,5 +207,42 @@ describe('reduced motion', () => {
     expect(fadeAlpha(FADE_MS / 4).alpha).toBeCloseTo(0.5);
     expect(fadeAlpha(FADE_MS / 2)).toEqual({ alpha: 0, atTarget: true });
     expect(fadeAlpha(FADE_MS)).toEqual({ alpha: 1, atTarget: true });
+  });
+});
+
+describe('dock pose and calm motion (brief-3 §3-5, §3-7)', () => {
+  const base = satellites('ring', 7);
+
+  it('dock: satellites circle the core in a flat ring (±10 × ±3), no floor shadow', () => {
+    for (const t of [0, 1.3, 7]) {
+      const f = poseFrame(base, 'dock', 'idle', t, 3, false);
+      expect(f.shadow).toBe(false);
+      for (const q of f.sats) {
+        expect(Math.abs(q.x)).toBeLessThanOrEqual(10);
+        expect(Math.abs(q.y)).toBeLessThanOrEqual(3);
+      }
+    }
+    expect(poseFrame(base, 'dock', 'idle', 0, 3, false).sats).not.toEqual(poseFrame(base, 'dock', 'idle', 4, 3, false).sats);
+    expect(poseFrame(base, 'dock', 'idle', 0, 3, true).sats).toEqual(poseFrame(base, 'dock', 'idle', 4, 3, true).sats);
+  });
+
+  it('breathing speeds: work 1.8 / rest 0.9 / sleep 0.5', () => {
+    expect(breathSpeed('type')).toBe(1.8);
+    expect(breathSpeed('dock')).toBe(0.9);
+    expect(breathSpeed('sit')).toBe(0.9);
+    expect(breathSpeed('sleep')).toBe(0.5);
+  });
+
+  it('type keeps satellites inside x ±12, y −10..+6 so they never reach the monitor', () => {
+    for (const kind of ['tri', 'grid', 'chain', 'ring', 'hub'] as const)
+      for (let s = 1; s < 30; s++)
+        for (const t of [0, 0.4, 2.2]) {
+          const f = poseFrame(satellites(kind, s), 'type', 'tool', t, s, false);
+          for (const q of f.sats) {
+            expect(Math.abs(q.x)).toBeLessThanOrEqual(12);
+            expect(q.y).toBeGreaterThanOrEqual(-10);
+            expect(q.y).toBeLessThanOrEqual(6);
+          }
+        }
   });
 });

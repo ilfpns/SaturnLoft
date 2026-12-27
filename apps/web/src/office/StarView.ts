@@ -1,7 +1,7 @@
 import { Container, Graphics, Rectangle, Sprite, Texture } from 'pixi.js';
 import type { AgentSource } from '@oma/shared';
 import { mixColor, STATUS_COLORS } from './palette.ts';
-import { constellation, familyFor, LINK_COLOR, satellites, starSeed, STAR_WHITE, type PoseFrame, type Satellite } from './star.ts';
+import { constellation, familyFor, LINK_COLOR, starSeed, starShape, STAR_WHITE, type PoseFrame, type Satellite } from './star.ts';
 
 /**
  * 별 요정 그림 (PixiJS). 중심별·오라·그림자는 미리 구운 텍스처 하나씩을 tint·alpha만 바꿔 쓰고,
@@ -135,6 +135,8 @@ export class StarView {
   private readonly select = new Graphics();
   /** 시드별 위성별 (한 번만 계산) */
   readonly base: Satellite[];
+  /** 위성별을 잇는 선 (family edge, -1 = 중심별) */
+  readonly edges: [number, number][];
   readonly seed: number;
   private key = '';
 
@@ -146,7 +148,9 @@ export class StarView {
   ) {
     const t = tex();
     this.seed = starSeed(agentId);
-    this.base = satellites(familyFor(source), this.seed);
+    const shape = starShape(familyFor(source), this.seed);
+    this.base = shape.sats;
+    this.edges = shape.edges;
     this.shadow = centered(t.shadow, 9, 0);
     this.shadow.y = 14;
     const backing = centered(t.backing, 12, 12);
@@ -155,7 +159,7 @@ export class StarView {
     this.cross = centered(t.cross, 2, 2);
     const hi = centered(t.crossHi, 2, 2);
     this.body.addChild(backing, this.aura);
-    for (let i = 0; i < this.base.length; i++) {
+    for (let i = 0; i < this.edges.length; i++) {
       const l = new Sprite(Texture.WHITE);
       l.anchor.set(0, 0.5);
       l.height = 1;
@@ -209,22 +213,31 @@ export class StarView {
     const lc = working ? mixColor(LINK_COLOR, color, 0.4) : LINK_COLOR;
     f.sats.forEach((s, i) => {
       const sp = this.sats[i];
-      const l = this.links[i];
-      if (!sp || !l) return;
+      if (!sp) return;
       sp.position.set(s.x, s.y);
       sp.alpha = s.mag;
       sp.tint = s.blink ? color : 0xffffff;
-      const len = Math.hypot(s.x, s.y);
-      const gap = 2.2;
-      l.visible = len > gap * 2 + 0.5;
-      if (l.visible) {
-        l.position.set((s.x / len) * gap, (s.y / len) * gap);
-        l.rotation = Math.atan2(s.y, s.x);
-        l.width = len - gap * 2;
-        l.height = 1;
-        l.tint = lc;
-        l.alpha = 0.7;
+    });
+    const gap = 2.2;
+    this.edges.forEach(([a, b], i) => {
+      const l = this.links[i]!;
+      const p = a < 0 ? { x: 0, y: 0 } : f.sats[a];
+      const q = b < 0 ? { x: 0, y: 0 } : f.sats[b];
+      if (!p || !q) {
+        l.visible = false;
+        return;
       }
+      const dx = q.x - p.x;
+      const dy = q.y - p.y;
+      const len = Math.hypot(dx, dy);
+      l.visible = len > gap * 2 + 0.5;
+      if (!l.visible) return;
+      l.position.set(p.x + (dx / len) * gap, p.y + (dy / len) * gap);
+      l.rotation = Math.atan2(dy, dx);
+      l.width = len - gap * 2;
+      l.height = 1;
+      l.tint = lc;
+      l.alpha = 0.75;
     });
     if (f.glyph) {
       this.glyph.texture = tex().glyph[f.glyph];

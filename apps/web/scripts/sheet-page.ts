@@ -1,5 +1,5 @@
 // 별 요정 확대 시트 (검증용). shot-design.mjs가 Vite 개발 서버에서 이 모듈을 불러 그린다.
-// 공급자 규칙 × 세션 시드, 포즈 6개, claude-code 세 세션 + master(토성 고리)를 실제 StarView로 그려 4배로 확대한다.
+// 공급자 규칙 × 세션 시드, 포즈 7개(dock 포함), claude-code 세 세션 + master(토성 고리)를 실제 StarView로 그려 4배로 확대한다.
 import { Application, Container, Graphics, Text, TextureStyle } from 'pixi.js';
 import type { AgentKind, AgentSource } from '@oma/shared';
 import { StarView } from '../src/office/StarView.ts';
@@ -16,7 +16,7 @@ const POSES: [StarPose, AgentKind][] = [
   ['raise', 'waiting-user'],
   ['error', 'error'],
   ['walk', 'idle'],
-  ['sit', 'idle'],
+  ['dock', 'idle'],
   ['sleep', 'idle'],
 ];
 
@@ -42,7 +42,7 @@ export async function renderSheet(host: HTMLElement): Promise<void> {
   const bg = new Graphics();
   for (let r = 0; r < rows; r++)
     for (let c = 0; c < colsN; c++) {
-      bg.rect(c * CELL + 1, r * CELL + 1, CELL - 2, CELL - 2).fill(r === rows - 1 ? STATION.tileA : 0x121628);
+      bg.rect(c * CELL + 1, r * CELL + 1, CELL - 2, CELL - 2).fill(r === rows - 1 ? STATION.deckA : 0x121628);
     }
   world.addChild(bg);
 
@@ -75,6 +75,6 @@ export async function renderSheet(host: HTMLElement): Promise<void> {
   ['session-a1', 'session-b2', 'session-c3'].forEach((id, c) => star(id, 'claude-code', false, 'raw', 'idle', c, mr));
   star('session-master', 'claude-code', true, 'raw', 'idle', 4, mr);
   star('session-master', 'claude-code', true, 'type', 'thinking', 5, mr);
-  star('session-master', 'claude-code', true, 'sit', 'idle', 6, mr);
+  star('session-master', 'claude-code', true, 'dock', 'idle', 6, mr);
   app.render();
 }

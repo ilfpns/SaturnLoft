@@ -159,27 +159,63 @@ export interface Satellite {
   mag: number;
 }
 
-export const MAX_SATELLITES = 4;
+/** 별 요정 모양: 위성별 + 잇는 선 (-1 = 중심별) */
+export interface StarShape {
+  sats: Satellite[];
+  edges: [number, number][];
+}
 
-/** 별자리를 중심별 둘레로 접은 위성별 (가까운 순 최대 4개, 거리 4~8px × 1.6, 세로는 0.8배) */
-export function satellites(kind: StarFamily, seed: number): Satellite[] {
+export const MAX_SATELLITES = 4;
+/** 가장 먼 위성별까지 최대 거리 (px) */
+export const SAT_REACH = 13;
+
+/**
+ * 별자리 → 별 요정 모양 (brief-3 v3.1 R1). 중심별에서 가까운 4개를 고르되 비율을 유지하고
+ * (가장 먼 별이 13px을 넘을 때만 줄인다, 최대 0.8배, 세로 ×0.85), 선은 family의 원래 edge를 따른다.
+ * 남은 별 사이 edge가 없어 끊긴 별은 가장 가까운 별(중심별 포함)에 잇는다.
+ */
+export function starShape(kind: StarFamily, seed: number): StarShape {
   const f = constellation(kind, seed);
   const core = f.pts[f.core]!;
-  const sats: [number, number, number][] = [];
-  f.pts.forEach((p, i) => {
-    if (i !== f.core) sats.push([(p[0] - core[0]) * 0.42, (p[1] - core[1]) * 0.42, f.mag[i]!]);
+  const dist = (i: number) => Math.hypot(f.pts[i]![0] - core[0], f.pts[i]![1] - core[1]);
+  const idx = f.pts
+    .map((_, i) => i)
+    .filter((i) => i !== f.core)
+    .sort((a, b) => dist(a) - dist(b))
+    .slice(0, MAX_SATELLITES);
+  const far = idx.reduce((m, i) => Math.max(m, dist(i)), 0);
+  const k = far > 0 ? Math.min(0.8, SAT_REACH / far) : 1;
+  const sats = idx.map((i) => ({ x: (f.pts[i]![0] - core[0]) * k, y: (f.pts[i]![1] - core[1]) * k * 0.85, mag: f.mag[i]! }));
+  const map = new Map<number, number>([[f.core, -1]]);
+  idx.forEach((i, j) => map.set(i, j));
+  const edges: [number, number][] = [];
+  for (const [a, b] of f.edges) if (map.has(a) && map.has(b)) edges.push([map.get(a)!, map.get(b)!]);
+  sats.forEach((q, j) => {
+    if (edges.some((e) => e[0] === j || e[1] === j)) return;
+    let best = -1;
+    let bd = Math.hypot(q.x, q.y);
+    sats.forEach((o, jj) => {
+      if (jj === j) return;
+      const d = Math.hypot(o.x - q.x, o.y - q.y);
+      if (d < bd) {
+        bd = d;
+        best = jj;
+      }
+    });
+    edges.push([best, j]);
   });
-  sats.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]));
-  return sats.slice(0, MAX_SATELLITES).map(([x, y, mag]) => {
-    const d = Math.hypot(x, y) || 1;
-    const r = Math.max(4, Math.min(8, d));
-    return { x: (x / d) * r * 1.6, y: (y / d) * r * 0.8 * 1.6, mag };
-  });
+  return { sats, edges };
+}
+
+/** 위성별만 (아이콘·테스트용) */
+export function satellites(kind: StarFamily, seed: number): Satellite[] {
+  return starShape(kind, seed).sats;
 }
 
 // ─── 포즈 ────────────────────────────────────────────────────────
 
-export type StarPose = 'type' | 'raise' | 'error' | 'walk' | 'sit' | 'sleep';
+/** dock = 관측창 위에서 쉬며 맴돌기 (brief-3 §3-5), sit = 관측창 자리가 모자라 책상에서 쉬기 */
+export type StarPose = 'type' | 'raise' | 'error' | 'walk' | 'sit' | 'dock' | 'sleep';
 
 /** 이만큼 쉬면 잠든다 (`z`) */
 export const SLEEP_AFTER_MS = 5 * 60_000;
@@ -205,9 +241,14 @@ export function poseFor(status: AgentKind, restMs: number): StarPose {
   return restMs >= SLEEP_AFTER_MS ? 'sleep' : 'sit';
 }
 
-/** 숨쉬기 속도 (rad/s): 일함 3 / 쉼 1.4 / 잠 0.8 */
+/** 숨쉬기 속도 (rad/s, brief-3 §3-7): 일함 1.8 / 쉼 0.9 / 잠 0.5 */
 export function breathSpeed(pose: StarPose): number {
-  return pose === 'sleep' ? 0.8 : pose === 'sit' ? 1.4 : 3;
+  return pose === 'sleep' ? 0.5 : pose === 'sit' || pose === 'dock' ? 0.9 : 1.8;
+}
+
+/** 앉거나 떠서 쉬는 포즈 (바닥 그림자 없음) */
+export function isFloating(pose: StarPose): boolean {
+  return pose === 'sit' || pose === 'sleep' || pose === 'dock';
 }
 
 /** 중심별 글로우 밝기: 0.35 + 0.4·(0.5+0.5·sin(t·v)). reduced-motion이면 0.6 고정 */
@@ -219,7 +260,7 @@ export function glowLevel(pose: StarPose, tSec: number, phase: number, reduced: 
 /** 몸 위아래 (px): 걷기 1.5, 앉기·잠 0.5, 그 외 1. reduced-motion이면 0 */
 export function bobFor(pose: StarPose, tSec: number, phase: number, reduced: boolean): number {
   if (reduced) return 0;
-  const amp = pose === 'walk' ? 1.5 : pose === 'sit' || pose === 'sleep' ? 0.5 : 1;
+  const amp = pose === 'walk' ? 1.5 : isFloating(pose) ? 0.5 : 1;
   return Math.round(Math.sin(tSec * 1.2 + phase) * amp);
 }
 
@@ -262,6 +303,12 @@ export function poseFrame(base: readonly Satellite[], pose: StarPose, status: Ag
       x += (hash3(i, Math.floor(t * 4), seed) - 0.5) * 4;
       y += (hash3(i + 9, Math.floor(t * 4), seed) - 0.5) * 4;
     }
+    if (pose === 'dock') {
+      // 위성별이 중심별 둘레에 납작한 고리로 천천히 돈다
+      const an = (i / base.length) * Math.PI * 2 + t * 0.35;
+      x = Math.cos(an) * 10;
+      y = Math.sin(an) * 3;
+    }
     const blink = pose === 'type' && working && !reduced && Math.floor(t * 2.5 + i) % 3 === 0;
     return { x: Math.round(x), y: Math.round(y), mag: q.mag, blink };
   });
@@ -278,7 +325,7 @@ export function poseFrame(base: readonly Satellite[], pose: StarPose, status: Ag
     sats,
     bob: bobFor(pose, tSec, phase, reduced),
     glow: glowLevel(pose, tSec, phase, reduced),
-    shadow: pose !== 'sit' && pose !== 'sleep',
+    shadow: !isFloating(pose),
     glyph,
     glyphDy,
   };

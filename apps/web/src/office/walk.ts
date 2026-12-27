@@ -1,6 +1,6 @@
 /**
- * 별 요정이 책상과 라운지 소파 사이를 걷는 길 (순수 함수). 좌표는 정거장 좌표의 중심별 위치.
- * 길: 자리 → 바로 윗줄 통로 → 가까운 옆 통로 → 소파 앞 통로 → 소파.
+ * 별 요정이 걷는 길 위의 움직임 (순수 함수). 좌표는 정거장 좌표의 중심별 위치.
+ * 길(꺾이는 점들)은 station.ts routeBetween이 만든다.
  */
 
 export interface Pt {
@@ -13,38 +13,13 @@ export type Dir = 'up' | 'down' | 'left' | 'right';
 /** 걷는 속도 (논리 px/초) */
 export const WALK_SPEED = 36;
 
-export interface RouteInput {
-  /** 일어선 자리 (책상 뒤) */
-  seat: Pt;
-  /** 이 줄 바로 위 통로 y */
-  corridorY: number;
-  /** 도착지 앞 통로 y (소파 앞) */
-  topY: number;
-  /** 옆 통로 x 후보 */
-  aisleXs: readonly number[];
-  /** 도착 자리 (소파) */
-  lounge: Pt;
-}
-
-/** 자리 → 라운지 경로 (꺾이는 점들). 같은 점이 이어지면 하나로 줄인다. */
-export function walkPath(r: RouteInput): Pt[] {
-  const pts: Pt[] = [r.seat, { x: r.seat.x, y: r.corridorY }];
-  if (r.corridorY !== r.topY) {
-    // 가까운 옆 통로를 고른다 (자리→통로 + 통로→라운지 거리 합이 짧은 쪽)
-    const aisle = [...r.aisleXs].sort((a, b) => Math.abs(r.seat.x - a) + Math.abs(a - r.lounge.x) - (Math.abs(r.seat.x - b) + Math.abs(b - r.lounge.x)))[0] ?? r.seat.x;
-    pts.push({ x: aisle, y: r.corridorY }, { x: aisle, y: r.topY });
-  }
-  pts.push({ x: r.lounge.x, y: r.topY }, r.lounge);
-  return pts.filter((p, i) => i === 0 || p.x !== pts[i - 1]!.x || p.y !== pts[i - 1]!.y);
-}
-
 export function pathLength(path: readonly Pt[]): number {
   let n = 0;
   for (let i = 1; i < path.length; i++) n += Math.abs(path[i]!.x - path[i - 1]!.x) + Math.abs(path[i]!.y - path[i - 1]!.y);
   return n;
 }
 
-/** 경로 위 dist 지점의 위치와 방향 (경로는 가로/세로 선분만) */
+/** 경로 위 dist 지점의 위치와 방향 (작업 쪽은 가로/세로 선분, 휴식 구역 안에서는 비스듬한 선분도 있다) */
 export function pointAt(path: readonly Pt[], dist: number): { pos: Pt; dir: Dir } {
   let left = Math.max(0, dist);
   let dir: Dir = 'down';
@@ -82,9 +57,16 @@ export interface MoveState {
   dist: number;
 }
 
-/** now 시각의 위치 */
+/** ease-in-out (brief-3 §3-7: 걷기는 천천히 출발해 천천히 선다) */
+export function easeInOut(k: number): number {
+  const u = Math.max(0, Math.min(1, k));
+  return u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+}
+
+/** now 시각의 위치. 걸리는 시간은 길이/속도 그대로, 그 안에서 ease-in-out */
 export function moveState(m: Move, now: number, speed = WALK_SPEED): MoveState {
-  const dist = Math.min(m.length, Math.max(0, ((now - m.startedAt) / 1000) * speed));
+  const ms = (m.length / speed) * 1000;
+  const dist = ms <= 0 ? m.length : m.length * easeInOut((now - m.startedAt) / ms);
   const p = pointAt(m.path, dist);
   return { pos: p.pos, dx: p.dir === 'left' ? -1 : p.dir === 'right' ? 1 : 0, done: dist >= m.length, dist };
 }

@@ -5,11 +5,11 @@
  */
 import type { AgentKind, AgentSource } from '@oma/shared';
 import { STATUS_COLORS } from './palette.ts';
-import { familyFor, LINK_COLOR, satellites, starColor, starSeed, STAR_WHITE } from './star.ts';
+import { familyFor, LINK_COLOR, starColor, starSeed, starShape, STAR_WHITE } from './star.ts';
 
 export const ICON_GRID = 15;
 const C = 7;
-/** 오피스 위성별 거리(px) → 아이콘 거리: 대략 3~5칸 */
+/** 오피스 위성별 거리(px, 최대 13) → 아이콘 거리: 최대 5~6칸 */
 const SAT_SCALE = 0.42;
 const RING_FRONT = 0xf5c542;
 const RING_BACK = 0xb07d1e;
@@ -41,8 +41,9 @@ export function starIconPixels(source: AgentSource, agentId: string, status: Age
         if (d < 1.5 || d > 3.5) continue;
         put(x, y, color, 0.28 * (1 - (d - 1.5) / 2.2));
       }
-  // 위성별 + 중심별로 잇는 선
-  const sats = satellites(familyFor(source), starSeed(agentId)).map((s) => {
+  // 위성별 + family edge 선 (오피스 별 요정과 같은 모양)
+  const shape = starShape(familyFor(source), starSeed(agentId));
+  const sats = shape.sats.map((s) => {
     let x = Math.round(s.x * SAT_SCALE);
     let y = Math.round(s.y * SAT_SCALE);
     // 중심별 십자와 붙지 않게 최소 3칸
@@ -53,20 +54,28 @@ export function starIconPixels(source: AgentSource, agentId: string, status: Age
     }
     return { x: Math.max(-C, Math.min(C, x)), y: Math.max(-C, Math.min(C, y)), mag: s.mag };
   });
-  for (const s of sats) {
-    const len = Math.hypot(s.x, s.y);
-    if (offline || len < 3.5) continue;
-    const n = Math.ceil(len * 2);
+  if (!offline) {
     const seen = new Set<string>();
-    for (let i = 0; i <= n; i++) {
-      const d = (i / n) * len;
-      if (d < 2 || d > len - 1.2) continue;
-      const x = Math.round((s.x * d) / len);
-      const y = Math.round((s.y * d) / len);
-      const k = `${x},${y}`;
-      if (seen.has(k)) continue;
-      seen.add(k);
-      put(x, y, LINK_COLOR, 0.75);
+    for (const [a, b] of shape.edges) {
+      const p = a < 0 ? { x: 0, y: 0 } : sats[a];
+      const q = b < 0 ? { x: 0, y: 0 } : sats[b];
+      if (!p || !q) continue;
+      const len = Math.hypot(q.x - p.x, q.y - p.y);
+      // 끝 간격: 중심별 쪽은 십자를 피해 2칸, 위성별 쪽은 1.2칸
+      const g0 = a < 0 ? 2 : 1.2;
+      const g1 = b < 0 ? 2 : 1.2;
+      if (len < g0 + g1 + 0.3) continue;
+      const n = Math.ceil(len * 2);
+      for (let i = 0; i <= n; i++) {
+        const d = (i / n) * len;
+        if (d < g0 || d > len - g1) continue;
+        const x = Math.round(p.x + ((q.x - p.x) * d) / len);
+        const y = Math.round(p.y + ((q.y - p.y) * d) / len);
+        const k = `${x},${y}`;
+        if (seen.has(k) || sats.some((s) => s.x === x && s.y === y)) continue;
+        seen.add(k);
+        put(x, y, LINK_COLOR, 0.75);
+      }
     }
   }
   for (const s of sats) put(s.x, s.y, STAR_WHITE, offline ? 0.45 : Math.max(0.75, s.mag));

@@ -2,9 +2,8 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { AgentState } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { buildOffices, type OfficeSummary } from '../offices.ts';
-import { cssColor, hashString, mixColor, shade, STATION, STATUS_COLORS } from '../office/palette.ts';
+import { cssColor, hashString, mixColor, STATION, STATUS_COLORS } from '../office/palette.ts';
 import { StarIcon } from '../components/StarIcon.tsx';
-import { loungeColors } from '../office/station.ts';
 import { isResting, starColor } from '../office/star.ts';
 import { useNow } from '../hooks.ts';
 import { CI_LABEL, repoSummary } from '../repo.ts';
@@ -40,7 +39,7 @@ function miniStar(ctx: CanvasRenderingContext2D, x: number, y: number, a: AgentS
   if (a.status === 'waiting-user' || a.status === 'error') rect(ctx, x + 2, y - 3, 1, 2, STATUS_COLORS[a.status]);
 }
 
-/** 오피스 미니어처: 오피스와 같은 정거장을 축소 — 우주, 헐, 통창, 작업 모듈 · 라운지 · 커피 바. 러그·소파 색은 오피스마다 시드 */
+/** 오피스 미니어처: 오피스와 같은 정거장을 축소 — 우주, 헐, 통창, 작업 모듈 · 관측창 휴식 구역 · 갤리. 창밖 행성 자리는 오피스마다 시드 */
 function drawMini(canvas: HTMLCanvasElement, office: OfficeSummary, agents: Record<string, AgentState>) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -65,71 +64,92 @@ function drawMini(canvas: HTMLCanvasElement, office: OfficeSummary, agents: Reco
   const ih = H - 4;
   const wallH = 16;
   const floorY = iy + wallH;
-  rect(ctx, ix, iy, iw, wallH, STATION.wall);
-  rect(ctx, ix, iy, iw, 2, STATION.ceiling);
-  rect(ctx, ix, floorY, iw, ih - wallH, STATION.tileA);
-  for (let y = floorY; y < iy + ih; y += 4) rect(ctx, ix, y, iw, 1, STATION.grout, 0.7);
-  // 모듈: 입구 · 작업 · 라운지 · 커피 바
+  // 벽: 왼쪽 금속 패널 · 오른쪽 어두운 격벽, 천장 조명 띠
   const entryW = 7;
-  const loungeW = 26;
-  const barW = 18;
+  const restW = 28;
+  const galleyW = 14;
   const workX = ix + entryW;
-  const workW = iw - entryW - loungeW - barW;
-  const loungeX = workX + workW;
-  const barX = loungeX + loungeW;
-  // 에어록 + 통신 패널
-  rect(ctx, ix + 1, floorY - 9, 5, 9, STATION.airlock);
-  rect(ctx, ix + 3, floorY - 7, 1, 1, STATION.airlockGlass);
-  rect(ctx, ix + 2, iy + 3, 3, 3, STATION.comms);
-  // 통창 (offline은 창밖 희미한 별)
-  rect(ctx, workX + 2, iy + 3, workW - 4, 9, STATION.frame);
-  rect(ctx, workX + 3, iy + 4, workW - 6, 7, STATION.spaceTop);
-  rect(ctx, workX + 3, iy + 12, workW - 6, 1, STATION.led);
-  // 화이트보드·소형 화면 (라운지 벽), 네온·카운터·랙 (커피 바)
-  rect(ctx, loungeX + 2, iy + 4, 9, 6, STATION.whiteboard);
-  rect(ctx, loungeX + 14, iy + 4, 9, 6, STATION.screenBezel);
-  rect(ctx, loungeX + 15, iy + 5, 7, 3, STATION.screenText, 0.5);
-  rect(ctx, barX + 5, iy + 4, 4, 4, STATION.neon, 0.9);
-  rect(ctx, barX + 6, iy + 5, 2, 2, STATION.wall);
-  rect(ctx, barX + 1, floorY - 4, 11, 4, STATION.barCabinet);
-  rect(ctx, barX + 1, floorY - 4, 11, 1, STATION.barTop);
-  rect(ctx, barX + 13, floorY - 10, 3, 11, STATION.rack);
-  for (let i = 0; i < 3; i++) rect(ctx, barX + 14, floorY - 8 + i * 3, 1, 1, i < office.working ? STATION.rackLed : STATION.rackLedOff);
-  // 라운지: 러그 + 소파 (시드 색)
-  const colors = loungeColors(hashString(office.id || 'office'));
-  rect(ctx, loungeX + 2, floorY + 10, 22, 7, shade(colors.rug, 0.87));
-  rect(ctx, loungeX + 3, floorY + 11, 20, 5, colors.rug);
-  rect(ctx, loungeX + 3, floorY + 5, 20, 5, colors.sofa);
-  rect(ctx, loungeX + 3, floorY + 5, 20, 1, shade(colors.sofa, 1.3));
+  const workW = iw - entryW - restW - galleyW;
+  const restX = workX + workW;
+  const galleyX = restX + restW;
+  rect(ctx, ix, iy, restX - ix, wallH, STATION.wall);
+  rect(ctx, restX, iy, ix + iw - restX, wallH, STATION.bulkhead);
+  for (let x = restX; x < ix + iw; x += 5) rect(ctx, x, iy + 2, 1, wallH - 2, STATION.bulkheadRib);
+  rect(ctx, ix, iy, iw, 2, STATION.ceiling);
+  for (let x = ix + 4; x < ix + iw - 8; x += 22) rect(ctx, x, iy, 14, 1, STATION.ceilingLight, 0.8);
+  rect(ctx, ix, floorY - 3, iw, 1, STATION.pipe);
+  // 바닥: 금속 갑판 + 가로·세로 통로 경고선
+  rect(ctx, ix, floorY, iw, ih - wallH, STATION.deckA);
+  for (let y = floorY + 5; y < iy + ih; y += 6) rect(ctx, ix, y, iw, 1, STATION.deckSeam);
+  for (let x = ix; x < ix + iw; x += 10) rect(ctx, x, floorY, 1, ih - wallH, STATION.deckSeam);
+  rect(ctx, ix, floorY, iw, 2, STATION.walkway);
+  rect(ctx, ix, floorY + 2, iw, 1, STATION.hazard, 0.8);
+  rect(ctx, restX, floorY, 2, ih - wallH, STATION.walkway);
+  rect(ctx, restX + 2, floorY, 1, ih - wallH, STATION.hazard, 0.6);
+  // 에어록 (경고 틀) + 제어 패널
+  rect(ctx, ix + 1, floorY - 10, 6, 10, STATION.hazard);
+  rect(ctx, ix + 2, floorY - 9, 4, 9, STATION.door);
+  rect(ctx, ix + 3, floorY - 7, 2, 2, STATION.porthole);
+  rect(ctx, ix + 2, iy + 3, 4, 4, STATION.panel);
+  rect(ctx, ix + 3, iy + 4, 2, 1, STATION.gitDot);
+  // 통창 (offline은 창밖 희미한 별) — 고리 행성 자리는 오피스마다 시드
+  rect(ctx, workX + 2, iy + 3, workW - 4, 10, STATION.frame);
+  rect(ctx, workX + 3, iy + 4, workW - 6, 8, STATION.spaceTop);
+  const seed = hashString(office.id || 'office');
+  const px = workX + 6 + (seed % Math.max(1, workW - 16));
+  rect(ctx, px, iy + 8, 5, 4, STATION.planetB);
+  rect(ctx, px - 2, iy + 9, 9, 1, STATION.planetRingFront);
+  // 작업 보드·네온·git 화면 (격벽), 갤리 카운터·랙
+  rect(ctx, restX + 4, iy + 5, 9, 7, STATION.boardFrame);
+  rect(ctx, restX + 5, iy + 6, 7, 5, STATION.boardGlass);
+  rect(ctx, restX + 6, iy + 7, 2, 1, STATION.memos[0]);
+  rect(ctx, restX + 9, iy + 7, 2, 1, STATION.memos[1]);
+  rect(ctx, restX + 7, iy + 3, 3, 1, STATION.neon, 0.9);
+  rect(ctx, restX + 16, iy + 5, 8, 6, STATION.boardFrame);
+  rect(ctx, restX + 17, iy + 6, 6, 4, STATION.gitBg);
+  rect(ctx, restX + 18, iy + 7, 3, 1, STATION.gitText, 0.8);
+  rect(ctx, galleyX + 1, floorY - 5, 8, 5, STATION.galleyCabinet);
+  rect(ctx, galleyX + 1, floorY - 5, 8, 1, STATION.galleyTop);
+  rect(ctx, galleyX + 10, floorY - 11, 3, 11, STATION.rack);
+  for (let i = 0; i < 3; i++) rect(ctx, galleyX + 11, floorY - 9 + i * 3, 1, 1, i < office.working ? STATION.rackLed : STATION.rackLedOff);
+  // 휴식 구역: 관측창 (타원 유리 + 금속 링)
+  const vcx = restX + 3 + Math.floor((restW - 3) / 2);
+  const vcy = floorY + 16;
+  for (let y = -5; y <= 5; y++)
+    for (let x = -12; x <= 12; x++) {
+      const e = (x / 12) ** 2 + (y / 5) ** 2;
+      if (e > 1) continue;
+      rect(ctx, vcx + x, vcy + y, 1, 1, e > 0.7 ? (y < 0 ? STATION.rimTop : STATION.rimLow) : hashString(`${x},${y}`) % 9 === 0 ? STATION.glassStar : STATION.glassLow);
+    }
 
-  // 책상: 메인 먼저, 쉬는 에이전트는 소파로 (세 자리), offline은 창밖
+  // 책상: 메인 먼저, 쉬는 에이전트는 관측창 위로 (세 자리), offline은 창밖
   const ids = [...(office.mainId ? [office.mainId] : []), ...office.agentIds.filter((id) => id !== office.mainId)].filter((id) => agents[id]);
   const cols = Math.max(3, Math.min(6, Math.ceil(ids.length / 2)));
   const cellW = Math.floor((workW - 4) / cols);
   const rowH = 11;
-  const rows = Math.max(2, Math.floor((iy + ih - floorY - 4) / rowH));
+  const rows = Math.max(2, Math.floor((iy + ih - floorY - 6) / rowH));
   const max = cols * rows;
-  let sofa = 0;
+  let resting = 0;
   let outside = 0;
   for (let i = 0; i < Math.min(max, Math.max(ids.length, cols * 2)); i++) {
     const a = ids[i] ? agents[ids[i]!] : undefined;
-    const dx = workX + 2 + (i % cols) * cellW + Math.floor((cellW - 8) / 2);
-    const dy = floorY + 6 + Math.floor(i / cols) * rowH;
+    const dx = workX + 2 + (i % cols) * cellW + Math.floor((cellW - 9) / 2);
+    const dy = floorY + 9 + Math.floor(i / cols) * rowH;
     const vacant = !a || a.status === 'offline';
-    rect(ctx, dx, dy - 2, 3, 2, vacant ? STATION.screenOff : screenColor(a));
-    rect(ctx, dx + 5, dy - 2, 3, 2, vacant ? STATION.screenOff : screenColor(a));
-    rect(ctx, dx, dy, 8, 2, STATION.deskTop);
-    rect(ctx, dx, dy + 2, 8, 1, STATION.deskFront);
-    if (vacant) rect(ctx, dx + 3, dy - 1, 2, 1, STATION.note);
+    // 모니터 1대는 왼쪽, 별 요정은 오른쪽
+    rect(ctx, dx, dy - 3, 4, 3, vacant ? STATION.screenOff : screenColor(a));
+    rect(ctx, dx, dy, 9, 1, STATION.benchTop);
+    rect(ctx, dx, dy + 1, 9, 2, STATION.benchFront);
+    if (vacant) rect(ctx, dx + 1, dy - 3, 1, 1, STATION.note);
     if (!a) continue;
     const master = a.id === office.mainId;
     if (a.status === 'offline') {
       if (outside < 8) rect(ctx, workX + 5 + outside * 5, iy + 6 + (outside % 2) * 2, 1, 1, STATION.starDim, 0.6);
       outside++;
-    } else if (isResting(a.status) && sofa < 3) {
-      miniStar(ctx, loungeX + 7 + sofa * 6, floorY + 6, a, master);
-      sofa++;
-    } else miniStar(ctx, dx + 4, dy - 4, a, master);
+    } else if (isResting(a.status) && resting < 3) {
+      miniStar(ctx, vcx - 7 + resting * 7, vcy - 4 - (resting % 2), a, master);
+      resting++;
+    } else miniStar(ctx, dx + 7, dy - 3, a, master);
   }
   if (ids.length > max) {
     rect(ctx, MINI_W - 18, MINI_H - 8, 17, 7, STATION.outline, 0.8);

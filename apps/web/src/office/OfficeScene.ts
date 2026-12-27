@@ -1,4 +1,4 @@
-import { Application, Container, Graphics, Rectangle, Text, TextureStyle, type TextStyleOptions } from 'pixi.js';
+import { Application, Container, Graphics, Rectangle, Text, TextureStyle, type Sprite, type TextStyleOptions } from 'pixi.js';
 import type { AgentState } from '@oma/shared';
 import type { View } from '../store.ts';
 import { DeskView } from './Character.ts';
@@ -7,49 +7,47 @@ import { hideOfflineDuplicates, layoutKey, orderAgents, visibleInOffice, type La
 import { hashString, OFFICE, STATION, STATUS_COLORS, STATUS_LABELS } from './palette.ts';
 import { nameFont, PIXEL_FONT, truncateName, UI_FONT } from './fonts.ts';
 import {
-  assignLounge,
+  assignSlots,
   computeStation,
   contentHeight,
   DESK_GEOM,
-  loungeColors,
   placeKey,
   placePoint,
-  routeFor,
+  routeBetween,
   stationFit,
   stationOffset,
   type Place,
   type Station,
 } from './station.ts';
-import { fadeAlpha, isResting, isWorking, poseFor, poseFrame, starColor, type StarPose } from './star.ts';
+import { fadeAlpha, isResting, isWorking, poseFor, poseFrame, SLEEP_AFTER_MS, starColor, STAR_WHITE, type StarPose } from './star.ts';
 import { OfflineView, StarView } from './StarView.ts';
 import { glowSprite, SpaceBackdrop } from './space.ts';
+import { ViewportView } from './viewport.ts';
 import {
-  DESK_PROPS,
   drawAirlock,
-  drawBar,
+  drawAirlockDoor,
   drawBoardInfo,
   drawComms,
   drawCommsLamps,
   drawFloor,
+  drawGalley,
   drawGitScreen,
   drawGitScreenInfo,
   drawHull,
-  drawPendants,
-  drawProp,
+  drawNeon,
   drawRack,
   drawRackLeds,
-  drawSofaUnit,
+  drawSpark,
   drawWall,
   drawWhiteboard,
   drawWindows,
   gitBoardChars,
-  neonPoint,
-  sofaLampPoint,
+  rackLedKey,
   type BoardInfo,
   type GitBoardInfo,
 } from './sprites.ts';
 import { boardBranch } from '../repo.ts';
-import { makeMove, moveState, reverseMove, walkPath, type Move, type Pt } from './walk.ts';
+import { easeInOut, makeMove, moveState, reverseMove, type Move, type Pt } from './walk.ts';
 
 const NAME_MAX = 14;
 
@@ -146,9 +144,52 @@ interface Motion {
   key: string;
   pos: Pt;
   dir: 1 | -1;
+  /** 관측창 위에서 잠든 궤도(안쪽)인가 */
+  sleeping: boolean;
   move?: { m: Move; from: string } | undefined;
   fade?: { from: Pt; to: Pt; at: number } | undefined;
+  /** 관측창 궤도로 부드럽게 옮겨 가는 중 (도착·궤도 바꿈) */
+  glide?: { from: Pt; at: number } | undefined;
 }
+
+/** 에어록으로 들어오는 새 에이전트 (brief-3 §3-3) */
+interface Arrival {
+  /** 줄 선 차례 (0.8s 간격) */
+  startAt: number;
+  /** 문이 다 열리고 빛 고리가 번지기 시작한 시각 */
+  sparkAt?: number | undefined;
+  /** 걷기 시작 */
+  walkAt?: number | undefined;
+  /** 자리에 도착 (그 뒤 1.5s 지나면 문이 닫힌다) */
+  doneAt?: number | undefined;
+}
+
+/** 에어록으로 나가는 에이전트 (offline이 됨): 빈 책상에서 문까지 걷는 별 */
+interface Leaver {
+  view: StarView;
+  pos: Pt;
+  dir: 1 | -1;
+  move?: Move | undefined;
+  walkDoneAt?: number | undefined;
+  sparkAt?: number | undefined;
+  /** reduced-motion: 자리에서 fade-out만 */
+  fadeAt?: number | undefined;
+}
+
+/** 빛 고리: 번지기 1.2s, 줄어들기 1s. 별은 번지기 0.8s에 나타나고 1.2s에 걷기 시작 */
+const SPARK_IN_MS = 1200;
+const SPARK_OUT_MS = 1000;
+const APPEAR_MS = 800;
+/** 여러 명이 동시에 생기면 이 간격으로 줄지어 들어온다 */
+const QUEUE_MS = 800;
+/** 문 여닫이 시간 */
+const DOOR_MS = 1500;
+/** 도착 뒤 문이 닫히기까지 */
+const CLOSE_AFTER_MS = 1500;
+/** 관측창 궤도로 옮겨 가는 시간 */
+const GLIDE_MS = 1200;
+/** 처음 그리거나 오피스를 바꾼 직후 이 시간 동안 보이는 에이전트는 "새로 들어옴"이 아니다 */
+const SEED_MS = 2500;
 
 /**
  * 정거장 오피스. 우주 배경(화면 고정) · 정거장(논리 좌표, 정수 배율) · 글자 레이어(확대하지 않음).
@@ -160,6 +201,7 @@ export class OfficeScene {
   private readonly room = new Container();
   private readonly text = new Container();
   private staticLayer = new Container();
+  private spillLayer = new Container();
   private chairLayer = new Container();
   private starLayer = new Container();
   private deskLayer = new Container();
@@ -167,15 +209,18 @@ export class OfficeScene {
   private spotText = new Container();
   private station: Station | undefined;
   private key = '';
+  private geomKey = '';
   private desks = new Map<string, DeskView>();
   private deskList: DeskView[] = [];
   private stars = new Map<string, StarView>();
   private offline = new Map<string, OfflineView>();
   private deskOf = new Map<string, number>();
   private outsideOf = new Map<string, number>();
-  private lounge = new Map<string, number>();
+  private rest = new Map<string, number>();
   private restKey = '';
   private motion = new Map<string, Motion>();
+  private spills = new Map<string, Sprite>();
+  private viewports: ViewportView[] = [];
   private labels = new Map<string, Label>();
   private hotspots: Hotspot[] = [];
   private emptyText: Text | undefined;
@@ -184,7 +229,19 @@ export class OfficeScene {
   private lamps = new Graphics();
   private board = new Graphics();
   private gitInfo = new Graphics();
-  private drawn = { leds: '', lamps: '', board: '', git: '' };
+  private doorG = new Graphics();
+  private sparkG = new Graphics();
+  private drawn = { leds: '', lamps: '', board: '', git: '', door: '', spark: '' };
+  /** 에어록 문 열림 정도 0~1 (선형으로 움직이고, 그릴 때 ease-in-out) */
+  private door = { p: 0 };
+  private arrivals = new Map<string, Arrival>();
+  private leavers = new Map<string, Leaver>();
+  private lastArrivalStart = -Infinity;
+  /** 지난 배치에서 정거장 안에 있던(offline이 아닌) 에이전트 */
+  private liveKnown = new Set<string>();
+  private seededOffice: string | null | undefined = undefined;
+  private seedUntil = 0;
+  private lastTick = 0;
   private reduced = prefersReducedMotion();
   private motionQuery: MediaQueryList | undefined;
   private readonly onMotion = (e: MediaQueryListEvent) => {
@@ -195,10 +252,11 @@ export class OfficeScene {
   private since = new Map<string, { status: string; at: number }>();
   private fit = { scale: 2, x: 0, y: 0 };
   private cols = 0;
+  private vps = 0;
   private contentH = 0;
   private lastRecheck = 0;
   private relayouts = 0;
-  private poses = new Map<string, StarPose | 'outside'>();
+  private poses = new Map<string, StarPose | 'outside' | 'arriving' | 'leaving'>();
   /** 정거장이 화면보다 길 때 휠로 내린 양 (CSS px) */
   private scrollY = 0;
   private maxScroll = 0;
@@ -246,14 +304,15 @@ export class OfficeScene {
       this.motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
       this.motionQuery.addEventListener('change', this.onMotion);
     }
+    this.seedUntil = performance.now() + SEED_MS;
     this.rebuild(true);
   }
 
   /** 디버그·스크린샷용: 정거장 크기와 배율 */
-  roomInfo(): { scale: number; cols: number; rows: number; width: number; height: number; offsetX: number; offsetY: number; loungeSeats: number; relayouts: number } | null {
+  roomInfo(): { scale: number; cols: number; rows: number; viewports: number; restCap: number; width: number; height: number; offsetX: number; offsetY: number; relayouts: number } | null {
     const st = this.station;
     if (!st) return null;
-    return { scale: this.fit.scale, cols: st.cols, rows: st.rows, width: st.width, height: st.height, offsetX: this.fit.x, offsetY: this.fit.y, loungeSeats: st.loungeSeats.length, relayouts: this.relayouts };
+    return { scale: this.fit.scale, cols: st.cols, rows: st.rows, viewports: st.viewports.length, restCap: st.restCap, width: st.width, height: st.height, offsetX: this.fit.x, offsetY: this.fit.y, relayouts: this.relayouts };
   }
 
   /** 스토어가 바뀔 때마다 호출. 레이아웃 키가 바뀌었을 때만 다시 만든다. */
@@ -296,6 +355,8 @@ export class OfficeScene {
   starPoint(id: string): { x: number; y: number } | null {
     const m = this.motion.get(id);
     if (m) return this.toScreen(m.pos.x, m.pos.y);
+    const l = this.leavers.get(id);
+    if (l) return this.toScreen(l.pos.x, l.pos.y);
     const st = this.station;
     const o = this.outsideOf.get(id);
     return st && o !== undefined ? this.toScreen(st.outside[o]!.x, st.outside[o]!.y) : null;
@@ -311,12 +372,18 @@ export class OfficeScene {
   walkingCount(): number {
     let n = 0;
     for (const m of this.motion.values()) if (m.move) n++;
+    for (const l of this.leavers.values()) if (l.move) n++;
     return n;
   }
 
   /** 디버그·스크린샷용: 에이전트별 지금 포즈 */
-  poseMap(): Record<string, StarPose | 'outside'> {
+  poseMap(): Record<string, StarPose | 'outside' | 'arriving' | 'leaving'> {
     return Object.fromEntries(this.poses);
+  }
+
+  /** 디버그·스크린샷용: 에어록 (문 열림 0~1, 들어오는/나가는 인원) */
+  doorState(): { open: number; arriving: number; leaving: number } {
+    return { open: Math.round(this.door.p * 100) / 100, arriving: this.arrivals.size, leaving: this.leavers.size };
   }
 
   /** 디버그·스크린샷용: reduced-motion 적용 여부 */
@@ -334,69 +401,103 @@ export class OfficeScene {
   }
 
   /**
+   * 새로 들어온 / 나간 에이전트를 찾는다. 처음 그린 직후와 오피스를 바꾼 직후에는 지금 있는 에이전트를 그냥 받아들인다
+   * (새로고침할 때마다 모두가 줄지어 들어오지 않게).
+   */
+  private diffLive(ordered: readonly (LayoutAgent & { agent: AgentState })[], now: number): { arrived: string[]; left: string[] } {
+    const live = new Set(ordered.filter((o) => !o.offline).map((o) => o.id));
+    const office = this.input.officeId ?? null;
+    if (office !== this.seededOffice) {
+      this.seededOffice = office;
+      this.seedUntil = Math.max(this.seedUntil, now + SEED_MS);
+      this.arrivals.clear();
+      for (const l of this.leavers.values()) l.view.destroy();
+      this.leavers.clear();
+    }
+    const out = { arrived: [] as string[], left: [] as string[] };
+    if (now >= this.seedUntil) {
+      for (const id of live) if (!this.liveKnown.has(id)) out.arrived.push(id);
+      const offlineNow = new Set(ordered.filter((o) => o.offline).map((o) => o.id));
+      for (const id of this.liveKnown) if (!live.has(id) && offlineNow.has(id)) out.left.push(id);
+    }
+    this.liveKnown = live;
+    return out;
+  }
+
+  /**
    * 에이전트 집합·열·줄이 바뀌면 전부 다시 만든다. 배율만 바뀌면 applyFit만 한다.
-   * 다시 만들었으면 true.
+   * 다시 만들었으면 true. 정거장 모양(열·줄·관측창)이 같으면 걷던 별은 걷던 자리에서 이어 간다.
    */
   private rebuild(force: boolean): boolean {
     const mainId = this.input.mainId && this.input.agents[this.input.mainId]?.status !== 'offline' ? this.input.mainId : undefined;
     const ordered = this.ordered(mainId);
-    const prev = this.cols > 0 ? { scale: this.fit.scale, cols: this.cols } : undefined;
+    const prev = this.cols > 0 ? { scale: this.fit.scale, cols: this.cols, viewports: this.vps } : undefined;
     const fit = stationFit(this.host.clientWidth, this.host.clientHeight, ordered.length, prev);
     const seed = this.input.officeId ?? '';
-    const key = `${layoutKey(ordered, fit.cols, fit.rows, mainId)}|${seed}`;
+    const key = `${layoutKey(ordered, fit.cols, fit.rows, mainId)}|${fit.viewports}|${seed}`;
     const scaleChanged = fit.scale !== this.fit.scale;
     this.fit.scale = fit.scale;
     this.cols = fit.cols;
+    this.vps = fit.viewports;
     if (!force && key === this.key) {
       if (scaleChanged) this.applyFit();
       return scaleChanged;
     }
     this.key = key;
     this.relayouts++;
+    const now = performance.now();
+    const { arrived, left } = this.diffLive(ordered, now);
+    const geomKey = `${fit.cols}x${fit.rows}x${fit.viewports}`;
+    const sameGeom = geomKey === this.geomKey;
+    this.geomKey = geomKey;
+    const prevMotion = sameGeom ? new Map(this.motion) : new Map<string, Motion>();
+    const prevLeavers = new Map([...this.leavers].map(([id, l]) => [id, { pos: l.pos, walking: !!l.move, walkDoneAt: l.walkDoneAt, sparkAt: l.sparkAt, fadeAt: l.fadeAt }]));
 
     const offlineIds = ordered.filter((o) => o.offline).map((o) => o.id);
-    const st = computeStation(fit.cols, fit.rows, offlineIds.length);
+    const st = computeStation(fit.cols, fit.rows, fit.viewports, offlineIds.length);
     this.station = st;
     this.contentH = contentHeight(st, offlineIds.length);
 
     for (const d of this.deskList) d.destroy();
     for (const s of this.stars.values()) s.destroy();
     for (const o of this.offline.values()) o.destroy();
+    for (const l of this.leavers.values()) l.view.destroy();
     this.desks.clear();
     this.deskList = [];
     this.stars.clear();
     this.offline.clear();
+    this.leavers.clear();
     this.deskOf.clear();
     this.outsideOf.clear();
     this.motion.clear();
     this.poses.clear();
-    this.lounge.clear();
-    this.restKey = '';
-    this.drawn = { leds: '', lamps: '', board: '', git: '' };
+    this.spills.clear();
+    this.viewports = [];
+    this.drawn = { leds: '', lamps: '', board: '', git: '', door: '', spark: '' };
     this.room.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.text.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.labels.clear();
     this.emptyText = undefined;
     this.emptyPlate = undefined;
     this.staticLayer = new Container();
+    this.spillLayer = new Container();
+    this.spillLayer.eventMode = 'none';
     this.chairLayer = new Container();
     this.starLayer = new Container();
     this.deskLayer = new Container();
     this.glowLayer = new Container();
     this.glowLayer.eventMode = 'none';
     this.spotText = new Container();
-    this.room.addChild(this.staticLayer, this.chairLayer, this.starLayer, this.deskLayer, this.glowLayer);
+    this.room.addChild(this.staticLayer, this.spillLayer, this.chairLayer, this.starLayer, this.deskLayer, this.glowLayer);
     this.text.addChild(this.spotText);
-    const seedN = hashString(seed || 'office');
-    this.drawStatic(st, seedN);
+    this.drawStatic(st);
 
     const onSelect = (id: string) => this.cb.onSelect(id);
     ordered.forEach((o, i) => this.deskOf.set(o.id, i));
     offlineIds.forEach((id, i) => this.outsideOf.set(id, i));
     for (const slot of st.desks) {
       const o = ordered[slot.index];
-      const prop = DESK_PROPS[(seedN + slot.index * 7 + (o ? hashString(o.id) : 0)) % DESK_PROPS.length]!;
-      const view = new DeskView(slot, o?.id ?? null, prop, onSelect, !o || o.offline);
+      const view = new DeskView(slot, o?.id ?? null, onSelect, !o || o.offline, (o ? hashString(o.id) : slot.index * 31) % 997);
       this.chairLayer.addChild(view.back);
       this.deskLayer.addChild(view.front);
       this.deskList.push(view);
@@ -405,6 +506,14 @@ export class OfficeScene {
         this.labels.set(o.id, this.makeLabel(o.id === mainId));
       }
     }
+    // 새로 들어온 에이전트: 에어록 줄에 세운다 (reduced-motion이면 자리에서 fade-in)
+    for (const id of arrived) {
+      const startAt = Math.max(now, this.lastArrivalStart + QUEUE_MS);
+      this.lastArrivalStart = startAt;
+      this.arrivals.set(id, { startAt });
+    }
+    for (const id of left) this.arrivals.delete(id);
+    for (const id of [...this.arrivals.keys()]) if (!this.deskOf.has(id) || offlineIds.includes(id)) this.arrivals.delete(id);
     for (const o of ordered) {
       if (o.offline) {
         const v = new OfflineView(o.id, o.agent.source, onSelect);
@@ -412,16 +521,25 @@ export class OfficeScene {
         v.root.position.set(p.x, p.y);
         this.starLayer.addChild(v.root);
         this.offline.set(o.id, v);
+        const was = prevLeavers.get(o.id);
+        if (left.includes(o.id) || was) this.addLeaver(st, o.id, o.agent, sameGeom ? (prevMotion.get(o.id)?.pos ?? was?.pos) : undefined, was, now);
       } else {
         const v = new StarView(o.id, o.agent.source, o.id === mainId, onSelect);
         this.starLayer.addChild(v.root);
         this.stars.set(o.id, v);
+        const pm = prevMotion.get(o.id);
+        if (pm) this.motion.set(o.id, { ...pm, move: pm.move && { ...pm.move }, glide: pm.glide && { ...pm.glide } });
+        else if (!sameGeom) {
+          // 모양이 바뀌어 걷던 길을 이어 갈 수 없으면, 들어오던 별은 그냥 자리에 둔다
+          const a = this.arrivals.get(o.id);
+          if (a?.walkAt !== undefined) a.doneAt ??= now;
+        }
       }
     }
     this.placeLabels(st);
     if (ordered.length === 0) {
       this.emptyText = new Text({
-        text: '연결된 AI가 없습니다 — 통신 패널을 눌러 연결하세요',
+        text: '연결된 AI가 없습니다 — 제어 패널을 눌러 연결하세요',
         style: { fontFamily: UI_FONT, fontSize: 14, fill: 0xe8e4da, align: 'center' },
       });
       this.emptyText.anchor.set(0.5);
@@ -433,6 +551,26 @@ export class OfficeScene {
     this.tick();
     this.applyFit();
     return true;
+  }
+
+  /** 나가는 별을 만든다: 빈 책상(또는 걷던 자리)에서 문으로 걷는다. 다 나갈 때까지 창밖 별자리는 숨긴다 */
+  private addLeaver(st: Station, id: string, agent: AgentState, from: Pt | undefined, was: { walking: boolean; walkDoneAt?: number | undefined; sparkAt?: number | undefined; fadeAt?: number | undefined } | undefined, now: number): void {
+    const d = this.deskOf.get(id);
+    if (d === undefined) return;
+    const view = new StarView(id, agent.source, false, (x) => this.cb.onSelect(x));
+    this.starLayer.addChild(view.root);
+    const seat = st.desks[d]!.seat;
+    const pos = from ? { ...from } : { ...seat };
+    const l: Leaver = { view, pos, dir: -1, walkDoneAt: was?.walkDoneAt, sparkAt: was?.sparkAt, fadeAt: was?.fadeAt };
+    if (this.reduced) l.fadeAt ??= now;
+    else if (l.walkDoneAt === undefined) {
+      const moving = !!from && (from.x !== seat.x || from.y !== seat.y);
+      const path = routeBetween(st, { kind: 'desk', desk: d }, pos, { kind: 'door' }, st.doorPoint, moving);
+      l.move = makeMove(path, now);
+    }
+    this.leavers.set(id, l);
+    const off = this.offline.get(id);
+    if (off) off.root.visible = false;
   }
 
   private applySelection(): void {
@@ -453,8 +591,8 @@ export class OfficeScene {
     }
   }
 
-  /** 정거장 고정 그림: 헐·벽·창·바닥·조명·라운지·커피 바·슬롯 소품·핫스팟 */
-  private drawStatic(st: Station, seed: number): void {
+  /** 정거장 고정 그림: 헐·벽·창·바닥·갤리·관측창·핫스팟 */
+  private drawStatic(st: Station): void {
     const layer = this.staticLayer;
     this.hotspots = [];
     const g = new Graphics();
@@ -462,23 +600,24 @@ export class OfficeScene {
     drawWall(g, st);
     drawWindows(g, st);
     drawFloor(g, st);
-    drawPendants(g, st);
-    const colors = loungeColors(seed);
-    for (const u of st.sofas) drawSofaUnit(g, u, colors);
-    drawBar(g, st);
-    for (const p of st.props) drawProp(g, p);
+    drawGalley(g, st);
+    drawNeon(g, st.neon);
     g.eventMode = 'none';
     layer.addChild(g);
-
-    // 빛: 펜던트·플로어 램프·커피 머신·네온 (맨 위, 아주 옅게)
-    for (const x of st.pendants) this.glowLayer.addChild(glowSprite(x, st.floorY + 4, 40, STATION.pendantGlow, 0.16));
-    for (const u of st.sofas) {
-      const p = sofaLampPoint(u);
-      this.glowLayer.addChild(glowSprite(p.x, p.y + 6, 72, STATION.warmGlow, 0.22));
+    for (const vp of st.viewports) {
+      const v = new ViewportView(vp);
+      this.viewports.push(v);
+      layer.addChild(v.root);
     }
-    this.glowLayer.addChild(glowSprite(st.bar.x + 57, st.floorY - 46, 30, 0xffd27a, 0.1));
-    const n = neonPoint(st);
-    this.glowLayer.addChild(glowSprite(n.x, n.y, 28, STATION.neonGlow, 0.18));
+
+    // 빛: 천장 조명 띠 · 네온 · 랙 · 에어록 (맨 위, 아주 옅게)
+    const w = st.inner.w;
+    for (const f of [0.18, 0.5, 0.82]) this.glowLayer.addChild(glowSprite(st.inner.x + w * f, st.inner.y + 12, Math.min(140, w * 0.25), STATION.ceilingGlow, 0.06));
+    this.glowLayer.addChild(glowSprite(st.neon.x, st.neon.y, 24, STATION.neonGlow, 0.18));
+    const r = st.hotspots.rack;
+    this.glowLayer.addChild(glowSprite(r.x + r.w / 2, r.y + 34, 20, 0x6fd08c, 0.06));
+    const a = st.hotspots.airlock;
+    this.glowLayer.addChild(glowSprite(a.x + a.w / 2, a.y + 22, 16, 0x9fb0e8, 0.07));
 
     const spot = (rect: Rect, label: string, view: SpotTarget, draw: (g: Graphics, r: Rect) => void) => {
       const sg = new Graphics();
@@ -506,27 +645,31 @@ export class OfficeScene {
       c.on('pointertap', () => (view === 'repo' ? this.cb.onRepo?.() : this.cb.onView(view)));
       layer.addChild(c);
       this.hotspots.push({ rect, label: text, view, glow });
+      return c;
+    };
+    const layerOver = (gfx: Graphics) => {
+      gfx.eventMode = 'none';
+      layer.addChild(gfx);
+      return gfx;
     };
     const hs = st.hotspots;
     spot(hs.whiteboard, 'TASK GRAPH', 'graph', drawWhiteboard);
-    this.board = new Graphics();
-    this.board.eventMode = 'none';
-    layer.addChild(this.board);
+    this.board = layerOver(new Graphics());
     spot(hs.gitScreen, 'GIT BOARD', 'repo', drawGitScreen);
-    this.gitInfo = new Graphics();
-    this.gitInfo.eventMode = 'none';
-    layer.addChild(this.gitInfo);
+    this.gitInfo = layerOver(new Graphics());
     spot(hs.rack, 'DASHBOARD', 'dashboard', drawRack);
-    this.leds = new Graphics();
-    this.leds.eventMode = 'none';
-    layer.addChild(this.leds);
-    spot(hs.airlock, 'LOBBY', 'lobby', drawAirlock); // 에어록 = 로비(건물 지도)로
+    this.leds = layerOver(new Graphics());
+    // 에어록 = 로비(건물 지도)로. 문짝은 열리고 닫혀서 따로 그린다 (문틀 아래, 클릭은 문틀 영역이 받는다)
+    this.doorG = new Graphics();
+    this.doorG.eventMode = 'none';
+    const airlock = spot(hs.airlock, 'LOBBY', 'lobby', drawAirlock);
+    airlock.addChildAt(this.doorG, 0);
     spot(hs.comms, 'CONNECTIONS', 'connections', drawComms);
-    this.lamps = new Graphics();
-    this.lamps.eventMode = 'none';
-    layer.addChild(this.lamps);
+    this.lamps = layerOver(new Graphics());
+    this.sparkG = new Graphics();
+    this.sparkG.eventMode = 'none';
+    this.glowLayer.addChild(this.sparkG);
   }
-
   private tagStyle(): TextStyleOptions {
     return {
       fontFamily: PIXEL_FONT,
@@ -698,55 +841,56 @@ export class OfficeScene {
     this.placeText();
   }
 
-  /** 쉬는 에이전트의 라운지 자리 (쉬는 집합이 바뀔 때만 다시 나눈다) */
-  private updateLounge(st: Station): void {
-    const resting: string[] = [];
+  /**
+   * 쉬는 에이전트의 관측창 자리 (쉬는 집합이 바뀔 때만 다시 나눈다). 이미 앉은 자리는 그대로 두고,
+   * 빈자리는 idle이 먼저 받는다 (잠든 별은 자리가 모자라면 책상에서 잔다).
+   */
+  private updateRest(st: Station, wall: number): void {
+    const idle: string[] = [];
+    const asleep: string[] = [];
     for (const id of this.deskOf.keys()) {
       const a = this.input.agents[id];
-      if (a && this.stars.has(id) && isResting(a.status)) resting.push(id);
+      if (!a || !this.stars.has(id) || !isResting(a.status)) continue;
+      const s = this.since.get(id);
+      const at = s && s.status === a.status ? s.at : Math.min(wall, a.statusSince ?? a.lastTs);
+      (wall - at >= SLEEP_AFTER_MS ? asleep : idle).push(id);
     }
+    const resting = [...idle, ...asleep];
     const k = resting.join(',');
     if (k === this.restKey) return;
     this.restKey = k;
-    this.lounge = assignLounge(this.lounge, resting, st.loungeSeats.length);
+    this.rest = assignSlots(this.rest, resting, st.restCap);
   }
 
   /** 목표 자리가 바뀌면 걷기(또는 reduced-motion이면 fade)를 시작한다 */
-  private retarget(st: Station, m: Motion, target: Place, now: number): void {
+  private retarget(st: Station, m: Motion, target: Place, to: Pt, now: number): void {
     const key = placeKey(target);
-    const to = placePoint(st, target);
     const fromKey = m.key;
     const fromPlace = m.place;
     m.place = target;
     m.key = key;
+    m.glide = undefined;
     if (this.reduced) {
       m.move = undefined;
       m.fade = { from: { ...m.pos }, to, at: now };
       return;
     }
     m.fade = undefined;
-    if (m.move && m.move.from === key) {
+    if (m.move && m.move.from === key && target.kind !== 'rest') {
       // 가던 길을 되돌아간다
       m.move = { m: reverseMove(m.move.m, now), from: fromKey };
       return;
     }
-    let path: Pt[];
-    if (fromPlace.kind === 'desk' && target.kind === 'lounge') path = walkPath(routeFor(st, fromPlace.desk, target.seat));
-    else if (fromPlace.kind === 'lounge' && target.kind === 'desk') path = walkPath(routeFor(st, target.desk, fromPlace.seat)).reverse();
-    else {
-      const front = target.kind === 'lounge' ? st.loungeSeats[target.seat]!.frontY : m.pos.y;
-      path = [m.pos, { x: m.pos.x, y: front }, { x: to.x, y: front }, to];
-    }
-    // 걷던 중이면 지금 자리에서 출발
-    if (m.move) path = [{ ...m.pos }, { x: path[0]!.x, y: m.pos.y }, ...path];
-    const pts = path.filter((p, i) => i === 0 || p.x !== path[i - 1]!.x || p.y !== path[i - 1]!.y);
-    m.move = { m: makeMove(pts, now), from: fromKey };
+    const path = routeBetween(st, fromPlace, m.pos, target, to, !!m.move);
+    m.move = { m: makeMove(path, now), from: fromKey };
   }
 
   private tick(): void {
     const st = this.station;
     if (!st) return;
     const now = performance.now();
+    const dt = Math.min(100, Math.max(0, now - (this.lastTick || now)));
+    this.lastTick = now;
     const wall = Date.now();
     if (now - this.lastRecheck > 5000) {
       this.lastRecheck = now;
@@ -754,7 +898,8 @@ export class OfficeScene {
     }
     const reduced = this.reduced;
     const tSec = now / 1000;
-    this.updateLounge(st);
+    const tOrbit = reduced ? 0 : tSec;
+    this.updateRest(st, wall);
     for (const [id, desk] of this.desks) {
       const a = this.input.agents[id];
       if (!a) continue;
@@ -765,66 +910,210 @@ export class OfficeScene {
         this.since.set(id, s);
       }
       const since = s.at - wall + now;
-      desk.update(screenFor(a.status, now, since, hashString(id) % 5000, reduced));
+      desk.update(screenFor(a.status, now, since, hashString(id) % 5000, reduced), tSec, reduced);
       const view = this.stars.get(id);
       if (!view) {
-        this.poses.set(id, 'outside');
+        this.poses.set(id, this.leavers.has(id) ? 'leaving' : 'outside');
         continue;
       }
-      const seat = this.lounge.get(id);
-      const target: Place = seat !== undefined ? { kind: 'lounge', seat } : { kind: 'desk', desk: this.deskOf.get(id)! };
+      const restMs = now - since;
+      const sleeping = isResting(a.status) && restMs >= SLEEP_AFTER_MS;
+      const slot = this.rest.get(id);
+      const target: Place = slot !== undefined ? { kind: 'rest', slot } : { kind: 'desk', desk: this.deskOf.get(id)! };
+      const targetPt = placePoint(st, target, tOrbit, sleeping);
+      const arr = this.arrivals.get(id);
       let m = this.motion.get(id);
-      if (!m) {
-        // 처음 보는 별은 걷지 않고 제자리에 둔다
-        m = { place: target, key: placeKey(target), pos: placePoint(st, target), dir: 1 };
-        this.motion.set(id, m);
-      } else if (placeKey(target) !== m.key) this.retarget(st, m, target, now);
       let alpha = 1;
+      if (!m) {
+        // 처음 보는 별은 제자리에 둔다. 에어록으로 들어오는 별은 문 안에서 시작
+        const atDoor = !!arr && !reduced;
+        const place: Place = atDoor ? { kind: 'door' } : target;
+        m = { place, key: placeKey(place), pos: atDoor ? { ...st.doorPoint } : targetPt, dir: 1, sleeping };
+        this.motion.set(id, m);
+      }
+      if (arr && reduced) {
+        // reduced-motion: 문은 그대로, 자리에서 150ms fade-in
+        alpha = Math.min(1, Math.max(0, now - arr.startAt) / 150);
+        if (now - arr.startAt >= 150) this.arrivals.delete(id);
+        if (m.key !== placeKey(target)) {
+          m.place = target;
+          m.key = placeKey(target);
+          m.move = undefined;
+          m.pos = targetPt;
+        }
+      } else if (arr && arr.walkAt === undefined) {
+        // 문이 열리고 빛 고리가 번진 뒤 나타나 걷기 시작한다
+        const k = arr.sparkAt === undefined ? -1 : now - arr.sparkAt;
+        alpha = k < APPEAR_MS ? 0 : Math.min(1, (k - APPEAR_MS) / 300);
+        if (k >= SPARK_IN_MS) arr.walkAt = now;
+        view.update(poseFrame(view.base, 'walk', a.status, tSec, view.seed, reduced, 1), starColor(a.status), isWorking(a.status));
+        view.root.position.set(m.pos.x, m.pos.y);
+        view.root.alpha = alpha;
+        view.root.visible = alpha > 0;
+        this.poses.set(id, 'arriving');
+        this.setSpill(id, null, false);
+        continue;
+      }
+      view.root.visible = true;
+      if (placeKey(target) !== m.key) this.retarget(st, m, target, targetPt, now);
+      if (m.place.kind === 'rest' && m.sleeping !== sleeping && !m.move) m.glide = { from: { ...m.pos }, at: now };
+      m.sleeping = sleeping;
       if (m.move) {
         if (reduced) {
-          m.fade = { from: { ...m.pos }, to: placePoint(st, m.place), at: now };
+          m.fade = { from: { ...m.pos }, to: targetPt, at: now };
           m.move = undefined;
         } else {
           const ms = moveState(m.move.m, now);
           m.pos = ms.pos;
           if (ms.dx) m.dir = ms.dx;
-          if (ms.done) m.move = undefined;
+          if (ms.done) {
+            m.move = undefined;
+            if (m.place.kind === 'rest') m.glide = { from: { ...m.pos }, at: now };
+            if (arr) arr.doneAt ??= now;
+          }
         }
       }
       if (m.fade) {
         const f = fadeAlpha(now - m.fade.at);
         alpha = f.alpha;
-        m.pos = f.atTarget ? m.fade.to : m.fade.from;
+        m.pos = f.atTarget ? targetPt : m.fade.from;
         if (now - m.fade.at >= 150) m.fade = undefined;
+      } else if (!m.move) {
+        if (m.glide) {
+          const k = (now - m.glide.at) / GLIDE_MS;
+          const e = easeInOut(k);
+          m.pos = { x: Math.round(m.glide.from.x + (targetPt.x - m.glide.from.x) * e), y: Math.round(m.glide.from.y + (targetPt.y - m.glide.from.y) * e) };
+          if (k >= 1) m.glide = undefined;
+        } else m.pos = targetPt;
+        if (arr && arr.doneAt === undefined && arr.walkAt !== undefined) arr.doneAt = now;
       }
-      const pose: StarPose = m.move ? 'walk' : poseFor(a.status, now - since);
+      if (arr?.doneAt !== undefined && now - arr.doneAt >= CLOSE_AFTER_MS) this.arrivals.delete(id);
+      const onRest = m.place.kind === 'rest' && !m.move;
+      const pose: StarPose = m.move ? 'walk' : onRest ? (sleeping ? 'sleep' : 'dock') : poseFor(a.status, restMs);
       this.poses.set(id, pose);
       view.update(poseFrame(view.base, pose, a.status, tSec, view.seed, reduced, m.dir), starColor(a.status), isWorking(a.status));
       view.root.position.set(m.pos.x, m.pos.y);
-      view.root.alpha = alpha;
+      // 잠든 별은 어둡게 (brief-3 v3.2)
+      view.root.alpha = alpha * (pose === 'sleep' ? 0.7 : 1);
+      this.setSpill(id, onRest ? m.pos : null, sleeping);
     }
+    this.tickLeavers(now, tSec);
+    this.tickDoor(st, now, dt, tSec);
+    for (const v of this.viewports) v.drift(tSec, reduced);
     this.tickAmbient(now, reduced);
   }
 
-  /** 랙 LED·통신 패널·화이트보드·소형 화면: 키가 바뀔 때만 다시 그린다 */
+  /** 관측창 유리에 비치는 별빛 (idle 0.12, sleep 0.05). p = null이면 끈다 */
+  private setSpill(id: string, p: Pt | null, sleeping: boolean): void {
+    let s = this.spills.get(id);
+    if (!p) {
+      if (s) s.visible = false;
+      return;
+    }
+    if (!s) {
+      s = glowSprite(0, 0, 12, STATION.dockLight, 0.12);
+      s.height = 8;
+      this.spillLayer.addChild(s);
+      this.spills.set(id, s);
+    }
+    s.visible = true;
+    s.position.set(p.x, p.y + 18);
+    s.alpha = sleeping ? 0.05 : 0.12;
+  }
+
+  /** 나가는 별: 문까지 걷고 → 문이 열리면 빛 고리가 줄어들며 사라지고 → 창밖 별자리가 된다 */
+  private tickLeavers(now: number, tSec: number): void {
+    for (const [id, l] of this.leavers) {
+      let alpha = 1;
+      let done = false;
+      if (l.fadeAt !== undefined) {
+        alpha = 1 - Math.min(1, (now - l.fadeAt) / 150);
+        done = now - l.fadeAt >= 150;
+      } else if (l.move) {
+        const ms = moveState(l.move, now);
+        l.pos = ms.pos;
+        if (ms.dx) l.dir = ms.dx;
+        if (ms.done) {
+          l.move = undefined;
+          l.walkDoneAt = now;
+        }
+      } else if (l.sparkAt !== undefined) {
+        alpha = 1 - Math.min(1, (now - l.sparkAt) / 500);
+        done = now - l.sparkAt >= SPARK_OUT_MS;
+      } else if (l.walkDoneAt === undefined) l.walkDoneAt = now;
+      if (done) {
+        l.view.destroy();
+        this.leavers.delete(id);
+        const off = this.offline.get(id);
+        if (off) off.root.visible = true;
+        continue;
+      }
+      const a = this.input.agents[id];
+      const frame = poseFrame(l.view.base, l.move ? 'walk' : 'dock', 'idle', tSec, l.view.seed, this.reduced, l.dir);
+      l.view.update(frame, a ? STAR_WHITE : STATUS_COLORS.offline, false);
+      l.view.root.position.set(l.pos.x, l.pos.y);
+      l.view.root.alpha = alpha;
+    }
+  }
+
+  /**
+   * 에어록 문: 들어오는 별이 있으면(차례가 된 뒤 ~ 도착 1.5s 뒤까지) 또는 나가는 별이 문 앞에 서 있으면 연다 (1.5s, ease-in-out).
+   * 문이 다 열리면 빛 고리를 시작한다. reduced-motion이면 문은 닫힌 채로 둔다.
+   */
+  private tickDoor(st: Station, now: number, dt: number, tSec: number): void {
+    const reduced = this.reduced;
+    let want = false;
+    if (!reduced) {
+      for (const a of this.arrivals.values()) if (now >= a.startAt) want = true;
+      for (const l of this.leavers.values()) if (l.walkDoneAt !== undefined && l.fadeAt === undefined) want = true;
+    }
+    this.door.p = reduced ? 0 : Math.max(0, Math.min(1, this.door.p + ((want ? 1 : -1) * dt) / DOOR_MS));
+    const opened = this.door.p >= 1;
+    let spark = 0;
+    if (opened) {
+      for (const a of this.arrivals.values()) {
+        if (a.sparkAt !== undefined || now < a.startAt) continue;
+        // 한 번에 한 명씩: 앞사람이 걷기 시작한 뒤에
+        if ([...this.arrivals.values()].some((b) => b !== a && b.sparkAt !== undefined && b.walkAt === undefined)) continue;
+        a.sparkAt = now;
+      }
+      for (const l of this.leavers.values()) if (l.walkDoneAt !== undefined && l.sparkAt === undefined && l.fadeAt === undefined) l.sparkAt = now;
+    }
+    for (const a of this.arrivals.values()) if (a.sparkAt !== undefined && now - a.sparkAt < SPARK_IN_MS) spark = Math.max(spark, (now - a.sparkAt) / SPARK_IN_MS);
+    for (const l of this.leavers.values()) if (l.sparkAt !== undefined && now - l.sparkAt < SPARK_OUT_MS) spark = Math.max(spark, 1 - (now - l.sparkAt) / SPARK_OUT_MS);
+    const open = easeInOut(this.door.p);
+    const led = this.door.p > 0.05 ? Math.floor(tSec * 3) % 2 === 0 : reduced || Math.floor(tSec) % 2 === 0;
+    const doorKey = `${Math.round(open * 40)}|${led ? 1 : 0}`;
+    if (doorKey !== this.drawn.door) {
+      this.drawn.door = doorKey;
+      drawAirlockDoor(this.doorG, st.hotspots.airlock, open, led);
+    }
+    const sparkKey = spark > 0 ? `${Math.round(spark * 30)}|${Math.floor(tSec * 8)}` : '';
+    if (sparkKey !== this.drawn.spark) {
+      this.drawn.spark = sparkKey;
+      drawSpark(this.sparkG, st.doorX, st.floorY - 10, spark, tSec);
+    }
+  }
+
+  /** 랙 LED·제어 패널·작업 보드·벽 화면: 키가 바뀔 때만 다시 그린다 */
   private tickAmbient(now: number, reduced: boolean): void {
     const st = this.station;
     if (!st) return;
     const amb = this.input.ambient;
     const hs = st.hotspots;
+    const tSec = now / 1000;
     const activity = amb && amb.buildingTotal > 0 ? amb.buildingWorking / amb.buildingTotal : 0;
-    // 바쁠수록 빨리 깜빡인다 (700ms → 250ms)
-    const period = 700 - 450 * activity;
-    const frame = reduced ? 0 : Math.floor(now / period);
-    const ledKey = `${frame}|${activity.toFixed(2)}`;
+    // 바쁠수록 빨리 깜빡인다
+    const ledKey = rackLedKey(tSec, activity, reduced);
     if (ledKey !== this.drawn.leds) {
       this.drawn.leds = ledKey;
-      drawRackLeds(this.leds, hs.rack, frame, activity);
+      drawRackLeds(this.leds, hs.rack, ledKey);
     }
-    const lampKey = String(amb?.sources ?? 0);
+    const lever = reduced ? 0.5 : 0.5 + 0.5 * Math.sin(tSec * 0.3);
+    const lampKey = `${amb?.sources ?? 0}|${Math.round(lever * 8)}`;
     if (lampKey !== this.drawn.lamps) {
       this.drawn.lamps = lampKey;
-      drawCommsLamps(this.lamps, hs.comms, amb?.sources ?? 0);
+      drawCommsLamps(this.lamps, hs.comms, amb?.sources ?? 0, lever);
     }
     const info: BoardInfo = { tasksDone: amb?.tasksDone ?? 0, tasksTotal: amb?.tasksTotal ?? 0, working: amb?.working ?? 0, waiting: amb?.waiting ?? 0 };
     const boardKey = `${info.tasksDone}/${info.tasksTotal}|${info.working}|${info.waiting}`;
