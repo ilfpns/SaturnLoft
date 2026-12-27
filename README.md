@@ -11,7 +11,7 @@
 > 🇰🇷 연결된 AI 에이전트가 지금 무엇을 하는지 픽셀 오피스 캐릭터로 보여 주고, 일을 역할별로 나눠 맡기는 하네스까지 담은 로컬 웹앱입니다. 앱과 소개 사이트는 영어가 기본이고, 오른쪽 위에서 한국어로 바꿀 수 있습니다.
 
 <p align="center">
-  <img src="docs/images/demo-office.png" alt="Pixel office: each agent is a character at a desk; status shows on the monitor, speech bubbles and pose" width="100%">
+  <img src="docs/images/demo-office.png" alt="The SaturnLoft space station: agents work at desks, a ? means one is waiting on you, ! means an error; idle agents rest by the aquarium" width="100%">
 </p>
 
 ## Why
@@ -40,7 +40,7 @@ SaturnLoft watches them **without any setup** and shows the answers at a glance.
 <table>
   <tr>
     <td><img src="docs/images/demo-control-panel.png" alt="Control panel with context gauge, token breakdown, cost and team table"></td>
-    <td><img src="docs/images/demo-dashboard.png" alt="Dashboard with attention strip, grouped table and activity swimlanes"></td>
+    <td><img src="docs/images/demo-dashboard.png" alt="Dashboard with attention strip, KPIs and grouped agent table"></td>
   </tr>
   <tr>
     <td align="center"><sub>Control panel</sub></td>
