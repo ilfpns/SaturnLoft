@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 import { describe, expect, it } from 'vitest';
 import { PolarLicenseProvider, POLAR_API, POLAR_SANDBOX_API } from './polar.ts';
-import { createLicenseProvider } from './index.ts';
+import { createLicenseProvider, DisabledMockLicenseProvider, mockProviderAllowed, polarVerdict } from './index.ts';
 import { MockLicenseProvider } from './mock.ts';
 
 const KEY = 'POLAR-1234-SECRET-KEY-VALUE';
@@ -63,6 +63,53 @@ describe('PolarLicenseProvider', () => {
     }
   });
 
+  it('sec-5: never follows redirects (a 307/308 would re-send the key to another host)', async () => {
+    let init: RequestInit | undefined;
+    const p = new PolarLicenseProvider({
+      organizationId: ORG,
+      fetch: (async (_u: string, i?: RequestInit) => {
+        init = i;
+        return json(200, granted());
+      }) as typeof fetch,
+    });
+    await p.validate(KEY, { instanceId: 'i' });
+    expect(init?.redirect).toBe('error');
+    // real fetch with redirect:'error' rejects on a redirect → unreachable
+    const viaReal = new PolarLicenseProvider({ organizationId: ORG, fetch: fakeFetch(() => new TypeError('fetch failed')).fetch });
+    expect((await viaReal.validate(KEY, { instanceId: 'i' })).status).toBe('unreachable');
+  });
+
+  it('sec-5: non-verdict statuses and non-object 200 bodies are unreachable, not invalid', async () => {
+    let next: Response = json(200, {});
+    const p = new PolarLicenseProvider({ organizationId: ORG, fetch: fakeFetch(() => next).fetch });
+    for (const r of [
+      new Response(null, { status: 307, headers: { location: 'https://evil.example/' } }),
+      json(401, {}),
+      json(407, {}),
+      json(408, {}),
+      new Response('<html>blocked by proxy</html>', { status: 200 }),
+      json(200, null),
+      json(200, []),
+    ]) {
+      next = r;
+      expect((await p.validate(KEY, { instanceId: 'i' })).status).toBe('unreachable');
+    }
+    for (const s of [400, 404, 422]) {
+      next = json(s, {});
+      expect((await p.validate(KEY, { instanceId: 'i' })).status).toBe('invalid');
+    }
+  });
+
+  it('sec-5: an unreadable expires_at fails closed (invalid), absent/null still means no expiry', async () => {
+    for (const expires_at of ['not a date', '', 12345, true, {}, []]) {
+      expect(polarVerdict({ status: 'granted', expires_at })).toEqual({ status: 'invalid', detail: 'unreadable expiry date' });
+    }
+    expect(polarVerdict({ status: 'granted', expires_at: null })).toMatchObject({ status: 'valid', entitlement: { expiresAt: null } });
+    expect(polarVerdict({ status: 'granted' })).toMatchObject({ status: 'valid', entitlement: { expiresAt: null } });
+    const p = new PolarLicenseProvider({ organizationId: ORG, fetch: fakeFetch(() => json(200, granted({ expires_at: 'garbage' }))).fetch });
+    expect((await p.validate(KEY, { instanceId: 'i' })).status).toBe('invalid');
+  });
+
   it('no organization id → unreachable without any request', async () => {
     const { fetch, calls } = fakeFetch(() => json(200, granted()));
     const p = new PolarLicenseProvider({ organizationId: '', fetch });
@@ -84,5 +131,23 @@ describe('createLicenseProvider', () => {
   it('picks the provider from config (default polar)', () => {
     expect(createLicenseProvider().id).toBe('polar');
     expect(createLicenseProvider({ provider: 'mock' })).toBeInstanceOf(MockLicenseProvider);
+  });
+
+  it('sec-5: mock only with NODE_ENV=test or OMA_EE_DEV=1; otherwise every key is invalid, no network', async () => {
+    expect(mockProviderAllowed({ NODE_ENV: 'test' })).toBe(true);
+    expect(mockProviderAllowed({ OMA_EE_DEV: '1' })).toBe(true);
+    for (const env of [{}, { NODE_ENV: 'production' }, { NODE_ENV: 'development' }, { OMA_EE_DEV: 'true' }, { OMA_EE_DEV: '0' }]) {
+      expect(mockProviderAllowed(env)).toBe(false);
+    }
+    expect(createLicenseProvider({ provider: 'mock' }, undefined, { OMA_EE_DEV: '1' })).toBeInstanceOf(MockLicenseProvider);
+    const { fetch, calls } = fakeFetch(() => json(200, granted()));
+    const p = createLicenseProvider({ provider: 'mock' }, fetch, { NODE_ENV: 'production' });
+    expect(p).toBeInstanceOf(DisabledMockLicenseProvider);
+    for (const key of ['MOCK-VALID-1', 'MOCK-OFFLINE-1', 'anything']) {
+      expect((await p.activate(key, 'i')).status).toBe('invalid');
+      expect((await p.validate(key, { instanceId: 'i' })).status).toBe('invalid');
+    }
+    expect(await p.deactivate('MOCK-VALID-1', { instanceId: 'i', activationId: 'a' })).toEqual({ ok: true });
+    expect(calls).toHaveLength(0);
   });
 });

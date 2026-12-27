@@ -35,6 +35,8 @@ const iso = (v: unknown): number | null => {
 export function polarVerdict(k: PolarKey, now = Date.now()): LicenseCheck {
   if (k.status === 'revoked' || k.status === 'disabled') return { status: 'revoked' };
   if (k.status !== 'granted') return { status: 'invalid', detail: 'unknown key status' };
+  // an expiry we can't read fails closed (absent/null = no expiry; anything else must parse)
+  if (k.expires_at !== undefined && k.expires_at !== null && iso(k.expires_at) === null) return { status: 'invalid', detail: 'unreadable expiry date' };
   const entitlement: Entitlement = {
     expiresAt: iso(k.expires_at),
     seats: typeof k.limit_activations === 'number' ? k.limit_activations : null,
@@ -42,6 +44,9 @@ export function polarVerdict(k: PolarKey, now = Date.now()): LicenseCheck {
   if (entitlement.expiresAt !== null && entitlement.expiresAt <= now) return { status: 'expired' };
   return { status: 'valid', entitlement };
 }
+
+/** 4xx answers that are a verdict on the key: 400/422 malformed key, 403 activation limit, 404 no such key/activation */
+const VERDICT_4XX = new Set([400, 403, 404, 422]);
 
 export class PolarLicenseProvider implements LicenseProvider {
   readonly id = 'polar';
@@ -64,9 +69,14 @@ export class PolarLicenseProvider implements LicenseProvider {
         headers: { 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify({ ...body, organization_id: this.opts.organizationId }),
         signal: AbortSignal.timeout(this.timeoutMs),
+        // never follow redirects: a 307/308 would re-send the key in the body to whatever host Location names
+        redirect: 'error',
       });
-      if (res.status >= 500 || res.status === 429) return { unreachable: `license server HTTP ${res.status}` };
-      const json = res.status === 204 ? null : await res.json().catch(() => null);
+      // only 2xx and the 4xx codes Polar uses for a verdict count; anything else (3xx, 401, 407 proxy, 408, 429, 5xx) says nothing about the key
+      if (!(res.status >= 200 && res.status < 300) && !VERDICT_4XX.has(res.status)) return { unreachable: `license server HTTP ${res.status}` };
+      const json = res.status === 204 ? null : await res.json().catch(() => undefined);
+      // a 200 that isn't a JSON object (captive portal / TLS-inspecting proxy page) is not a verdict either
+      if (res.status === 200 && (typeof json !== 'object' || json === null || Array.isArray(json))) return { unreachable: 'license server sent an unexpected response' };
       return { status: res.status, json };
     } catch (err) {
       const name = err instanceof Error ? err.name : '';

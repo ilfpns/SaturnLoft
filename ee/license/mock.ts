@@ -4,7 +4,8 @@ import type { LicenseCheck, LicenseInstance, LicenseProvider } from './types.ts'
 const DAY = 86_400_000;
 
 /**
- * Offline provider for tests and local dev (`ee.license.provider: "mock"`). Never touches the network.
+ * Offline provider for tests and local dev (`ee.license.provider: "mock"`; only with NODE_ENV=test or OMA_EE_DEV=1,
+ * see `createLicenseProvider`). Never touches the network.
  * Verdict by key prefix: MOCK-VALID… (1 year), MOCK-EXPIRED…, MOCK-REVOKED…, MOCK-FULL… (activation limit),
  * MOCK-OFFLINE… (always unreachable); anything else is invalid. Tests can flip `online` or override `verdict`.
  */
