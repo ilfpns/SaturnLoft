@@ -168,7 +168,15 @@ export interface Store extends Data {
   /** 오피스의 작업 그래프로 가서 (있으면) Task 또는 게이트·충돌 화면을 연다 */
   openTask: (officeId: string, taskId?: string, panel?: boolean | 'gates' | 'conflicts') => void;
   clearTaskFocus: () => void;
+  /** 대시보드 상태 필터 (brief-10 §3-5 Seg). 상단 바 "확인 필요" 알약이 'attention'으로 연다 */
+  dashFilter: DashFilter;
+  setDashFilter: (f: DashFilter) => void;
+  /** 대시보드 "확인 필요" 필터로 간다 (상단 바 알약) */
+  openAttention: () => void;
 }
+
+/** 대시보드 상태 필터: 전체 / 확인 필요(대기·막힘) / 일하는 중 / 쉬는 중 */
+export type DashFilter = 'all' | 'attention' | 'working' | 'resting';
 
 export const useStore = create<Store>((set) => ({
   agents: {},
@@ -238,4 +246,7 @@ export const useStore = create<Store>((set) => ({
     set({ officeId, lastOfficeId: officeId, view: 'graph', taskFocus: { officeId, ...(taskId ? { taskId } : {}), ...(gates ? { gates: true } : {}), ...(panel === 'conflicts' ? { conflicts: true } : {}) } });
   },
   clearTaskFocus: () => set({ taskFocus: null }),
+  dashFilter: 'all',
+  setDashFilter: (dashFilter) => set({ dashFilter }),
+  openAttention: () => set({ dashFilter: 'attention', view: 'dashboard' }),
 }));

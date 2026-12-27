@@ -91,7 +91,7 @@ describe('t / msgText / pickLang', () => {
       expect(msgText({ code: 'task.retrySame', params: { reason: { code: 'task.testTimeout' } } }, 'x')).toBe('Retry queued (same agent): Test timed out');
       expect(msgText(undefined, '한국어 그대로')).toBe('한국어 그대로');
       setLang('ko', false);
-      expect(t('topbar.waiting', { n: 3 })).toBe('대기 3');
+      expect(t('topbar.waiting', { n: 3 })).toBe('기다림 3');
       expect(relTime(0, 5 * 60_000)).toBe('5분 전');
       expect(msgText({ code: 'task.retrySame', params: { reason: { code: 'task.testTimeout' } } })).toBe('재시도 대기 (같은 담당): 테스트 시간 초과');
     } finally {

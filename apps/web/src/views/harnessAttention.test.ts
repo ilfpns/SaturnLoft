@@ -77,7 +77,7 @@ describe('harness attention (dashboard 주의 필요)', () => {
     expect(items.map((i) => [i.kind, i.taskId ?? '-', i.title])).toEqual([
       ['merge-conflict', 'm', 'M'],
       ['gate-failed', 'g', 'G'],
-      ['gate-pending', '-', '승인 대기 게이트 2'],
+      ['gate-pending', '-', '승인 기다리는 것 2'],
     ]);
     useStore.getState().openTask('o1', undefined, true);
     expect(useStore.getState().taskFocus).toEqual({ officeId: 'o1', gates: true });
