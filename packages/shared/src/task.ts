@@ -20,6 +20,8 @@ export const TASK_STATUSES: readonly TaskStatus[] = ['pending', 'queued', 'runni
  * - needs-human: 재시도(같은 담당 → 다른 담당)까지 실패 → 사람이 결정
  * - budget-stop: 오피스 일일 예산 초과로 새 배정 중지
  * - rate-limited: 담당 종류(claude/codex)가 레이트리밋 쿨다운 중
+ * - merge-conflict: `oma/integration`에 머지하다 충돌 (머지는 취소됨, conflictFiles) → 사람이 결정
+ * - gate-failed: 테스트·리뷰 게이트 불통과 또는 worktree 문제 → 사람이 결정
  */
 export type TaskAttention =
   | 'no-agent-for-role'
@@ -32,10 +34,18 @@ export type TaskAttention =
   | 'approval-waiting'
   | 'needs-human'
   | 'budget-stop'
-  | 'rate-limited';
+  | 'rate-limited'
+  | 'merge-conflict'
+  | 'gate-failed';
 
 /** 대시보드 "주의 필요"에 올리는 하네스 알림 */
-export const HUMAN_ATTENTIONS: readonly TaskAttention[] = ['needs-human', 'approval-waiting', 'stalled', 'budget-stop'];
+export const HUMAN_ATTENTIONS: readonly TaskAttention[] = ['needs-human', 'merge-conflict', 'gate-failed', 'approval-waiting', 'stalled', 'budget-stop'];
+
+/**
+ * 쓰기 Task가 running인 동안의 단계 (H4, worktree가 있을 때만):
+ * work(담당이 작업) → test(오피스 테스트 명령) → review(리뷰 역할 Task) → merge(`oma/integration`에 머지) → done
+ */
+export type TaskPhase = 'work' | 'test' | 'review' | 'merge';
 
 /** 하네스가 만들고 그래프 뷰가 그리는 작업 단위. */
 export interface Task {
@@ -59,8 +69,24 @@ export interface Task {
   scope?: string;
   /** 검증 가능한 완료 기준 */
   doneCriteria?: string;
+  /** 작업 경로 (쓰기 Task: `<repo>.oma-wt/<담당>/` 절대 경로) */
   worktree?: string;
+  /** 쓰기 Task의 브랜치 (`oma/<taskId>`) */
   branch?: string;
+  /** running 중 단계 (worktree가 있는 쓰기 Task) */
+  phase?: TaskPhase;
+  /** 테스트 게이트 결과 (출력 끝부분) */
+  test?: TaskTestResult;
+  /** 이 Task를 검토하는 리뷰 Task id (`review-<id>`) */
+  reviewTask?: string;
+  /** 리뷰 Task: 검토 대상 쓰기 Task id */
+  reviewOf?: string;
+  /** 리뷰 판정 (`Blocking: none` → 0, `Blocking: <n>` → n, 줄이 없으면 null) */
+  review?: { blocking: number | null; taskId: string };
+  /** merge-conflict일 때 충돌한 파일 */
+  conflictFiles?: string[];
+  /** `oma/integration`에 머지한 커밋 (머지 커밋 해시) */
+  mergedAs?: string;
   /** 지시를 보낸 횟수 */
   attempts?: number;
   /** 저장소 기준 상대 경로 (`.oma/tasks/<agent>-<N>.md`) */
@@ -94,6 +120,18 @@ export interface Task {
   endedAt?: number;
 }
 
+export interface TaskTestResult {
+  ok: boolean;
+  /** 테스트 명령 (빈 문자열 = 없음 → 통과로 본다) */
+  command: string;
+  /** 종료 코드 (시간 초과·실행 실패면 null) */
+  code: number | null;
+  timedOut?: boolean;
+  /** 출력 끝부분 (~40줄) */
+  tail: string;
+  ms: number;
+}
+
 /** 오피스 하네스 런타임 상태 */
 export interface HarnessRuntimeState {
   officeId: string;
@@ -106,6 +144,40 @@ export interface HarnessRuntimeState {
   budget?: HarnessBudget;
   /** 레이트리밋 쿨다운 중인 종류 */
   limits?: HarnessLimit[];
+  /** 승인 대기 게이트 수 */
+  gatesPending?: number;
+  /** worktree 병렬 (git 저장소이고 커밋이 있으면 true) */
+  worktrees?: boolean;
+}
+
+export type GateKind = 'merge-main' | 'push' | 'pr';
+export type GateStatus = 'pending' | 'approved' | 'rejected';
+
+/** 사람 승인 게이트 (`.oma/tasks/gates.json`) */
+export interface Gate {
+  id: string;
+  office: string;
+  kind: GateKind;
+  /** 이 게이트에 들어간 Task (merge-main: 통합 브랜치에 머지된 Task) */
+  taskIds: string[];
+  /** 한 줄 요약 (한국어) */
+  summary: string;
+  status: GateStatus;
+  createdAt: number;
+  decidedAt?: number;
+  /** 거절 사유, 또는 승인을 실행하지 못한 이유 (pending 유지) */
+  reason?: string;
+  detail?: GateDetail;
+}
+
+export interface GateDetail {
+  /** 대상 (merge-main: `oma/integration` → 기본 브랜치) */
+  from: string;
+  to: string;
+  commits: { short: string; subject: string }[];
+  files: { path: string; added: number; deleted: number }[];
+  tests: { taskId: string; ok: boolean; command: string; tail: string }[];
+  reviews: { taskId: string; blocking: number | null }[];
 }
 
 /**

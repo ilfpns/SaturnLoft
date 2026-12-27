@@ -3,10 +3,10 @@ import { mkdtemp, readFile, realpath, rm, writeFile, mkdir } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { PR_FOOTER, type AgentState, type GitActionPreview, type GitActionResult, type RepoState } from '@oma/shared';
+import { PR_FOOTER, type AgentState, type GitActionPreview, type GitActionResult, type GitActionsInfo, type RepoState } from '@oma/shared';
 import { GitRunner, rawExec, type RawExec } from './exec.ts';
 import { RepoWatcher } from './repoWatcher.ts';
-import { findGitAgent, GitActions, isActionError, parseRequest, splitUpstream, templateMessage, type ActionError, type ActionRepos } from './actions.ts';
+import { branchNameProblem, findGitAgent, GitActions, isActionError, parseRequest, splitUpstream, templateMessage, type ActionError, type ActionRepos } from './actions.ts';
 
 // 실제 git으로 임시 저장소(+ 로컬 bare 원격)를 만들어 돌린다. 사용자 저장소는 건드리지 않는다.
 const sh = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -56,6 +56,12 @@ async function preview(a: GitActions, body: unknown): Promise<GitActionPreview> 
   return p;
 }
 
+async function infoOf(a: GitActions): Promise<GitActionsInfo> {
+  const r = await a.info(OFFICE);
+  if (isActionError(r)) throw new Error(`info failed: ${r.status} ${r.error}`);
+  return r;
+}
+
 async function run(a: GitActions, body: unknown, confirmText?: string): Promise<GitActionResult> {
   const p = await preview(a, body);
   const r = await a.execute(OFFICE, confirmText === undefined ? { token: p.token } : { token: p.token, confirmText });
@@ -103,7 +109,7 @@ describe('GitActions on a fixture repo', () => {
     const lines = (await readFile(logFile, 'utf8')).trim().split('\n').map((l) => JSON.parse(l) as { action: string; commit?: string; ok: boolean; officeId: string });
     expect(lines.map((l) => l.action)).toEqual(['stage', 'unstage', 'commit']);
     expect(lines[2]).toMatchObject({ ok: true, commit: head, officeId: OFFICE });
-    const info = await a.info(OFFICE);
+    const info = await infoOf(a);
     expect(info.log[0]).toMatchObject({ action: 'commit', commit: head });
   });
 
@@ -166,6 +172,10 @@ describe('GitActions on a fixture repo', () => {
     expectError(await a.preview(OFFICE, { kind: 'branch', name: 'bad..name' }), 400);
     expectError(await a.preview(OFFICE, { kind: 'branch', name: 'has space' }), 400);
     expectError(await a.preview(OFFICE, { kind: 'branch', name: '-x' }), 400);
+    // check-ref-format --branch가 통과시키는 헷갈리는 이름 (B4)
+    for (const bad of ['@', 'HEAD', 'a@{1}', '@{-1}', 'origin', 'origin/main', 'origin/feat/y'])
+      expectError(await a.preview(OFFICE, { kind: 'branch', name: bad }), 400);
+    expect(sh(root, 'branch', '--list', 'origin*', '@').trim()).toBe('');
     expectError(await a.preview(OFFICE, { kind: 'switch', branch: 'nope' }), 404);
 
     await writeFile(join(root, 'a.txt'), 'dirty\n');
@@ -183,6 +193,18 @@ describe('GitActions on a fixture repo', () => {
     await watcher.sync();
     // 보낼 커밋이 없으면 거절
     expectError(await a.preview(OFFICE, { kind: 'push' }), 409);
+
+    // upstream 없는 새 브랜치는 새 커밋이 없어도 올린다 (B7: 브랜치 공개 + -u)
+    await run(a, { kind: 'branch', name: 'feat/empty' });
+    const pe = await preview(a, { kind: 'push' });
+    expect(pe).toMatchObject({ command: 'git push -u origin feat/empty:feat/empty', target: { setUpstream: true }, commits: [] });
+    expect(pe.summary).toContain('브랜치를 원격에 올립니다');
+    expect(await a.execute(OFFICE, { token: pe.token })).toMatchObject({ ok: true });
+    expect(sh(root, 'rev-parse', '--abbrev-ref', '@{u}').trim()).toBe('origin/feat/empty');
+    // 올린 뒤엔 다시 보낼 커밋이 없다
+    await watcher.refreshOffice(OFFICE);
+    expectError(await a.preview(OFFICE, { kind: 'push' }), 409);
+    await run(a, { kind: 'switch', branch: 'main' });
 
     await run(a, { kind: 'branch', name: 'feat/p' });
     await writeFile(join(root, 'p.txt'), 'p\n');
@@ -231,7 +253,7 @@ describe('GitActions on a fixture repo', () => {
     const r = await run(a, { kind: 'push' }, 'main');
     expect(r.ok).toBe(false);
     expect(r.output).toMatch(/rejected|fetch first|non-fast-forward/);
-    const last = (await a.info(OFFICE)).log[0];
+    const last = (await infoOf(a)).log[0];
     expect(last).toMatchObject({ action: 'push', ok: false });
   });
 
@@ -264,14 +286,15 @@ describe('GitActions on a fixture repo', () => {
     let now = 0;
     const a = make({ now: () => now });
     await watcher.sync();
-    expect((await a.info(OFFICE)).autoFetch).toBe(false);
+    expect((await infoOf(a)).autoFetch).toBe(false);
     expect(a.setAutoFetch(OFFICE, true)).toBe(true);
     await a.autoTick();
-    expect((await a.info(OFFICE)).log).toHaveLength(0);
+    expect((await infoOf(a)).log).toHaveLength(0);
     now += 10 * 60_000;
     await a.autoTick();
-    expect((await a.info(OFFICE)).log[0]).toMatchObject({ action: 'fetch', ok: true, summary: '자동 fetch' });
+    expect((await infoOf(a)).log[0]).toMatchObject({ action: 'fetch', ok: true, summary: '자동 fetch' });
     expect(a.setAutoFetch('o-unknown', true)).toBe(false);
+    expect(await a.info('o-unknown')).toEqual({ error: 'unknown repo', status: 404 });
   });
 });
 
@@ -333,7 +356,7 @@ describe('GitActions: PR (gh mocked) and delegate (herdr mocked)', () => {
     expect(p).toMatchObject({ needsConfirm: false, agent: { name: 'oma-git', status: 'idle' } });
     expect(await a.execute(OFFICE, { token: p.token })).toMatchObject({ ok: true });
     expect(sent).toEqual([['oma-git', 'Commit the staged files']]);
-    expect((await a.info(OFFICE)).gitAgent).toMatchObject({ name: 'oma-git' });
+    expect((await infoOf(a)).gitAgent).toMatchObject({ name: 'oma-git' });
 
     const none = make({ agents: () => [], herdr: async () => '' });
     await watcher.sync();
@@ -359,5 +382,13 @@ describe('pure helpers', () => {
     const mk = (name: string, office: string, status = 'idle') => ({ id: name, status, office: { id: office }, meta: { herdr: { name } } }) as unknown as AgentState;
     expect(findGitAgent([mk('oma-dev', 'o1'), mk('oma-git', 'o2'), mk('oma-git', 'o1')], 'o1')?.name).toBe('oma-git');
     expect(findGitAgent([mk('oma-git', 'o1', 'offline')], 'o1')).toBeUndefined();
+  });
+});
+
+describe('branchNameProblem (B4)', () => {
+  it('rejects @, @{ and names shadowing a remote; accepts ordinary names', () => {
+    const remotes = ['origin', 'upstream'];
+    for (const bad of ['@', 'HEAD', 'x@{u}', 'origin', 'origin/main', 'upstream/x']) expect(branchNameProblem(bad, remotes)).toBeDefined();
+    for (const ok of ['feat/x', 'origin-fix', 'my/origin/x', 'a@b']) expect(branchNameProblem(ok, remotes)).toBeUndefined();
   });
 });

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { HarnessRuntimeState, Task } from '@oma/shared';
+import type { Gate, HarnessRuntimeState, Task } from '@oma/shared';
 import { harnessAttentionItems } from './dashModel.ts';
 import { pinOptions } from './TaskSide.tsx';
-import { useStore } from '../store.ts';
+import { reduceMessage, useStore, type Data } from '../store.ts';
+import { sortGates } from './GatesPanel.tsx';
 
 const t = (id: string, over: Partial<Task>): Task => ({ id, title: id.toUpperCase(), deps: [], status: 'queued', office: 'o1', ...over });
 const rt = (officeId: string, over: Partial<HarnessRuntimeState> = {}): HarnessRuntimeState => ({ officeId, state: 'running', prefix: 'h', planner: 'noop', ...over });
@@ -41,5 +42,29 @@ describe('harness attention (dashboard 주의 필요)', () => {
     expect(useStore.getState()).toMatchObject({ view: 'graph', officeId: 'o1', taskFocus: { officeId: 'o1', taskId: 'b' } });
     useStore.getState().clearTaskFocus();
     expect(useStore.getState().taskFocus).toBeNull();
+  });
+
+  it('H4: merge-conflict / gate-failed per task and pending gates per office', () => {
+    const tasks = [
+      t('m', { status: 'failed', attention: 'merge-conflict', reason: 'oma/integration에 머지하다 충돌', endedAt: 3 }),
+      t('g', { status: 'failed', attention: 'gate-failed', reason: '리뷰 판정 없음', endedAt: 4 }),
+    ];
+    const items = harnessAttentionItems(tasks, { o1: rt('o1', { worktrees: true, gatesPending: 2 }), o2: rt('o2', { worktrees: true, gatesPending: 0 }) }, (id) => id);
+    expect(items.map((i) => [i.kind, i.taskId ?? '-', i.title])).toEqual([
+      ['merge-conflict', 'm', 'M'],
+      ['gate-failed', 'g', 'G'],
+      ['gate-pending', '-', '승인 대기 게이트 2'],
+    ]);
+    useStore.getState().openTask('o1', undefined, true);
+    expect(useStore.getState().taskFocus).toEqual({ officeId: 'o1', gates: true });
+    useStore.getState().clearTaskFocus();
+  });
+
+  it('gates: WS message replaces the office list; pending first then newest', () => {
+    const g = (id: string, status: Gate['status'], createdAt: number): Gate => ({ id, office: 'o1', kind: 'merge-main', taskIds: [], summary: '', status, createdAt });
+    const empty: Data = { agents: {}, tasks: [], events: [], firstSeen: [], repos: {}, runtimes: {}, gates: {} };
+    const d = reduceMessage(empty, { type: 'gates', officeId: 'o1', gates: [g('a', 'approved', 1), g('b', 'pending', 2)] });
+    expect(d.gates!.o1!.map((x) => x.id)).toEqual(['a', 'b']);
+    expect(sortGates([g('a', 'approved', 5), g('b', 'pending', 1), g('c', 'rejected', 9), g('d', 'pending', 3)]).map((x) => x.id)).toEqual(['d', 'b', 'c', 'a']);
   });
 });

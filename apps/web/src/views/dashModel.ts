@@ -50,7 +50,7 @@ export function attentionItems(agents: readonly AgentState[]): AttentionItem[] {
 /** 하네스 "주의 필요" (오피스 하네스 Task·예산) */
 export interface HarnessAttentionItem {
   key: string;
-  kind: Extract<TaskAttention, 'needs-human' | 'approval-waiting' | 'stalled' | 'budget-stop'>;
+  kind: Extract<TaskAttention, 'needs-human' | 'merge-conflict' | 'gate-failed' | 'approval-waiting' | 'stalled' | 'budget-stop'> | 'gate-pending';
   officeId: string;
   officeName: string;
   title: string;
@@ -59,10 +59,11 @@ export interface HarnessAttentionItem {
   since?: number;
 }
 
-const HARNESS_ORDER: readonly HarnessAttentionItem['kind'][] = ['needs-human', 'approval-waiting', 'stalled', 'budget-stop'];
+const HARNESS_ORDER: readonly HarnessAttentionItem['kind'][] = ['needs-human', 'merge-conflict', 'gate-failed', 'gate-pending', 'approval-waiting', 'stalled', 'budget-stop'];
 
 /**
- * 하네스 알림: 사람에게 넘어온 실패, 승인 대기, 멈춤 경고는 Task마다, 예산 중지는 오피스마다 하나.
+ * 하네스 알림: 사람에게 넘어온 실패·병합 충돌·게이트 불통과, 승인 대기, 멈춤 경고는 Task마다,
+ * 예산 중지·승인 대기 게이트는 오피스마다 하나.
  * officeIds가 있으면 그 오피스만 (대시보드 오피스 필터).
  */
 export function harnessAttentionItems(
@@ -77,11 +78,20 @@ export function harnessAttentionItems(
     if (!t.office || !keep(t.office) || !t.attention || t.attention === 'budget-stop' || !HUMAN_ATTENTIONS.includes(t.attention)) continue;
     const kind = t.attention as HarnessAttentionItem['kind'];
     const item: HarnessAttentionItem = { key: `${t.office}:${t.id}`, kind, officeId: t.office, officeName: officeName(t.office), title: t.title, text: t.reason ?? '', taskId: t.id };
-    const since = kind === 'needs-human' ? t.endedAt : t.startedAt;
+    const since = kind === 'needs-human' || kind === 'merge-conflict' || kind === 'gate-failed' ? t.endedAt : t.startedAt;
     if (since !== undefined) item.since = since;
     out.push(item);
   }
   for (const r of Object.values(runtimes)) {
+    if (keep(r.officeId) && r.gatesPending)
+      out.push({
+        key: `${r.officeId}:gates`,
+        kind: 'gate-pending',
+        officeId: r.officeId,
+        officeName: officeName(r.officeId),
+        title: `승인 대기 게이트 ${r.gatesPending}`,
+        text: 'oma/integration → main 머지, push, PR은 사람이 승인해야 진행됩니다',
+      });
     if (!keep(r.officeId) || r.budget?.state !== 'stop') continue;
     const waiting = tasks.filter((t) => t.office === r.officeId && t.status === 'queued').length;
     out.push({

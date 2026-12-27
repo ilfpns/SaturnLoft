@@ -1,10 +1,35 @@
+import { useState } from 'react';
 import type { AttentionItem, HarnessAttentionItem } from '../dashModel.ts';
 import { durationKo } from '../../time.ts';
+
+/** 접힌 상태에서 보여 줄 카드 수 (16개면 KPI·표가 화면 밖으로 밀린다) */
+export const ATTENTION_CAP = 6;
+const EXPANDED_KEY = 'oma.attentionExpanded';
+
+function readExpanded(): boolean {
+  try {
+    return sessionStorage.getItem(EXPANDED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeExpanded(on: boolean): void {
+  try {
+    if (on) sessionStorage.setItem(EXPANDED_KEY, '1');
+    else sessionStorage.removeItem(EXPANDED_KEY);
+  } catch {
+    // 이번 화면에서만
+  }
+}
 
 const KIND_LABEL: Record<AttentionItem['kind'], string> = { waiting: '사용자 대기', error: '오류', context: '컨텍스트 위험' };
 
 export const HARNESS_KIND_LABEL: Record<HarnessAttentionItem['kind'], string> = {
   'needs-human': '하네스 · 사람이 결정',
+  'merge-conflict': '하네스 · 병합 충돌',
+  'gate-failed': '하네스 · 게이트 불통과',
+  'gate-pending': '하네스 · 승인 대기 게이트',
   'approval-waiting': '하네스 · 승인 대기',
   stalled: '하네스 · 멈춤 경고',
   'budget-stop': '하네스 · 예산 중지',
@@ -22,8 +47,14 @@ export function AttentionStrip({
   harness?: HarnessAttentionItem[];
   now: number;
   onOpen: (agentId: string) => void;
-  onOpenTask?: (officeId: string, taskId?: string) => void;
+  onOpenTask?: (officeId: string, taskId?: string, gates?: boolean) => void;
 }) {
+  // 펼침 상태는 탭(세션) 동안 기억한다
+  const [expanded, setExpandedState] = useState(readExpanded);
+  const setExpanded = (on: boolean) => {
+    writeExpanded(on);
+    setExpandedState(on);
+  };
   if (items.length === 0 && harness.length === 0) {
     return (
       <div className="att-ok" role="status">
@@ -32,13 +63,15 @@ export function AttentionStrip({
       </div>
     );
   }
+  // 하네스 카드가 먼저, 상한은 합계 기준
+  const total = items.length + harness.length;
   return (
     <section className="att" aria-label="주의 필요">
       <h2 className="att-title">
-        주의 필요 <span className="att-count">{items.length + harness.length}</span>
+        주의 필요 <span className="att-count">{total}</span>
       </h2>
       <ul className="att-list">
-        {harness.map((it) => (
+        {(expanded ? harness : harness.slice(0, ATTENTION_CAP)).map((it) => (
           <li key={it.key} className={`att-card harness ${it.kind}`}>
             <div className="att-head">
               <span className="att-kind">{HARNESS_KIND_LABEL[it.kind]}</span>
@@ -52,13 +85,13 @@ export function AttentionStrip({
               {it.text}
             </p>
             {onOpenTask && (
-              <button className="att-go" onClick={() => onOpenTask(it.officeId, it.taskId)}>
-                작업 그래프에서 보기
+              <button className="att-go" onClick={() => onOpenTask(it.officeId, it.taskId, it.kind === 'gate-pending')}>
+                {it.kind === 'gate-pending' ? '게이트 보기' : '작업 그래프에서 보기'}
               </button>
             )}
           </li>
         ))}
-        {items.map((it) => (
+        {(expanded ? items : items.slice(0, Math.max(0, ATTENTION_CAP - harness.length))).map((it) => (
           <li key={`${it.kind}-${it.agent.id}`} className={`att-card ${it.kind}`}>
             <div className="att-head">
               <span className="att-kind">{KIND_LABEL[it.kind]}</span>
@@ -77,6 +110,11 @@ export function AttentionStrip({
           </li>
         ))}
       </ul>
+      {total > ATTENTION_CAP && (
+        <button className="link-btn att-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? '접기' : `+${total - ATTENTION_CAP} 더 보기`}
+        </button>
+      )}
     </section>
   );
 }

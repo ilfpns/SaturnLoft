@@ -3,7 +3,8 @@ import type { SourceStatus } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { BackBar } from '../components/BackBar.tsx';
 import { CopyButton } from '../components/CopyButton.tsx';
-import { AGENT_EVENT_FIELDS, claudeHookSnippet, webhookCurlExample } from './hookSnippet.ts';
+import { AGENT_EVENT_FIELDS, claudeHookSnippet, serverOrigin, webhookCurlExample } from './hookSnippet.ts';
+import { useServerInfo } from '../hooks.ts';
 import { ApiKeys } from './ApiKeys.tsx';
 
 const REFRESH_MS = 10_000;
@@ -61,8 +62,9 @@ export function Connections() {
     const src = AGENT_SOURCE_OF[id] ?? id;
     return Object.values(agents).filter((a) => a.source === src && a.status !== 'offline').length;
   };
-  const snippet = claudeHookSnippet();
-  const curl = webhookCurlExample();
+  const server = serverOrigin(useServerInfo()?.port);
+  const snippet = claudeHookSnippet(server);
+  const curl = webhookCurlExample(server);
 
   return (
     <section className="view view-scroll">

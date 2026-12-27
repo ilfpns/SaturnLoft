@@ -47,6 +47,8 @@ export function validateConfig(v: unknown): HarnessConfig | string {
   const bad = prefixError(v.prefix) ?? budgetError(v.dailyBudgetUsd ?? null) ?? langError(v.lang) ?? stallError(v.stall);
   if (bad) return bad;
   if (typeof v.testCommand !== 'string') return 'testCommand는 문자열이어야 합니다';
+  const tt = v.testTimeoutMin;
+  if (tt !== undefined && (typeof tt !== 'number' || !Number.isFinite(tt) || tt <= 0)) return 'testTimeoutMin은 양수(분)여야 합니다';
   const lang = v.lang as HarnessLang;
   const stall = v.stall as HarnessStall | undefined;
   return {
@@ -56,6 +58,7 @@ export function validateConfig(v: unknown): HarnessConfig | string {
     lang: { user: lang.user, worker: lang.worker },
     hooksConsent: v.hooksConsent === true,
     createdAt: typeof v.createdAt === 'string' ? v.createdAt : '',
+    ...(typeof tt === 'number' ? { testTimeoutMin: tt } : {}),
     ...(stall ? { stall: { workingSilentMin: stall.workingSilentMin, blockedMin: stall.blockedMin } } : {}),
     version: 1,
   };

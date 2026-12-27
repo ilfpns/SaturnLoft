@@ -7,8 +7,10 @@ import { BackBar } from '../components/BackBar.tsx';
 import { cssColor, lookFor } from '../office/palette.ts';
 import { layoutTasks } from './taskLayout.ts';
 import { ApiError, fetchOfficeTasks, guardedFetch, postOfficeGoal, setHarnessPaused } from '../api.ts';
-import { ATTENTION_LABEL, LOUD_ATTENTIONS, STATUS_LABEL, TaskFilesModal, TaskSide } from './TaskSide.tsx';
+import { ATTENTION_LABEL, LOUD_ATTENTIONS, PHASE_LABEL, STATUS_LABEL, TaskFilesModal, TaskSide } from './TaskSide.tsx';
+import { GatesPanel } from './GatesPanel.tsx';
 import { useNow } from '../hooks.ts';
+import { ConfirmModal } from '../components/ConfirmModal.tsx';
 
 export const TASK_COLORS: Record<TaskStatus, number> = {
   pending: 0x8d8a83,
@@ -34,6 +36,7 @@ function TaskNodeView({ data }: NodeProps<TaskNode>) {
         <span className="badge" style={{ background: cssColor(TASK_COLORS[task.status]) }}>
           {STATUS_LABEL[task.status]}
         </span>
+        {task.status === 'running' && task.phase && <span className={`task-phase ${task.phase}`}>{PHASE_LABEL[task.phase]}</span>}
         {task.role && <span className="task-role">{task.role}</span>}
         {(task.attempts ?? 0) > 1 && (
           <span className="task-attempts" title={task.failedOn?.length ? `실패: ${task.failedOn.join(', ')}` : undefined}>
@@ -45,6 +48,12 @@ function TaskNodeView({ data }: NodeProps<TaskNode>) {
         <div className="assignee" title={task.assignee}>
           <span className="dot" style={{ background: assigneeColor }} />
           {assigneeName}
+        </div>
+      )}
+      {task.branch && (
+        <div className="task-branch" title={task.worktree ? `worktree: ${task.worktree}` : undefined}>
+          ⎇ {task.branch}
+          {task.mergedAs ? ' · 머지됨' : ''}
         </div>
       )}
       {task.attention && (
@@ -117,10 +126,12 @@ export function TaskGraph() {
   const now = useNow(15_000);
   const [mode, setMode] = useState<Mode>('loading');
   const [goal, setGoal] = useState('');
+  const [confirmClear, setConfirmClear] = useState(false);
   const [sending, setSending] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filesFor, setFilesFor] = useState<string | null>(null);
+  const [gatesOpen, setGatesOpen] = useState(false);
 
   useEffect(() => {
     if (!toast) return;
@@ -128,10 +139,13 @@ export function TaskGraph() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // 이 오피스에 하네스 런타임이 있나 (있으면 목록을 받아 store에 채운다)
+  // 이 오피스에 하네스 런타임이 있나 (있으면 목록을 받아 store에 채운다).
+  // 런타임은 WS(snapshot·harness-runtime)로 알려지므로, 없는 오피스는 요청하지 않는다 (404 콘솔 오류 없이 외부 하네스 모드).
+  // 나중에 런타임이 생기면(하네스 만들기) hasRuntime이 바뀌어 다시 받는다
+  const hasRuntime = !!runtime;
   useEffect(() => {
     setSelectedId(null);
-    if (!officeId) {
+    if (!officeId || !hasRuntime) {
       setMode('legacy');
       return;
     }
@@ -148,12 +162,13 @@ export function TaskGraph() {
     return () => {
       alive = false;
     };
-  }, [officeId, apply]);
+  }, [officeId, hasRuntime, apply]);
 
   // 대시보드 "작업 그래프에서 보기": 목록을 받은 뒤 그 Task를 연다
   useEffect(() => {
     if (mode !== 'harness' || !taskFocus || taskFocus.officeId !== officeId) return;
     if (taskFocus.taskId) setSelectedId(taskFocus.taskId);
+    if (taskFocus.gates) setGatesOpen(true);
     clearTaskFocus();
   }, [mode, taskFocus, officeId, clearTaskFocus]);
 
@@ -254,12 +269,22 @@ export function TaskGraph() {
             </span>
             {runtime.budget && <BudgetMeter budget={runtime.budget} />}
             <LimitChips limits={runtime.limits ?? []} now={now} />
+            {runtime.worktrees && (
+              <button
+                className={`btn ${runtime.gatesPending ? 'gate-btn pending' : 'ghost'}`}
+                type="button"
+                onClick={() => setGatesOpen(true)}
+                title="oma/integration → main 머지, push, PR 승인"
+              >
+                게이트{runtime.gatesPending ? ` ${runtime.gatesPending}` : ''}
+              </button>
+            )}
             <button className="btn ghost" type="button" onClick={() => void togglePause()}>
               {paused ? '재개' : '일시정지'}
             </button>
           </>
         ) : (
-          <button className="btn ghost" type="button" onClick={() => void clearAll()} disabled={tasks.length === 0}>
+          <button className="btn ghost" type="button" onClick={() => setConfirmClear(true)} disabled={tasks.length === 0}>
             모두 지우기
           </button>
         )}
@@ -313,7 +338,13 @@ export function TaskGraph() {
         )}
       </div>
 
+      {gatesOpen && officeId && <GatesPanel officeId={officeId} onClose={() => setGatesOpen(false)} onToast={(text, kind) => setToast({ text, kind })} />}
       {filesFor && officeId && <TaskFilesModal officeId={officeId} taskId={filesFor} onClose={() => setFilesFor(null)} />}
+      {confirmClear && (
+        <ConfirmModal title="작업 모두 지우기" confirmLabel="모두 지우기" onClose={() => setConfirmClear(false)} onConfirm={() => void clearAll()}>
+          작업 그래프의 작업 {tasks.length}개를 모두 지웁니다. 되돌릴 수 없습니다.
+        </ConfirmModal>
+      )}
       {toast && <div className={`toast ${toast.kind}`}>{toast.text}</div>}
     </section>
   );

@@ -8,7 +8,8 @@ export interface ActionSource {
   preview(officeId: string, body: unknown): Promise<GitActionPreview | ActionError>;
   execute(officeId: string, body: unknown): Promise<GitActionResult | ActionError>;
   draft(officeId: string): Promise<CommitDraft | ActionError>;
-  info(officeId: string): Promise<GitActionsInfo>;
+  /** 모르는 저장소면 404 */
+  info(officeId: string): Promise<GitActionsInfo | ActionError>;
   setAutoFetch(officeId: string, on: boolean): boolean;
 }
 
@@ -59,7 +60,7 @@ export function registerActionRoutes(app: FastifyInstance, actions: ActionSource
 
   app.get('/api/session', async () => ({ token }));
 
-  app.get<{ Params: { officeId: string } }>('/api/repos/:officeId/actions', async (req) => actions.info(req.params.officeId));
+  app.get<{ Params: { officeId: string } }>('/api/repos/:officeId/actions', async (req, reply) => send(reply, await actions.info(req.params.officeId)));
 
   app.post<{ Params: { officeId: string } }>('/api/repos/:officeId/actions/preview', { preHandler: guard }, async (req, reply) =>
     send(reply, await actions.preview(req.params.officeId, req.body)),

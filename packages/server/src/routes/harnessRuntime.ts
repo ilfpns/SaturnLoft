@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import type { HarnessRuntimeState, OfficeTasks, Task, TaskFiles } from '@oma/shared';
+import type { Gate, HarnessRuntimeState, OfficeTasks, Task, TaskFiles } from '@oma/shared';
 import { isOmaError, type OmaError } from '../harness/oma/service.ts';
 import type { CsrfGuard } from './actions.ts';
 
@@ -10,6 +10,8 @@ export interface RuntimeSource {
   patch(officeId: string, taskId: string, body: unknown): Promise<Task | OmaError>;
   setPaused(officeId: string, paused: boolean): Promise<HarnessRuntimeState | OmaError>;
   files(officeId: string, taskId: string): Promise<TaskFiles | OmaError>;
+  gates?(officeId: string): Promise<Gate[] | OmaError>;
+  gateAction?(officeId: string, action: 'create' | 'approve' | 'reject', gateId: string | undefined, body: unknown): Promise<Gate | OmaError>;
 }
 
 const send = <T extends object>(reply: FastifyReply, r: T | OmaError) => (isOmaError(r) ? reply.code(r.status).send({ error: r.error }) : r);
@@ -20,6 +22,9 @@ const send = <T extends object>(reply: FastifyReply, r: T | OmaError) => (isOmaE
  * PATCH /api/offices/:id/tasks/:taskId            → 편집·queued/skipped (CSRF, 실행 중이면 409)
  * GET   /api/offices/:id/tasks/:taskId/files      → 지시·결과 파일 (읽기 전용)
  * POST  /api/offices/:id/harness/pause|resume     (CSRF)
+ * GET   /api/offices/:id/gates                    → Gate[]
+ * POST  /api/offices/:id/gates { kind: push|pr }  → 게이트 만들기 (CSRF)
+ * POST  /api/offices/:id/gates/:gateId/approve { note? } | reject { reason }  (CSRF, merge-main 승인은 main 머지)
  * 초기화 전 오피스는 409.
  */
 export function registerRuntimeRoutes(app: FastifyInstance, rt: RuntimeSource, guard: CsrfGuard): void {
@@ -37,6 +42,20 @@ export function registerRuntimeRoutes(app: FastifyInstance, rt: RuntimeSource, g
   app.patch<PT>('/api/offices/:id/tasks/:taskId', { preHandler: guard }, async (req, reply) => send(reply, await rt.patch(req.params.id, req.params.taskId, req.body)));
 
   app.get<PT>('/api/offices/:id/tasks/:taskId/files', async (req, reply) => send(reply, await rt.files(req.params.id, req.params.taskId)));
+
+  type PG = { Params: { id: string; gateId: string } };
+  const gates = rt.gates?.bind(rt);
+  const gateAction = rt.gateAction?.bind(rt);
+  if (gates && gateAction) {
+    app.get<P>('/api/offices/:id/gates', async (req, reply) => {
+      const r = await gates(req.params.id);
+      return isOmaError(r) ? reply.code(r.status).send({ error: r.error }) : { gates: r };
+    });
+    app.post<P>('/api/offices/:id/gates', { preHandler: guard }, async (req, reply) => send(reply, await gateAction(req.params.id, 'create', undefined, req.body)));
+    for (const action of ['approve', 'reject'] as const) {
+      app.post<PG>(`/api/offices/:id/gates/:gateId/${action}`, { preHandler: guard }, async (req, reply) => send(reply, await gateAction(req.params.id, action, req.params.gateId, req.body)));
+    }
+  }
 
   for (const action of ['pause', 'resume'] as const) {
     app.post<P>(`/api/offices/:id/harness/${action}`, { preHandler: guard }, async (req, reply) => send(reply, await rt.setPaused(req.params.id, action === 'pause')));

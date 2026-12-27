@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { AgentEvent, AgentState, HarnessRuntimeState, RepoState, ServerMessage, Task } from '@oma/shared';
+import type { AgentEvent, AgentState, Gate, HarnessRuntimeState, RepoState, ServerMessage, Task } from '@oma/shared';
 
 export type View = 'lobby' | 'office' | 'dashboard' | 'graph' | 'connections';
 
@@ -48,6 +48,8 @@ export interface Data {
   repos: Record<string, RepoState>;
   /** 오피스 id → 하네스 런타임 상태 (`.oma/`가 있는 오피스만) */
   runtimes: Record<string, HarnessRuntimeState>;
+  /** 오피스 id → 하네스 게이트 (게이트 화면을 열었거나 WS로 받은 것) */
+  gates: Record<string, Gate[]>;
 }
 
 /** 오피스 하네스 Task 하나 반영 (같은 오피스·id면 교체) */
@@ -90,6 +92,8 @@ export function reduceMessage(d: Data, msg: ServerMessage): Partial<Data> {
       return { tasks: upsertTask(d.tasks, msg.officeId, msg.task) };
     case 'harness-runtime':
       return { runtimes: { ...d.runtimes, [msg.officeId]: msg.runtime } };
+    case 'gates':
+      return { gates: { ...d.gates, [msg.officeId]: msg.gates } };
     case 'repo':
       return { repos: { ...d.repos, [msg.officeId]: msg.repo } };
     case 'agent-removed': {
@@ -97,13 +101,33 @@ export function reduceMessage(d: Data, msg: ServerMessage): Partial<Data> {
       const { [msg.id]: _gone, ...agents } = d.agents;
       return { agents, firstSeen: d.firstSeen.filter((id) => id !== msg.id) };
     }
+    default:
+      // 이 페이지보다 새 서버가 보낸 모르는 메시지 → 무시 (스토어를 지우지 않게)
+      logUnknown((msg as { type?: unknown }).type);
+      return {};
   }
+}
+
+const unknownSeen = new Set<string>();
+/** 모르는 메시지 타입은 타입마다 한 번만 남긴다 */
+function logUnknown(type: unknown): void {
+  const key = String(type);
+  if (unknownSeen.has(key)) return;
+  unknownSeen.add(key);
+  console.debug(`[oma] 모르는 서버 메시지 무시: ${key}`);
 }
 
 export interface Store extends Data {
   connected: boolean;
+  /** 이 페이지가 처음 받은 서버 빌드 버전 (snapshot.version) */
+  serverVersion: string | null;
+  /** 재연결한 서버 버전이 serverVersion과 다르다 → "새 버전이 있습니다" 배너 */
+  newVersion: boolean;
   /** 서버에서 첫 스냅샷을 받았는지 (로딩 상태 구분) */
   loaded: boolean;
+  /** 화면 아래 짧은 알림 (몇 초 뒤 사라짐) */
+  notice: string | null;
+  notify: (text: string | null) => void;
   /** 단축키 도움말 */
   helpOpen: boolean;
   setHelpOpen: (open: boolean) => void;
@@ -129,10 +153,10 @@ export interface Store extends Data {
   repoOpen: boolean;
   repoFocus: RepoFocus | null;
   setRepoOpen: (open: boolean, focus?: RepoFocus) => void;
-  /** 작업 그래프에서 열 Task (대시보드 "주의 필요" → 작업 그래프에서 보기) */
-  taskFocus: { officeId: string; taskId?: string } | null;
-  /** 오피스의 작업 그래프로 가서 (있으면) Task를 연다 */
-  openTask: (officeId: string, taskId?: string) => void;
+  /** 작업 그래프에서 열 Task (대시보드 "주의 필요" → 작업 그래프에서 보기). gates = 게이트 화면을 연다 */
+  taskFocus: { officeId: string; taskId?: string; gates?: boolean } | null;
+  /** 오피스의 작업 그래프로 가서 (있으면) Task 또는 게이트 화면을 연다 */
+  openTask: (officeId: string, taskId?: string, gates?: boolean) => void;
   clearTaskFocus: () => void;
 }
 
@@ -143,8 +167,13 @@ export const useStore = create<Store>((set) => ({
   firstSeen: [],
   repos: {},
   runtimes: {},
+  gates: {},
   connected: false,
+  serverVersion: null,
+  newVersion: false,
   loaded: false,
+  notice: null,
+  notify: (notice) => set({ notice }),
   helpOpen: false,
   setHelpOpen: (helpOpen) => set({ helpOpen }),
   view: 'office',
@@ -171,7 +200,15 @@ export const useStore = create<Store>((set) => ({
   setPanelInset: (panelInset) => set({ panelInset }),
   apply: (msg) =>
     set((s) => {
-      const next: Partial<Store> = reduceMessage(s, msg);
+      if (!msg || typeof msg !== 'object') return {};
+      const r: unknown = reduceMessage(s, msg);
+      // zustand는 객체가 아닌 결과로 상태를 통째로 바꾼다 → 절대 넘기지 않는다
+      const next: Partial<Store> = r && typeof r === 'object' ? { ...(r as Partial<Store>) } : {};
+      if (msg.type === 'snapshot' && msg.version) {
+        // 이 페이지가 처음 붙은 서버 버전이 기준 — 재연결한 서버가 다르면 새로고침 안내
+        if (!s.serverVersion) next.serverVersion = msg.version;
+        else if (s.serverVersion !== msg.version) next.newVersion = true;
+      }
       if (msg.type === 'snapshot') next.loaded = true;
       // 열어 둔 에이전트가 지워지면 패널도 닫는다
       if (msg.type === 'agent-removed' && s.selectedAgentId === msg.id) next.selectedAgentId = null;
@@ -184,9 +221,9 @@ export const useStore = create<Store>((set) => ({
   repoFocus: null,
   setRepoOpen: (repoOpen, focus) => set((s) => ({ repoOpen, repoFocus: focus ?? null, selectedAgentId: repoOpen ? null : s.selectedAgentId })),
   taskFocus: null,
-  openTask: (officeId, taskId) => {
+  openTask: (officeId, taskId, gates) => {
     storageSet(LAST_OFFICE_KEY, officeId);
-    set({ officeId, lastOfficeId: officeId, view: 'graph', taskFocus: taskId ? { officeId, taskId } : { officeId } });
+    set({ officeId, lastOfficeId: officeId, view: 'graph', taskFocus: { officeId, ...(taskId ? { taskId } : {}), ...(gates ? { gates: true } : {}) } });
   },
   clearTaskFocus: () => set({ taskFocus: null }),
 }));

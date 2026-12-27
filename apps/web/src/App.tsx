@@ -5,10 +5,11 @@ import { SidePanel } from './components/SidePanel.tsx';
 import { ControlPanel } from './components/ControlPanel.tsx';
 import { RepoPanel } from './components/RepoPanel.tsx';
 import { pickMainAgent } from './control.ts';
-import { agentsInOffice, buildOffices, formatHash, neighborOffice, parseHash, pickStartOffice } from './offices.ts';
+import { agentsInOffice, buildOffices, formatHash, neighborOffice, parseHash, pickStartOffice, staleOfficeFallback } from './offices.ts';
 import { OfficeView } from './office/OfficeView.tsx';
 import { ShortcutHelp } from './components/ShortcutHelp.tsx';
 import { chordTarget } from './shortcuts.ts';
+import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 // 오피스 외 뷰는 열 때 불러온다 (작업 그래프의 xyflow 등으로 첫 화면이 무거워지지 않게)
 const Dashboard = lazy(() => import('./views/Dashboard.tsx').then((m) => ({ default: m.Dashboard })));
 const TaskGraph = lazy(() => import('./views/TaskGraph.tsx').then((m) => ({ default: m.TaskGraph })));
@@ -32,7 +33,48 @@ function applyHash(): boolean {
   return true;
 }
 
+/** 없는 오피스로 판단하기 전 기다리는 시간 (어댑터가 에이전트를 채우는 동안) */
+const STALE_OFFICE_MS = 2500;
+const NOTICE_MS = 4000;
+
+function Notice() {
+  const notice = useStore((s) => s.notice);
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => useStore.getState().notify(null), NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [notice]);
+  if (!notice) return null;
+  return (
+    <div className="toast warn app-notice" role="status">
+      {notice}
+    </div>
+  );
+}
+
+/** 재연결한 서버가 이 페이지를 연 때와 다른 빌드 → 새로고침 안내 */
+function VersionBanner() {
+  const newVersion = useStore((s) => s.newVersion);
+  if (!newVersion) return null;
+  return (
+    <div className="version-banner" role="status">
+      새 버전이 있습니다 —{' '}
+      <button className="btn sm primary" onClick={() => location.reload()}>
+        새로고침
+      </button>
+    </div>
+  );
+}
+
 export function App() {
+  return (
+    <ErrorBoundary>
+      <AppMain />
+    </ErrorBoundary>
+  );
+}
+
+function AppMain() {
   const view = useStore((s) => s.view);
   const selected = useStore((s) => s.selectedAgentId);
   const officeId = useStore((s) => s.officeId);
@@ -66,6 +108,37 @@ export function App() {
     };
     pick(useStore.getState());
     return useStore.subscribe(pick);
+  }, []);
+
+  // 없는 오피스(오래된 북마크·해시, 마지막 에이전트가 떠남) → 잠깐 기다렸다가 다른 오피스나 로비로.
+  // 서버가 막 떠서 에이전트가 아직 들어오는 중일 수 있으니 바로 옮기지 않는다
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const missing = (s: ReturnType<typeof useStore.getState>) =>
+      s.loaded && s.connected && s.view === 'office' && staleOfficeFallback(buildOffices(s.agents, Date.now(), s.mainPinned), s.officeId);
+    const check = (s: ReturnType<typeof useStore.getState>) => {
+      if (!missing(s)) {
+        clearTimeout(timer);
+        timer = undefined;
+        return;
+      }
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        const now = useStore.getState();
+        const to = missing(now);
+        if (!to) return;
+        if ('officeId' in to) now.enterOffice(to.officeId);
+        else now.setView('lobby');
+        now.notify('오피스를 찾을 수 없습니다');
+      }, STALE_OFFICE_MS);
+    };
+    check(useStore.getState());
+    const unsub = useStore.subscribe(check);
+    return () => {
+      clearTimeout(timer);
+      unsub();
+    };
   }, []);
 
   useEffect(() => {
@@ -137,6 +210,8 @@ export function App() {
         {view === 'office' && !selected && repoOpen && officeId && <RepoPanel officeId={officeId} />}
       </main>
       <ShortcutHelp />
+      <VersionBanner />
+      <Notice />
     </div>
   );
 }

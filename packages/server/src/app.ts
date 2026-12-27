@@ -1,8 +1,8 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
 import type { WebSocket } from 'ws';
-import { freemem, loadavg, totalmem } from 'node:os';
-import { SNAPSHOT_LOG_LIMIT, type AgentOffice, type AgentState, type RepoState, type ServerMessage, type SourceStatus, type SystemStatus } from '@oma/shared';
+import { freemem, homedir, loadavg, totalmem } from 'node:os';
+import { SNAPSHOT_LOG_LIMIT, type AgentOffice, type AgentState, type RepoState, type ServerInfo, type ServerMessage, type SourceStatus, type SystemStatus } from '@oma/shared';
 import { Bus } from './bus.ts';
 import { registerWebhookRoutes } from './adapters/webhook.ts';
 import { ApiKeyAdapter, LlmClient } from './adapters/apiKey.ts';
@@ -20,6 +20,9 @@ import { GitRunner } from './git/exec.ts';
 import { HarnessRuntimes, type HarnessRuntimesOptions } from './harness/runtime/runtimes.ts';
 import { execHerdr, type HerdrExec } from './harness/runtime/dispatcher.ts';
 import { registerRuntimeRoutes } from './routes/harnessRuntime.ts';
+import type { GitPort } from './harness/runtime/worktree.ts';
+import { serverVersion } from './version.ts';
+import { defaultActionLog } from './git/actions.ts';
 
 export interface AppOptions {
   bus?: Bus;
@@ -51,13 +54,17 @@ export interface AppOptions {
   herdr?: string | HerdrExec;
   /** 런타임 옵션 덮어쓰기 (테스트: 타이머·시계) */
   runtimeOptions?: Pick<HarnessRuntimesOptions, 'runtime' | 'scanMs'>;
+  /** 하네스 worktree·통합 머지·게이트용 git (기본: 쓰기 화이트리스트 GitRunner). false = worktree 없이 직렬 */
+  runtimeGit?: GitPort | false;
+  /** GET /api/info·snapshot.version 덮어쓰기 (기본: OMA_PORT 또는 4317, serverVersion(), defaultActionLog()) */
+  info?: Partial<ServerInfo>;
 }
 
 const NO_ACTIONS: ActionSource = {
   preview: async () => ({ error: 'unknown repo', status: 404 }),
   execute: async () => ({ error: 'unknown repo', status: 404 }),
   draft: async () => ({ error: 'unknown repo', status: 404 }),
-  info: async () => ({ log: [], autoFetch: false }),
+  info: async () => ({ error: 'unknown repo', status: 404 }),
   setAutoFetch: () => false,
 };
 
@@ -88,6 +95,15 @@ export async function buildApp(
   await app.register(websocket);
 
   app.get('/api/health', async () => ({ ok: true }));
+  // 홈 경로는 ~로 줄여 보여 준다
+  const home = homedir();
+  const logPath = opts.info?.actionsLogPath ?? defaultActionLog();
+  const info: ServerInfo = {
+    port: opts.info?.port ?? Number(process.env.OMA_PORT ?? 4317),
+    version: opts.info?.version ?? serverVersion(),
+    actionsLogPath: home && logPath.startsWith(`${home}/`) ? `~${logPath.slice(home.length)}` : logPath,
+  };
+  app.get('/api/info', async () => info);
   app.get('/api/agents', async () => bus.snapshot());
   app.get<{ Params: { id: string }; Querystring: { since?: string } }>('/api/agents/:id/log', async (req, reply) => {
     const raw = req.query.since;
@@ -145,6 +161,8 @@ export async function buildApp(
     herdr: typeof opts.herdr === 'string' ? execHerdr(opts.herdr) : opts.herdr,
     onTask: (officeId, task) => broadcast({ type: 'task', officeId, task }),
     onState: (runtime) => broadcast({ type: 'harness-runtime', officeId: runtime.officeId, runtime }),
+    onGates: (officeId, gates) => broadcast({ type: 'gates', officeId, gates }),
+    ...(opts.runtimeGit === false ? {} : { git: opts.runtimeGit ?? new GitRunner() }),
     // 오피스 캐릭터 "지금 하는 일": meta.harnessTask (null = 뗌)
     onAssign: (agentId, a) => {
       const agent = bus.snapshot().agents.find((x) => x.id === agentId);
@@ -180,7 +198,7 @@ export async function buildApp(
     socket.on('close', () => clients.delete(socket));
     const snap = bus.snapshot();
     const rt = runtimes.snapshot();
-    send(socket, { type: 'snapshot', agents: snap.agents.map(wireAgent), tasks: [...snap.tasks, ...rt.tasks], repos: opts.repos?.list() ?? [], runtimes: rt.runtimes });
+    send(socket, { type: 'snapshot', agents: snap.agents.map(wireAgent), tasks: [...snap.tasks, ...rt.tasks], repos: opts.repos?.list() ?? [], runtimes: rt.runtimes, version: info.version });
   });
 
   const offs = [
