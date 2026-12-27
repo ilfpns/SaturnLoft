@@ -16,6 +16,7 @@ rmSync(dist, { recursive: true, force: true });
 // 1. 웹 앱
 execFileSync('pnpm', ['--filter', '@oma/web', 'build'], { cwd: root, stdio: 'inherit' });
 cpSync(join(root, 'apps', 'web', 'dist'), join(dist, 'web'), { recursive: true });
+cpSync(join(root, 'skill', 'oma-agent', 'SKILL.md'), join(dist, 'skill', 'oma-agent', 'SKILL.md'));
 
 // 2. 서버·CLI 번들. 번들 안의 CJS 의존성(fastify 등)이 require를 쓰므로 ESM 파일에 require를 만들어 둔다
 const common = {
@@ -35,7 +36,8 @@ await build({
   outfile: join(dist, 'server.js'),
   external: ['bufferutil', 'utf-8-validate'],
   // /api/info·시작 배너는 CLI 패키지 버전을 그대로 쓴다 (server/src/version.ts)
-  define: { __OMA_VERSION__: JSON.stringify(version) },
+  // /oma-agent 스킬 원본은 번들 옆 dist/skill/ (server/src/harness/oma/skill.ts)
+  define: { __OMA_VERSION__: JSON.stringify(version), __OMA_SKILL_REL__: JSON.stringify('./skill/oma-agent/SKILL.md') },
   banner: { js: "import { createRequire as __omaCreateRequire } from 'node:module'; const require = __omaCreateRequire(import.meta.url);" },
 });
 await build({

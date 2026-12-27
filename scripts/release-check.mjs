@@ -138,7 +138,7 @@ try {
   console.log(`\n  Tarball size: ${kb(packed.size)}   Unpacked: ${kb(packed.unpackedSize)}\n`);
   check(files.some((f) => /^(dist\/)?LICENSE$/.test(f)), 'LICENSE in tarball');
   check(files.includes('dist/THIRD_PARTY_LICENSES.txt'), 'THIRD_PARTY_LICENSES.txt in tarball');
-  for (const f of ['package.json', 'dist/cli.js', 'dist/server.js', 'dist/web/index.html']) check(files.includes(f), `${f} in tarball`);
+  for (const f of ['package.json', 'dist/cli.js', 'dist/server.js', 'dist/web/index.html', 'dist/skill/oma-agent/SKILL.md']) check(files.includes(f), `${f} in tarball`);
   const stray = files.filter((f) => /(^|\/)(src|node_modules|\.env[^/]*)(\/|$)|\.map$|\.tsx?$/.test(f));
   check(!stray.length, 'no sources, maps, .env or node_modules in tarball', stray.join(', '));
 
@@ -191,6 +191,10 @@ try {
     /* checked below */
   }
   check(info.status === 200 && infoJson?.port === port, '/api/info → 200 with the actual port', `status ${info.status}, body ${info.body.slice(0, 120)}`);
+
+  // the bundled server must find the /oma-agent skill source shipped in dist/skill (read-only status, nothing installed)
+  const skill = await get(port, '/api/skills/oma-agent');
+  check(skill.status === 200, '/api/skills/oma-agent → 200 (skill source shipped)', `status ${skill.status}, body ${skill.body.slice(0, 120)}`);
 
   const self = await wsHandshake(port, `http://${HOST}:${port}`);
   check(self === 101, 'WS handshake from self origin → 101', `status ${self}`);
