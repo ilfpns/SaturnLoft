@@ -3,7 +3,7 @@ import type { SourceStatus } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { BackBar } from '../components/BackBar.tsx';
 import { CopyButton } from '../components/CopyButton.tsx';
-import { agentEventFields, claudeHookSnippet, serverOrigin, webhookCurlExample } from './hookSnippet.ts';
+import { agentEventFields, claudeHookSnippet, pageServerPort, serverOrigin, webhookCurlExample } from './hookSnippet.ts';
 import { useServerInfo } from '../hooks.ts';
 import { ApiKeys } from './ApiKeys.tsx';
 import { License } from './License.tsx';
@@ -66,7 +66,8 @@ export function Connections() {
     return Object.values(agents).filter((a) => a.source === src && a.status !== 'offline').length;
   };
   const serverInfo = useServerInfo();
-  const server = serverOrigin(serverInfo?.port);
+  // 끊겨서 /api/info를 못 받으면 페이지 포트(서버가 서빙한 경우)로
+  const server = serverOrigin(serverInfo?.port ?? pageServerPort(window.location, import.meta.env.DEV));
   const snippet = claudeHookSnippet(server);
   const curl = webhookCurlExample(server);
 

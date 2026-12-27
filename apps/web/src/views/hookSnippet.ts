@@ -8,6 +8,17 @@ export function serverOrigin(port: number | undefined): string {
   return port ? `http://127.0.0.1:${port}` : DEFAULT_SERVER;
 }
 
+/**
+ * 페이지를 서버가 직접 서빙할 때(CLI·빌드) 페이지 포트 = 서버 포트.
+ * /api/info를 못 받는 동안(끊김) 스니펫이 기본 4317로 떨어지지 않게 쓴다.
+ * Vite 개발 서버(dev)에서는 페이지 포트가 서버 포트가 아니므로 undefined.
+ */
+export function pageServerPort(loc: { protocol: string; port: string }, dev: boolean): number | undefined {
+  if (dev || (loc.protocol !== 'http:' && loc.protocol !== 'https:')) return undefined;
+  const port = Number(loc.port || (loc.protocol === 'https:' ? 443 : 80));
+  return Number.isInteger(port) && port > 0 ? port : undefined;
+}
+
 export const CLAUDE_HOOK_EVENTS = [
   'SessionStart',
   'UserPromptSubmit',

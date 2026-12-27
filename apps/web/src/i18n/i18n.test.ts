@@ -150,4 +150,9 @@ describe('plural (EN count strings)', () => {
       expect(out.includes('2.5'), k).toBe(true);
     }
   });
+
+  it('KO says 결과물 for session output, never 개발물 (qa-4 N-11)', () => {
+    expect(ko['work.title']).toBe('이 세션의 결과물');
+    for (const [k, v] of Object.entries(ko)) expect(v.includes('개발물'), k).toBe(false);
+  });
 });

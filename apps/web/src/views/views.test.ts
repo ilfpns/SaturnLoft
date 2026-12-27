@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentState, Task } from '@oma/shared';
 import { compact, kpis, presentSources, sortForDashboard } from './dashboardModel.ts';
 import { COL_W, layoutTasks, ROW_H, taskDepths } from './taskLayout.ts';
-import { CLAUDE_HOOK_EVENTS, claudeHookSettings, claudeHookSnippet, hookCommand, serverOrigin } from './hookSnippet.ts';
+import { CLAUDE_HOOK_EVENTS, claudeHookSettings, claudeHookSnippet, hookCommand, pageServerPort, serverOrigin } from './hookSnippet.ts';
 
 const agent = (id: string, status: AgentState['status'], lastTs = 0, extra: Partial<AgentState> = {}): AgentState => ({
   id,
@@ -125,5 +125,12 @@ describe('claude hook snippet', () => {
     expect(serverOrigin(4417)).toBe('http://127.0.0.1:4417');
     expect(serverOrigin(undefined)).toBe('http://127.0.0.1:4317');
     expect(claudeHookSnippet(serverOrigin(4417))).toContain('http://127.0.0.1:4417/api/hooks/claude');
+  });
+
+  it('falls back to the page port when the server serves the page, not in Vite dev (N-6)', () => {
+    expect(pageServerPort({ protocol: 'http:', port: '4417' }, false)).toBe(4417);
+    expect(pageServerPort({ protocol: 'http:', port: '' }, false)).toBe(80);
+    expect(pageServerPort({ protocol: 'http:', port: '5173' }, true)).toBeUndefined();
+    expect(pageServerPort({ protocol: 'file:', port: '' }, false)).toBeUndefined();
   });
 });

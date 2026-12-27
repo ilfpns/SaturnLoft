@@ -1,19 +1,35 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import type { HerdrCheck } from '@oma/shared';
 import { fetchHerdr } from '../api.ts';
 import { t } from '../i18n/index.ts';
 
 export const HERDR_URL = 'https://herdr.dev';
 
+/** Last herdr check, shared by the wizard, the graph banner and the task cards so they always agree (N-7) */
+let lastCheck: HerdrCheck | undefined;
+const listeners = new Set<() => void>();
+function setLastCheck(c: HerdrCheck) {
+  lastCheck = c;
+  for (const l of listeners) l();
+}
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+/** The shared last check (undefined until someone checked) */
+export function useLastHerdrCheck(): HerdrCheck | undefined {
+  return useSyncExternalStore(subscribe, () => lastCheck, () => lastCheck);
+}
+
 /** Live herdr check: undefined while loading. A failed request counts as "not found" (nothing to dispatch with either way) */
 export function useHerdrCheck(auto = true): { check: HerdrCheck | undefined; busy: boolean; recheck: () => Promise<HerdrCheck> } {
-  const [check, setCheck] = useState<HerdrCheck>();
+  const check = useLastHerdrCheck();
   const [busy, setBusy] = useState(false);
   const recheck = useCallback(async () => {
     setBusy(true);
     try {
       const c = await fetchHerdr().catch((): HerdrCheck => ({ installed: false, connected: false }));
-      setCheck(c);
+      setLastCheck(c);
       return c;
     } finally {
       setBusy(false);
@@ -25,12 +41,33 @@ export function useHerdrCheck(auto = true): { check: HerdrCheck | undefined; bus
   return { check, busy, recheck };
 }
 
-function HerdrButtons({ busy, onRecheck }: { busy: boolean; onRecheck: () => void }) {
+/**
+ * One herdr state for every surface (N-7):
+ * - running: this server was started with herdr (tasks go out)
+ * - restart: herdr is installed but this server started without it
+ * - missing: herdr isn't installed (the only state with an Install button)
+ * - unknown: not checked yet
+ */
+export type HerdrState = 'running' | 'restart' | 'missing' | 'unknown';
+export function herdrState(check: HerdrCheck | undefined): HerdrState {
+  if (!check) return 'unknown';
+  if (check.connected) return 'running';
+  return check.installed ? 'restart' : 'missing';
+}
+
+/** Task chip text for the 'herdr-missing' attention: "waiting for herdr" once it is installed */
+export function herdrAttentionKey(check: HerdrCheck | undefined): 'ta.herdrMissing' | 'ta.herdrWaiting' {
+  return check?.installed ? 'ta.herdrWaiting' : 'ta.herdrMissing';
+}
+
+function HerdrButtons({ busy, onRecheck, install = true }: { busy: boolean; onRecheck: () => void; install?: boolean }) {
   return (
     <span className="herdr-actions">
-      <a className="btn sm" href={HERDR_URL} target="_blank" rel="noopener noreferrer">
-        {t('hd.install')} ↗
-      </a>
+      {install && (
+        <a className="btn sm" href={HERDR_URL} target="_blank" rel="noopener noreferrer">
+          {t('hd.install')} ↗
+        </a>
+      )}
       <button type="button" className="btn sm" onClick={onRecheck} disabled={busy}>
         {busy ? t('hd.checking') : t('hd.recheck')}
       </button>
@@ -62,20 +99,28 @@ export function HerdrRequirement({ check, busy, onRecheck }: { check: HerdrCheck
   );
 }
 
-/** Task graph banner when the office harness has no herdr: amber waiting style + install / check again */
-export function HerdrBanner() {
-  const { busy, recheck } = useHerdrCheck(false);
-  const [result, setResult] = useState<HerdrCheck>();
+/** Banner body for one herdr state (pure, so it can be tested). `rechecked`: "Check again" ran and herdr is still missing */
+export function HerdrBannerView({ check, busy, rechecked, onRecheck }: { check: HerdrCheck | undefined; busy: boolean; rechecked: boolean; onRecheck: () => void }) {
+  const state = herdrState(check);
+  // running: the runtime sends tasks; its herdrMissing flag clears with the next harness update
+  if (state === 'running') return null;
   return (
-    <div className="herdr-banner" role="status">
+    <div className={`herdr-banner herdr-${state}`} role="status">
       <span className="herdr-banner-icon" aria-hidden>
         ⏸
       </span>
       <span className="herdr-banner-text">
-        {t('tg.herdrMissing')}
-        {result && <span className="herdr-banner-sub">{result.installed ? t('hd.restart') : t('hd.stillMissing')}</span>}
+        {state === 'restart' ? t('tg.herdrRestart') : state === 'missing' ? t('tg.herdrNotInstalled') : t('tg.herdrMissing')}
+        {state === 'missing' && rechecked && <span className="herdr-banner-sub">{t('hd.stillMissing')}</span>}
       </span>
-      <HerdrButtons busy={busy} onRecheck={() => void recheck().then(setResult)} />
+      <HerdrButtons busy={busy} onRecheck={onRecheck} install={state === 'missing'} />
     </div>
   );
+}
+
+/** Task graph banner when the office harness has no herdr: amber waiting style, copy and buttons follow the live check */
+export function HerdrBanner() {
+  const { check, busy, recheck } = useHerdrCheck();
+  const [rechecked, setRechecked] = useState(false);
+  return <HerdrBannerView check={check} busy={busy} rechecked={rechecked} onRecheck={() => void recheck().then(() => setRechecked(true))} />;
 }

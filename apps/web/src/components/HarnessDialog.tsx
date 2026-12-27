@@ -103,9 +103,13 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
           </li>
         ))}
       </ol>
-      <p className="modal-summary small muted">
-        {tRich('hx.intro')} <span className="mono-sm">{status.root}</span>
-      </p>
+      <div className="hx-intro">
+        <p className="modal-summary small muted">{tRich('hx.intro')}</p>
+        {/* one muted line; the start of a long path is cut (the repo name at the end stays), full path on hover */}
+        <span className="hx-path mono-sm" title={status.root}>
+          <bdi dir="ltr">{status.root}</bdi>
+        </span>
+      </div>
 
       <div className="modal-form hx-body" key={step}>
         {step === 0 && (
