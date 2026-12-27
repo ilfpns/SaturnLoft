@@ -103,7 +103,7 @@ export const SRV_KO = {
   'edit.badAssignee': '담당은 {a} 또는 {b}이어야 합니다',
 
   // ─── runtime / lock ───
-  'lock.heldBy': '다른 Oh-my-Agents 서버(pid {pid}, {host})가 이 오피스 하네스를 실행 중입니다',
+  'lock.heldBy': '다른 SaturnLoft 서버(pid {pid}, {host})가 이 오피스 하네스를 실행 중입니다',
   'lock.failed': '.oma/lock을 잡지 못했습니다: {error}',
   'harness.planFailed': '하네스({id})가 계획에 실패했습니다',
   'limit.codex': 'Codex {key} 한도 {pct}% 사용',
