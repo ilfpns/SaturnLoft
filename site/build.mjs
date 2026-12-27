@@ -36,6 +36,7 @@ const tokens = {
   REPO_URL: repoUrl,
   SITE_URL: url('siteUrl', cfg.siteUrl, { slash: true }), // '' → relative og:image, no canonical/og:url/sitemap
   FORM_URL: url('formUrl', cfg.formUrl),                  // '' → "coming soon" button
+  SPONSOR_URL: url('sponsorUrl', cfg.sponsorUrl),         // '' → no "buy me a coffee" button
 };
 
 function render(text, file) {
@@ -66,4 +67,4 @@ if (tokens.SITE_URL) {
   fs.writeFileSync(path.join(OUT, 'sitemap.xml'), xml);
   total += xml.length;
 }
-console.log(`site build: ${path.relative(process.cwd(), OUT) || OUT} (${total} bytes)${tokens.SITE_URL ? '' : ' — siteUrl empty: no canonical/og:url/sitemap'}${tokens.FORM_URL ? '' : ' — formUrl empty: reserve button shows "coming soon"'}`);
+console.log(`site build: ${path.relative(process.cwd(), OUT) || OUT} (${total} bytes)${tokens.SITE_URL ? '' : ' — siteUrl empty: no canonical/og:url/sitemap'}${tokens.FORM_URL ? '' : ' — formUrl empty: reserve button shows "coming soon"'}${tokens.SPONSOR_URL ? '' : ' — sponsorUrl empty: no coffee button'}`);

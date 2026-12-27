@@ -815,6 +815,15 @@ export const en = {
   'tg.roles': 'Roles',
   'ts.doneStatus': 'Done',
   'st.waiting': 'Waiting',
+  'about.open': 'About SaturnLoft',
+  'about.title': 'SaturnLoft',
+  'about.tagline': 'Your AI agents as a pixel space-station office.',
+  'about.version': 'Version',
+  'about.versionUnknown': 'unknown',
+  'about.github': 'GitHub',
+  'about.privacy': 'Privacy',
+  'about.license': 'License',
+  'about.coffee': 'Buy the developer a coffee',
   // @end-ui
 };
 
