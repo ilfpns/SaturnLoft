@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useStore, type View } from '../store.ts';
 import { buildOffices, otherOfficeAlerts } from '../offices.ts';
 import { useNow } from '../hooks.ts';
-import { Brand, ConnStatus } from './Brand.tsx';
+import { ConnStatus } from './Brand.tsx';
+import { AboutMenu } from './About.tsx';
 import { selfName, setLang, t, useLang } from '../i18n/index.ts';
 
 const TABS: { view: View; label: () => string }[] = [
@@ -97,7 +98,7 @@ export function TopBar() {
   return (
     <header className="topbar">
       <div className="brand">
-        <Brand />
+        <AboutMenu />
         <div className="office-switch" ref={menu}>
           <button
             ref={button}

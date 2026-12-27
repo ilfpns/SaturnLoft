@@ -804,6 +804,15 @@ export const ko: Record<keyof typeof en, string> = {
   'tg.roles': '역할',
   'ts.doneStatus': '완료',
   'st.waiting': '사용자 대기',
+  'about.open': 'SaturnLoft 정보',
+  'about.title': 'SaturnLoft',
+  'about.tagline': 'AI 에이전트를 픽셀 우주 정거장 오피스로 보여 줘요.',
+  'about.version': '버전',
+  'about.versionUnknown': '알 수 없음',
+  'about.github': 'GitHub',
+  'about.privacy': '개인정보 보호',
+  'about.license': '라이선스',
+  'about.coffee': '개발자에게 커피 사주기',
   // @end-ui
 };
 

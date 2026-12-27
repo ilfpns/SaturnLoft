@@ -26,6 +26,7 @@
 <link rel="stylesheet" href="styles.css">
 <script src="main.js" defer></script>
 <script src="saturn.js" defer></script>
+<script src="motion.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
@@ -59,25 +60,29 @@
     <p class="lead" data-i18n="hero.lead"><span class="br">{{NAME}} turns Claude Code, Codex and the other coding agents</span> <span class="br">you already use into a live pixel space station —</span> <span class="br">who's working, who's waiting on you, who's stuck.</span> <span class="br">It runs on your machine.</span></p>
     <div class="install">
       <code id="cmd">npx {{NPM_PACKAGE}}</code>
-      <button id="copy" type="button" data-i18n="hero.copy">Copy</button>
+      <button id="copy" type="button"><svg class="ci" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path class="ci-copy" d="M5.5 5.5h8v8h-8zM2.5 10.5v-8h8" fill="none" stroke="currentColor" stroke-width="1.5"/><path class="ci-check" d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" stroke-width="2"/></svg><span data-i18n="hero.copy" aria-live="polite">Copy</span></button>
     </div>
     <p class="note" data-i18n="hero.note">Requires Node.js 20.19+. Opens in your browser on localhost.</p>
     <div class="cta-row">
       <a class="btn" href="{{REPO_URL}}" data-i18n="hero.github">★ Star on GitHub</a>
       <!-- macOS app: postponed (no unsigned DMG). Stays a non-clickable label — no download link. -->
       <span class="btn ghost" aria-disabled="true" data-i18n="hero.dmg">macOS app — later</span>
+      <!-- "Buy me a coffee": set "sponsorUrl" in site/site.config.json; empty = no button (here and in the footer). -->
+      <!--if:SPONSOR_URL--><a class="btn coffee coffee-cup-host" href="{{SPONSOR_URL}}" target="_blank" rel="noopener noreferrer"><svg class="coffee-cup" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" shape-rendering="crispEdges"><g class="steam"><rect x="4" y="2" width="1" height="2"/><rect x="7" y="1" width="1" height="2"/><rect x="10" y="2" width="1" height="2"/></g><rect x="2" y="6" width="10" height="1" fill="#a3a9bd"/><rect x="3" y="7" width="8" height="1" fill="#8a6a4e"/><rect x="2" y="7" width="1" height="6" fill="#f4f0e2"/><rect x="11" y="7" width="1" height="6" fill="#f4f0e2"/><rect x="3" y="8" width="8" height="5" fill="#f4f0e2"/><rect x="12" y="8" width="2" height="1" fill="#a3a9bd"/><rect x="13" y="9" width="1" height="2" fill="#a3a9bd"/><rect x="12" y="11" width="2" height="1" fill="#a3a9bd"/><rect x="1" y="14" width="13" height="1" fill="#a3a9bd"/></svg><span data-i18n="coffee.short">Buy me a coffee</span></a><!--/if-->
     </div>
     <div class="stage">
+      <div class="sky">
       <img class="art dots" id="saturn-still" src="assets/saturn-dither.png" alt="" width="1600" height="760">
       <canvas class="art dots live" id="saturn" width="1600" height="760" aria-hidden="true"></canvas>
+      </div>
       <figure class="dock">
         <p class="tag"><i class="led wait"></i><span data-i18n="dock.tag">Live · 7 agents · 1 waiting</span></p>
-        <!-- office capture (user-provided, full station; mobile crop under 720px).
-             launch video (optional): <video muted loop playsinline autoplay poster="assets/station-user.png"> with webm/mp4 sources,
+        <!-- office capture (demo instance, full station; mobile crop under 720px).
+             launch video (optional): <video muted loop playsinline autoplay poster="assets/station-hero.png"> with webm/mp4 sources,
              plus class="poster-fallback" on the img; reduced motion hides the video and shows the PNG. -->
         <picture>
-          <source media="(max-width: 719px)" srcset="assets/station-user-mobile.png" width="1700" height="1110">
-          <img class="px" src="assets/station-user.png" width="2806" height="1110" alt="The {{NAME}} station office: star-sprite agents typing at desks, one raising a hand for input, one in error, idle ones resting in the rest area, an airlock on the left.">
+          <source media="(max-width: 719px)" srcset="assets/station-hero-mobile.png" width="1700" height="1110">
+          <img class="px" src="assets/station-hero.png" width="2806" height="1110" fetchpriority="low" alt="The {{NAME}} station office: star-sprite agents typing at desks, one raising a ? for input, one with a red ! error, idle ones resting at the control console above an aquarium, an airlock on the left." data-i18n-alt="hero.alt">
         </picture>
       </figure>
     </div>
@@ -85,7 +90,7 @@
 
   <section class="works" aria-label="Works with">
     <p class="works-label" data-i18n="works.label">Works with</p>
-    <ul class="works-list"><li>Claude Code</li><li>Codex</li><li>Ollama</li><li>API keys</li><li>Webhooks</li><li>MCP</li></ul>
+    <ul class="works-list"><li>Claude Code</li><li>Codex</li><li>herdr</li><li>Ollama</li><li>API keys</li><li>Webhooks</li></ul>
   </section>
 
   <section id="features" class="section" aria-labelledby="f-h">
@@ -103,12 +108,12 @@
       <figure class="crop"><img class="px" src="assets/feat-git.png" width="540" height="288" alt="The station wall: task board, git status screen, galley and server rack." loading="lazy"></figure>
     </article>
     <article class="feature">
-      <div class="copy"><p class="label"><i class="led wait"></i>03</p><h3 data-i18n="f3.t">Delegate with the harness</h3><p data-i18n="f3.d">Give a goal, let a lead agent split it into tasks for other agents, and approve the risky steps. Watch the hand-offs happen on the floor.</p></div>
+      <div class="copy"><p class="label"><i class="led wait"></i>03</p><h3 data-i18n="f3.t">Delegate with the harness</h3><p data-i18n="f3.d">Give a goal, let a lead agent split it into tasks for agents running in herdr, and approve the risky steps. Watch the hand-offs happen on the floor.</p></div>
       <figure class="crop"><img class="px" src="assets/feat-harness.png" width="650" height="340" alt="The lead agent with a Saturn ring at its desk, next to the crew it hands work to." loading="lazy"></figure>
     </article>
     <article class="feature flip">
       <div class="copy"><p class="label"><i class="led"></i>04</p><h3 data-i18n="f4.t">Plays well with others</h3><p data-i18n="f4.d">Already using another harness or multiplexer? {{NAME}} works alongside it without taking over — and when agents collide, it shows the conflict and how to fix it.</p></div>
-      <figure class="crop"><img class="px" src="assets/feat-together.png" width="732" height="392" alt="Idle agents floating over the floor viewport in the rest area." loading="lazy"></figure>
+      <figure class="crop"><img class="px" src="assets/feat-together.png" width="732" height="392" alt="The rest area: idle agents dock at the control console above the aquarium, under the ops board." data-i18n-alt="f4.alt" loading="lazy"></figure>
     </article>
   </section>
 
@@ -149,14 +154,14 @@
     <h2 id="c-h" data-i18n="final.title"><span class="dim">Start in</span> one line.</h2>
     <div class="install">
       <code id="cmd2">npx {{NPM_PACKAGE}}</code>
-      <button id="copy2" type="button" data-i18n="hero.copy">Copy</button>
+      <button id="copy2" type="button"><svg class="ci" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path class="ci-copy" d="M5.5 5.5h8v8h-8zM2.5 10.5v-8h8" fill="none" stroke="currentColor" stroke-width="1.5"/><path class="ci-check" d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" stroke-width="2"/></svg><span data-i18n="hero.copy" aria-live="polite">Copy</span></button>
     </div>
   </section>
 </main>
 
 <footer class="foot">
   <span class="brand small"><img src="assets/saturn.svg" alt="" width="18" height="18"><span>{{WORDMARK_A}}<b>{{WORDMARK_B}}</b></span></span>
-  <span class="foot-links"><a href="{{REPO_URL}}">GitHub</a> · <a href="{{REPO_URL}}/blob/main/LICENSE">AGPL-3.0</a> · <a href="{{REPO_URL}}/blob/main/PRIVACY.md" data-i18n="foot.privacy">Privacy</a></span>
+  <span class="foot-links"><a href="{{REPO_URL}}">GitHub</a> · <a href="{{REPO_URL}}/blob/main/LICENSE">AGPL-3.0</a> · <a href="{{REPO_URL}}/blob/main/PRIVACY.md" data-i18n="foot.privacy">Privacy</a><!--if:SPONSOR_URL--> · <a class="coffee-link coffee-cup-host" href="{{SPONSOR_URL}}" target="_blank" rel="noopener noreferrer"><svg class="coffee-cup" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" shape-rendering="crispEdges"><g class="steam"><rect x="4" y="2" width="1" height="2"/><rect x="7" y="1" width="1" height="2"/><rect x="10" y="2" width="1" height="2"/></g><rect x="2" y="6" width="10" height="1" fill="#a3a9bd"/><rect x="3" y="7" width="8" height="1" fill="#8a6a4e"/><rect x="2" y="7" width="1" height="6" fill="#f4f0e2"/><rect x="11" y="7" width="1" height="6" fill="#f4f0e2"/><rect x="3" y="8" width="8" height="5" fill="#f4f0e2"/><rect x="12" y="8" width="2" height="1" fill="#a3a9bd"/><rect x="13" y="9" width="1" height="2" fill="#a3a9bd"/><rect x="12" y="11" width="2" height="1" fill="#a3a9bd"/><rect x="1" y="14" width="13" height="1" fill="#a3a9bd"/></svg><span data-i18n="coffee.long">Buy the developer a coffee</span></a><!--/if--></span>
 </footer>
 </body>
 </html>
