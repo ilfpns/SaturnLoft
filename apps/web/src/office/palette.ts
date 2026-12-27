@@ -29,6 +29,124 @@ export function cssColor(c: number): string {
   return `#${c.toString(16).padStart(6, '0')}`;
 }
 
+/** 색을 어둡게/밝게 (factor < 1 어둡게) */
+export function shade(color: number, factor: number): number {
+  const ch = (s: number) => Math.max(0, Math.min(255, Math.round(((color >> s) & 0xff) * factor)));
+  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+}
+
+/** 두 색 사이 (t=0 → a, t=1 → b) */
+export function mixColor(a: number, b: number, t: number): number {
+  const k = Math.max(0, Math.min(1, t));
+  const ch = (s: number) => Math.round(((a >> s) & 0xff) * (1 - k) + ((b >> s) & 0xff) * k);
+  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+}
+
+/**
+ * 정거장 오피스 팔레트 (brief-3 A-2). 오피스와 로비 미니어처가 같이 쓴다.
+ * 값은 디자인 시안(.herdr/design/space/station.js renderC) 기준.
+ */
+export const STATION = {
+  // 우주
+  spaceTop: 0x070912,
+  spaceLow: 0x10142a,
+  nebula: 0x1c1638,
+  star: 0xd8dcf0,
+  starDim: 0x8088b0,
+  planetA: 0x3a3048,
+  planetB: 0x443856,
+  planetLit: 0x9a8aa8,
+  planetRingFront: 0x6a6080,
+  planetRingBack: 0x4a4460,
+  // 헐
+  hull: 0x343c5c,
+  hullLight: 0x5a6488,
+  hullDark: 0x262c46,
+  rivet: 0x7a84a8,
+  // 뒷벽·천장
+  wall: 0x262c40,
+  wallLine: 0x2a3046,
+  ceiling: 0x141828,
+  ceilingLight: 0xd8d2b8,
+  pipe: 0x343a50,
+  pipeLight: 0x4a5270,
+  pipeBracket: 0x22263a,
+  // 통창
+  frame: 0x46506e,
+  frameDark: 0x3a4260,
+  led: 0x6a7ab8,
+  ledBright: 0x9fb0e8,
+  // 바닥
+  tileA: 0x2c3246,
+  tileB: 0x30364c,
+  grout: 0x262b3e,
+  // 책상
+  deskTop: 0xa27a52,
+  deskFront: 0x6e5038,
+  deskEdge: 0x4a3426,
+  leg: 0x2a2c34,
+  monitor: 0x1c1f26,
+  screenOff: 0x12151c,
+  chair: 0x3a4256,
+  chairBack: 0x46506a,
+  keyboard: 0x2a2c34,
+  key: 0x5a6070,
+  mouse: 0xd8d8d8,
+  note: 0xf2d45c,
+  // 소품
+  pot: 0xa65a3a,
+  potLight: 0xcfc6b4,
+  leaf: 0x4f8a4a,
+  leafLight: 0x5f9e58,
+  lampMetal: 0x8a8f9c,
+  lampShade: 0xe0533f,
+  lampBulb: 0xfff0c8,
+  mug: 0xe8e2d4,
+  // 라운지
+  sofaLight: 0x7a9a88,
+  cushionA: 0xe8c070,
+  cushionB: 0xc0605a,
+  rugEdge: 0xc89a6a,
+  tableTop: 0x8a6446,
+  tableLeg: 0x5a4232,
+  floorLamp: 0x3a3430,
+  floorLampShade: 0xf0dcae,
+  warmGlow: 0xffb35a,
+  // 커피 바
+  barTop: 0x9a7350,
+  barCabinet: 0x5a4232,
+  barEdge: 0x3a2a20,
+  machine: 0x2e3240,
+  machineFace: 0x3a3e4e,
+  neon: 0xd8f6ff,
+  neonGlow: 0x9fe8ff,
+  shelf: 0x7a5a40,
+  pendant: 0x2e3240,
+  pendantGlow: 0xffc070,
+  // 핫스팟
+  whiteboard: 0xe8e6de,
+  whiteboardEdge: 0x9a9890,
+  boardText: 0x2c2f38,
+  ink: [0x3d6fb8, 0xc0483a, 0x3f8a4e] as const,
+  memos: [0xf2d45c, 0x7cc47f, 0xe0624f, 0x9fd0f0] as const,
+  screenBezel: 0x1a1f2e,
+  screenBg: 0x0c1424,
+  screenText: 0x9fd0f0,
+  rack: 0x1d2130,
+  rackSlot: 0x2c3246,
+  rackLed: 0x6fd08c,
+  rackLedOff: 0x26382c,
+  airlock: 0x4a5472,
+  airlockDark: 0x343c5c,
+  airlockGlass: 0x0c1424,
+  hazard: 0xf2c14e,
+  comms: 0x3a4260,
+  commsFace: 0x232a3e,
+  lampOff: 0x3a3a44,
+  white: 0xffffff,
+  outline: 0x10121c,
+};
+
 /** 사무실 고정 팔레트: 밤 사무실 — 어두운 나무 판자 바닥, 차분한 남색 벽. 오피스·로비 미니어처가 같이 쓴다. */
 export const OFFICE = {
   // 바닥: 나무 판자 (판자마다 세 톤 중 하나, 이음매는 어둡게)

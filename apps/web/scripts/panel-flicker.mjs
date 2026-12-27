@@ -7,7 +7,8 @@ import { chromium } from 'playwright';
 const officeId = process.argv[2];
 const agentName = process.argv[3] ?? 'oma-master';
 const steps = Number(process.argv[4] ?? 30);
-const BG = [0x12, 0x13, 0x18];
+// 캔버스 배경 = 우주 (STATION.spaceTop)
+const BG = [0x07, 0x09, 0x12];
 
 const b = await chromium.launch({ channel: 'chrome', headless: true });
 const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
