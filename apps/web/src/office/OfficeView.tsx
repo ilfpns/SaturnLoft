@@ -50,6 +50,7 @@ function waitForFont(): Promise<void> {
 
 export function OfficeView({ active }: { active: boolean }) {
   const host = useRef<HTMLDivElement>(null);
+  const fitBox = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<OfficeScene | null>(null);
   const [targets, setTargets] = useState<A11yTarget[]>([]);
   const selected = useStore((s) => s.selectedAgentId);
@@ -62,7 +63,7 @@ export function OfficeView({ active }: { active: boolean }) {
       onView: (v) => setView(v),
       onRepo: () => setRepoOpen(true),
       onTargets: setTargets,
-    });
+    }, fitBox.current ?? undefined);
     sceneRef.current = scene;
     let unsub: (() => void) | undefined;
     let disposed = false;
@@ -113,9 +114,9 @@ export function OfficeView({ active }: { active: boolean }) {
     sceneRef.current?.setActive(active);
   }, [active]);
 
-  // 오른쪽 패널이 열려 있으면 캔버스가 남은 폭에 맞춰 줄어든다 (ResizeObserver가 다시 배치).
-  // 폭은 ResizablePanel이 CSS 변수(--panel-inset)로 직접 바꾼다 → 드래그 중 React 리렌더 없음
-  const style = { visibility: active ? 'visible' : 'hidden', right: active ? 'var(--panel-inset, 0px)' : 0 } as const;
+  // 캔버스는 언제나 전체 폭 (떠 있는 유리 패널 뒤로 정거장이 비친다, brief-9). 정거장은 패널을 뺀 폭(.office-fit)
+  // 가운데에 놓인다 — 폭은 ResizablePanel이 CSS 변수(--panel-inset)로 직접 바꾸고 ResizeObserver가 다시 배치 → 드래그 중 React 리렌더 없음
+  const style = { visibility: active ? 'visible' : 'hidden' } as const;
   const activate = (t: A11yTarget) => {
     const s = useStore.getState();
     if (t.agentId) s.select(t.agentId);
@@ -124,6 +125,7 @@ export function OfficeView({ active }: { active: boolean }) {
   };
   return (
     <>
+      <div ref={fitBox} className="office-fit" aria-hidden />
       <div ref={host} className="office" style={style} />
       {/* 키보드·스크린 리더용: 캔버스의 오브젝트·책상 위에 겹친 투명 버튼 (마우스는 캔버스가 받는다) */}
       <div className="office-a11y" style={style} role="group" aria-label={t('tab.office')}>

@@ -309,10 +309,20 @@ export class OfficeScene {
   private destroyed = false;
   private observer: ResizeObserver | undefined;
 
+  /**
+   * fitBox: 정거장을 배치할 영역 (없으면 host 전체). 캔버스는 host 전체에 그리되(떠 있는 유리 패널 밑까지 우주가 깔리게)
+   * 정거장은 패널에 가리지 않는 이 영역 가운데에 놓는다.
+   */
   constructor(
     private readonly host: HTMLElement,
     private readonly cb: SceneCallbacks,
+    private readonly fitBox?: HTMLElement,
   ) {}
+
+  /** 정거장 배치 폭 (CSS px) */
+  private get fitWidth(): number {
+    return Math.max(1, Math.min(this.host.clientWidth, this.fitBox?.clientWidth ?? this.host.clientWidth));
+  }
 
   async init(): Promise<void> {
     TextureStyle.defaultOptions.scaleMode = 'nearest';
@@ -338,6 +348,7 @@ export class OfficeScene {
     app.ticker.add(() => this.tick());
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(this.host);
+    if (this.fitBox) this.observer.observe(this.fitBox);
     this.host.addEventListener('wheel', this.onWheel, { passive: false });
     this.host.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('pointermove', this.onPointerMove);
@@ -492,7 +503,7 @@ export class OfficeScene {
     const ordered = this.ordered(mainId);
     const prev = this.cols > 0 ? { scale: this.fit.scale, cols: this.cols } : undefined;
     const mods = this.restModules(ordered, force);
-    const fit = stationFit(this.host.clientWidth, this.host.clientHeight, ordered.length, prev, mods);
+    const fit = stationFit(this.fitWidth, this.host.clientHeight, ordered.length, prev, mods);
     const seed = this.input.officeId ?? '';
     const key = `${layoutKey(ordered, fit.cols, fit.rows, mainId)}|${fit.modules}|${seed}`;
     const scaleChanged = fit.scale !== this.fit.scale;
@@ -801,9 +812,10 @@ export class OfficeScene {
     const resized = app.renderer.width !== w || app.renderer.height !== h;
     if (resized) app.renderer.resize(w, h);
     const scale = this.fit.scale;
-    this.fit = { scale, x: stationOffset(w, st.width, scale), y: stationOffset(h, this.contentH, scale) };
+    const fw = this.fitWidth;
+    this.fit = { scale, x: stationOffset(fw, st.width, scale), y: stationOffset(h, this.contentH, scale) };
     this.maxScroll = Math.max(0, this.contentH * scale - h);
-    this.maxScrollX = Math.max(0, st.width * scale - w);
+    this.maxScrollX = Math.max(0, st.width * scale - fw);
     this.scrollY = Math.min(this.scrollY, this.maxScroll);
     this.scrollX = Math.min(this.scrollX, this.maxScrollX);
     this.room.scale.set(scale);
@@ -889,7 +901,7 @@ export class OfficeScene {
   /** 포커스 간 버튼이 화면 밖이면 정거장을 옮겨서 보이게 한다 (화면 CSS px) */
   reveal(top: number, bottom: number, left = 0, right = 0): void {
     const dy = this.maxScroll > 0 ? revealDelta(top, bottom, this.host.clientHeight) : 0;
-    const dx = this.maxScrollX > 0 ? revealDelta(left, right, this.host.clientWidth) : 0;
+    const dx = this.maxScrollX > 0 ? revealDelta(left, right, this.fitWidth) : 0;
     if (dx || dy) this.panTo(this.scrollX + dx, this.scrollY + dy);
   }
 

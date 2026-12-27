@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import type { AgentEvent, AgentKind, AgentResources, AgentState, AgentUsage } from '@oma/shared';
 import { cssColor, STATUS_COLORS, STATUS_LABELS } from '../../office/palette.ts';
 import { costToday } from '@oma/shared';
@@ -26,7 +26,7 @@ const STATUS_GLYPH: Record<AgentKind, string> = {
 export function StatusBadge({ status, size = 'md' }: { status: AgentKind; size?: 'sm' | 'md' }) {
   const c = cssColor(STATUS_COLORS[status]);
   return (
-    <span className={`sbadge ${size} s-${status}`} style={{ borderColor: c }}>
+    <span className={`sbadge ${size} s-${status}`} style={{ '--c': c } as CSSProperties}>
       <span className="sbadge-glyph" style={{ background: c }} aria-hidden>
         {STATUS_GLYPH[status]}
       </span>
