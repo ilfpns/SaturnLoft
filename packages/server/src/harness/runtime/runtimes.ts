@@ -134,7 +134,7 @@ export class HarnessRuntimes {
   private async create(officeId: string): Promise<HarnessRuntime | OmaError> {
     const info = await this.opts.info(officeId);
     if (isOmaError(info)) return info;
-    // 오피스 하네스는 한 서버만 (D21): 다른 Oh-my-Agents 서버가 살아서 잡고 있으면 띄우지 않는다 (worktree·머지가 겹치지 않게)
+    // 오피스 하네스는 한 서버만 (D21): 다른 SaturnLoft 서버가 살아서 잡고 있으면 띄우지 않는다 (worktree·머지가 겹치지 않게)
     const lock = await acquireLock(info.root, this.opts.lockEnv).catch((e: Error) => ({ ok: false as const, error: e.message }));
     if (!lock.ok) {
       const why = 'heldBy' in lock ? msg('lock.heldBy', { pid: lock.heldBy.pid, host: lock.heldBy.host }) : msg('lock.failed', { error: lock.error });

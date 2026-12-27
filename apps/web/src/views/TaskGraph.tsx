@@ -120,7 +120,7 @@ export function LimitChips({ limits, now }: { limits: HarnessLimit[]; now: numbe
 type Toast = { text: string; kind: 'ok' | 'warn' | 'err' };
 /**
  * harness = 이 오피스에 `.oma/` 하네스가 있음, legacy = 외부 하네스(PUT /api/tasks)·noop 전역 목록,
- * locked = 다른 Oh-my-Agents 서버가 이 오피스 하네스를 잡고 있음 (이 서버는 Task가 없다)
+ * locked = 다른 SaturnLoft 서버가 이 오피스 하네스를 잡고 있음 (이 서버는 Task가 없다)
  */
 type Mode = 'loading' | 'harness' | 'legacy' | 'locked';
 

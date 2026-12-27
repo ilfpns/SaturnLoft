@@ -324,7 +324,7 @@ describe('GitActions on a fixture repo', () => {
 });
 
 describe('GitActions: PR (gh mocked) and delegate (herdr mocked)', () => {
-  it('creates a PR via gh with the Oh-my-Agents footer', async () => {
+  it('creates a PR via gh with the SaturnLoft footer', async () => {
     const ghCalls: string[][] = [];
     const exec: RawExec = async (cmd, args, o) => {
       if (cmd === 'gh') {
