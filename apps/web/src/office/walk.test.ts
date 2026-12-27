@@ -1,61 +1,92 @@
 import { describe, expect, it } from 'vitest';
-import { computeLayout, MARGIN_X, routeInput, WALK_TOP_Y } from './layout.ts';
-import { DESK } from './sprites.ts';
-import {
-  BREAK_MIN_MS,
-  BREAK_SPAN_MS,
-  breakDelay,
-  canStartTrip,
-  MAX_WALKERS,
-  pathLength,
-  pointAt,
-  STAY_MIN_MS,
-  stayDelay,
-  tripDuration,
-  tripState,
-  walkFrame,
-  walkPath,
-  WALK_SPEED,
-} from './walk.ts';
+import { computeStation, DESK_W, restPoint, routeBetween, type Station } from './station.ts';
+import { easeInOut, makeMove, moveState, pathLength, pointAt, reverseMove, WALK_SPEED, type Pt } from './walk.ts';
 
-const A = (id: string) => ({ id, offline: false });
+const axisOnly = (p: Pt[]) => {
+  for (let i = 1; i < p.length; i++) expect(p[i]!.x === p[i - 1]!.x || p[i]!.y === p[i - 1]!.y).toBe(true);
+};
 
-describe('walkPath', () => {
-  it('first-row seat goes straight up to the wall corridor, then to the lounge', () => {
-    const path = walkPath({ seat: { x: 50, y: 96 }, corridorY: 60, topY: 60, aisleXs: [8, 344], lounge: { x: 259, y: 60 } });
-    expect(path).toEqual([
-      { x: 50, y: 96 },
-      { x: 50, y: 60 },
-      { x: 259, y: 60 },
-    ]);
+/** 작업 쪽 가로 이동은 벤치·모니터가 없는 통로에서만 */
+function clearOfDesks(st: Station, path: Pt[], own?: number): void {
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1]!;
+    const b = path[i]!;
+    if (a.y !== b.y || Math.min(a.x, b.x) >= st.rest.x) continue;
+    const x0 = Math.min(a.x, b.x);
+    const x1 = Math.max(a.x, b.x);
+    for (const o of st.desks) {
+      if (o.index === own) continue;
+      const hitX = x1 > o.x && x0 < o.x + DESK_W;
+      const hitY = a.y > o.y - 36 && a.y < o.y + 20;
+      if (hitX && hitY) throw new Error(`crosses desk ${o.index} at y=${a.y}`);
+    }
+  }
+}
+
+describe('routeBetween', () => {
+  it('desk → viewport: seat → corridor above the row → aisle → into the rest zone', () => {
+    const st = computeStation(3, 2);
+    const d = st.desks[4]!;
+    const to = { x: st.viewports[0]!.cx, y: st.viewports[0]!.cy - 16 };
+    const path = routeBetween(st, { kind: 'desk', desk: 4 }, d.seat, { kind: 'rest', slot: 0 }, to);
+    expect(path).toEqual([d.seat, { x: d.seat.x, y: d.corridorY }, { x: st.aisleX, y: d.corridorY }, { x: st.aisleX, y: to.y }, to]);
   });
 
-  it('deeper rows walk along their corridor to the nearer side aisle', () => {
-    const near = walkPath({ seat: { x: 50, y: 224 }, corridorY: 188, topY: 60, aisleXs: [8, 344], lounge: { x: 259, y: 60 } });
-    expect(near.map((p) => p.x)).toEqual([50, 50, 8, 8, 259]);
-    const right = walkPath({ seat: { x: 330, y: 224 }, corridorY: 188, topY: 60, aisleXs: [8, 344], lounge: { x: 259, y: 60 } });
-    expect(right[2]).toEqual({ x: 344, y: 188 });
-    // 가로·세로 선분만
-    for (const p of [near, right]) for (let i = 1; i < p.length; i++) expect(p[i]!.x === p[i - 1]!.x || p[i]!.y === p[i - 1]!.y).toBe(true);
+  it('every desk reaches the door and every rest slot without crossing another desk', () => {
+    for (const [cols, rows, vps] of [
+      [3, 2, 1],
+      [5, 4, 2],
+      [8, 7, 3],
+    ] as const) {
+      const st = computeStation(cols, rows, vps);
+      for (const d of st.desks) {
+        const out = routeBetween(st, { kind: 'desk', desk: d.index }, d.seat, { kind: 'door' }, st.doorPoint);
+        axisOnly(out);
+        clearOfDesks(st, out, d.index);
+        expect(out[0]).toEqual(d.seat);
+        expect(out[out.length - 1]).toEqual(st.doorPoint);
+        // 문 쪽 세로 길은 입구 모듈 (작업 모듈 밖)
+        for (const p of out.slice(1, -1)) if (p.x < d.seat.x && p.x !== st.doorX) throw new Error('left of the seat off the door lane');
+        const back = routeBetween(st, { kind: 'door' }, st.doorPoint, { kind: 'desk', desk: d.index }, d.seat);
+        expect(back[back.length - 1]).toEqual(d.seat);
+        clearOfDesks(st, back, d.index);
+        for (let s = 0; s < st.restCap; s++) {
+          const to = restPoint(st, s, 0);
+          const p = routeBetween(st, { kind: 'desk', desk: d.index }, d.seat, { kind: 'rest', slot: s }, to);
+          clearOfDesks(st, p, d.index);
+          expect(p[p.length - 1]).toEqual(to);
+        }
+      }
+      expect(st.aisleX).toBeGreaterThan(st.desks[cols - 1]!.x + DESK_W);
+      expect(st.doorX).toBeLessThan(st.desks[0]!.x);
+    }
   });
 
-  it('routeInput uses the room: corridor right above the row, side margins as aisles', () => {
-    const l = computeLayout(Array.from({ length: 9 }, (_, i) => A(`a${i}`)), 4);
-    const d = l.desks[5]!; // 둘째 줄
-    const r = routeInput(l, d, DESK.charX, 1);
-    expect(r.seat).toEqual({ x: d.x + DESK.charX + 8, y: d.y + 32 });
-    expect(r.corridorY).toBe(d.y - 4);
-    expect(r.topY).toBe(WALK_TOP_Y);
-    expect(r.aisleXs).toEqual([MARGIN_X / 2, l.width - MARGIN_X / 2]);
-    expect(r.lounge.y).toBe(WALK_TOP_Y);
-    expect(r.lounge.x).toBeGreaterThan(l.objects.lounge.x);
-    expect(r.lounge.x).toBeLessThan(l.objects.lounge.x + l.objects.lounge.w);
-    // 첫 줄은 통로가 곧 벽 앞 통로
-    expect(routeInput(l, l.desks[0]!, DESK.charX, 0).corridorY).toBe(WALK_TOP_Y);
+  it('door → rest goes along the cross aisle under the wall, then down the aisle', () => {
+    const st = computeStation(4, 3);
+    const to = { x: st.viewports[0]!.cx + 20, y: st.viewports[0]!.cy - 20 };
+    const p = routeBetween(st, { kind: 'door' }, st.doorPoint, { kind: 'rest', slot: 1 }, to);
+    expect(p).toEqual([st.doorPoint, { x: st.doorX, y: st.crossY }, { x: st.aisleX, y: st.crossY }, { x: st.aisleX, y: to.y }, to]);
+  });
+
+  it('inside the rest zone stars float straight to the next spot', () => {
+    const st = computeStation(3, 2);
+    const a = { x: st.viewports[0]!.cx - 30, y: st.viewports[0]!.cy - 20 };
+    const b = { x: st.viewports[0]!.cx + 30, y: st.viewports[0]!.cy - 10 };
+    expect(routeBetween(st, { kind: 'rest', slot: 0 }, a, { kind: 'rest', slot: 1 }, b)).toEqual([a, b]);
+  });
+
+  it('a star stopped mid-walk climbs to the corridor above before going sideways', () => {
+    const st = computeStation(3, 3);
+    const d = st.desks[7]!;
+    const mid = { x: d.seat.x, y: d.corridorY + 10 };
+    const p = routeBetween(st, { kind: 'desk', desk: 7 }, mid, { kind: 'desk', desk: 0 }, st.desks[0]!.seat, true);
+    expect(p[1]).toEqual({ x: d.seat.x, y: d.corridorY });
+    clearOfDesks(st, p, 7);
   });
 });
 
-describe('pointAt / tripState', () => {
+describe('moves', () => {
   const path = [
     { x: 0, y: 40 },
     { x: 0, y: 0 },
@@ -69,41 +100,29 @@ describe('pointAt / tripState', () => {
     expect(pointAt(path, 999).pos).toEqual({ x: 30, y: 0 });
   });
 
-  it('4 walking frames', () => {
-    expect(new Set([0, 3, 6, 9, 12].map(walkFrame))).toEqual(new Set([0, 1, 2, 3]));
-  });
-
-  it('out → stay (with coffee) → back (reversed direction) → over', () => {
-    const trip = { path, length: 70, startedAt: 1000, stayMs: 5000 };
+  it('moveState takes length/speed, eased in and out, and finishes at the end', () => {
+    const m = makeMove(path, 1000);
     const walkMs = (70 / WALK_SPEED) * 1000;
-    expect(tripState(trip, 1000 + walkMs / 2)).toMatchObject({ phase: 'out', carrying: false });
-    expect(tripState(trip, 1000 + walkMs + 100)).toMatchObject({ phase: 'stay', carrying: true, pos: { x: 30, y: 0 } });
-    const back = tripState(trip, 1000 + walkMs + 5000 + 100);
-    expect(back).toMatchObject({ phase: 'back', carrying: true, dir: 'left' });
-    expect(tripState(trip, 1000 + walkMs * 2 + 5000 - 50).dir).toBe('down');
-    expect(tripState(trip, 1000 + tripDuration(trip) + 1)).toMatchObject({ phase: 'over', pos: { x: 0, y: 40 } });
-  });
-});
-
-describe('break schedule', () => {
-  it('waits 30–90 s, deterministic per agent and round', () => {
-    const ds = Array.from({ length: 500 }, (_, i) => breakDelay(i * 7919, i % 5));
-    for (const d of ds) {
-      expect(d).toBeGreaterThanOrEqual(BREAK_MIN_MS);
-      expect(d).toBeLessThan(BREAK_MIN_MS + BREAK_SPAN_MS);
-    }
-    expect(breakDelay(42, 3)).toBe(breakDelay(42, 3));
-    expect(breakDelay(42, 3)).not.toBe(breakDelay(42, 4));
-    // 고르게 퍼진다
-    expect(ds.filter((d) => d < BREAK_MIN_MS + BREAK_SPAN_MS / 2).length).toBeGreaterThan(180);
-    expect(ds.filter((d) => d >= BREAK_MIN_MS + BREAK_SPAN_MS / 2).length).toBeGreaterThan(180);
-    expect(stayDelay(1, 0)).toBeGreaterThanOrEqual(STAY_MIN_MS);
+    expect(moveState(m, 1000).pos).toEqual({ x: 0, y: 40 });
+    const mid = moveState(m, 1000 + walkMs / 2);
+    expect(mid.done).toBe(false);
+    expect(mid.dist).toBeCloseTo(35);
+    // ease-in-out: slow start (less than linear at 1/4 of the time)
+    expect(moveState(m, 1000 + walkMs / 4).dist).toBeLessThan(70 / 4);
+    const end = moveState(m, 1000 + walkMs + 1);
+    expect(end).toMatchObject({ done: true, pos: { x: 30, y: 0 }, dx: 1 });
+    expect(easeInOut(0)).toBe(0);
+    expect(easeInOut(1)).toBe(1);
   });
 
-  it('caps concurrent walkers and never walks with reduced motion', () => {
-    expect(canStartTrip(0, false)).toBe(true);
-    expect(canStartTrip(MAX_WALKERS - 1, false)).toBe(true);
-    expect(canStartTrip(MAX_WALKERS, false)).toBe(false);
-    expect(canStartTrip(0, true)).toBe(false);
+  it('reverseMove walks back from the current point to the start', () => {
+    const m = makeMove(path, 0);
+    const at = (70 / WALK_SPEED) * 1000 * 0.75;
+    const now = moveState(m, at);
+    const back = reverseMove(m, at);
+    expect(back.path[0]).toEqual(now.pos);
+    expect(back.path[back.path.length - 1]).toEqual({ x: 0, y: 40 });
+    expect(back.length).toBe(pathLength([now.pos, { x: 0, y: 0 }, { x: 0, y: 40 }]));
+    axisOnly(back.path);
   });
 });

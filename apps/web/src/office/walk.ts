@@ -1,8 +1,6 @@
 /**
- * 쉬는 캐릭터가 라운지에 커피를 마시러 다녀오는 길 (순수 함수).
- * 좌표는 방 좌표의 "발 위치" (캐릭터 상자 아래 가운데).
- * 길: 자리 → 바로 윗줄 통로 → 가까운 옆 통로(방 좌우 여백) → 벽 앞 통로 → 라운지.
- * 첫 줄 자리라면 윗줄 통로가 곧 벽 앞 통로라 옆 통로를 거치지 않는다.
+ * 별 요정이 걷는 길 위의 움직임 (순수 함수). 좌표는 정거장 좌표의 중심별 위치.
+ * 길(꺾이는 점들)은 station.ts routeBetween이 만든다.
  */
 
 export interface Pt {
@@ -14,43 +12,6 @@ export type Dir = 'up' | 'down' | 'left' | 'right';
 
 /** 걷는 속도 (논리 px/초) */
 export const WALK_SPEED = 36;
-/** 한 걸음 (이만큼 갈 때마다 다음 프레임) */
-export const STEP_PX = 3;
-/** 동시에 걷는(라운지에 가 있는) 최대 인원. 50명이어도 이 수만 움직인다 */
-export const MAX_WALKERS = 3;
-/** 다음 커피까지 30~90초 */
-export const BREAK_MIN_MS = 30_000;
-export const BREAK_SPAN_MS = 60_000;
-/** 라운지에 머무는 시간 6~10초 */
-export const STAY_MIN_MS = 6_000;
-export const STAY_SPAN_MS = 4_000;
-/** 자리가 꽉 찼을 때 다시 시도하기까지 */
-export const RETRY_MS = 5_000;
-
-export interface RouteInput {
-  /** 일어선 자리 (책상 뒤) */
-  seat: Pt;
-  /** 이 줄 바로 위 통로 y */
-  corridorY: number;
-  /** 벽 앞 통로 y */
-  topY: number;
-  /** 방 좌우 옆 통로 x */
-  aisleXs: readonly number[];
-  /** 라운지 앞 서는 자리 */
-  lounge: Pt;
-}
-
-/** 자리 → 라운지 경로 (꺾이는 점들). 같은 점이 이어지면 하나로 줄인다. */
-export function walkPath(r: RouteInput): Pt[] {
-  const pts: Pt[] = [r.seat, { x: r.seat.x, y: r.corridorY }];
-  if (r.corridorY !== r.topY) {
-    // 가까운 옆 통로를 고른다 (자리→통로 + 통로→라운지 거리 합이 짧은 쪽)
-    const aisle = [...r.aisleXs].sort((a, b) => Math.abs(r.seat.x - a) + Math.abs(a - r.lounge.x) - (Math.abs(r.seat.x - b) + Math.abs(b - r.lounge.x)))[0] ?? r.seat.x;
-    pts.push({ x: aisle, y: r.corridorY }, { x: aisle, y: r.topY });
-  }
-  pts.push({ x: r.lounge.x, y: r.topY }, r.lounge);
-  return pts.filter((p, i) => i === 0 || p.x !== pts[i - 1]!.x || p.y !== pts[i - 1]!.y);
-}
 
 export function pathLength(path: readonly Pt[]): number {
   let n = 0;
@@ -58,7 +19,7 @@ export function pathLength(path: readonly Pt[]): number {
   return n;
 }
 
-/** 경로 위 dist 지점의 위치와 방향 (경로는 가로/세로 선분만) */
+/** 경로 위 dist 지점의 위치와 방향 (작업 쪽은 가로/세로 선분, 휴식 구역 안에서는 비스듬한 선분도 있다) */
 export function pointAt(path: readonly Pt[], dist: number): { pos: Pt; dir: Dir } {
   let left = Math.max(0, dist);
   let dir: Dir = 'down';
@@ -76,73 +37,53 @@ export function pointAt(path: readonly Pt[], dist: number): { pos: Pt; dir: Dir 
   return { pos: { ...path[path.length - 1]! }, dir };
 }
 
-/** 걷기 4프레임 */
-export function walkFrame(dist: number): number {
-  return Math.floor(Math.max(0, dist) / STEP_PX) % 4;
-}
-
-export interface Trip {
+/** 걷는 중인 이동 하나 */
+export interface Move {
   path: Pt[];
   length: number;
   startedAt: number;
-  stayMs: number;
 }
 
-export type TripPhase = 'out' | 'stay' | 'back' | 'over';
+export function makeMove(path: Pt[], startedAt: number): Move {
+  return { path, length: pathLength(path), startedAt };
+}
 
-export interface TripState {
-  phase: TripPhase;
+export interface MoveState {
   pos: Pt;
-  dir: Dir;
-  frame: number;
-  /** 커피 들고 있음 (돌아오는 길) */
-  carrying: boolean;
+  /** 가로 진행 방향 (세로로 걸을 때는 직전 가로 방향을 유지하도록 0) */
+  dx: -1 | 0 | 1;
+  done: boolean;
+  /** 지금까지 걸은 거리 */
+  dist: number;
 }
 
-export function tripDuration(trip: Trip, speed = WALK_SPEED): number {
-  return (trip.length / speed) * 1000 * 2 + trip.stayMs;
+/** ease-in-out (brief-3 §3-7: 걷기는 천천히 출발해 천천히 선다) */
+export function easeInOut(k: number): number {
+  const u = Math.max(0, Math.min(1, k));
+  return u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
 }
 
-/** 다녀오는 중 now 시각의 모습 */
-export function tripState(trip: Trip, now: number, speed = WALK_SPEED): TripState {
-  const walkMs = (trip.length / speed) * 1000;
-  const t = now - trip.startedAt;
-  if (t < walkMs) {
-    const d = (t / 1000) * speed;
-    return { phase: 'out', ...pointAt(trip.path, d), frame: walkFrame(d), carrying: false };
+/** now 시각의 위치. 걸리는 시간은 길이/속도 그대로, 그 안에서 ease-in-out */
+export function moveState(m: Move, now: number, speed = WALK_SPEED): MoveState {
+  const ms = (m.length / speed) * 1000;
+  const dist = ms <= 0 ? m.length : m.length * easeInOut((now - m.startedAt) / ms);
+  const p = pointAt(m.path, dist);
+  return { pos: p.pos, dx: p.dir === 'left' ? -1 : p.dir === 'right' ? 1 : 0, done: dist >= m.length, dist };
+}
+
+/** 걷던 길을 지금 자리에서 되돌아간다 (출발지로) */
+export function reverseMove(m: Move, now: number, speed = WALK_SPEED): Move {
+  const { dist, pos } = moveState(m, now, speed);
+  // 이미 지나온 꺾임점들 (출발점 포함)
+  const passed: Pt[] = [];
+  let acc = 0;
+  for (let i = 0; i < m.path.length; i++) {
+    if (i > 0) acc += Math.abs(m.path[i]!.x - m.path[i - 1]!.x) + Math.abs(m.path[i]!.y - m.path[i - 1]!.y);
+    if (acc < dist || i === 0) passed.push(m.path[i]!);
   }
-  if (t < walkMs + trip.stayMs) {
-    // 라운지에서는 정면을 보고 커피를 마신다
-    return { phase: 'stay', pos: { ...trip.path[trip.path.length - 1]! }, dir: 'down', frame: 0, carrying: true };
-  }
-  if (t < walkMs * 2 + trip.stayMs) {
-    const d = trip.length - ((t - walkMs - trip.stayMs) / 1000) * speed;
-    const back = pointAt(trip.path, d);
-    // 돌아갈 때는 방향이 반대
-    const flip: Record<Dir, Dir> = { up: 'down', down: 'up', left: 'right', right: 'left' };
-    return { phase: 'back', pos: back.pos, dir: flip[back.dir], frame: walkFrame(trip.length - d), carrying: true };
-  }
-  return { phase: 'over', pos: { ...trip.path[0]! }, dir: 'down', frame: 0, carrying: false };
-}
-
-/** 32bit 정수 섞기 */
-function mix(n: number): number {
-  let x = n >>> 0;
-  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
-  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
-  return (x ^ (x >>> 16)) >>> 0;
-}
-
-/** n번째 휴식까지 기다릴 시간 (30~90초, 에이전트와 회차로 정해짐) */
-export function breakDelay(seed: number, n: number): number {
-  return BREAK_MIN_MS + (mix(seed + Math.imul(n + 1, 0x27d4eb2d)) % BREAK_SPAN_MS);
-}
-
-export function stayDelay(seed: number, n: number): number {
-  return STAY_MIN_MS + (mix(seed ^ Math.imul(n + 7, 0x165667b1)) % STAY_SPAN_MS);
-}
-
-/** 지금 새로 출발해도 되는가 */
-export function canStartTrip(walking: number, reduced: boolean, max = MAX_WALKERS): boolean {
-  return !reduced && walking < max;
+  const pts = [pos, ...passed.reverse()];
+  return makeMove(
+    pts.filter((p, i) => i === 0 || p.x !== pts[i - 1]!.x || p.y !== pts[i - 1]!.y),
+    now,
+  );
 }

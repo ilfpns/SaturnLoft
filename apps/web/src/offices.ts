@@ -55,6 +55,26 @@ export function buildOffices(agents: Record<string, AgentState>, now: number, pi
   );
 }
 
+/** 오피스마다의 메인 에이전트 id들 (아이콘의 토성 고리용). 같은 agents·pinned면 다시 계산하지 않는다 */
+let mainCache: { agents: Record<string, AgentState>; pinned: string | null; ids: Set<string> } | undefined;
+export function mainAgentIds(agents: Record<string, AgentState>, pinned: string | null): Set<string> {
+  if (mainCache && mainCache.agents === agents && mainCache.pinned === pinned) return mainCache.ids;
+  const byOffice = new Map<string, Record<string, AgentState>>();
+  for (const a of Object.values(agents)) {
+    const id = officeOf(a).id;
+    let m = byOffice.get(id);
+    if (!m) byOffice.set(id, (m = {}));
+    m[a.id] = a;
+  }
+  const ids = new Set<string>();
+  for (const m of byOffice.values()) {
+    const main = pickMainAgent(m, pinned && m[pinned] ? pinned : null);
+    if (main) ids.add(main);
+  }
+  mainCache = { agents, pinned, ids };
+  return ids;
+}
+
 /** 시작 오피스: 마지막으로 본 오피스(아직 있으면), 없으면 일하는 에이전트가 가장 많은 오피스 */
 export function pickStartOffice(offices: readonly OfficeSummary[], last: string | null): string | undefined {
   if (last && offices.some((o) => o.id === last)) return last;

@@ -656,6 +656,9 @@ table.fields {
   font-size: 11px;
   color: var(--muted);
 }
+.task-node .assignee .star-icon {
+  flex: none;
+}
 .task-node .assignee {
   margin-top: 4px;
   display: flex;
@@ -1416,10 +1419,7 @@ table.team {
   max-width: 100%;
   height: auto !important;
 }
-.avatar {
-  width: 16px;
-  height: 16px;
-  image-rendering: pixelated;
+.oc-main .star-icon {
   vertical-align: -3px;
   margin-right: 4px;
 }
@@ -2843,10 +2843,11 @@ table.team2 {
   gap: 6px 12px;
   align-items: center;
 }
-.agent-avatar {
+/* 에이전트 별 아이콘: 밝은 면에서도 보이게 우주색 바탕 */
+.star-icon {
   image-rendering: pixelated;
-  border: 1px solid #0c0d10;
-  background: #2a2d36;
+  background: #0b0d16;
+  border-radius: 3px;
   flex: none;
 }
 .avatars {

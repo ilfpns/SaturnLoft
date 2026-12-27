@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Background, Controls, Handle, Position, ReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import type { HarnessBudget, HarnessLimit, Task, TaskStatus } from '@oma/shared';
+import type { AgentState, HarnessBudget, HarnessLimit, Task, TaskStatus } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { BackBar } from '../components/BackBar.tsx';
-import { cssColor, lookFor } from '../office/palette.ts';
+import { cssColor } from '../office/palette.ts';
+import { StarIcon } from '../components/StarIcon.tsx';
 import { layoutTasks } from './taskLayout.ts';
 import { ApiError, fetchOfficeTasks, guardedFetch, postOfficeGoal, setHarnessPaused } from '../api.ts';
 import { ATTENTION_LABEL, LOUD_ATTENTIONS, PHASE_LABEL, STATUS_LABEL, TaskFilesModal, TaskSide } from './TaskSide.tsx';
@@ -24,11 +25,11 @@ export const TASK_COLORS: Record<TaskStatus, number> = {
   skipped: 0x6b6862,
 };
 
-type TaskNodeData = { task: Task; assigneeName?: string; assigneeColor?: string; selected: boolean };
+type TaskNodeData = { task: Task; assigneeName?: string; assigneeStar?: Pick<AgentState, 'id' | 'source' | 'name' | 'status'>; selected: boolean };
 type TaskNode = Node<TaskNodeData, 'task'>;
 
 function TaskNodeView({ data }: NodeProps<TaskNode>) {
-  const { task, assigneeName, assigneeColor, selected } = data;
+  const { task, assigneeName, assigneeStar, selected } = data;
   return (
     <div className={`task-node ${task.status}${selected ? ' selected' : ''}`}>
       <Handle type="target" position={Position.Left} />
@@ -49,7 +50,7 @@ function TaskNodeView({ data }: NodeProps<TaskNode>) {
       </div>
       {assigneeName && (
         <div className="assignee" title={task.assignee}>
-          <span className="dot" style={{ background: assigneeColor }} />
+          {assigneeStar && <StarIcon agent={assigneeStar} size={16} />}
           {assigneeName}
         </div>
       )}
@@ -199,8 +200,8 @@ export function TaskGraph() {
       const data: TaskNodeData = { task, selected: task.id === selectedId };
       if (task.assignee || task.assigneeName) {
         data.assigneeName = task.assigneeName ?? a?.name ?? task.assignee;
-        // 오피스 캐릭터 옷 색과 같은 해시 색
-        if (task.assignee) data.assigneeColor = cssColor(lookFor(task.assignee, a?.source ?? 'webhook').shirt);
+        // 오피스와 같은 별 (떠난 에이전트는 offline 별)
+        if (task.assignee) data.assigneeStar = { id: task.assignee, source: a?.source ?? 'webhook', name: data.assigneeName ?? task.assignee, status: a?.status ?? 'offline' };
       }
       return { id: p.id, type: 'task', position: { x: p.x, y: p.y }, data };
     });
