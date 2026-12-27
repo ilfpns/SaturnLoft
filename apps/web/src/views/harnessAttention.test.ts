@@ -86,7 +86,7 @@ describe('harness attention (dashboard 주의 필요)', () => {
 
   it('gates: WS message replaces the office list; pending first then newest', () => {
     const g = (id: string, status: Gate['status'], createdAt: number): Gate => ({ id, office: 'o1', kind: 'merge-main', taskIds: [], summary: '', status, createdAt });
-    const empty: Data = { agents: {}, tasks: [], events: [], firstSeen: [], repos: {}, runtimes: {}, gates: {} };
+    const empty: Data = { agents: {}, tasks: [], events: [], firstSeen: [], repos: {}, runtimes: {}, gates: {}, conflicts: {} };
     const d = reduceMessage(empty, { type: 'gates', officeId: 'o1', gates: [g('a', 'approved', 1), g('b', 'pending', 2)] });
     expect(d.gates!.o1!.map((x) => x.id)).toEqual(['a', 'b']);
     expect(sortGates([g('a', 'approved', 5), g('b', 'pending', 1), g('c', 'rejected', 9), g('d', 'pending', 3)]).map((x) => x.id)).toEqual(['d', 'b', 'c', 'a']);

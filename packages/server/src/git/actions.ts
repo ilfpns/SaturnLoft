@@ -26,6 +26,7 @@ import {
 } from '@oma/shared';
 import { CommandFailed, CommandRejected, safePath, type GitRunner } from './exec.ts';
 import { parseNumstatZ, parseRemotes, parseStatusV2, type StatusInfo } from './parse.ts';
+import { redactSecrets } from '../redact.ts';
 
 export interface ActionError {
   error: string;
@@ -42,7 +43,7 @@ export interface ActionRepos {
 
 /** 커밋 메시지 초안용 LLM (API 키 연결이 있을 때) */
 export interface DraftLlm {
-  connections(): Promise<{ id: string }[]>;
+  connections(): Promise<{ id: string; provider?: string; name?: string }[]>;
   complete(connectionId: string, prompt: string): Promise<string>;
 }
 
@@ -70,6 +71,16 @@ const MAX_MESSAGE = 20_000;
 const MAX_REQUEST = 4_000;
 const OUTPUT_LIMIT = 8 * 1024;
 const DRAFT_DIFF_LIMIT = 12 * 1024;
+
+/** 커밋 초안에서 내용을 보내지 않는 파일 (비밀이 흔한 곳, sec-2 F9). 이름만 목록에 남긴다 */
+export const DRAFT_SECRET_GLOBS = ['**/.env*', '**/*.pem', '**/*.key', '**/id_*'] as const;
+const DRAFT_SECRET_RE = /(?:^|\/)(?:\.env[^/]*|[^/]*\.pem|[^/]*\.key|id_[^/]*)$/;
+export const isDraftSecretPath = (p: string) => DRAFT_SECRET_RE.test(p);
+
+const PROVIDER_LABEL: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI', gemini: 'Google Gemini' };
+/** 초안을 보낼 곳 (UI 안내 문구용) */
+export const draftProviderLabel = (c: { provider?: string; name?: string } | undefined): string | undefined =>
+  c ? (PROVIDER_LABEL[c.provider ?? ''] ?? (c.name?.trim() || c.provider || 'LLM')) : undefined;
 const LOG_KEEP = 500;
 
 /**
@@ -89,7 +100,11 @@ export function defaultActionLog(env: NodeJS.ProcessEnv = process.env): string {
   return env.OMA_GIT_ACTIONS_LOG ?? join(homedir(), '.oh-my-agents', 'git-actions.log');
 }
 
-/** 실제 herdr 실행 (bin이 없으면 undefined) */
+/**
+ * 실제 herdr 실행 (bin이 없으면 undefined).
+ * herdr는 `agent prompt` 뒤 첫 두 인자를 무조건 TARGET·TEXT로 읽는다 (`-`로 시작해도). `--`는 지원하지 않으므로
+ * (넣으면 `--`가 TARGET이 된다) 붙이지 않는다 — 순서만 지킨다 (sec-2 F6).
+ */
 export function herdrPrompt(bin: string | undefined): HerdrPrompt | undefined {
   if (!bin) return undefined;
   return (name, text) =>
@@ -107,7 +122,7 @@ export function findGitAgent(agents: readonly AgentState[], officeId: string): {
     if (a.office?.id !== officeId || a.status === 'offline') continue;
     const h = a.meta?.herdr;
     const name = typeof h === 'object' && h !== null ? (h as { name?: unknown }).name : undefined;
-    if (typeof name === 'string' && /^[\w.-]+-git$/.test(name)) return { id: a.id, name, status: a.status };
+    if (typeof name === 'string' && /^\w[\w.-]*-git$/.test(name)) return { id: a.id, name, status: a.status };
   }
   return undefined;
 }
@@ -442,7 +457,7 @@ export class GitActions {
     if (!t) return err(404, 'unknown repo');
     const read = (args: string[]) => this.opts.runner.git(args, { cwd: t.root, maxBuffer: 32 * 1024 * 1024 });
     const st = await this.status(t.root);
-    const stats = parseNumstatZ(await read(['diff', '--cached', '--numstat', '-z', '--no-ext-diff', '--no-color']));
+    const stats = parseNumstatZ(await read(['diff', '--cached', '--numstat', '-z', '--no-ext-diff', '--no-textconv', '--no-color']));
     const files = st.changes
       .filter((c) => c.group === 'staged')
       .map((c) => {
@@ -455,7 +470,9 @@ export class GitActions {
     const conns = llm ? await llm.connections().catch(() => []) : [];
     if (!llm || !conns.length) return { message: template, source: 'template' };
     try {
-      const diff = await read(['diff', '--cached', '--no-color', '--no-ext-diff']);
+      // 비밀이 흔한 파일(.env*, *.pem, *.key, id_*)은 내용을 빼고, 남은 글에서도 뚜렷한 비밀 값은 가린다
+      const exclude = DRAFT_SECRET_GLOBS.map((g) => `:(exclude,glob)${g}`);
+      const diff = redactSecrets(await read(['diff', '--cached', '--no-color', '--no-ext-diff', '--no-textconv', '--', '.', ...exclude]));
       const clipped = diff.length > DRAFT_DIFF_LIMIT ? `${diff.slice(0, DRAFT_DIFF_LIMIT)}\n… (truncated)` : diff;
       const prompt = [
         'Write a git commit message for the staged changes below.',
@@ -463,7 +480,7 @@ export class GitActions {
         'Output only the commit message, no code fences or commentary.',
         '',
         'Files:',
-        ...files.map((f) => `${f.status} ${f.path} (+${f.added ?? 0} -${f.deleted ?? 0})`),
+        ...files.map((f) => `${f.status} ${f.path} (+${f.added ?? 0} -${f.deleted ?? 0})${isDraftSecretPath(f.path) ? ' [content not shown]' : ''}`),
         '',
         'Diff:',
         clipped,
@@ -485,6 +502,9 @@ export class GitActions {
     if (busy) info.busy = busy;
     const agent = findGitAgent(this.opts.agents(), officeId);
     if (agent) info.gitAgent = agent;
+    const conns = this.opts.llm ? await this.opts.llm.connections().catch(() => []) : [];
+    const provider = draftProviderLabel(conns[0]);
+    if (provider) info.draftProvider = provider;
     return info;
   }
 
@@ -563,7 +583,7 @@ export class GitActions {
 
   /** HEAD + 브랜치 + 인덱스(스테이징된 blob) — 미리보기 뒤 바뀌었는지 비교용 */
   private async fingerprint(root: string, st: StatusInfo): Promise<string> {
-    const cached = await this.opts.runner.git(['diff', '--cached', '--raw', '-z', '--no-ext-diff', '--no-color'], { cwd: root }).catch(() => '');
+    const cached = await this.opts.runner.git(['diff', '--cached', '--raw', '-z', '--no-ext-diff', '--no-textconv', '--no-color'], { cwd: root }).catch(() => '');
     return `${st.head ?? ''}\n${st.branch ?? ''}\n${cached}`;
   }
 

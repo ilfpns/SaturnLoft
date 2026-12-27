@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { redactDeep, redactSecrets } from './redact.ts';
 import { addUsage, DEFAULT_PRICING, priceUsage, usageTokens, type AgentEvent, type AgentOffice, type AgentKind, type AgentResources, type AgentState, type AgentWork, type PricingTable, type Task } from '@oma/shared';
 
 /** 에이전트당 보관하는 로그 개수 기본값 (WS로는 최근 SNAPSHOT_LOG_LIMIT개만 보낸다) */
@@ -115,6 +116,11 @@ export class Bus {
    */
   emit(e: AgentEvent): AgentState | undefined {
     if (e.mode === 'meta') return this.annotate(e);
+    // 화면에 나가는 글: 뚜렷한 비밀 값은 들어올 때 가린다 (원문은 보관하지 않음, sec-2 F9)
+    if (e.detail) {
+      const detail = redactSecrets(e.detail);
+      if (detail !== e.detail) e = { ...e, detail };
+    }
 
     let agent = this.agents.get(e.agentId);
     if (!agent) {
@@ -268,12 +274,12 @@ export class Bus {
 
   setTasks(tasks: Task[]): void {
     this.tasks.clear();
-    for (const t of tasks) this.tasks.set(t.id, t);
+    for (const t of tasks) this.tasks.set(t.id, redactDeep(t));
     this.emitter.emit('tasks', [...this.tasks.values()]);
   }
 
   upsertTask(task: Task): void {
-    this.tasks.set(task.id, task);
+    this.tasks.set(task.id, redactDeep(task));
     this.emitter.emit('tasks', [...this.tasks.values()]);
   }
 }

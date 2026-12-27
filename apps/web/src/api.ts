@@ -1,4 +1,4 @@
-import type { Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff } from '@oma/shared';
+import type { Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff } from '@oma/shared';
 
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
@@ -45,6 +45,25 @@ function sessionToken(fresh = false): Promise<string> {
   if (fresh || !session) session = getJson<{ token: string }>('/api/session').then((r) => r.token);
   session.catch(() => (session = undefined));
   return session;
+}
+
+/**
+ * fetch with the CSRF session token (server mutations other than the git/harness ones: connections, goals, DELETE tasks).
+ * Returns the raw Response; refreshes the token once if the server restarted.
+ */
+export async function guardedFetch(url: string, init: { method: 'POST' | 'DELETE'; body?: unknown }, retry = true): Promise<Response> {
+  const token = await sessionToken();
+  const headers: Record<string, string> = { 'x-oma-session': token };
+  if (init.body !== undefined) headers['content-type'] = 'application/json';
+  const res = await fetch(url, { method: init.method, headers, ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}) });
+  if (res.status === 403 && retry) {
+    const json = (await res.clone().json().catch(() => ({}))) as { error?: string };
+    if (json.error === 'bad session token') {
+      await sessionToken(true);
+      return guardedFetch(url, init, false);
+    }
+  }
+  return res;
 }
 
 async function postJson<T>(url: string, body: unknown, retry = true, method: 'POST' | 'PATCH' = 'POST'): Promise<T> {
@@ -137,4 +156,18 @@ export function approveGate(officeId: string, gateId: string, note?: string): Pr
 
 export function rejectGate(officeId: string, gateId: string, reason: string): Promise<Gate> {
   return postJson(officeUrl(officeId, `/gates/${encodeURIComponent(gateId)}/reject`), { reason });
+}
+
+// ─── 하네스 충돌 (다른 하네스와의 공존) ─────────────────────
+
+export function fetchConflicts(officeId: string): Promise<OfficeConflicts> {
+  return getJson(officeUrl(officeId, '/conflicts'));
+}
+
+export function scanConflicts(officeId: string): Promise<OfficeConflicts> {
+  return postJson(officeUrl(officeId, '/conflicts/scan'), {});
+}
+
+export function conflictAction(conflictId: string, action: string): Promise<{ conflict: Conflict; conflicts: Conflict[] }> {
+  return postJson(`/api/conflicts/${encodeURIComponent(conflictId)}/actions/${encodeURIComponent(action)}`, {});
 }

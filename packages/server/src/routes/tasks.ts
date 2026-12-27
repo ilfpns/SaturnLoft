@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Task, TaskStatus } from '@oma/shared';
 import type { Bus } from '../bus.ts';
 import type { Harness, HarnessContext } from '../harness/types.ts';
+import type { CsrfGuard } from './actions.ts';
 
 const STATUSES: readonly TaskStatus[] = ['pending', 'running', 'done', 'failed'];
 
@@ -21,9 +22,13 @@ export function parseTask(raw: unknown): Task | string {
   return t;
 }
 
-/** POST /api/goals, GET/PUT/DELETE /api/tasks */
-export function registerTaskRoutes(app: FastifyInstance, bus: Bus, harness: Harness, ctx: HarnessContext): void {
-  app.post('/api/goals', async (req, reply) => {
+/**
+ * POST /api/goals, GET/PUT/DELETE /api/tasks
+ * PUT stays token-free (external harness scripts); UI-only mutations (goals = LLM spend, DELETE) need the CSRF guard.
+ */
+export function registerTaskRoutes(app: FastifyInstance, bus: Bus, harness: Harness, ctx: HarnessContext, guard?: CsrfGuard): void {
+  const guarded = guard ? { preHandler: guard } : {};
+  app.post('/api/goals', guarded, async (req, reply) => {
     const body = req.body as { goal?: unknown } | undefined;
     const goal = typeof body?.goal === 'string' ? body.goal.trim() : '';
     if (!goal) return reply.code(400).send({ error: 'goal is required' });
@@ -61,7 +66,7 @@ export function registerTaskRoutes(app: FastifyInstance, bus: Bus, harness: Harn
     return { accepted: tasks.length };
   });
 
-  app.delete('/api/tasks', async () => {
+  app.delete('/api/tasks', guarded, async () => {
     bus.setTasks([]);
     return { ok: true };
   });

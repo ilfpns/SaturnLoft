@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.png">
-  <img alt="OH-MY-AGENTS — See your AI agents at work." src="docs/banner-light.png" width="100%">
+  <img alt="SATURNLOFT — See your AI agents at work." src="docs/banner-light.png" width="100%">
 </picture>
 
 <p align="center">
@@ -18,7 +18,7 @@
 
 You run several AI agents at once — a few Claude Code sessions, a Codex window, a herdr layout with a planner, a coder and a git keeper. Which one is waiting for your approval? Which one burned through its context? What did each of them actually change?
 
-Oh-my-Agents watches them **without any setup** and shows the answers at a glance.
+SaturnLoft watches them **without any setup** and shows the answers at a glance.
 
 ## Features
 
@@ -107,7 +107,7 @@ This project is itself built by a team of agents in [herdr](https://herdr.dev) �
 
 ## License
 
-Oh-my-Agents is licensed under the **GNU AGPL-3.0-only** — see [`LICENSE`](LICENSE). Bundled third-party components and their licenses are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md); the pixel font is [Silkscreen](apps/web/src/assets/fonts/OFL.txt) under the SIL Open Font License 1.1.
+SaturnLoft is licensed under the **GNU AGPL-3.0-only** — see [`LICENSE`](LICENSE). Bundled third-party components and their licenses are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md); the pixel font is [Silkscreen](apps/web/src/assets/fonts/OFL.txt) under the SIL Open Font License 1.1.
 
 ## Roadmap
 

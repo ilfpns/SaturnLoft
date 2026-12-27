@@ -37,6 +37,7 @@ export function Dashboard() {
   const openTask = useStore((s) => s.openTask);
   const tasks = useStore((s) => s.tasks);
   const runtimes = useStore((s) => s.runtimes);
+  const conflicts = useStore((s) => s.conflicts);
   const now = useNow(5000);
   const sys = useSystem();
   const [query, setQuery] = useState('');
@@ -61,8 +62,8 @@ export function Dashboard() {
   const harnessAttention = useMemo(() => {
     const names = new Map(offices);
     // 출처 필터는 에이전트에만 — 하네스 알림은 오피스 필터만 따른다
-    return harnessAttentionItems(tasks, runtimes, (id) => names.get(id) ?? id, officeFilter ? new Set([officeFilter]) : undefined);
-  }, [tasks, runtimes, offices, officeFilter]);
+    return harnessAttentionItems(tasks, runtimes, (id) => names.get(id) ?? id, officeFilter ? new Set([officeFilter]) : undefined, conflicts);
+  }, [tasks, runtimes, offices, officeFilter, conflicts]);
   const scopedById = useMemo(() => Object.fromEntries(scoped.map((a) => [a.id, a])), [scoped]);
 
   const live = scoped.filter((a) => a.status !== 'offline');

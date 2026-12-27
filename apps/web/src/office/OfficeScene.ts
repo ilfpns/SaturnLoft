@@ -1,3 +1,4 @@
+import 'pixi.js/unsafe-eval';
 import { Application, Container, Graphics, Rectangle, Text, TextureStyle, type Sprite, type TextStyleOptions } from 'pixi.js';
 import type { AgentState } from '@oma/shared';
 import type { View } from '../store.ts';
@@ -63,6 +64,8 @@ export interface SceneInput {
   repo?: Omit<GitBoardInfo, 'branch'> & { branch: string } | undefined;
   /** 오피스 id: 책상 소품·라운지 색의 시드 (새로고침해도 같다) */
   officeId?: string | null | undefined;
+  /** 다른 하네스와의 해결 불가 충돌 수 (배전반 경고등) */
+  conflicts?: number | undefined;
 }
 
 export interface Ambient extends BoardInfo {
@@ -801,7 +804,9 @@ export class OfficeScene {
     const out: A11yTarget[] = [];
     for (const h of this.hotspots) {
       const r = { x: h.rect.x - 2, y: h.rect.y - 2, w: h.rect.w + 4, h: h.rect.h + 4 };
-      out.push({ key: `spot:${h.view}`, label: SPOT_LABELS[h.view] ?? h.view, spot: h.view, ...box(r) });
+      const conflicts = h.view === 'connections' ? (this.input.conflicts ?? 0) : 0;
+      const label = (SPOT_LABELS[h.view] ?? h.view) + (conflicts > 0 ? ` (충돌 ${conflicts}건)` : '');
+      out.push({ key: `spot:${h.view}`, label, spot: h.view, ...box(r) });
     }
     const hit = DESK_GEOM.hit;
     for (const [id, d] of this.deskOf) {
@@ -842,8 +847,8 @@ export class OfficeScene {
   }
 
   /**
-   * 쉬는 에이전트의 관측창 자리 (쉬는 집합이 바뀔 때만 다시 나눈다). 이미 앉은 자리는 그대로 두고,
-   * 빈자리는 idle이 먼저 받는다 (잠든 별은 자리가 모자라면 책상에서 잔다).
+   * 쉬는 에이전트의 관측창 자리 (쉬는 집합·자리 수가 바뀔 때만 다시 나눈다). idle은 바깥 궤도, sleep은 안쪽 궤도에 먼저 앉고
+   * 이미 앉은 자리는 그대로 둔다. 휴식 구역이 다 찼을 때만 책상에서 쉰다.
    */
   private updateRest(st: Station, wall: number): void {
     const idle: string[] = [];
@@ -855,11 +860,10 @@ export class OfficeScene {
       const at = s && s.status === a.status ? s.at : Math.min(wall, a.statusSince ?? a.lastTs);
       (wall - at >= SLEEP_AFTER_MS ? asleep : idle).push(id);
     }
-    const resting = [...idle, ...asleep];
-    const k = resting.join(',');
+    const k = `${st.restCap}|${idle.join(',')}|${asleep.join(',')}`;
     if (k === this.restKey) return;
     this.restKey = k;
-    this.rest = assignSlots(this.rest, resting, st.restCap);
+    this.rest = assignSlots(this.rest, idle, asleep, st.restCap);
   }
 
   /** 목표 자리가 바뀌면 걷기(또는 reduced-motion이면 fade)를 시작한다 */
@@ -920,7 +924,7 @@ export class OfficeScene {
       const sleeping = isResting(a.status) && restMs >= SLEEP_AFTER_MS;
       const slot = this.rest.get(id);
       const target: Place = slot !== undefined ? { kind: 'rest', slot } : { kind: 'desk', desk: this.deskOf.get(id)! };
-      const targetPt = placePoint(st, target, tOrbit, sleeping);
+      const targetPt = placePoint(st, target, tOrbit);
       const arr = this.arrivals.get(id);
       let m = this.motion.get(id);
       let alpha = 1;
@@ -1110,10 +1114,12 @@ export class OfficeScene {
       drawRackLeds(this.leds, hs.rack, ledKey);
     }
     const lever = reduced ? 0.5 : 0.5 + 0.5 * Math.sin(tSec * 0.3);
-    const lampKey = `${amb?.sources ?? 0}|${Math.round(lever * 8)}`;
+    // 다른 하네스와 해결 불가 충돌이 있으면 패널 위 경고등이 천천히 깜빡인다 (reduced-motion이면 켜진 채로)
+    const warn = (this.input.conflicts ?? 0) > 0 ? (reduced || Math.floor(tSec / 0.8) % 2 === 0 ? 2 : 1) : 0;
+    const lampKey = `${amb?.sources ?? 0}|${Math.round(lever * 8)}|${warn}`;
     if (lampKey !== this.drawn.lamps) {
       this.drawn.lamps = lampKey;
-      drawCommsLamps(this.lamps, hs.comms, amb?.sources ?? 0, lever);
+      drawCommsLamps(this.lamps, hs.comms, amb?.sources ?? 0, lever, warn);
     }
     const info: BoardInfo = { tasksDone: amb?.tasksDone ?? 0, tasksTotal: amb?.tasksTotal ?? 0, working: amb?.working ?? 0, waiting: amb?.waiting ?? 0 };
     const boardKey = `${info.tasksDone}/${info.tasksTotal}|${info.working}|${info.waiting}`;

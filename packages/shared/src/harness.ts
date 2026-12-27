@@ -53,6 +53,8 @@ export interface HarnessLang {
 /** `.oma/config.json` */
 export interface HarnessConfig {
   prefix: string;
+  /** 사용자가 접두사를 직접 정했다 → 이름이 겹쳐도 앱이 바꾸지 않는다 (U7) */
+  prefixPinned?: boolean;
   /** 오피스 테스트 명령 (빈 문자열 = 없음) */
   testCommand: string;
   /** 테스트 게이트 제한 시간 (분). 없으면 10 */
@@ -112,6 +114,8 @@ export type HarnessRoleSet = 'preset' | 'empty';
 /** POST /api/offices/:id/harness/init */
 export interface HarnessInitRequest {
   prefix: string;
+  /** 사용자가 제안과 다른 접두사를 직접 입력했다 */
+  prefixPinned?: boolean;
   testCommand: string;
   dailyBudgetUsd: number | null;
   lang: HarnessLang;

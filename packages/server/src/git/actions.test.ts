@@ -282,6 +282,31 @@ describe('GitActions on a fixture repo', () => {
     expect(prompts[0]).toContain('+n');
   });
 
+  it('commit draft (sec-2 F9): never sends .env/key file contents, redacts secrets, names the provider in info', async () => {
+    await writeFile(join(root, 'n.txt'), 'n\nconst k = "sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAA";\n');
+    await writeFile(join(root, '.env.local'), 'DB_PASSWORD=hunter2-very-secret\n');
+    await mkdir(join(root, 'keys'), { recursive: true });
+    await writeFile(join(root, 'keys', 'id_ed25519'), 'PRIVATE-KEY-BODY\n');
+    await writeFile(join(root, 'keys', 'srv.pem'), 'PEM-BODY\n');
+    sh(root, 'add', '-f', 'n.txt', '.env.local', 'keys');
+    const prompts: string[] = [];
+    const b = make({ llm: { connections: async () => [{ id: 'k1', provider: 'anthropic', name: 'mine' }], complete: async (_id, p) => (prompts.push(p), 'feat: x') } });
+    await watcher.sync();
+    await b.draft(OFFICE);
+    const p = prompts[0]!;
+    expect(p).toContain('.env.local (+1 -0) [content not shown]');
+    expect(p).toContain('keys/id_ed25519');
+    expect(p).not.toContain('hunter2');
+    expect(p).not.toContain('PRIVATE-KEY-BODY');
+    expect(p).not.toContain('PEM-BODY');
+    expect(p).not.toContain('sk-ant-api03');
+    expect(p).toContain('+n');
+    expect((await infoOf(b)).draftProvider).toBe('Anthropic');
+    const c = make();
+    await watcher.sync();
+    expect((await infoOf(c)).draftProvider).toBeUndefined();
+  });
+
   it('auto-fetch: off by default, runs every 10 minutes when on', async () => {
     let now = 0;
     const a = make({ now: () => now });

@@ -6,3 +6,4 @@ export * from './git.ts';
 export * from './daily.ts';
 export * from './gitActions.ts';
 export * from './harness.ts';
+export * from './conflicts.ts';

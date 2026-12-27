@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeStation, DESK_W, routeBetween, type Station } from './station.ts';
+import { computeStation, DESK_W, restPoint, routeBetween, type Station } from './station.ts';
 import { easeInOut, makeMove, moveState, pathLength, pointAt, reverseMove, WALK_SPEED, type Pt } from './walk.ts';
 
 const axisOnly = (p: Pt[]) => {
@@ -51,7 +51,7 @@ describe('routeBetween', () => {
         expect(back[back.length - 1]).toEqual(d.seat);
         clearOfDesks(st, back, d.index);
         for (let s = 0; s < st.restCap; s++) {
-          const to = { x: st.viewports[Math.floor(s / 3)]!.cx, y: st.floorY + 70 };
+          const to = restPoint(st, s, 0);
           const p = routeBetween(st, { kind: 'desk', desk: d.index }, d.seat, { kind: 'rest', slot: s }, to);
           clearOfDesks(st, p, d.index);
           expect(p[p.length - 1]).toEqual(to);

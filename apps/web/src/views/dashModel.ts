@@ -1,4 +1,4 @@
-import { costToday, HUMAN_ATTENTIONS, LOUNGE_OFFICE, type AgentOffice, type AgentState, type HarnessRuntimeState, type Task, type TaskAttention } from '@oma/shared';
+import { costToday, HUMAN_ATTENTIONS, isOpenConflict, LOUNGE_OFFICE, type AgentOffice, type Conflict, type AgentState, type HarnessRuntimeState, type Task, type TaskAttention } from '@oma/shared';
 import { contextRatio } from '../control.ts';
 import { statusRank, WORKING_KINDS } from './dashboardModel.ts';
 
@@ -50,7 +50,7 @@ export function attentionItems(agents: readonly AgentState[]): AttentionItem[] {
 /** 하네스 "주의 필요" (오피스 하네스 Task·예산) */
 export interface HarnessAttentionItem {
   key: string;
-  kind: Extract<TaskAttention, 'needs-human' | 'merge-conflict' | 'gate-failed' | 'approval-waiting' | 'stalled' | 'budget-stop' | 'rate-limited' | 'role-error'> | 'gate-pending' | 'locked';
+  kind: Extract<TaskAttention, 'needs-human' | 'merge-conflict' | 'gate-failed' | 'approval-waiting' | 'stalled' | 'budget-stop' | 'rate-limited' | 'role-error'> | 'gate-pending' | 'locked' | 'conflict';
   officeId: string;
   officeName: string;
   title: string;
@@ -66,6 +66,7 @@ const HARNESS_ORDER: readonly HarnessAttentionItem['kind'][] = [
   'merge-conflict',
   'gate-failed',
   'role-error',
+  'conflict',
   'locked',
   'gate-pending',
   'approval-waiting',
@@ -85,6 +86,7 @@ export function leftKo(ms: number): string {
 /**
  * 하네스 알림: 사람에게 넘어온 실패·병합 충돌·게이트 불통과, 승인 대기, 멈춤 경고는 Task마다,
  * 예산 중지·승인 대기 게이트·역할 설정 오류·다른 서버가 잠금·레이트리밋(대기 Task가 있을 때, 종류마다)은 오피스마다 하나.
+ * 다른 하네스와의 해결 불가 충돌(conflicts)은 충돌마다.
  * officeIds가 있으면 그 오피스만 (대시보드 오피스 필터).
  */
 export function harnessAttentionItems(
@@ -92,9 +94,25 @@ export function harnessAttentionItems(
   runtimes: Readonly<Record<string, HarnessRuntimeState>>,
   officeName: (id: string) => string,
   officeIds?: ReadonlySet<string>,
+  conflicts: Readonly<Record<string, readonly Conflict[]>> = {},
 ): HarnessAttentionItem[] {
   const out: HarnessAttentionItem[] = [];
   const keep = (id: string) => !officeIds || officeIds.has(id);
+  for (const [officeId, list] of Object.entries(conflicts)) {
+    if (!keep(officeId)) continue;
+    for (const c of list) {
+      if (!isOpenConflict(c)) continue;
+      out.push({
+        key: `${officeId}:conflict:${c.id}`,
+        kind: 'conflict',
+        officeId,
+        officeName: officeName(officeId),
+        title: `${c.code ? `${c.code} · ` : ''}${c.what.replace(/`/g, '')}`,
+        text: `${c.with.replace(/`/g, '')} → ${(c.fix[0] ?? '').replace(/`/g, '')}`,
+        since: c.detectedAt,
+      });
+    }
+  }
   for (const t of tasks) {
     if (!t.office || !keep(t.office) || !t.attention || t.attention === 'budget-stop' || !HUMAN_ATTENTIONS.includes(t.attention)) continue;
     const kind = t.attention as HarnessAttentionItem['kind'];

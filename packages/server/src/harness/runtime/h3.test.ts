@@ -131,7 +131,7 @@ describe('retry (D16)', () => {
     expect(decideRetry(['a', 'a', 'b'], ['a', 'b'])).toEqual({ action: 'needs-human' });
     expect(decideRetry(['a', 'a', 'b'], ['a', 'b', 'c'])).toEqual({ action: 'retry-other', avoid: ['a', 'b'] });
     expect(decideRetry(['a', 'a'], ['a', 'b'], 'a')).toEqual({ action: 'needs-human' }); // 고정이면 다른 담당으로 안 감
-    expect(failureNote('h-w', 'worker failed', 'line1\nline2')).toContain('> line2');
+    expect(failureNote('h-w', 'worker failed', 'line1\nline2')).toContain('line1\nline2\n```');
   });
 });
 
@@ -313,6 +313,37 @@ describe('HarnessRuntime H3', () => {
     clock = new Date(2026, 11, 27, 12, 0).getTime();
     agents = [];
     config = cfg();
+  });
+
+  it('conflict holds: held agents are skipped, all held → conflict-hold; write tasks held', async () => {
+    const h = fakeHerdr();
+    h.agents.set('h3-worker', { status: 'idle', session: 's1' });
+    h.agents.set('h3-worker-2', { status: 'idle', session: 's2' });
+    let holds: { agents: Record<string, string>; writeTasks?: string } = { agents: { 'h3-worker': '외부 사용 중' } };
+    const rt = make(h, { holds: () => holds });
+    await rt.start();
+    await rt.plan('g');
+    await rt.tick();
+    expect(rt.tasks()[0]).toMatchObject({ status: 'running', assigneeName: 'h3-worker-2' });
+    await rt.stop();
+
+    const h2 = fakeHerdr();
+    h2.agents.set('h3-worker', { status: 'idle', session: 's1' });
+    holds = { agents: { 'h3-worker': 'plan 모드' } };
+    await rm(join(root, '.oma', 'tasks', 'state.json'), { force: true });
+    const rt2 = make(h2, { holds: () => holds });
+    await rt2.start();
+    await rt2.plan('g');
+    await rt2.tick();
+    expect(rt2.tasks()[0]).toMatchObject({ status: 'queued', attention: 'conflict-hold', reason: 'h3-worker: plan 모드' });
+    holds = { agents: {}, writeTasks: 'code가 메인 트리 사용 중' };
+    await rt2.tick();
+    expect(rt2.tasks()[0]).toMatchObject({ status: 'queued', attention: 'conflict-hold', reason: 'code가 메인 트리 사용 중' });
+    holds = { agents: {} };
+    await rt2.tick();
+    expect(rt2.tasks()[0]).toMatchObject({ status: 'running', assigneeName: 'h3-worker' });
+    expect(rt2.tasks()[0]!.attention).toBeUndefined();
+    await rt2.stop();
   });
 
   it('retry chain: same agent once → the other worker → needs-human', async () => {

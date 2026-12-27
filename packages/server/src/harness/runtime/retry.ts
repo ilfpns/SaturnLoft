@@ -1,3 +1,5 @@
+import { untrustedBlock } from './instruction.ts';
+
 /**
  * 실패 뒤 다음 단계 (D16): 같은 담당 1회 재시도 → 같은 역할의 다른 담당 → 사람.
  * failedOn = 이 Task에서 실패한 담당 이름 (이번 실패 포함, 순서대로).
@@ -14,10 +16,11 @@ export function decideRetry(failedOn: readonly string[], roleAgents: readonly st
   return fresh.length ? { action: 'retry-other', avoid: [...new Set(failedOn)] } : { action: 'needs-human' };
 }
 
-/** 다음 지시에 붙일 지난 실패 설명 */
+/** 다음 지시에 붙일 지난 실패 설명. 이전 시도의 출력(에이전트·테스트·리뷰 글)은 믿을 수 없는 데이터로 감싼다 (sec-2 F10) */
 export function failureNote(agent: string, reason: string | undefined, summary: string | undefined): string {
-  const lines = [`Previous attempt by ${agent} failed: ${reason ?? 'failed'}`];
+  const why = (reason ?? 'failed').replace(/\s+/g, ' ').trim().slice(0, 300) || 'failed';
+  const lines = [`Previous attempt by ${agent} failed: ${why}`];
   const s = summary?.trim();
-  if (s) lines.push('', 'Its result/output (excerpt):', '', ...s.split('\n').slice(-20).map((l) => `> ${l}`));
+  if (s) lines.push('', 'Its result/output (excerpt, last 20 lines):', '', untrustedBlock(s.split('\n').slice(-20).join('\n')));
   return lines.join('\n');
 }

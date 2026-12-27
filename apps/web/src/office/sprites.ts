@@ -652,8 +652,11 @@ export function drawComms(g: Graphics, r: Rect): void {
 
 export const PANEL_LAMPS = 6;
 
-/** 제어 패널 아래 램프(연결된 source 종류 수만큼 켬)와 천천히 움직이는 레버 (lever 0~1) */
-export function drawCommsLamps(g: Graphics, r: Rect, lit: number, lever: number): void {
+/**
+ * 제어 패널 아래 램프(연결된 source 종류 수만큼 켬)와 천천히 움직이는 레버 (lever 0~1).
+ * warn: 이 오피스에 해결 불가 충돌이 있으면 패널 위 빨간 경고등 (0 = 없음, 1 = 꺼진 순간, 2 = 켜짐)
+ */
+export function drawCommsLamps(g: Graphics, r: Rect, lit: number, lever: number, warn: 0 | 1 | 2 = 0): void {
   g.clear();
   for (let i = 0; i < PANEL_LAMPS; i++) {
     const x = r.x + 3 + i * 3;
@@ -661,6 +664,25 @@ export function drawCommsLamps(g: Graphics, r: Rect, lit: number, lever: number)
   }
   px(g, r.x + 18, r.y + 4 + Math.round(Math.max(0, Math.min(1, lever)) * 8), 2, 3, S.lever);
   px(g, r.x + 3, r.y + 25, r.w - 6, 2, S.leverSlot);
+  if (warn) {
+    // 패널 위에 얹힌 경고등: 받침 + 둥근 갓 (켜지면 빨강 + 하이라이트 + 주변 번짐)
+    const bx = r.x + r.w / 2 - 4;
+    const by = r.y - 7;
+    const on = warn === 2;
+    const red = on ? 0xff4a36 : 0x6a2a22;
+    if (on) {
+      px(g, bx - 4, by - 3, 16, 12, 0xff4a36, 0.18);
+      px(g, bx - 2, by - 1, 12, 8, 0xff4a36, 0.22);
+    }
+    px(g, bx, by + 6, 8, 1, S.panel);
+    px(g, bx + 1, by + 2, 6, 4, red);
+    px(g, bx + 2, by + 1, 4, 1, red);
+    px(g, bx + 3, by, 2, 1, red);
+    if (on) {
+      px(g, bx + 2, by + 2, 1, 2, 0xffd0c8);
+      px(g, bx + 3, by + 1, 1, 1, 0xffd0c8);
+    }
+  }
 }
 
 /** 에어록 문틀 (LOBBY): 3px 경고 줄무늬 틀(위·양옆) + 모서리 리벳. 문짝·상태등은 drawAirlockDoor */

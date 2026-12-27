@@ -1674,6 +1674,7 @@ kbd {
 .att-card.harness.needs-human,
 .att-card.harness.budget-stop,
 .att-card.harness.role-error,
+.att-card.harness.conflict,
 .att-card.harness.locked {
   border-left-color: #e0533f;
 }
@@ -3962,4 +3963,63 @@ table.branches {
 }
 .att-more {
   margin-top: 8px;
+}
+
+/* 하네스 충돌 (다른 하네스와의 공존) */
+.gate-btn.conflict {
+  border-color: #e0533f;
+  color: #e0533f;
+  font-weight: 600;
+}
+.conflict-section {
+  margin: 10px 0 4px;
+  font-size: 13px;
+  color: var(--p-text-2);
+}
+.conflict-card {
+  border: 1px solid var(--p-line);
+  border-left: 4px solid #e0533f;
+  background: var(--p-card);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.conflict-card.auto {
+  border-left-color: #6fd08c;
+}
+.conflict-card.closed {
+  border-left-color: #6b6862;
+  opacity: 0.75;
+}
+.conflict-code {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 0 6px;
+  background: #4a2520;
+  color: #f2efe8;
+  border: 1px solid #e0533f;
+}
+.conflict-parts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 3px 10px;
+  margin: 0;
+  font-size: 13px;
+}
+.conflict-parts dt {
+  color: var(--p-label);
+  font-size: 12px;
+}
+.conflict-parts dd {
+  margin: 0;
+  color: var(--p-text-2);
+  overflow-wrap: anywhere;
+}
+.conflict-parts code {
+  font-size: 12px;
+}
+.conflict-fix {
+  margin: 0;
+  padding-left: 16px;
 }

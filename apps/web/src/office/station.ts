@@ -1,6 +1,6 @@
 /**
  * 정거장 오피스 배치 (순수 함수). 모든 좌표는 정거장 논리 px, (0,0) = 헐 바깥 왼쪽 위.
- * 방은 화면이 아니라 에이전트 수에 맞춘다: 왼쪽부터 입구(에어록) · 작업 모듈 · 휴식 구역(관측창) · 갤리.
+ * 방은 화면이 아니라 에이전트 수에 맞춘다: 왼쪽부터 입구(에어록) · 작업 모듈 · 휴식 구역(관측창, 오른쪽 끝 벽에 갤리).
  * 남는 화면은 정거장 밖 우주다. 값의 기준: brief-3 v3.2, .herdr/design/space/station.js renderF.
  */
 import type { Rect } from './layout.ts';
@@ -32,18 +32,30 @@ export const ENTRY_W = 44;
 export const WORK_PAD = 8;
 /** 작업 구역과 휴식 구역 사이 세로 통로 */
 export const AISLE_W = 16;
-/** 관측창 한 칸 폭 (관측창 + 뒤 난간 + 여백) */
-export const VP_UNIT = 172;
 export const VP_RX = 70;
 export const VP_RY = 28;
-/** 관측창 가운데 y (바닥 시작 기준) */
-export const VP_CY = 92;
-/** 관측창 정원 = 관측창 폭 / 40 */
+/** 관측창 하나가 그려지는 폭 (뒤 난간 rx+10까지) */
+export const VP_W = 2 * (VP_RX + 10);
+/** 관측창 둘레 여백 (휴식 구역 가장자리·관측창 사이) */
+export const REST_MARGIN = 24;
+/** 관측창 하나가 그려지는 높이: 가운데 위로 난간 꼭대기까지 VP_TOP, 아래로 테두리까지 VP_BOTTOM */
+export const VP_TOP = 58;
+export const VP_BOTTOM = 38;
+export const VP_H = VP_TOP + VP_BOTTOM;
+/** 세로로 쌓은 관측창 사이 */
+export const VP_GAP = 12;
+/** 관측창 묶음 위아래 최소 여백 */
+export const VP_VMARGIN = 8;
+/** 관측창 한 궤도의 정원 = 관측창 폭 / 40. 바깥(idle)·안쪽(sleep) 궤도가 따로라 관측창 하나에 2배 */
 export const VP_CAP = Math.floor((VP_RX * 2) / 40);
 export const MAX_VIEWPORTS = 4;
+/** 관측창 묶음은 최대 2열 (먼저 세로로 쌓고, 바닥 높이가 모자랄 때만 2열) */
+export const MAX_REST_COLS = 2;
+/** 휴식 구역 벽(작업 보드 · git 화면 · 갤리)에 필요한 최소 폭 (세로 통로 포함) */
+export const REST_WALL_MIN = 258;
 /** 관측창 하나가 맡는 에이전트 수 (이만큼마다 관측창을 하나 더 원한다) */
 export const AGENTS_PER_VIEWPORT = 12;
-/** 갤리 (카운터 + 커피 머신 + 서버랙) 고정 폭 */
+/** 갤리 (카운터 + 커피 머신 + 서버랙) 고정 폭: 휴식 구역 오른쪽 끝 벽 (바닥은 휴식 구역) */
 export const GALLEY_W = 92;
 export const MIN_COLS = 3;
 export const MAX_COLS = 8;
@@ -60,11 +72,17 @@ export const ORBIT_SLEEP = 0.05;
 /** 유리 위로 떠 있는 높이 */
 export const HOVER_UP = 16;
 
-/** 책상 이외 폭 전부 (헐·입구·여백·통로·관측창·갤리) */
-export function fixedW(viewports: number): number {
-  return 2 * HULL + ENTRY_W + 2 * WORK_PAD + AISLE_W + viewports * VP_UNIT + GALLEY_W;
+/** 휴식 구역 폭 (세로 통로 포함): 관측창 열 + 둘레 여백 24, 단 벽 소품이 들어갈 만큼은 */
+export function restW(restCols: number): number {
+  const c = Math.max(1, restCols);
+  return Math.max(REST_WALL_MIN, AISLE_W + c * VP_W + (c + 1) * REST_MARGIN);
 }
-/** 관측창 하나일 때의 고정 폭 */
+
+/** 책상 이외 폭 전부 (헐·입구·여백·휴식 구역) */
+export function fixedW(restCols: number): number {
+  return 2 * HULL + ENTRY_W + 2 * WORK_PAD + restW(restCols);
+}
+/** 관측창이 한 열일 때의 고정 폭 */
 export const FIXED_W = fixedW(1);
 
 /** 자리 안 기준점 (자리 왼쪽, 상판 선 기준). 모니터는 왼쪽, 별 요정은 오른쪽 (R2) */
@@ -87,13 +105,23 @@ export function floorHeight(rows: number): number {
   return Math.max(MIN_FLOOR_H, ROW0 + (Math.max(MIN_ROWS, rows) - 1) * ROW_PITCH + FLOOR_BOTTOM);
 }
 
+/** 바닥 높이에 세로로 쌓을 수 있는 관측창 수 (최소 1) */
+export function vpRowsFit(floorH: number): number {
+  return Math.max(1, Math.floor((floorH - CROSS_AISLE_H - 2 * VP_VMARGIN + VP_GAP) / (VP_H + VP_GAP)));
+}
+
+/** 관측창 열 수: 한 열에 세로로 다 들어가면 1, 아니면 2 */
+export function restColsFor(rows: number, viewports: number): number {
+  return viewports > vpRowsFit(floorHeight(rows)) ? MAX_REST_COLS : 1;
+}
+
 export function stationSize(cols: number, rows: number, viewports = 1): { w: number; h: number } {
-  return { w: fixedW(viewports) + cols * CELL, h: 2 * HULL + WALL_H + floorHeight(rows) };
+  return { w: fixedW(restColsFor(rows, viewports)) + cols * CELL, h: 2 * HULL + WALL_H + floorHeight(rows) };
 }
 
 /** 작업 모듈 열 수: clamp(3, 8, floor((화면너비/배율 − 고정 폭) / 92)) */
-export function colsFor(viewW: number, scale: number, viewports = 1): number {
-  return Math.max(MIN_COLS, Math.min(MAX_COLS, Math.floor((viewW / scale - fixedW(viewports)) / CELL)));
+export function colsFor(viewW: number, scale: number, restCols = 1): number {
+  return Math.max(MIN_COLS, Math.min(MAX_COLS, Math.floor((viewW / scale - fixedW(restCols)) / CELL)));
 }
 
 /** 에이전트 수로 정한 열 상한: 두 줄을 채우는 만큼 (작은 팀은 작업 모듈이 넓게 비지 않게) */
@@ -111,13 +139,9 @@ export function viewportsWanted(desks: number): number {
   return Math.max(1, Math.min(MAX_VIEWPORTS, Math.ceil(desks / AGENTS_PER_VIEWPORT)));
 }
 
-/**
- * 관측창 수: 원하는 만큼, 단 작업 모듈이 최소 열(3)을 지킬 수 있는 폭 안에서만 옆으로 늘린다.
- * (쉬는 인원이 아니라 에이전트 수로 정한다 — 상태가 바뀔 때마다 방이 다시 배치되지 않게)
- */
-export function viewportsFor(viewW: number, scale: number, desks: number): number {
-  const room = Math.floor((viewW / scale - FIXED_W - MIN_COLS * CELL) / VP_UNIT);
-  return Math.max(1, Math.min(viewportsWanted(desks), 1 + room));
+/** 관측창 2열을 놓아도 작업 모듈이 최소 열(3)을 지키는 폭인가 */
+export function roomForTwoRestCols(viewW: number, scale: number): boolean {
+  return Math.floor((viewW / scale - fixedW(MAX_REST_COLS)) / CELL) >= MIN_COLS;
 }
 
 export interface StationFit {
@@ -132,7 +156,9 @@ export interface StationFit {
 }
 
 /**
- * 화면(CSS px) + 책상 수 → 배율·관측창·열·줄. 관측창은 viewportsFor, 열은 남는 폭으로 정하되 colsCap(책상 수)를 넘지 않는다.
+ * 화면(CSS px) + 책상 수 → 배율·관측창·열·줄. 열은 남는 폭으로 정하되 colsCap(책상 수)를 넘지 않는다.
+ * 관측창(에이전트 수로 원하는 만큼)은 먼저 한 열로 세로로 쌓고, 바닥 높이가 모자라면 2열 (작업 모듈이 3열을 지킬 폭이 있을 때만;
+ * 없으면 한 열에 들어가는 만큼만). 옆으로 늘리지 않으니 남는 폭은 작업 모듈 열이 된다.
  * 배율 = 정거장 전체(헐 포함)가 들어가는 가장 큰 s ∈ {4,3,2}. s=2에서도 넘치면 s=2 (스크롤).
  * prev를 주면 올릴 때만 FIT_SLACK 여유를 요구한다 (내릴 때는 바로).
  */
@@ -141,12 +167,25 @@ export function stationFit(availW: number, availH: number, desks: number, prev?:
   const H = Math.max(1, availH);
   const at = (s: number, w: number, h: number) => {
     const same = prev && prev.scale === s;
-    let vps = viewportsFor(w, s, desks);
-    if (same && prev.viewports !== undefined && vps > prev.viewports) vps = Math.max(prev.viewports, viewportsFor(w - FIT_SLACK, s, desks));
-    let cols = colsFor(w, s, vps);
-    if (same && cols > prev.cols) cols = Math.max(prev.cols, colsFor(w - FIT_SLACK, s, vps));
-    cols = Math.min(cols, colsCap(desks));
-    const rows = rowsFor(desks, cols);
+    const deskCols = (restCols: number) => {
+      let cols = colsFor(w, s, restCols);
+      if (same && cols > prev.cols) cols = Math.max(prev.cols, colsFor(w - FIT_SLACK, s, restCols));
+      return Math.min(cols, colsCap(desks));
+    };
+    const wanted = viewportsWanted(desks);
+    let cols = deskCols(1);
+    let rows = rowsFor(desks, cols);
+    let vps = wanted;
+    const fit1 = vpRowsFit(floorHeight(rows));
+    if (wanted > fit1) {
+      // 2열로 넓히는 것도 올리는 쪽: 이전에 관측창이 적었으면 여유를 요구한다
+      const grow = same && prev.viewports !== undefined && prev.viewports <= fit1;
+      if (roomForTwoRestCols(grow ? w - FIT_SLACK : w, s)) {
+        cols = deskCols(MAX_REST_COLS);
+        rows = rowsFor(desks, cols);
+        vps = Math.min(wanted, MAX_REST_COLS * vpRowsFit(floorHeight(rows)));
+      } else vps = fit1;
+    }
     const size = stationSize(cols, rows, vps);
     return { scale: s, cols, rows, viewports: vps, width: size.w, height: size.h, fits: size.w * s <= w && size.h * s <= h };
   };
@@ -207,13 +246,14 @@ export interface Station {
   floorY: number;
   entry: Rect;
   work: Rect;
-  /** 휴식 구역 (세로 통로 포함) */
+  /** 휴식 구역 (세로 통로 포함, 오른쪽 헐까지) */
   rest: Rect;
+  /** 갤리 벽 (휴식 구역 오른쪽 끝 위, 바닥은 휴식 구역) */
   galley: Rect;
   windows: Rect[];
   desks: DeskSlot[];
   viewports: Viewport[];
-  /** 관측창 위 자리 수 (관측창 × 정원) */
+  /** 관측창 위 자리 수 (관측창 × 정원 × 궤도 2). 앞 절반 = 바깥(idle) 궤도, 뒤 절반 = 안쪽(sleep) 궤도 */
   restCap: number;
   hotspots: Hotspots;
   /** 작업 모듈과 휴식 구역 사이 세로 통로 x */
@@ -254,8 +294,9 @@ export function computeStation(cols: number, rows: number, viewports = 1, outsid
   const floorY = HULL + WALL_H;
   const entry = { x: HULL, y: HULL, w: ENTRY_W, h: inner.h };
   const work = { x: entry.x + entry.w, y: HULL, w: 2 * WORK_PAD + cols * CELL, h: inner.h };
-  const rest = { x: work.x + work.w, y: HULL, w: AISLE_W + viewports * VP_UNIT, h: inner.h };
-  const galley = { x: rest.x + rest.w, y: HULL, w: GALLEY_W, h: inner.h };
+  const restCols = restColsFor(rows, viewports);
+  const rest = { x: work.x + work.w, y: HULL, w: restW(restCols), h: inner.h };
+  const galley = { x: rest.x + rest.w - GALLEY_W, y: HULL, w: GALLEY_W, h: inner.h };
 
   // 통창: 작업 모듈 벽에 하나 (창살은 그릴 때)
   const windows: Rect[] = [{ x: work.x + 10, y: HULL + 20, w: work.w - 20, h: 76 }];
@@ -269,8 +310,19 @@ export function computeStation(cols: number, rows: number, viewports = 1, outsid
     }
   }
 
+  // 관측창 묶음: 휴식 구역 바닥(세로 통로 오른쪽, 가로 통로 아래) 가운데. 줄마다 왼쪽부터
   const vps: Viewport[] = [];
-  for (let i = 0; i < viewports; i++) vps.push({ cx: rest.x + AISLE_W + i * VP_UNIT + VP_UNIT / 2, cy: floorY + VP_CY, rx: VP_RX, ry: VP_RY });
+  const vpRows = Math.ceil(viewports / restCols);
+  const gridW = restCols * VP_W + (restCols - 1) * REST_MARGIN;
+  const gridH = vpRows * VP_H + (vpRows - 1) * VP_GAP;
+  const restFloor = { x: rest.x + AISLE_W, y: floorY + CROSS_AISLE_H, w: rest.w - AISLE_W, h: inner.y + inner.h - floorY - CROSS_AISLE_H };
+  const gx = Math.round(restFloor.x + (restFloor.w - gridW) / 2);
+  const gy = Math.round(restFloor.y + Math.max(VP_VMARGIN, (restFloor.h - gridH) / 2));
+  for (let i = 0; i < viewports; i++) {
+    const c = i % restCols;
+    const r = Math.floor(i / restCols);
+    vps.push({ cx: gx + c * (VP_W + REST_MARGIN) + VP_W / 2, cy: gy + r * (VP_H + VP_GAP) + VP_TOP, rx: VP_RX, ry: VP_RY });
+  }
 
   const board = { x: rest.x + AISLE_W + 6, y: HULL + 34, w: 66, h: 44 };
   const hotspots: Hotspots = {
@@ -303,7 +355,7 @@ export function computeStation(cols: number, rows: number, viewports = 1, outsid
     windows,
     desks,
     viewports: vps,
-    restCap: viewports * VP_CAP,
+    restCap: 2 * viewports * VP_CAP,
     hotspots,
     aisleX: rest.x + AISLE_W / 2,
     doorX,
@@ -332,37 +384,64 @@ export function placeKey(p: Place): string {
 }
 
 /**
- * 쉬는 에이전트에게 관측창 자리를 준다. 이미 있던 자리는 그대로 두고, 새로 쉬는 순서대로 빈자리를 준다.
- * 자리가 모자라면 그 에이전트는 맵에 없다 (책상에서 쉰다).
+ * 쉬는 에이전트에게 관측창 자리를 준다. seats = 전체 자리 수 (앞 절반 바깥 궤도, 뒤 절반 안쪽 궤도).
+ * idle은 바깥 궤도, sleep은 안쪽 궤도를 먼저 받는다 (이미 그 궤도에 있던 자리는 그대로). 제 궤도가 차면 다른 궤도의 빈자리,
+ * 그것도 없으면 그 에이전트는 맵에 없다 (휴식 구역이 다 찼을 때만 책상에서 쉰다).
  */
-export function assignSlots(prev: ReadonlyMap<string, number>, resting: readonly string[], seats: number): Map<string, number> {
+export function assignSlots(prev: ReadonlyMap<string, number>, idle: readonly string[], asleep: readonly string[], seats: number): Map<string, number> {
+  const ring = Math.floor(seats / 2);
   const out = new Map<string, number>();
   const used = new Set<number>();
-  const want = new Set(resting);
+  const want = new Map<string, 0 | 1>();
+  for (const id of idle) want.set(id, 0);
+  for (const id of asleep) want.set(id, 1);
+  const order = [...idle, ...asleep];
+  const take = (id: string, seat: number) => {
+    out.set(id, seat);
+    used.add(seat);
+  };
+  const free = (from: number, to: number) => {
+    for (let s = from; s < to; s++) if (!used.has(s)) return s;
+    return -1;
+  };
+  // 1) 제 궤도의 예전 자리는 그대로
   for (const [id, seat] of prev) {
-    if (want.has(id) && seat < seats && !used.has(seat)) {
-      out.set(id, seat);
-      used.add(seat);
-    }
+    const w = want.get(id);
+    if (w === undefined || seat >= seats || used.has(seat)) continue;
+    if ((seat >= ring ? 1 : 0) === w) take(id, seat);
   }
-  let next = 0;
-  for (const id of resting) {
+  // 2) 제 궤도의 빈자리
+  for (const id of order) {
     if (out.has(id)) continue;
-    while (next < seats && used.has(next)) next++;
-    if (next >= seats) break;
-    out.set(id, next);
-    used.add(next);
+    const w = want.get(id)!;
+    const s = free(w ? ring : 0, w ? seats : ring);
+    if (s >= 0) take(id, s);
+  }
+  // 3) 남은 별: 예전 자리(다른 궤도)가 비었으면 그대로, 아니면 다른 궤도의 빈자리
+  for (const id of order) {
+    if (out.has(id)) continue;
+    const p = prev.get(id);
+    if (p !== undefined && p < seats && !used.has(p)) {
+      take(id, p);
+      continue;
+    }
+    const s = free(0, seats);
+    if (s < 0) break;
+    take(id, s);
   }
   return out;
 }
 
 /**
- * 관측창 위 자리의 지금 위치. 자리 번호마다 위상이 고르게 나뉘고 모두 같은 속도라 서로 부딪히지 않는다.
- * idle = 바깥 궤도 0.09rad/s, sleep = 안쪽 궤도 0.05rad/s (위상을 반 칸 어긋나게).
+ * 관측창 위 자리의 지금 위치. 궤도는 자리 번호로 정한다 (앞 절반 바깥 궤도 0.09rad/s, 뒤 절반 안쪽 궤도 0.05rad/s, 위상 반 칸 어긋남).
+ * 한 궤도 안에서는 위상이 고르게 나뉘고 모두 같은 속도라 서로 부딪히지 않는다.
  */
-export function restPoint(st: Station, slot: number, sleeping: boolean, tSec: number): Pt {
-  const vp = st.viewports[Math.min(st.viewports.length - 1, Math.floor(slot / VP_CAP))]!;
-  const i = slot % VP_CAP;
+export function restPoint(st: Station, slot: number, tSec: number): Pt {
+  const ring = st.restCap / 2;
+  const sleeping = slot >= ring;
+  const k0 = slot % ring;
+  const vp = st.viewports[Math.min(st.viewports.length - 1, Math.floor(k0 / VP_CAP))]!;
+  const i = k0 % VP_CAP;
   const phase = (i / VP_CAP) * Math.PI * 2 + (sleeping ? Math.PI / VP_CAP : 0) + 0.6;
   const a = phase + tSec * (sleeping ? ORBIT_SLEEP : ORBIT_IDLE);
   const kx = sleeping ? 0.3 : 0.6;
@@ -371,9 +450,9 @@ export function restPoint(st: Station, slot: number, sleeping: boolean, tSec: nu
 }
 
 /** 자리의 중심별 좌표 (rest는 tSec 시각의 궤도 위치) */
-export function placePoint(st: Station, p: Place, tSec = 0, sleeping = false): Pt {
+export function placePoint(st: Station, p: Place, tSec = 0): Pt {
   if (p.kind === 'desk') return { ...st.desks[p.desk]!.seat };
-  if (p.kind === 'rest') return restPoint(st, p.slot, sleeping, tSec);
+  if (p.kind === 'rest') return restPoint(st, p.slot, tSec);
   if (p.kind === 'door') return { ...st.doorPoint };
   return { ...st.outside[p.slot]! };
 }
@@ -388,7 +467,7 @@ interface Node {
 
 /** 위치가 휴식 구역 안인가 (세로 통로 오른쪽) */
 function inRest(st: Station, p: Pt): boolean {
-  return p.x > st.rest.x + AISLE_W - 2 && p.x < st.galley.x;
+  return p.x > st.rest.x + AISLE_W - 2 && p.x < st.rest.x + st.rest.w;
 }
 
 /** 지금 위치 → 통로망의 점 (가는 길 앞부분) */

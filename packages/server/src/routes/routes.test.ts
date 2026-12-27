@@ -18,24 +18,29 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
+/** UI-only mutations need the CSRF guard (web origin + session token) */
+const TOKEN = 'test-token';
+const actionRoutes = { sessionToken: TOKEN };
+const ui = { origin: 'http://127.0.0.1:5173', 'x-oma-session': TOKEN };
+
 const okFetch = (async () => new Response('{}', { status: 200 })) as typeof fetch;
 
 describe('tasks API', () => {
   it('POST /api/goals → noop harness makes one pending task', async () => {
-    const built = await buildApp({ connections: new ConnectionStore(join(dir, 'c.json')) });
+    const built = await buildApp({ connections: new ConnectionStore(join(dir, 'c.json')), actionRoutes });
     app = built.app;
-    const res = await app.inject({ method: 'POST', url: '/api/goals', payload: { goal: '픽셀 오피스 다듬기' } });
+    const res = await app.inject({ method: 'POST', url: '/api/goals', headers: ui, payload: { goal: '픽셀 오피스 다듬기' } });
     expect(res.statusCode).toBe(200);
     const body = res.json() as { harness: string; tasks: { title: string; status: string; deps: string[] }[] };
     expect(body.harness).toBe('noop');
     expect(body.tasks).toHaveLength(1);
     expect(body.tasks[0]).toMatchObject({ title: '픽셀 오피스 다듬기', status: 'pending', deps: [] });
     expect((await app.inject('/api/tasks')).json()).toEqual(body.tasks);
-    expect((await app.inject({ method: 'POST', url: '/api/goals', payload: { goal: '  ' } })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'POST', url: '/api/goals', headers: ui, payload: { goal: '  ' } })).statusCode).toBe(400);
   });
 
   it('PUT /api/tasks upserts one or many; DELETE clears', async () => {
-    const built = await buildApp({ connections: new ConnectionStore(join(dir, 'c.json')) });
+    const built = await buildApp({ connections: new ConnectionStore(join(dir, 'c.json')), actionRoutes });
     app = built.app;
     expect((await app.inject({ method: 'PUT', url: '/api/tasks', payload: { id: 'a', title: 'A' } })).json()).toEqual({ accepted: 1 });
     await app.inject({ method: 'PUT', url: '/api/tasks', payload: [{ id: 'a', title: 'A', status: 'running', assignee: 'cc:1' }, { id: 'b', title: 'B', deps: ['a'] }] });
@@ -45,7 +50,7 @@ describe('tasks API', () => {
     ]);
     expect((await app.inject({ method: 'PUT', url: '/api/tasks', payload: { id: 'c' } })).statusCode).toBe(400);
     expect((await app.inject({ method: 'PUT', url: '/api/tasks', payload: [{ id: 'c', title: 'C', status: 'nope' }] })).statusCode).toBe(400);
-    expect((await app.inject({ method: 'DELETE', url: '/api/tasks' })).json()).toEqual({ ok: true });
+    expect((await app.inject({ method: 'DELETE', url: '/api/tasks', headers: ui })).json()).toEqual({ ok: true });
     expect((await app.inject('/api/tasks')).json()).toEqual([]);
   });
 
@@ -62,10 +67,10 @@ describe('tasks API', () => {
       assign: (_t, agents) => agents[0]?.id,
       onEvent: (e) => void seen.push(e.agentId),
     };
-    const built = await buildApp({ harness, connections: new ConnectionStore(join(dir, 'c.json')) });
+    const built = await buildApp({ harness, connections: new ConnectionStore(join(dir, 'c.json')), actionRoutes });
     app = built.app;
     await app.inject({ method: 'POST', url: '/api/events', payload: { agentId: 'worker', kind: 'idle' } });
-    const body = (await app.inject({ method: 'POST', url: '/api/goals', payload: { goal: 'X' } })).json() as { tasks: { assignee?: string }[] };
+    const body = (await app.inject({ method: 'POST', url: '/api/goals', headers: ui, payload: { goal: 'X' } })).json() as { tasks: { assignee?: string }[] };
     expect(body.tasks.map((t) => t.assignee)).toEqual(['worker', 'fixed']);
     expect(seen).toEqual(['worker']);
   });
@@ -96,11 +101,12 @@ describe('harness loading', () => {
 describe('connections API', () => {
   it('POST pings and creates an agent; GET masks keys; DELETE removes the agent', async () => {
     const store = new ConnectionStore(join(dir, 'c.json'));
-    const built = await buildApp({ connections: store, fetch: okFetch });
+    const built = await buildApp({ connections: store, fetch: okFetch, actionRoutes });
     app = built.app;
     const res = await app.inject({
       method: 'POST',
       url: '/api/connections',
+      headers: ui,
       payload: { provider: 'anthropic', name: '회사 키', apiKey: 'sk-ant-api03-TOPSECRETVALUE-9xyz', model: 'claude-x' },
     });
     expect(res.statusCode).toBe(201);
@@ -114,9 +120,9 @@ describe('connections API', () => {
     expect(list.body).not.toContain('TOPSECRET');
     expect(list.json()).toEqual([{ id: connection.id, provider: 'anthropic', name: '회사 키', model: 'claude-x', apiKeyMasked: 'sk-...9xyz' }]);
 
-    expect((await app.inject({ method: 'DELETE', url: `/api/connections/${connection.id}` })).json()).toEqual({ ok: true });
+    expect((await app.inject({ method: 'DELETE', url: `/api/connections/${connection.id}`, headers: ui })).json()).toEqual({ ok: true });
     expect(built.bus.snapshot().agents).toEqual([]);
-    expect((await app.inject({ method: 'DELETE', url: `/api/connections/${connection.id}` })).statusCode).toBe(404);
-    expect((await app.inject({ method: 'POST', url: '/api/connections', payload: { provider: 'openai' } })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'DELETE', url: `/api/connections/${connection.id}`, headers: ui })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'POST', url: '/api/connections', headers: ui, payload: { provider: 'openai' } })).statusCode).toBe(400);
   });
 });

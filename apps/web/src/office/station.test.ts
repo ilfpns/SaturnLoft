@@ -14,8 +14,18 @@ import {
   stationFit,
   stationOffset,
   stationSize,
+  REST_MARGIN,
+  restColsFor,
   VP_CAP,
-  VP_UNIT,
+  VP_GAP,
+  VP_H,
+  VP_TOP,
+  VP_W,
+  vpRowsFit,
+  floorHeight,
+  GALLEY_W,
+  AISLE_W,
+  CROSS_AISLE_H,
 } from './station.ts';
 
 /** 오피스 캔버스 높이 근사 (헤더 제외) */
@@ -28,7 +38,7 @@ describe('stationFit (A-4: room follows agent count, not viewport)', () => {
       for (const n of [5, 7, 30, 50]) {
         const f = stationFit(w, H(w), n);
         table[`${w}/${n}`] = { scale: f.scale, cols: f.cols, rows: f.rows };
-        expect(f.cols).toBe(Math.min(Math.max(MIN_COLS, Math.min(MAX_COLS, Math.floor((w / f.scale - fixedW(f.viewports)) / CELL))), Math.max(MIN_COLS, Math.ceil(n / 2))));
+        expect(f.cols).toBe(Math.min(Math.max(MIN_COLS, Math.min(MAX_COLS, Math.floor((w / f.scale - fixedW(restColsFor(f.rows, f.viewports))) / CELL))), Math.max(MIN_COLS, Math.ceil(n / 2))));
         expect(f.rows).toBe(Math.max(2, Math.ceil(n / f.cols)));
         expect(f.cols * f.rows).toBeGreaterThanOrEqual(n);
       }
@@ -43,8 +53,8 @@ describe('stationFit (A-4: room follows agent count, not viewport)', () => {
       '1440/50': { scale: 2, cols: 4, rows: 13 },
       '1920/5': { scale: 3, cols: 3, rows: 2 },
       '1920/7': { scale: 2, cols: 4, rows: 2 }, // 폭은 6열이지만 7명이면 4열
-      '1920/30': { scale: 2, cols: 4, rows: 8 }, // 관측창이 옆으로 하나 더 (R3)
-      '1920/50': { scale: 2, cols: 4, rows: 13 },
+      '1920/30': { scale: 2, cols: 6, rows: 5 }, // 관측창은 세로로 쌓고 남는 폭은 책상 열로 (dev2-6)
+      '1920/50': { scale: 2, cols: 6, rows: 9 },
     });
   });
 
@@ -84,7 +94,7 @@ describe('stationFit (A-4: room follows agent count, not viewport)', () => {
     expect(stationFit(edge + 16, 1000 + 16, 5, down).scale).toBe(3);
     // 열: 경계에서 흔들려도 늘었다 줄었다 하지 않는다
     const base = stationFit(1100, 2000, 40);
-    const colEdge = fixedW(base.viewports) + (base.cols + 1) * CELL; // 한 열 더 들어가는 논리 폭
+    const colEdge = fixedW(restColsFor(base.rows, base.viewports)) + (base.cols + 1) * CELL; // 한 열 더 들어가는 논리 폭
     const at = stationFit(colEdge * 2 + 2, 2000, 40, base);
     expect(at.cols).toBe(base.cols);
     expect(stationFit(colEdge * 2 + 32, 2000, 40, base).cols).toBe(base.cols + 1);
@@ -98,52 +108,85 @@ describe('stationFit (A-4: room follows agent count, not viewport)', () => {
   });
 });
 
-describe('viewports (R3 / v3.2: the rest zone grows sideways, never repeats vertically)', () => {
-  it('one viewport per 12 agents, only while the work module keeps its 3 columns', () => {
-    expect(stationFit(1280, 740, 30).viewports).toBe(1);
-    expect(stationFit(1920, 1000, 30).viewports).toBe(2);
+describe('viewports (dev2-6: stacked vertically, a 2nd column only when the floor is too short)', () => {
+  it('one viewport per 12 agents; one column while they fit the floor height, freed width goes to desks', () => {
+    expect(stationFit(1280, 740, 30).viewports).toBe(3);
+    expect(stationFit(1920, 1000, 30).viewports).toBe(3);
     expect(stationFit(3000, 1000, 40).viewports).toBe(4);
     expect(stationFit(1920, 1000, 5).viewports).toBe(1);
     for (const n of [5, 30, 50]) {
       const f = stationFit(1920, 1000, n);
-      expect(f.width).toBe(fixedW(f.viewports) + f.cols * CELL);
+      expect(restColsFor(f.rows, f.viewports)).toBe(1);
+      expect(f.width).toBe(fixedW(1) + f.cols * CELL);
       expect(f.cols).toBeGreaterThanOrEqual(MIN_COLS);
     }
+    // 1열 휴식 구역 = 관측창 폭 + 양쪽 24 (벽 소품 최소 폭 이상)
+    const st = computeStation(4, 2, 1);
+    expect(st.rest.w).toBeGreaterThanOrEqual(AISLE_W + VP_W + 2 * REST_MARGIN);
   });
 
-  it('viewports go up only with slack (no flapping at the edge)', () => {
-    const f = stationFit(1920, 1000, 30);
-    const edge = (FIXED_W + MIN_COLS * CELL + VP_UNIT) * 2; // 관측창 2개가 딱 들어가는 폭
-    const one = stationFit(edge - 2, 1000, 30);
-    expect(one.viewports).toBe(1);
-    expect(stationFit(edge, 1000, 30, one).viewports).toBe(1);
-    expect(stationFit(edge + 40, 1000, 30, one).viewports).toBe(2);
+  it('2 columns when the floor is too short for the stack (and only if the work module keeps 3 columns)', () => {
+    const f = stationFit(1920, 1000, 13); // 2개를 원하지만 바닥은 한 개 높이
     expect(f.viewports).toBe(2);
+    expect(restColsFor(f.rows, f.viewports)).toBe(2);
+    expect(vpRowsFit(floorHeight(f.rows))).toBe(1);
+    expect(f.width).toBe(fixedW(2) + f.cols * CELL);
+    // 2열이 들어갈 폭이 없으면 한 열에 들어가는 만큼만
+    const narrow = stationFit(900, 2000, 13);
+    expect(restColsFor(narrow.rows, narrow.viewports)).toBe(1);
+    expect(narrow.viewports).toBeLessThanOrEqual(vpRowsFit(floorHeight(narrow.rows)));
+  });
+
+  it('the 2nd column goes up only with slack (no flapping at the edge)', () => {
+    const cols2 = (f: ReturnType<typeof stationFit>) => restColsFor(f.rows, f.viewports);
+    let edge = 900;
+    while (cols2(stationFit(edge, 400, 13)) === 1) edge++; // 2열이 처음 되는 폭 (s=2로 고정되는 낮은 화면)
+    expect(edge).toBeLessThan(1920);
+    const one = stationFit(edge - 1, 400, 13);
+    expect(cols2(one)).toBe(1);
+    expect(cols2(stationFit(edge, 400, 13, one))).toBe(1);
+    expect(cols2(stationFit(edge + 40, 400, 13, one))).toBe(2);
+    // 내릴 때는 바로
+    const two = stationFit(edge + 40, 400, 13);
+    expect(cols2(stationFit(edge - 1, 400, 13, two))).toBe(1);
   });
 });
 
 describe('computeStation', () => {
-  it('modules left → right: entry · work · rest (aisle + viewports) · galley', () => {
-    for (const [cols, vps] of [
-      [3, 1],
-      [5, 2],
-      [8, 3],
+  it('modules left → right: entry · work · rest (aisle + viewports, galley wall at its right end)', () => {
+    for (const [cols, rows, vps] of [
+      [3, 2, 1],
+      [5, 2, 2],
+      [8, 7, 3],
+      [6, 9, 4],
     ] as const) {
-      const st = computeStation(cols, 2, vps);
+      const st = computeStation(cols, rows, vps);
       expect(st.entry.x + st.entry.w).toBe(st.work.x);
       expect(st.work.x + st.work.w).toBe(st.rest.x);
-      expect(st.rest.x + st.rest.w).toBe(st.galley.x);
-      expect(st.galley.x + st.galley.w).toBe(st.inner.x + st.inner.w);
+      expect(st.rest.x + st.rest.w).toBe(st.inner.x + st.inner.w);
+      expect(st.galley.x + st.galley.w).toBe(st.rest.x + st.rest.w);
+      expect(st.galley.w).toBe(GALLEY_W);
       expect(st.viewports.length).toBe(vps);
-      expect(st.restCap).toBe(vps * VP_CAP);
-      expect(st.desks.length).toBe(cols * 2);
-      // 관측창은 모두 같은 줄에 옆으로 (세로 반복 없음)
-      expect(new Set(st.viewports.map((v) => v.cy)).size).toBe(1);
+      expect(st.restCap).toBe(2 * vps * VP_CAP);
+      expect(st.desks.length).toBe(cols * rows);
+      const restCols = restColsFor(rows, vps);
+      expect(new Set(st.viewports.map((v) => v.cx)).size).toBe(Math.min(vps, restCols));
+      // 묶음이 휴식 구역 바닥 가운데 (좌우·위아래 여백이 같다, 반올림 ±1)
+      const left = Math.min(...st.viewports.map((v) => v.cx)) - VP_W / 2;
+      const right = Math.max(...st.viewports.map((v) => v.cx)) + VP_W / 2;
+      expect(Math.abs(left - (st.rest.x + AISLE_W) - (st.rest.x + st.rest.w - right))).toBeLessThanOrEqual(1);
+      const top = Math.min(...st.viewports.map((v) => v.cy)) - VP_TOP;
+      const bottom = Math.max(...st.viewports.map((v) => v.cy)) - VP_TOP + VP_H;
+      expect(Math.abs(top - (st.floorY + CROSS_AISLE_H) - (st.inner.y + st.inner.h - bottom))).toBeLessThanOrEqual(1);
       for (const v of st.viewports) {
-        expect(v.cx - v.rx).toBeGreaterThan(st.rest.x);
-        expect(v.cx + v.rx).toBeLessThan(st.galley.x);
+        expect(v.cx - VP_W / 2).toBeGreaterThanOrEqual(st.rest.x + AISLE_W + REST_MARGIN - 1);
+        expect(v.cx + VP_W / 2).toBeLessThanOrEqual(st.rest.x + st.rest.w - REST_MARGIN + 1);
+        expect(v.cy - VP_TOP).toBeGreaterThanOrEqual(st.floorY + CROSS_AISLE_H);
         expect(v.cy + v.ry + 5).toBeLessThan(st.inner.y + st.inner.h);
       }
+      // 세로로 쌓인 관측창은 겹치지 않는다
+      const cys = [...new Set(st.viewports.map((v) => v.cy))].sort((p, q) => p - q);
+      for (let i = 1; i < cys.length; i++) expect(cys[i]! - cys[i - 1]!).toBe(VP_H + VP_GAP);
     }
     expect(VP_CAP).toBe(3);
   });
@@ -186,21 +229,22 @@ describe('computeStation', () => {
   it('place points: desk seat, rest orbit, door, outside slot', () => {
     const st = computeStation(3, 2, 1, 1);
     expect(placePoint(st, { kind: 'desk', desk: 2 })).toEqual(st.desks[2]!.seat);
-    expect(placePoint(st, { kind: 'rest', slot: 1 }, 3)).toEqual(restPoint(st, 1, false, 3));
+    expect(placePoint(st, { kind: 'rest', slot: 1 }, 3)).toEqual(restPoint(st, 1, 3));
     expect(placePoint(st, { kind: 'door' })).toEqual(st.doorPoint);
     expect(placePoint(st, { kind: 'outside', slot: 0 })).toEqual(st.outside[0]);
   });
 });
 
-describe('restPoint (idle docks above the viewport, sleep on a slower inner orbit)', () => {
+describe('restPoint (idle docks above the viewport on the outer orbit, sleep on a slower inner orbit)', () => {
   const st = computeStation(4, 2, 2);
   const vp = st.viewports[0]!;
+  const ring = st.restCap / 2;
 
-  it('stays above the glass: idle on the outer orbit, sleep on the inner one, each slot on its own viewport', () => {
+  it('stays above the glass: first half of the slots on the outer orbit, second half on the inner one, each slot on its own viewport', () => {
     for (let t = 0; t < 120; t += 7) {
       for (let s = 0; s < VP_CAP; s++) {
-        const idle = restPoint(st, s, false, t);
-        const sleep = restPoint(st, s, true, t);
+        const idle = restPoint(st, s, t);
+        const sleep = restPoint(st, ring + s, t);
         for (const p of [idle, sleep]) {
           expect(Math.abs(p.x - vp.cx)).toBeLessThanOrEqual(vp.rx * 0.6 + 1);
           expect(p.y).toBeLessThan(vp.cy);
@@ -208,46 +252,65 @@ describe('restPoint (idle docks above the viewport, sleep on a slower inner orbi
         }
         expect(Math.abs(sleep.x - vp.cx)).toBeLessThanOrEqual(vp.rx * 0.3 + 1);
       }
-      expect(Math.abs(restPoint(st, VP_CAP, false, t).x - st.viewports[1]!.cx)).toBeLessThanOrEqual(vp.rx * 0.6 + 1);
+      const v1 = st.viewports[1]!;
+      expect(Math.abs(restPoint(st, VP_CAP, t).x - v1.cx)).toBeLessThanOrEqual(vp.rx * 0.6 + 1);
+      expect(Math.abs(restPoint(st, ring + VP_CAP, t).x - v1.cx)).toBeLessThanOrEqual(vp.rx * 0.3 + 1);
     }
   });
 
-  it('idle stars on one viewport never meet (same speed, evenly spaced phases); sleep orbits slower', () => {
+  it('stars on one viewport never meet (same speed per orbit, evenly spaced phases); the inner orbit is slower', () => {
     for (let t = 0; t < 200; t += 3) {
-      const pts = Array.from({ length: VP_CAP }, (_, s) => restPoint(st, s, false, t));
-      for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) expect(Math.hypot(pts[i]!.x - pts[j]!.x, pts[i]!.y - pts[j]!.y)).toBeGreaterThan(18);
+      const outer = Array.from({ length: VP_CAP }, (_, s) => restPoint(st, s, t));
+      for (let i = 0; i < outer.length; i++) for (let j = i + 1; j < outer.length; j++) expect(Math.hypot(outer[i]!.x - outer[j]!.x, outer[i]!.y - outer[j]!.y)).toBeGreaterThan(18);
+      const inner = Array.from({ length: VP_CAP }, (_, s) => restPoint(st, ring + s, t));
+      for (let i = 0; i < inner.length; i++) for (let j = i + 1; j < inner.length; j++) expect(Math.hypot(inner[i]!.x - inner[j]!.x, inner[i]!.y - inner[j]!.y)).toBeGreaterThan(8);
     }
-    const moved = (sleeping: boolean) => Math.hypot(restPoint(st, 0, sleeping, 5).x - restPoint(st, 0, sleeping, 0).x, restPoint(st, 0, sleeping, 5).y - restPoint(st, 0, sleeping, 0).y);
-    expect(moved(true)).toBeLessThan(moved(false));
+    const moved = (slot: number) => Math.hypot(restPoint(st, slot, 5).x - restPoint(st, slot, 0).x, restPoint(st, slot, 5).y - restPoint(st, slot, 0).y);
+    expect(moved(ring)).toBeLessThan(moved(0));
   });
 });
 
-describe('assignSlots (resting → viewport slot, overflow rests at the desk)', () => {
-  it('fills seats in order; extra resting agents get no seat', () => {
-    const m = assignSlots(new Map(), ['a', 'b', 'c', 'd', 'e'], 3);
+describe('assignSlots (idle → outer orbit, sleep → inner orbit; the desk only when the rest zone is full)', () => {
+  it('idle and sleeping stars both get a seat while there is room (separate orbits)', () => {
+    // 1 관측창 = 바깥 3 + 안쪽 3. dev2-5 states: idle 2 + sleep 3 → 모두 관측창
+    const m = assignSlots(new Map(), ['sit', 'rest'], ['archivist', 'courier', 'cartographer'], 6);
     expect([...m]).toEqual([
-      ['a', 0],
-      ['b', 1],
-      ['c', 2],
+      ['sit', 0],
+      ['rest', 1],
+      ['archivist', 3],
+      ['courier', 4],
+      ['cartographer', 5],
     ]);
-    expect(m.has('d')).toBe(false);
   });
 
-  it('keeps existing seats stable; a freed seat goes to the next one waiting', () => {
+  it('a full orbit overflows into the other one; only beyond the whole rest zone does a star stay at its desk', () => {
+    const m = assignSlots(new Map(), [], ['a', 'b', 'c', 'd', 'e'], 6);
+    expect(m.get('d')).toBe(0);
+    expect(m.get('e')).toBe(1);
+    const full = assignSlots(new Map(), ['i1', 'i2', 'i3', 'i4'], ['s1', 's2', 's3', 's4'], 6);
+    expect(full.size).toBe(6);
+    expect(full.has('i4') && full.has('s4')).toBe(false);
+    expect(full.get('i1')).toBe(0);
+    expect(full.get('s1')).toBe(3);
+  });
+
+  it('keeps existing seats on the right orbit; falling asleep moves the star inward when there is room', () => {
     const prev = new Map([
       ['a', 0],
       ['b', 1],
-      ['c', 2],
+      ['c', 3],
     ]);
-    const m = assignSlots(prev, ['b', 'c', 'd', 'e'], 3);
+    const m = assignSlots(prev, ['b'], ['c', 'a'], 6);
     expect(m.get('b')).toBe(1);
-    expect(m.get('c')).toBe(2);
-    expect(m.get('d')).toBe(0);
-    expect(m.has('e')).toBe(false);
+    expect(m.get('c')).toBe(3);
+    expect(m.get('a')).toBe(4);
+    // 안쪽 궤도가 꽉 찼으면 잠든 별은 예전(바깥) 자리를 지킨다
+    const crowded = assignSlots(new Map([['x', 2], ['p', 3], ['q', 4], ['r', 5]]), [], ['p', 'q', 'r', 'x'], 6);
+    expect(crowded.get('x')).toBe(2);
   });
 
   it('drops seats beyond the current capacity', () => {
-    const m = assignSlots(new Map([['a', 5]]), ['a'], 3);
+    const m = assignSlots(new Map([['a', 9]]), ['a'], [], 6);
     expect(m.get('a')).toBe(0);
   });
 });
