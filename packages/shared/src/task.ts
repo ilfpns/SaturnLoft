@@ -1,3 +1,5 @@
+import type { HarnessLock } from './harness.ts';
+
 /**
  * - pending: 외부 하네스(PUT /api/tasks)·예전 형식의 대기
  * - queued: 오피스 하네스 대기열 (deps가 끝나고 담당이 비면 실행)
@@ -22,6 +24,7 @@ export const TASK_STATUSES: readonly TaskStatus[] = ['pending', 'queued', 'runni
  * - rate-limited: 담당 종류(claude/codex)가 레이트리밋 쿨다운 중
  * - merge-conflict: `oma/integration`에 머지하다 충돌 (머지는 취소됨, conflictFiles) → 사람이 결정
  * - gate-failed: 테스트·리뷰 게이트 불통과 또는 worktree 문제 → 사람이 결정
+ * - role-error: 역할 파일에 오류(orchestrator 여럿, 이름 중복, 잘못된 kind 등)가 있어 배정 중지
  */
 export type TaskAttention =
   | 'no-agent-for-role'
@@ -36,7 +39,8 @@ export type TaskAttention =
   | 'budget-stop'
   | 'rate-limited'
   | 'merge-conflict'
-  | 'gate-failed';
+  | 'gate-failed'
+  | 'role-error';
 
 /** 대시보드 "주의 필요"에 올리는 하네스 알림 */
 export const HUMAN_ATTENTIONS: readonly TaskAttention[] = ['needs-human', 'merge-conflict', 'gate-failed', 'approval-waiting', 'stalled', 'budget-stop'];
@@ -118,6 +122,8 @@ export interface Task {
   createdAt?: number;
   startedAt?: number;
   endedAt?: number;
+  /** 바뀔 때마다 1씩 오르는 판 번호 (웹: 더 오래된 PATCH 응답이 새 WS 갱신을 덮지 않게) */
+  rev?: number;
 }
 
 export interface TaskTestResult {
@@ -135,7 +141,8 @@ export interface TaskTestResult {
 /** 오피스 하네스 런타임 상태 */
 export interface HarnessRuntimeState {
   officeId: string;
-  state: 'running' | 'paused';
+  /** locked: 다른 Oh-my-Agents 서버가 `.oma/lock`을 잡고 있어 이 서버는 이 오피스를 돌리지 않는다 (lockedBy) */
+  state: 'running' | 'paused' | 'locked';
   prefix: string;
   /** Harness.plan()을 하는 하네스 id (noop 또는 OMA_HARNESS) */
   planner: string;
@@ -148,6 +155,10 @@ export interface HarnessRuntimeState {
   gatesPending?: number;
   /** worktree 병렬 (git 저장소이고 커밋이 있으면 true) */
   worktrees?: boolean;
+  /** 역할 설정 오류 (있으면 새 배정 중지. 경고는 넣지 않는다) */
+  roleErrors?: string[];
+  /** state가 locked일 때 잠금을 잡은 서버 */
+  lockedBy?: HarnessLock;
 }
 
 export type GateKind = 'merge-main' | 'push' | 'pr';

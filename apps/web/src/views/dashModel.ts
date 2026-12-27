@@ -50,20 +50,41 @@ export function attentionItems(agents: readonly AgentState[]): AttentionItem[] {
 /** 하네스 "주의 필요" (오피스 하네스 Task·예산) */
 export interface HarnessAttentionItem {
   key: string;
-  kind: Extract<TaskAttention, 'needs-human' | 'merge-conflict' | 'gate-failed' | 'approval-waiting' | 'stalled' | 'budget-stop'> | 'gate-pending';
+  kind: Extract<TaskAttention, 'needs-human' | 'merge-conflict' | 'gate-failed' | 'approval-waiting' | 'stalled' | 'budget-stop' | 'rate-limited' | 'role-error'> | 'gate-pending' | 'locked';
   officeId: string;
   officeName: string;
   title: string;
   text: string;
   taskId?: string;
   since?: number;
+  /** 쿨다운이 끝나는 시각 (rate-limited: 카드가 남은 시간을 그린다) */
+  until?: number;
 }
 
-const HARNESS_ORDER: readonly HarnessAttentionItem['kind'][] = ['needs-human', 'merge-conflict', 'gate-failed', 'gate-pending', 'approval-waiting', 'stalled', 'budget-stop'];
+const HARNESS_ORDER: readonly HarnessAttentionItem['kind'][] = [
+  'needs-human',
+  'merge-conflict',
+  'gate-failed',
+  'role-error',
+  'locked',
+  'gate-pending',
+  'approval-waiting',
+  'stalled',
+  'budget-stop',
+  'rate-limited',
+];
+
+const LIMIT_NAME: Record<string, string> = { claude: 'Claude', codex: 'Codex' };
+
+/** 남은 시간 (1분 미만은 초) */
+export function leftKo(ms: number): string {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return s < 60 ? `${s}초` : `${Math.ceil(s / 60)}분`;
+}
 
 /**
  * 하네스 알림: 사람에게 넘어온 실패·병합 충돌·게이트 불통과, 승인 대기, 멈춤 경고는 Task마다,
- * 예산 중지·승인 대기 게이트는 오피스마다 하나.
+ * 예산 중지·승인 대기 게이트·역할 설정 오류·다른 서버가 잠금·레이트리밋(대기 Task가 있을 때, 종류마다)은 오피스마다 하나.
  * officeIds가 있으면 그 오피스만 (대시보드 오피스 필터).
  */
 export function harnessAttentionItems(
@@ -83,6 +104,38 @@ export function harnessAttentionItems(
     out.push(item);
   }
   for (const r of Object.values(runtimes)) {
+    if (keep(r.officeId) && r.state === 'locked' && r.lockedBy)
+      out.push({
+        key: `${r.officeId}:locked`,
+        kind: 'locked',
+        officeId: r.officeId,
+        officeName: officeName(r.officeId),
+        title: '다른 서버가 이 오피스 하네스를 실행 중',
+        text: `pid ${r.lockedBy.pid} · ${r.lockedBy.host} — 이 서버는 지시를 보내지 않습니다. 그 서버를 끄면 이어서 맡습니다`,
+      });
+    if (keep(r.officeId) && r.roleErrors?.length)
+      out.push({
+        key: `${r.officeId}:roles`,
+        kind: 'role-error',
+        officeId: r.officeId,
+        officeName: officeName(r.officeId),
+        title: `역할 설정 오류 ${r.roleErrors.length}개 — 새 배정 중지`,
+        text: r.roleErrors.join(' · '),
+      });
+    if (keep(r.officeId) && r.limits?.length) {
+      const waiting = tasks.filter((t) => t.office === r.officeId && t.status === 'queued').length;
+      if (waiting)
+        for (const l of r.limits)
+          out.push({
+            key: `${r.officeId}:limit:${l.kind}`,
+            kind: 'rate-limited',
+            officeId: r.officeId,
+            officeName: officeName(r.officeId),
+            title: `${LIMIT_NAME[l.kind] ?? l.kind} 레이트리밋 쿨다운`,
+            text: `${l.reason} · 대기 ${waiting}개 (쿨다운이 끝나면 자동으로 다시 배정)`,
+            until: l.until,
+          });
+    }
     if (keep(r.officeId) && r.gatesPending)
       out.push({
         key: `${r.officeId}:gates`,

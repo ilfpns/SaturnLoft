@@ -1,6 +1,6 @@
 import { access, readFile } from 'node:fs/promises';
 import { isAbsolute, join, normalize, sep } from 'node:path';
-import type { AgentOffice, Gate, HarnessConfig, HarnessRuntimeState, OfficeTasks, RoleDef, Task, TaskFiles } from '@oma/shared';
+import type { AgentOffice, Gate, HarnessConfig, HarnessLock, HarnessRuntimeState, OfficeTasks, RoleDef, Task, TaskFiles } from '@oma/shared';
 import type { Harness, HarnessContext } from '../types.ts';
 import { configPath } from '../oma/config.ts';
 import { isOmaError, type OmaError } from '../oma/service.ts';
@@ -15,7 +15,10 @@ import { acquireLock, releaseLock, type LockEnv } from '../oma/lock.ts';
 /** OmaService.runtimeInfo */
 export type RuntimeInfoSource = (
   officeId: string,
-) => Promise<{ root: string; config: HarnessConfig; roles: () => Promise<RoleDef[]>; readConfig?: () => Promise<HarnessConfig | null> } | OmaError>;
+) => Promise<
+  | { root: string; config: HarnessConfig; roles: () => Promise<RoleDef[]>; roleErrors?: () => Promise<string[]>; readConfig?: () => Promise<HarnessConfig | null> }
+  | OmaError
+>;
 
 export interface HarnessRuntimesOptions {
   info: RuntimeInfoSource;
@@ -56,6 +59,8 @@ export class HarnessRuntimes {
   private readonly map = new Map<string, Promise<HarnessRuntime | OmaError>>();
   /** 시작을 마친 런타임 (WS 스냅샷용, 동기) */
   private ready: HarnessRuntime[] = [];
+  /** 다른 서버가 `.oma/lock`을 잡고 있어 띄우지 않은 오피스 (WS·대시보드에 locked로 알린다. 주기 점검이 다시 시도) */
+  private readonly locked = new Map<string, HarnessRuntimeState>();
   private timer: NodeJS.Timeout | undefined;
   readonly limits: RateLimits;
   private readonly offs: (() => void)[] = [];
@@ -125,14 +130,17 @@ export class HarnessRuntimes {
     const lock = await acquireLock(info.root, this.opts.lockEnv).catch((e: Error) => ({ ok: false as const, error: e.message }));
     if (!lock.ok) {
       const why = 'heldBy' in lock ? `다른 Oh-my-Agents 서버(pid ${lock.heldBy.pid}, ${lock.heldBy.host})가 이 오피스 하네스를 실행 중입니다` : `.oma/lock을 잡지 못했습니다: ${lock.error}`;
+      if ('heldBy' in lock) this.markLocked(officeId, info.config.prefix, lock.heldBy);
       return { error: why, status: 409 };
     }
+    if (this.locked.delete(officeId)) this.opts.log?.('harness lock acquired', { office: officeId });
     const prefix = info.config.prefix;
     const rt = new HarnessRuntime({
       officeId,
       root: info.root,
       prefix,
       roles: info.roles,
+      ...(info.roleErrors ? { roleErrors: info.roleErrors } : {}),
       ...(info.readConfig ? { config: info.readConfig } : {}),
       limits: this.limits,
       dispatcher: this.opts.herdr ? new HerdrDispatcher({ prefix, exec: this.opts.herdr }) : undefined,
@@ -154,14 +162,24 @@ export class HarnessRuntimes {
     return rt;
   }
 
-  /** 이미 띄운 런타임의 상태 (예산·리밋, 동기) */
-  peek(officeId: string): HarnessRuntimeState | undefined {
-    return this.ready.find((r) => r.officeId === officeId)?.runtimeState();
+  /** 잠금을 못 잡은 오피스: 상태 locked로 알린다 (잡은 서버가 바뀌었을 때만 다시) */
+  private markLocked(officeId: string, prefix: string, heldBy: HarnessLock): void {
+    const prev = this.locked.get(officeId)?.lockedBy;
+    if (prev && prev.pid === heldBy.pid && prev.host === heldBy.host) return;
+    const s: HarnessRuntimeState = { officeId, state: 'locked', prefix, planner: this.opts.planner.id, lockedBy: heldBy };
+    this.locked.set(officeId, s);
+    this.opts.log?.('harness office locked by another server', { office: officeId, pid: heldBy.pid, host: heldBy.host });
+    this.opts.onState?.({ ...s });
   }
 
-  /** WS 스냅샷용 (동기: 이미 띄운 것만) */
+  /** 이미 띄운 런타임의 상태 (예산·리밋, 동기). 잠겨 있으면 locked 상태 */
+  peek(officeId: string): HarnessRuntimeState | undefined {
+    return this.ready.find((r) => r.officeId === officeId)?.runtimeState() ?? this.locked.get(officeId);
+  }
+
+  /** WS 스냅샷용 (동기: 이미 띄운 것 + 잠겨서 못 띄운 것) */
   snapshot(): { tasks: Task[]; runtimes: HarnessRuntimeState[] } {
-    return { tasks: this.ready.flatMap((r) => r.tasks()), runtimes: this.ready.map((r) => r.runtimeState()) };
+    return { tasks: this.ready.flatMap((r) => r.tasks()), runtimes: [...this.ready.map((r) => r.runtimeState()), ...[...this.locked.values()].map((s) => ({ ...s }))] };
   }
 
   async tasks(officeId: string): Promise<OfficeTasks | OmaError> {

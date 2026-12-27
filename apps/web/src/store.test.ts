@@ -102,6 +102,19 @@ describe('reduceMessage: office harness tasks', () => {
     d = apply(d, { type: 'harness-runtime', officeId: 'o-a', runtime: { officeId: 'o-a', state: 'paused', prefix: 'a', planner: 'noop' } });
     expect(d.runtimes['o-a']!.state).toBe('paused');
   });
+
+  it('qa-2 B4: an older rev (late PATCH response) does not overwrite a newer WS update', () => {
+    let d = apply(empty, { type: 'snapshot', agents: [], tasks: [] });
+    // WS: queued(rev 5) → failed(rev 6), then the PATCH response (rev 5) lands last
+    d = apply(d, { type: 'task', officeId: 'o-a', task: { ...t1, rev: 5 } }, { type: 'task', officeId: 'o-a', task: { ...t1, status: 'failed', attention: 'needs-human', rev: 6 } });
+    d = apply(d, { type: 'task', officeId: 'o-a', task: { ...t1, rev: 5 } });
+    expect(d.tasks[0]).toMatchObject({ status: 'failed', attention: 'needs-human', rev: 6 });
+    // same rev or newer applies; tasks without rev (external/older server) always apply
+    d = apply(d, { type: 'task', officeId: 'o-a', task: { ...t1, status: 'running', rev: 7 } });
+    expect(d.tasks[0]!.status).toBe('running');
+    d = apply(d, { type: 'task', officeId: 'o-a', task: { ...t1, status: 'done' } });
+    expect(d.tasks[0]!.status).toBe('done');
+  });
 });
 
 describe('unknown server messages (B1)', () => {
