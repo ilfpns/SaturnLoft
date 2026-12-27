@@ -58,6 +58,7 @@
   <section class="hero">
     <h1 data-i18n="hero.title"><span class="br"><span class="dim">{{NAME}}.</span> See your</span> <span class="br">AI agents at work.</span></h1>
     <p class="lead" data-i18n="hero.lead"><span class="br">{{NAME}} turns Claude Code, Codex and the other coding agents</span> <span class="br">you already use into a live pixel space station —</span> <span class="br">who's working, who's waiting on you, who's stuck.</span> <span class="br">It runs on your machine.</span></p>
+    <p class="for" data-i18n="hero.for">For developers and no-code builders alike.</p>
     <div class="install">
       <code id="cmd">npx {{NPM_PACKAGE}}</code>
       <button id="copy" type="button"><svg class="ci" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path class="ci-copy" d="M5.5 5.5h8v8h-8zM2.5 10.5v-8h8" fill="none" stroke="currentColor" stroke-width="1.5"/><path class="ci-check" d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" stroke-width="2"/></svg><span data-i18n="hero.copy" aria-live="polite">Copy</span></button>
@@ -77,10 +78,10 @@
       </div>
       <figure class="dock">
         <p class="tag"><i class="led wait"></i><span data-i18n="dock.tag">Live · 7 agents · 1 waiting</span></p>
-        <!-- office capture (demo instance, full station; mobile crop under 720px).
-             launch video (optional): <video muted loop playsinline autoplay poster="assets/station-hero.png"> with webm/mp4 sources,
-             plus class="poster-fallback" on the img; reduced motion hides the video and shows the PNG. -->
-        <picture>
+        <!-- office loop (scripts/demo/loop.mjs: demo data, 2806x1110 / mobile 1700x1110 crop under 720px). The PNG is the loop's
+             first frame and the only thing shown without JS, under reduced motion or Save-Data; motion.js lays the
+             <video autoplay muted loop playsinline> (data-loop → .webm/.mp4) over it once it plays. -->
+        <picture data-loop="assets/station-hero" data-loop-mobile="assets/station-hero-mobile">
           <source media="(max-width: 719px)" srcset="assets/station-hero-mobile.png" width="1700" height="1110">
           <img class="px" src="assets/station-hero.png" width="2806" height="1110" fetchpriority="low" alt="The {{NAME}} station office: star-sprite agents typing at desks, one raising a ? for input, one with a red ! error, idle ones resting at the control console above an aquarium, an airlock on the left." data-i18n-alt="hero.alt">
         </picture>
@@ -101,7 +102,7 @@
     </div>
     <article class="feature">
       <div class="copy"><p class="label"><i class="led"></i>01</p><h3 data-i18n="f1.t">See the office</h3><p data-i18n="f1.d">Every session is a star sprite at a desk. Spot who needs input or hit an error at a glance — then click to see what it's doing, its tokens and cost.</p></div>
-      <figure class="crop"><img class="px" src="assets/feat-office.png" width="1100" height="620" alt="Desks with star sprites: one typing, one raising a ? for input, one with a red ! error." loading="lazy"></figure>
+      <figure class="crop" data-loop="assets/feat-office"><img class="px" src="assets/feat-office.png" width="1100" height="620" alt="Desks with star sprites: one typing, one raising a ? for input, one with a red ! error." loading="lazy"></figure>
     </article>
     <article class="feature flip">
       <div class="copy"><p class="label"><i class="led think"></i>02</p><h3 data-i18n="f2.t">Monitor git</h3><p data-i18n="f2.d">Each repo is its own station. Branches, uncommitted changes, CI and the files and commits each session touched — plus safe actions (fetch, switch, commit, push, open a PR) that always ask you first.</p></div>
@@ -109,11 +110,15 @@
     </article>
     <article class="feature">
       <div class="copy"><p class="label"><i class="led wait"></i>03</p><h3 data-i18n="f3.t">Delegate with the harness</h3><p data-i18n="f3.d">Give a goal, let a lead agent split it into tasks for agents running in herdr, and approve the risky steps. Watch the hand-offs happen on the floor.</p></div>
-      <figure class="crop"><img class="px" src="assets/feat-harness.png" width="650" height="340" alt="The lead agent with a Saturn ring at its desk, next to the crew it hands work to." loading="lazy"></figure>
+      <figure class="crop" data-loop="assets/feat-harness"><img class="px" src="assets/feat-harness.png" width="650" height="340" alt="The lead agent with a Saturn ring at its desk, next to the crew it hands work to." loading="lazy"></figure>
     </article>
     <article class="feature flip">
       <div class="copy"><p class="label"><i class="led"></i>04</p><h3 data-i18n="f4.t">Plays well with others</h3><p data-i18n="f4.d">Already using another harness or multiplexer? {{NAME}} works alongside it without taking over — and when agents collide, it shows the conflict and how to fix it.</p></div>
       <figure class="crop"><img class="px" src="assets/feat-together.png" width="732" height="392" alt="The rest area: idle agents dock at the control console above the aquarium, under the ops board." data-i18n-alt="f4.alt" loading="lazy"></figure>
+    </article>
+    <article class="feature">
+      <div class="copy"><p class="label"><i class="led wait"></i>05</p><h3 data-i18n="f5.t">No code required</h3><p data-i18n="f5.d">See what every agent is doing, who's waiting on you and what broke — on one screen. Approve the risky steps without juggling terminals or learning config files.</p></div>
+      <figure class="crop"><img class="px" src="assets/feat-nocode.png" width="650" height="340" alt="The office with one agent raising a ? and one in error, next to the dashboard card that says which agent is waiting on you and why." data-i18n-alt="f5.alt" loading="lazy"></figure>
     </article>
   </section>
 
@@ -134,6 +139,7 @@
       <div>
         <p class="eyebrow"><i class="led wait"></i><span data-i18n="team.eyebrow">Teams · coming soon</span></p>
         <h2 id="t-h" data-i18n="team.title">Teams: join the early bird</h2>
+        <p class="team-lead" data-i18n="team.lead">Share one office with your team: everyone's agents in one place, one shared budget, and approvals your non-developer teammates can give too.</p>
         <p class="sub" data-i18n="team.sub"><span class="br">Shared offices, team cost &amp; budgets, approvals for non-developers and conflict diagnosis are coming.</span> <span class="br">Reserve a spot — no payment now.</span></p>
         <ul class="checks">
           <li data-i18n="team.1">First 100 teams (or until v1.0) — price locked for life while subscribed</li>
@@ -142,7 +148,7 @@
         </ul>
       </div>
       <div class="price-card">
-        <p class="price">$6<span class="per" data-i18n="team.per"> / dev / month</span></p>
+        <p class="price">$<span class="num">6</span><span class="per" data-i18n="team.per"> / dev / month</span></p>
         <p class="was"><s>$12</s> <span data-i18n="team.year">or $60 / year</span></p>
         <!-- Early-bird form: set "formUrl" in site/site.config.json (filled in at build). Empty = non-clickable "coming soon". -->
         <a class="btn primary" id="reserve" data-form-url="{{FORM_URL}}" aria-disabled="true" data-i18n="team.soon">Reserve early-bird pricing — coming soon</a>

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { SRV_KO } from '@oma/shared';
 import { en, enSrv } from './en.ts';
 import { ko, koSrv } from './ko.ts';
-import { detectLang, getLang, msgText, plural, setLang, t } from './index.ts';
+import { getLang, msgText, pickLang, plural, setLang, t } from './index.ts';
 import { relTime } from '../time.ts';
 
 const SRC = join(__dirname, '..');
@@ -71,13 +71,14 @@ describe('no Hangul in web code outside i18n/ko.ts', () => {
   });
 });
 
-describe('t / msgText / detectLang', () => {
-  it('detects Korean browsers only', () => {
-    expect(detectLang('ko-KR')).toBe('ko');
-    expect(detectLang('ko')).toBe('ko');
-    expect(detectLang('en-US')).toBe('en');
-    expect(detectLang('ja')).toBe('en');
-    expect(detectLang(undefined)).toBe('en');
+describe('t / msgText / pickLang', () => {
+  it('starts in English unless a language was chosen (no browser-language detection)', () => {
+    expect(pickLang(null)).toBe('en');
+    expect(pickLang(undefined)).toBe('en');
+    expect(pickLang('ko')).toBe('ko');
+    expect(pickLang('en')).toBe('en');
+    expect(pickLang('ko-KR')).toBe('en');
+    expect(pickLang('ja')).toBe('en');
   });
 
   it('switches language and interpolates', () => {

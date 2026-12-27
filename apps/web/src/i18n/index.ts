@@ -13,19 +13,18 @@ const UI: Record<Lang, Record<string, string>> = { en, ko };
 const SRV: Record<Lang, Record<string, string>> = { en: enSrv, ko: koSrv };
 const STORAGE_KEY = 'oma.lang';
 
-/** navigator.language가 ko로 시작하면 한국어, 아니면 영어 */
-export function detectLang(nav: string | undefined): Lang {
-  return nav?.toLowerCase().startsWith('ko') ? 'ko' : 'en';
+/** 시작 언어: 사용자가 고른 언어(저장값)가 있으면 그것, 없으면 영어. 브라우저 언어는 따르지 않는다 (dev2-12) */
+export function pickLang(saved: string | null | undefined): Lang {
+  return saved === 'en' || saved === 'ko' ? saved : 'en';
 }
 
 function initialLang(): Lang {
   try {
-    const saved = globalThis.localStorage?.getItem(STORAGE_KEY);
-    if (saved === 'en' || saved === 'ko') return saved;
+    return pickLang(globalThis.localStorage?.getItem(STORAGE_KEY));
   } catch {
     // 저장소를 못 쓰는 환경
+    return 'en';
   }
-  return detectLang(globalThis.navigator?.language);
 }
 
 let lang: Lang = initialLang();

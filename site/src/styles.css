@@ -87,6 +87,9 @@ h1 { font: 600 clamp(38px, 7.4vw, 108px)/0.98 var(--display); letter-spacing: -0
 html[lang="ko"] h1, html[lang="zh-Hans"] h1, html[lang="ja"] h1 { letter-spacing: -0.02em; line-height: 1.2; font-size: clamp(34px, 6.4vw, 92px); }
 .dim { color: var(--dim); }
 .lead { color: var(--muted); font-size: clamp(16px, 1.5vw, 19px); max-width: 44em; margin: 0 auto 32px; }
+/* positioning line under the sub (design dev2-12): its own short line, not part of the paragraph */
+.lead:has(+ .for) { margin-bottom: 0; }
+.for { margin: 10px auto 32px; color: var(--muted); font-size: 14px; }
 .install { display: flex; max-width: 440px; margin: 0 auto; border: 1px solid var(--line2); border-radius: 12px; background: rgba(15,18,32,.85); overflow: hidden; box-shadow: 0 0 0 4px rgba(111,207,106,.04); }
 .install code { flex: 1; min-width: 0; padding: 15px 18px; font: 500 15px var(--mono); text-align: left; white-space: nowrap; overflow-x: auto; }
 .install code::before { content: "$ "; color: var(--dim); }
@@ -131,10 +134,13 @@ html[lang="ko"] h1, html[lang="zh-Hans"] h1, html[lang="ja"] h1 { letter-spacing
 .dock { position: relative; width: min(1100px, 84%); margin: 0 auto; padding: 6px; border-radius: 16px;
   background: linear-gradient(180deg, rgba(123,134,255,.38), rgba(111,207,106,.14)); box-shadow: 0 30px 120px rgba(123,134,255,.3), 0 0 0 1px rgba(255,255,255,.06) inset; }
 .dock::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 90px 10px rgba(123,134,255,.4); opacity: 0; pointer-events: none; }
-.dock img, .dock video { display: block; width: 100%; height: auto; border-radius: 11px; image-rendering: pixelated; }
-/* a future hero video is hidden under reduced motion; the poster PNG stays */
-.poster-fallback { display: none; }
-@media (prefers-reduced-motion: reduce) { .dock video { display: none; } .dock .poster-fallback { display: block; } }
+.dock img { display: block; width: 100%; height: auto; border-radius: 11px; image-rendering: pixelated; }
+/* office loops (motion.js): the video sits exactly over the PNG poster (same size, first frame) and shows once it plays */
+video.loop { position: absolute; left: var(--pad-box); top: var(--pad-box); width: calc(100% - 2 * var(--pad-box)); height: calc(100% - 2 * var(--pad-box));
+  border-radius: 11px; image-rendering: pixelated; object-fit: fill; opacity: 0; pointer-events: none; }
+video.loop.on { opacity: 1; }
+.dock { --pad-box: 6px; } .crop { --pad-box: 5px; }
+@media (prefers-reduced-motion: reduce) { video.loop { display: none; } }
 @media (min-width: 1560px) { .dock { width: 1415px; } } /* 2806/2 + padding: the capture at exactly 1:2 (integer pixels) */
 .tag { position: absolute; left: 16px; top: -13px; margin: 0; display: inline-flex; gap: 8px; align-items: center; font: 500 11px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); background: var(--bg); border: 1px solid var(--line2); padding: 4px 10px; border-radius: 999px; }
 @media (max-width: 719px) {
@@ -147,9 +153,9 @@ html[lang="ko"] h1, html[lang="zh-Hans"] h1, html[lang="ja"] h1 { letter-spacing
 /* hero entrance (CSS only, so no-JS still ends fully visible): lines → sub → install → buttons, 80 ms steps; then the stage.
    The office uses `transform`, the parallax uses `translate`, so the two add up. */
 @media (prefers-reduced-motion: no-preference) {
-  .hero h1 > .br, .hero .lead, .hero > .install, .hero .note, .hero .cta-row { animation: rise 600ms var(--ease-out) both; }
+  .hero h1 > .br, .hero .lead, .hero .for, .hero > .install, .hero .note, .hero .cta-row { animation: rise 600ms var(--ease-out) both; }
   .hero h1 > .br:nth-of-type(1) { animation-delay: 120ms; } .hero h1 > .br:nth-of-type(2) { animation-delay: 200ms; }
-  .hero .lead { animation-delay: 280ms; } .hero > .install { animation-delay: 360ms; } .hero .note { animation-delay: 400ms; } .hero .cta-row { animation-delay: 440ms; }
+  .hero .lead { animation-delay: 280ms; } .hero .for { animation-delay: 320ms; } .hero > .install { animation-delay: 360ms; } .hero .note { animation-delay: 400ms; } .hero .cta-row { animation-delay: 440ms; }
   @media (max-width: 719px) { .hero h1 { animation: rise 600ms var(--ease-out) 120ms both; } .hero h1 > .br { animation: none; } } /* inline lines can't rise */
   .stage { animation: fade 900ms var(--ease-out) 520ms both; }
   .dock { --rise: 20px; animation: rise 900ms var(--ease-out) 520ms both; }
@@ -181,6 +187,13 @@ html[lang="ko"] h1, html[lang="zh-Hans"] h1, html[lang="ja"] h1 { letter-spacing
 
 /* sections */
 .section { max-width: var(--max); margin: 0 auto; padding: clamp(72px, 10vw, 128px) var(--pad) 0; }
+/* ambient drift behind the privacy and teams sections: one faint glow (opacity ≤ .06), ≤ 20px over 36 s, transform only */
+.privacy, .teams { position: relative; }
+.privacy::before, .teams::before { content: ""; position: absolute; z-index: -1; inset: 10% 0 -10%; pointer-events: none; opacity: .06;
+  background: radial-gradient(40% 50% at 30% 40%, #7b86ff, transparent 70%), radial-gradient(35% 45% at 75% 65%, #6fcf6a, transparent 70%); }
+.teams::before { background: radial-gradient(40% 50% at 70% 45%, #6fcf6a, transparent 70%), radial-gradient(35% 45% at 25% 60%, #7b86ff, transparent 70%); }
+@media (prefers-reduced-motion: no-preference) { .privacy::before, .teams::before { animation: drift 36s var(--ease-io) infinite alternate; } }
+@keyframes drift { to { transform: translate(20px, -12px); } }
 .head { max-width: 760px; margin-bottom: clamp(32px, 5vw, 56px); }
 h2 { font: 600 clamp(30px, 4.6vw, 60px)/1.04 var(--display); letter-spacing: -0.03em; margin: 0 0 16px; }
 html[lang="ko"] h2, html[lang="zh-Hans"] h2, html[lang="ja"] h2 { letter-spacing: -0.015em; line-height: 1.2; font-size: clamp(28px, 4.2vw, 54px); }
@@ -197,10 +210,11 @@ html[lang="ko"] h2, html[lang="zh-Hans"] h2, html[lang="ja"] h2 { letter-spacing
 .label { display: inline-flex !important; align-items: center; gap: 10px; font: 500 12px var(--mono) !important; letter-spacing: .2em; color: var(--dim) !important; }
 .crop { position: relative; overflow: hidden; margin: 0; padding: 5px; border-radius: 16px; background: linear-gradient(160deg, rgba(123,134,255,.3), rgba(31,36,56,.6) 55%, rgba(111,207,106,.16)); box-shadow: 0 24px 80px rgba(0,0,0,.45); }
 .crop img { position: relative; display: block; width: 100%; border-radius: 12px; transition: transform 160ms var(--ease-out); }
+.crop video.loop { border-radius: 12px; transition: transform 160ms var(--ease-out), opacity 1ms; }
 /* hover: a light sweeps along the frame (it shows only in the padding ring around the opaque image); the image lifts 2 whole px. No tilt/scale on pixel art */
 .crop::before { content: ""; position: absolute; top: -20%; bottom: -20%; left: 0; width: 30%; background: linear-gradient(90deg, rgba(200,207,255,0), rgba(200,207,255,.6), rgba(200,207,255,0)); opacity: 0; transform: translateX(-120%) skewX(-18deg); pointer-events: none; }
 .feature:hover .crop::before { animation: sweep 1.2s var(--ease-io) both; }
-.feature:hover .crop img { transform: translateY(-2px); }
+.feature:hover .crop :is(img, video) { transform: translateY(-2px); }
 @keyframes sweep { 0% { opacity: 0; transform: translateX(-120%) skewX(-18deg); } 15%, 85% { opacity: 1; } 100% { opacity: 0; transform: translateX(440%) skewX(-18deg); } }
 
 /* privacy */
@@ -223,6 +237,8 @@ html[lang="ko"] h2, html[lang="zh-Hans"] h2, html[lang="ja"] h2 { letter-spacing
 .price { margin: 0; font: 700 clamp(48px, 6vw, 72px)/1 var(--display); letter-spacing: -0.03em; }
 .per { font: 500 16px var(--sans); color: var(--muted); letter-spacing: 0; }
 .was { margin: 10px 0 24px; color: var(--muted); } .was s { color: var(--dim); }
+.price .num { display: inline-block; min-width: .62em; font-variant-numeric: tabular-nums; } /* the count-up doesn't shift the line */
+.team-lead { margin: 0 0 14px; max-width: 34em; color: var(--text); font-size: clamp(17px, 1.6vw, 20px); line-height: 1.5; }
 
 /* final cta */
 .final { text-align: center; padding-bottom: clamp(72px, 10vw, 128px); }
