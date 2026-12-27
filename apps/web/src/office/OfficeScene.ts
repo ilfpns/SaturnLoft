@@ -25,7 +25,7 @@ import {
 import { fadeAlpha, isResting, isWorking, poseFor, poseFrame, SLEEP_AFTER_MS, starColor, STAR_WHITE, type StarPose } from './star.ts';
 import { OfflineView, StarView } from './StarView.ts';
 import { glowSprite, SpaceBackdrop } from './space.ts';
-import { BOARD_ROWS, HISTORY_LEN, RestZoneView } from './rest.ts';
+import { BOARD_ROWS, boardGeom, HISTORY_LEN, RestZoneView } from './rest.ts';
 import {
   drawAirlock,
   drawAirlockDoor,
@@ -330,7 +330,8 @@ export class OfficeScene {
   /** 디버그·스크린샷용: 운영 보드 막대 (BOARD_ROWS 순서의 인원과 길이) */
   boardBars(): { rows: readonly string[]; counts: number[]; lengths: number[] } {
     const counts = this.statusCounts();
-    return { rows: BOARD_ROWS, counts, lengths: RestZoneView.bars(counts) };
+    const w = this.station?.opsBoard.w ?? 142;
+    return { rows: BOARD_ROWS, counts, lengths: RestZoneView.bars(counts, boardGeom(w).barMax) };
   }
 
   /** 스토어가 바뀔 때마다 호출. 레이아웃 키가 바뀌었을 때만 다시 만든다. */

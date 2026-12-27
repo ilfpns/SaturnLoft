@@ -4,6 +4,7 @@ import {
   AIRLOCK_H,
   AIRLOCK_W,
   arcY,
+  opsBoardW,
   assignSlots,
   CELL,
   computeStation,
@@ -176,7 +177,7 @@ describe('computeStation', () => {
       expect(st.galley.x + st.galley.w).toBe(st.rest.x + st.rest.w);
       expect(st.galley.w).toBe(GALLEY_W);
       expect(st.desks.length).toBe(cols * rows);
-      // 모듈: 통로 + 24부터 178씩, 오른쪽 여백도 24. 보드는 첫 모듈에만
+      // 모듈: 통로 + 24부터 178씩, 오른쪽 여백도 24
       expect(st.consoles.length).toBe(m);
       expect(st.consoles[0]!.x).toBe(st.rest.x + AISLE_W + REST_MARGIN);
       expect(st.rest.x + st.rest.w - (st.consoles[m - 1]!.x + CONSOLE_W)).toBe(REST_MARGIN);
@@ -184,8 +185,10 @@ describe('computeStation', () => {
         expect(c.board).toBe(i === 0);
         expect(c.y).toBeGreaterThanOrEqual(st.floorY + CROSS_AISLE_H);
       });
-      expect(st.opsBoard).toMatchObject({ w: 142, h: 44 });
-      expect(st.opsBoard.x).toBe(st.consoles[0]!.x + 18);
+      // 운영 보드: 모듈 1개면 142, 2개 이상이면 묶음 폭 − 36 (최대 284), 묶음 가운데
+      const span = m * CONSOLE_W;
+      expect(st.opsBoard).toMatchObject({ w: m === 1 ? 142 : Math.min(284, span - 36), h: 44 });
+      expect(st.opsBoard.x).toBe(st.consoles[0]!.x + Math.floor((span - st.opsBoard.w) / 2));
       // 어항은 하나로 이어진다 (모듈 폭 − 10), 3단 그룹은 바닥 안
       expect(st.aquarium).toMatchObject({ w: m * CONSOLE_W - 10, h: 34 });
       expect(st.consoles[0]!.y + REST_SLOT.height).toBeLessThanOrEqual(st.inner.y + st.inner.h);
@@ -217,6 +220,19 @@ describe('computeStation', () => {
     expect(arcY(CONSOLE_W / 2)).toBe(REST_SLOT.arcMid);
     expect(REST_SLOT.arcEnd - REST_SLOT.arcMid).toBe(8);
     for (let dx = 1; dx < CONSOLE_W / 2; dx++) expect(arcY(dx)).toBeLessThanOrEqual(arcY(dx - 1));
+  });
+
+  it('2–3 modules share one arc over the whole width (no W dip at module joins)', () => {
+    for (const m of [2, 3]) {
+      const span = m * CONSOLE_W;
+      expect(arcY(0, span)).toBe(REST_SLOT.arcEnd);
+      expect(arcY(span - 1, span)).toBe(REST_SLOT.arcEnd);
+      expect(arcY(span / 2, span)).toBe(REST_SLOT.arcMid);
+      for (let dx = 1; dx <= span / 2; dx++) expect(arcY(dx, span)).toBeLessThanOrEqual(arcY(dx - 1, span));
+      for (let dx = span / 2 + 1; dx < span; dx++) expect(arcY(dx, span)).toBeGreaterThanOrEqual(arcY(dx - 1, span));
+      expect(opsBoardW(m)).toBe(284);
+    }
+    expect(opsBoardW(1)).toBe(142);
   });
 
   it('desks sit inside the work module on a 92 px pitch; monitor left, star right (no overlap); hotspots inside the hull', () => {
