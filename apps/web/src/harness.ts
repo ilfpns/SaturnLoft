@@ -1,4 +1,4 @@
-import { isOpenConflict, type Conflict, type HarnessLang, type RoleDef, type RoleGitPerm } from '@oma/shared';
+import { isOpenConflict, type Conflict, type HarnessLang, type HarnessRoleSet, type RoleDef, type RoleGitPerm } from '@oma/shared';
 import { labelList, labels, selfName, t } from './i18n/index.ts';
 
 /** 하네스 온보딩 (순수 함수) */
@@ -31,12 +31,46 @@ export interface PresetPreview {
   duty: string;
 }
 
-export function presetPreview(lang: HarnessLang): PresetPreview[] {
-  return [
+export function presetPreview(lang: HarnessLang, set: HarnessRoleSet = 'preset'): PresetPreview[] {
+  if (set === 'empty') return [];
+  const all: PresetPreview[] = [
     { name: 'master', kind: 'claude', orchestrator: true, write: false, git: 'read', lang: lang.user, duty: t('hx.dutyMaster') },
     { name: 'dev', kind: 'claude', orchestrator: false, write: true, git: 'none', lang: lang.worker, duty: t('hx.dutyDev') },
     { name: 'git', kind: 'claude', orchestrator: false, write: false, git: 'write', lang: lang.worker, duty: t('hx.dutyGit') },
   ];
+  return set === 'small' ? all.filter((r) => r.name !== 'git') : all;
+}
+
+// ─── 3단계 설정 (brief-10 §3-11): 소개·herdr 확인 → 팀 고르기 → 확인 ───
+
+export const WIZARD_STEPS = labelList(['hx.wStepAbout', 'hx.wStepTeam', 'hx.wStepConfirm']);
+
+/** 팀 프리셋 (추천이 기본) */
+export const TEAM_PRESETS: readonly { id: HarnessRoleSet; size: number; title: string; body: string }[] = (
+  [
+    ['preset', 3, 'hx.teamRec', 'hx.teamRecBody'],
+    ['small', 2, 'hx.teamSmall', 'hx.teamSmallBody'],
+    ['empty', 0, 'hx.teamEmpty', 'hx.teamEmptyBody'],
+  ] as const
+).map(([id, size, title, body]) => ({
+  id,
+  size,
+  get title() {
+    return t(title);
+  },
+  get body() {
+    return t(body);
+  },
+}));
+
+/** 고급 설정 접힘 줄에 보일 지금 값: "언어(English) · 이름(my-app) · 테스트(npm test) · 하루 예산(없음)" */
+export function advancedSummary(v: { lang: HarnessLang; prefix: string; testCommand: string; budget: number | null | undefined }): string {
+  return [
+    t('hx.advLang', { v: v.lang.user === 'ko' || v.lang.user === 'en' ? selfName(v.lang.user) : v.lang.user }),
+    t('hx.advName', { v: v.prefix || '…' }),
+    t('hx.advTest', { v: v.testCommand || t('hx.gitNone') }),
+    t('hx.advBudget', { v: v.budget === undefined ? '?' : v.budget === null ? t('hx.gitNone') : `$${v.budget}` }),
+  ].join(' · ');
 }
 
 /** 권한 한 줄 요약 */

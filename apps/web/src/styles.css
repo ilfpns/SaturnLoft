@@ -4661,23 +4661,34 @@ table.branches {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 36px;
+  gap: 12px;
+  min-height: 44px;
   box-sizing: border-box;
-  padding: 6px 14px;
-  background: rgba(224, 83, 63, 0.12);
-  border-bottom: 1px solid #e0533f;
+  padding: 7px 18px;
+  background: rgb(224 83 63 / 16%);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border-bottom: 1px solid rgb(224 83 63 / 45%);
   color: #eef0f6;
   font-size: 14px;
 }
 .disconnected-banner code {
   font-size: 13px;
 }
-.disconnected-led {
+.disconnected-text {
+  flex: 1;
+  min-width: 0;
+}
+.disconnected-dot {
   flex: none;
-  width: 6px;
-  height: 6px;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
   background: #e0533f;
+  color: #07080d;
+  font: 800 10px/1 var(--mono, ui-monospace, monospace);
 }
 .disconnected-dim {
   position: absolute;

@@ -112,3 +112,13 @@ export function delegateText(preset: DelegatePreset, repo: RepoState): string {
       return `${where}: `;
   }
 }
+
+/** Git 보드 추천 행동 (brief-10 §3-14): 바뀐 파일 → 커밋, 앞서 있음 → 올리기, 뒤처짐 → 가져오기, 깨끗 → 없음 */
+export type RecommendedAction = 'commit' | 'push' | 'fetch';
+
+export function recommendedAction(repo: RepoState): RecommendedAction | null {
+  if (repo.changes.length > 0) return 'commit';
+  if (!repo.detached && repo.branch && hasRemote(repo) && (repo.ahead ?? 0) > 0) return 'push';
+  if (hasRemote(repo) && (repo.behind ?? 0) > 0) return 'fetch';
+  return null;
+}

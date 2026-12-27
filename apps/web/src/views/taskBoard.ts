@@ -1,0 +1,97 @@
+import type { Gate, Task, TaskAttention } from '@oma/shared';
+
+/**
+ * 작업 보드 (brief-10 §3-6, 순수 함수): Task 상태 → 보드 열, 작업 상세 진행 단계 타임라인.
+ * 서버 데이터 모델은 그대로 — 열·단계는 웹에서 정한다.
+ */
+
+export type BoardColumn = 'todo' | 'doing' | 'approval' | 'done';
+export const BOARD_COLUMNS: readonly BoardColumn[] = ['todo', 'doing', 'approval', 'done'];
+
+/** 사람이 직접 답하거나 넘겨받아야 하는 알림 → "내 승인 필요" 열 */
+export const NEEDS_ME: ReadonlySet<TaskAttention> = new Set(['approval-waiting', 'needs-human']);
+
+/**
+ * 대기·막힘(pending/queued) → 할 일, running → 진행 중, 실패 → 진행 중(빨강 줄),
+ * 사람 승인·답을 기다림(NEEDS_ME) → 내 승인 필요, done/skipped → 끝남.
+ */
+export function boardColumn(task: Task): BoardColumn {
+  if (task.status === 'done' || task.status === 'skipped') return 'done';
+  if (task.attention && NEEDS_ME.has(task.attention)) return 'approval';
+  if (task.status === 'running' || task.status === 'failed') return 'doing';
+  return 'todo';
+}
+
+export interface Board {
+  columns: Record<BoardColumn, Task[]>;
+  /** 승인 대기 게이트 (main 머지·push·PR) — "내 승인 필요" 열 맨 위 */
+  gates: Gate[];
+}
+
+/** 열마다 최근 것 먼저 (끝남은 끝난 순, 나머지는 만든 순서 — 할 일은 먼저 만든 것부터) */
+export function buildBoard(tasks: readonly Task[], gates: readonly Gate[] = []): Board {
+  const columns: Record<BoardColumn, Task[]> = { todo: [], doing: [], approval: [], done: [] };
+  for (const t of tasks) columns[boardColumn(t)].push(t);
+  const created = (t: Task) => t.createdAt ?? 0;
+  columns.todo.sort((a, b) => created(a) - created(b));
+  columns.doing.sort((a, b) => Number(b.status === 'failed') - Number(a.status === 'failed') || (b.startedAt ?? 0) - (a.startedAt ?? 0));
+  columns.approval.sort((a, b) => created(a) - created(b));
+  columns.done.sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0));
+  return { columns, gates: gates.filter((g) => g.status === 'pending').sort((a, b) => a.createdAt - b.createdAt) };
+}
+
+/** 열 머리 개수 (게이트 포함) */
+export function columnCount(board: Board, col: BoardColumn): number {
+  return board.columns[col].length + (col === 'approval' ? board.gates.length : 0);
+}
+
+// ─── 작업 상세: 진행 단계 ────────────────────────────────────
+
+export type StepId = 'assigned' | 'work' | 'test' | 'review' | 'merge';
+export type StepState = 'done' | 'failed' | 'current' | 'todo';
+
+export interface TimelineStep {
+  id: StepId;
+  state: StepState;
+  /** 아는 시각만 (epoch ms) */
+  ts?: number;
+}
+
+const WRITE_STEPS: readonly StepId[] = ['assigned', 'work', 'test', 'review', 'merge'];
+const PLAIN_STEPS: readonly StepId[] = ['assigned', 'work'];
+
+/** 실패한 단계: 병합 충돌 → 합치기, 테스트 게이트 → 검사, 리뷰 차단 → 리뷰, 그 밖 → 작업 */
+function failedStep(task: Task): StepId {
+  if (task.attention === 'merge-conflict') return 'merge';
+  if (task.attention === 'gate-failed' || task.test?.ok === false) return 'test';
+  if (task.review && task.review.blocking !== null && task.review.blocking > 0) return 'review';
+  return 'work';
+}
+
+/**
+ * 맡김 → 작업 완료 → 검사 → 리뷰 → 합치기. worktree 없는(브랜치 없는) Task는 맡김 → 작업 완료만.
+ * 지난 단계 done, 지금 단계 current(실패면 failed), 앞으로 todo.
+ */
+export function taskTimeline(task: Task): TimelineStep[] {
+  const ids = task.branch ? WRITE_STEPS : PLAIN_STEPS;
+  let at: number; // 지금 단계 위치 (ids.length = 모두 끝남)
+  let failed = false;
+  if (task.status === 'pending' || task.status === 'queued') at = 0;
+  else if (task.status === 'done' || task.status === 'skipped') at = ids.length;
+  else if (task.status === 'failed') {
+    at = Math.max(1, ids.indexOf(failedStep(task)));
+    failed = true;
+  } else {
+    const phase = task.phase ?? 'work';
+    at = Math.max(1, ids.indexOf(phase));
+  }
+  // 끝났는데 합친 기록이 없는 쓰기 Task (건너뜀 등) → 합치기는 아직
+  if (at === ids.length && task.branch && !task.mergedAs) at = ids.length - 1;
+  const doneAll = task.status === 'done' || task.status === 'skipped';
+  return ids.map((id, i): TimelineStep => {
+    const state: StepState = i < at ? 'done' : i === at ? (failed ? 'failed' : doneAll ? 'todo' : 'current') : 'todo';
+    // 시각: 맡김 = 보낸(없으면 만든) 시각, 실패한 단계·마지막으로 끝난 단계 = 끝난 시각
+    const ts = id === 'assigned' ? (task.startedAt ?? task.createdAt) : state === 'failed' || (state === 'done' && i === at - 1 && doneAll) ? task.endedAt : undefined;
+    return ts !== undefined && state !== 'todo' && state !== 'current' ? { id, state, ts } : { id, state };
+  });
+}

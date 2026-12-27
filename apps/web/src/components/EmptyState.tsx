@@ -64,12 +64,19 @@ export function EmptyState({ overlay = false }: { overlay?: boolean }) {
   );
 }
 
-/** 서버와 끊겼을 때 헤더 아래 전체 폭 배너 */
-export function DisconnectedBanner() {
+/** 서버와 3초 넘게 끊겼을 때 헤더 아래 전체 폭 배너 (마지막 화면은 그대로, brief-10 §3-17) */
+export function DisconnectedBanner({ onReconnect }: { onReconnect?: () => void }) {
   return (
     <div className="disconnected-banner" role="alert">
-      <span className="disconnected-led" aria-hidden />
-      <span>{tRich('conn.banner')}</span>
+      <span className="disconnected-dot" aria-hidden>
+        !
+      </span>
+      <span className="disconnected-text">{tRich('conn.banner')}</span>
+      {onReconnect && (
+        <button type="button" className="btn sm" onClick={onReconnect}>
+          {t('conn.reconnect')}
+        </button>
+      )}
     </div>
   );
 }

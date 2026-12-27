@@ -13,6 +13,13 @@ function defaultUrl(): string {
   return `${proto}://${location.host}/ws`;
 }
 
+let retryNow: (() => void) | undefined;
+
+/** 끊김 배너 "다시 연결": 백오프를 기다리지 않고 바로 다시 붙는다 (연결 중이면 아무것도 안 함) */
+export function reconnectNow(): void {
+  retryNow?.();
+}
+
 /** /ws에 연결하고 끊기면 백오프로 다시 붙는다. 반환 함수로 멈춘다. */
 export function connectWs(url: string = defaultUrl()): () => void {
   let ws: WebSocket | undefined;
@@ -42,9 +49,16 @@ export function connectWs(url: string = defaultUrl()): () => void {
     ws.onerror = () => ws?.close();
   };
   open();
+  retryNow = () => {
+    if (stopped || (ws && ws.readyState !== WebSocket.CLOSED)) return;
+    clearTimeout(timer);
+    attempt = 0;
+    open();
+  };
 
   return () => {
     stopped = true;
+    retryNow = undefined;
     clearTimeout(timer);
     ws?.close();
   };

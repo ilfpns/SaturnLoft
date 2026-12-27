@@ -75,7 +75,7 @@ describe('attention strip cap (B12)', () => {
     expect(html.match(/class="att-card/g)).toHaveLength(ATTENTION_CAP);
     expect(html.match(/class="att-card harness/g)).toHaveLength(3);
     expect(html).toContain(`+${8 - ATTENTION_CAP} 더 보기`);
-    expect(html).toContain('<span class="att-count">8</span>');
+    expect(html).toContain('주의 필요 · 8</p>');
   });
 });
 

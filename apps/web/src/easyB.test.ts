@@ -1,0 +1,126 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AgentState, Gate, RepoState, Task } from '@oma/shared';
+import { DEFAULT_DASH_VIEW, isDashView, readPref, toggleColumn, writePref } from './prefs.ts';
+import { recommendedAction } from './repoActions.ts';
+import { advancedSummary, presetPreview, TEAM_PRESETS, WIZARD_STEPS } from './harness.ts';
+import { boardColumn, buildBoard, columnCount, taskTimeline } from './views/taskBoard.ts';
+import { dashFilterCounts, dashGroup, matchesDashFilter } from './views/dashModel.ts';
+import { setLang } from './i18n/index.ts';
+
+const task = (over: Partial<Task> = {}): Task => ({ id: 't1', title: 'T', deps: [], status: 'queued', office: 'o1', ...over });
+
+describe('dashboard view prefs', () => {
+  it('defaults: everything extra off', () => {
+    expect(DEFAULT_DASH_VIEW).toEqual({ kpis: false, lanes: false, columns: [] });
+    expect(readPref('oma.test.none', DEFAULT_DASH_VIEW, isDashView)).toEqual(DEFAULT_DASH_VIEW);
+  });
+  it('validates stored values and keeps column order', () => {
+    expect(isDashView({ kpis: true, lanes: false, columns: ['cost'] })).toBe(true);
+    expect(isDashView({ kpis: true, lanes: false, columns: ['cpu'] })).toBe(false);
+    expect(isDashView(null)).toBe(false);
+    const v = toggleColumn(toggleColumn(DEFAULT_DASH_VIEW, 'repo'), 'model');
+    expect(v.columns).toEqual(['model', 'repo']);
+    expect(toggleColumn(v, 'repo').columns).toEqual(['model']);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  it('round-trips through storage (falls back when broken)', () => {
+    const m = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) });
+    writePref('oma.test.dash', { kpis: true, lanes: true, columns: ['tokens'] });
+    expect(readPref('oma.test.dash', DEFAULT_DASH_VIEW, isDashView)).toEqual({ kpis: true, lanes: true, columns: ['tokens'] });
+    localStorage.setItem('oma.test.dash', '{oops');
+    expect(readPref('oma.test.dash', DEFAULT_DASH_VIEW, isDashView)).toEqual(DEFAULT_DASH_VIEW);
+  });
+});
+
+describe('dashboard filter groups', () => {
+  const a = (status: AgentState['status']) => ({ status }) as AgentState;
+  it('waiting/error = attention, thinking/tool/writing = working, rest = resting', () => {
+    expect(['waiting-user', 'error', 'tool', 'thinking', 'writing', 'idle', 'offline', 'done'].map((s) => dashGroup(a(s as AgentState['status'])))).toEqual([
+      'attention', 'attention', 'working', 'working', 'working', 'resting', 'resting', 'resting',
+    ]);
+    const list = [a('waiting-user'), a('tool'), a('idle'), a('idle')];
+    expect(dashFilterCounts(list)).toEqual({ all: 4, attention: 1, working: 1, resting: 2 });
+    expect(list.filter((x) => matchesDashFilter(x, 'resting'))).toHaveLength(2);
+    expect(list.filter((x) => matchesDashFilter(x, 'all'))).toHaveLength(4);
+  });
+});
+
+describe('task board columns', () => {
+  it('maps status/attention to columns', () => {
+    expect(boardColumn(task({ status: 'pending' }))).toBe('todo');
+    expect(boardColumn(task({ status: 'queued', attention: 'agent-busy' }))).toBe('todo');
+    expect(boardColumn(task({ status: 'running' }))).toBe('doing');
+    expect(boardColumn(task({ status: 'failed', attention: 'gate-failed' }))).toBe('doing');
+    expect(boardColumn(task({ status: 'running', attention: 'approval-waiting' }))).toBe('approval');
+    expect(boardColumn(task({ status: 'failed', attention: 'needs-human' }))).toBe('approval');
+    expect(boardColumn(task({ status: 'done' }))).toBe('done');
+    expect(boardColumn(task({ status: 'skipped' }))).toBe('done');
+  });
+  it('puts pending gates in the approval column; failed first in doing', () => {
+    const gate = (id: string, status: Gate['status']): Gate => ({ id, office: 'o1', kind: 'merge-main', taskIds: [], summary: '', status, createdAt: 1 });
+    const b = buildBoard(
+      [task({ id: 'a', status: 'running', startedAt: 5 }), task({ id: 'b', status: 'failed', startedAt: 1 }), task({ id: 'c', status: 'done' })],
+      [gate('g1', 'pending'), gate('g2', 'approved')],
+    );
+    expect(b.columns.doing.map((t) => t.id)).toEqual(['b', 'a']);
+    expect(b.gates.map((g) => g.id)).toEqual(['g1']);
+    expect(columnCount(b, 'approval')).toBe(1);
+    expect(columnCount(b, 'done')).toBe(1);
+  });
+});
+
+describe('task timeline', () => {
+  const states = (t: Task) => taskTimeline(t).map((s) => `${s.id}:${s.state}`);
+  it('plain task: assigned → work', () => {
+    expect(states(task({ status: 'queued' }))).toEqual(['assigned:current', 'work:todo']);
+    expect(states(task({ status: 'running', startedAt: 10 }))).toEqual(['assigned:done', 'work:current']);
+    expect(states(task({ status: 'done', startedAt: 10, endedAt: 20 }))).toEqual(['assigned:done', 'work:done']);
+    expect(taskTimeline(task({ status: 'done', startedAt: 10, endedAt: 20 })).map((s) => s.ts)).toEqual([10, 20]);
+  });
+  it('write task follows the phase and marks the failing step', () => {
+    const w = { branch: 'oma/t1' };
+    expect(states(task({ ...w, status: 'running', phase: 'review' }))).toEqual(['assigned:done', 'work:done', 'test:done', 'review:current', 'merge:todo']);
+    expect(states(task({ ...w, status: 'failed', test: { ok: false, command: 'x', code: 1, tail: '', ms: 1 }, endedAt: 30 }))).toEqual([
+      'assigned:done', 'work:done', 'test:failed', 'review:todo', 'merge:todo',
+    ]);
+    expect(taskTimeline(task({ ...w, status: 'failed', attention: 'gate-failed', endedAt: 30 }))[2]).toEqual({ id: 'test', state: 'failed', ts: 30 });
+    expect(states(task({ ...w, status: 'failed', attention: 'merge-conflict' }))[4]).toBe('merge:failed');
+    expect(states(task({ ...w, status: 'done', mergedAs: 'abc' }))).toEqual(['assigned:done', 'work:done', 'test:done', 'review:done', 'merge:done']);
+    expect(states(task({ ...w, status: 'done' }))[4]).toBe('merge:todo');
+  });
+});
+
+describe('git board recommended action', () => {
+  const repo = (over: Partial<RepoState> = {}): RepoState => ({
+    officeId: 'o1', name: 'r', path: '/r', ok: true, branch: 'main', detached: false, changes: [], stashCount: 0, branches: [], worktrees: [], commits: [],
+    remote: { provider: 'local', url: '/tmp/remote.git' }, updatedAt: 0, ...over,
+  });
+  it('changes → commit, ahead → push, behind → fetch, clean → none', () => {
+    expect(recommendedAction(repo({ changes: [{ path: 'a', status: 'M', group: 'unstaged' }], ahead: 2 }))).toBe('commit');
+    expect(recommendedAction(repo({ ahead: 2, behind: 1 }))).toBe('push');
+    expect(recommendedAction(repo({ behind: 1 }))).toBe('fetch');
+    expect(recommendedAction(repo())).toBeNull();
+    expect(recommendedAction(repo({ ahead: 2, detached: true }))).toBeNull();
+    expect(recommendedAction(repo({ behind: 1, remote: { provider: 'local' } }))).toBeNull();
+  });
+});
+
+describe('harness 3-step wizard', () => {
+  it('three steps, recommended preset first; presets map to role sets', () => {
+    setLang('en', false);
+    expect(WIZARD_STEPS).toHaveLength(3);
+    expect(TEAM_PRESETS.map((p) => [p.id, p.size])).toEqual([['preset', 3], ['small', 2], ['empty', 0]]);
+    const lang = { user: 'en', worker: 'en' };
+    expect(presetPreview(lang).map((r) => r.name)).toEqual(['master', 'dev', 'git']);
+    expect(presetPreview(lang, 'small').map((r) => r.name)).toEqual(['master', 'dev']);
+    expect(presetPreview(lang, 'empty')).toEqual([]);
+  });
+  it('advanced summary shows the current values', () => {
+    setLang('en', false);
+    expect(advancedSummary({ lang: { user: 'en', worker: 'en' }, prefix: 'my-app', testCommand: 'npm test', budget: null })).toBe('Language (English) · Name (my-app) · Test (npm test) · Daily budget (none)');
+    setLang('ko', false);
+    expect(advancedSummary({ lang: { user: 'ko', worker: 'en' }, prefix: 'my-app', testCommand: '', budget: 5 })).toBe('언어(한국어) · 이름(my-app) · 테스트(없음) · 하루 예산($5)');
+    setLang('en', false);
+  });
+});

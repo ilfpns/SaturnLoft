@@ -269,3 +269,24 @@ export function matchesQuery(a: AgentState, query: string): boolean {
   const hay = [a.name, a.detail, officeOf(a).name, a.usage?.model, a.id, a.source].filter(Boolean).join(' ').toLowerCase();
   return words.every((w) => hay.includes(w));
 }
+
+// ─── 대시보드 목록 필터 (brief-10 §3-5) ─────────────────────
+
+export type DashGroup = 'attention' | 'working' | 'resting';
+
+/** 기다림·막힘 → 확인 필요, 생각·도구·작성 → 일하는 중, 나머지(쉬는 중·자리 비움) → 쉬는 중 */
+export function dashGroup(a: AgentState): DashGroup {
+  if (a.status === 'waiting-user' || a.status === 'error') return 'attention';
+  if (WORKING_KINDS.has(a.status)) return 'working';
+  return 'resting';
+}
+
+export function matchesDashFilter(a: AgentState, f: DashGroup | 'all'): boolean {
+  return f === 'all' || dashGroup(a) === f;
+}
+
+export function dashFilterCounts(agents: readonly AgentState[]): Record<DashGroup | 'all', number> {
+  const c = { all: agents.length, attention: 0, working: 0, resting: 0 };
+  for (const a of agents) c[dashGroup(a)]++;
+  return c;
+}

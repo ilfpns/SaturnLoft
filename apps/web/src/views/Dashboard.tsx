@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { AgentSource } from '@oma/shared';
 import { useStore } from '../store.ts';
-import { BackBar } from '../components/BackBar.tsx';
 import { cssColor, STATUS_COLORS } from '../office/palette.ts';
 import { clock } from '../time.ts';
 import { useNow } from '../hooks.ts';
@@ -9,12 +8,16 @@ import { compact, cpuCores, presentSources, WORKING_KINDS } from './dashboardMod
 import { formatUsd, teamTotals } from '../control.ts';
 import { officeOf } from '../offices.ts';
 import { costTip, useSystem } from '../components/Usage.tsx';
-import { attentionItems, harnessAttentionItems, matchesQuery } from './dashModel.ts';
+import { attentionItems, dashFilterCounts, harnessAttentionItems, matchesDashFilter, matchesQuery } from './dashModel.ts';
 import { AttentionStrip } from './dashboard/AttentionStrip.tsx';
 import { AgentTable } from './dashboard/AgentTable.tsx';
 import { Swimlanes } from './dashboard/Swimlanes.tsx';
 import { detailText, t } from '../i18n/index.ts';
 import { EmptyState } from '../components/EmptyState.tsx';
+import { Popover } from '../components/Menu.tsx';
+import { Label, Seg } from '../components/ui.tsx';
+import { DASH_EXTRA_COLUMNS, DASH_VIEW_KEY, DEFAULT_DASH_VIEW, isDashView, toggleColumn, usePref, type DashColumn, type DashView } from '../prefs.ts';
+import type { DashFilter } from '../store.ts';
 
 export const SEARCH_ID = 'dash-search';
 
@@ -25,6 +28,72 @@ function Kpi({ label, value, sub, tone, title, dim }: { label: string; value: st
       <div className={`kpi2-value ${dim ? 'dim' : ''}`}>{value}</div>
       {sub && <div className="kpi2-sub">{sub}</div>}
     </div>
+  );
+}
+
+const COLUMN_KEY = { model: 'dash.colModel', context: 'team.context', tokens: 'team.tokens', cost: 'team.costToday', repo: 'table.repo' } as const satisfies Record<DashColumn, string>;
+
+/** "보기 설정" 팝오버: KPI·활동·추가 열 (기본 모두 꺼짐, localStorage) + 오피스·출처 필터 */
+function ViewSettings({
+  view,
+  onChange,
+  offices,
+  officeFilter,
+  setOfficeFilter,
+  sources,
+  sourceFilter,
+  setSourceFilter,
+}: {
+  view: DashView;
+  onChange: (v: DashView) => void;
+  offices: [string, string][];
+  officeFilter: string;
+  setOfficeFilter: (v: string) => void;
+  sources: AgentSource[];
+  sourceFilter: AgentSource | '';
+  setSourceFilter: (v: AgentSource | '') => void;
+}) {
+  const filtered = !!officeFilter || !!sourceFilter;
+  return (
+    <Popover label={<>{t('dash.viewSettings')}{filtered && <span className="pop-badge" aria-label={t('dash.filtered')} />}</>} panelLabel={t('dash.viewSettings')}>
+      <div className="vs">
+        <Label>{t('dash.vsShow')}</Label>
+        <label className="check">
+          <input type="checkbox" checked={view.kpis} onChange={(e) => onChange({ ...view, kpis: e.target.checked })} /> {t('dash.vsKpis')}
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={view.lanes} onChange={(e) => onChange({ ...view, lanes: e.target.checked })} /> {t('dash.vsLanes')}
+        </label>
+        <Label>{t('dash.vsColumns')}</Label>
+        {DASH_EXTRA_COLUMNS.map((c) => (
+          <label key={c} className="check">
+            <input type="checkbox" checked={view.columns.includes(c)} onChange={() => onChange(toggleColumn(view, c))} /> {t(COLUMN_KEY[c])}
+          </label>
+        ))}
+        <Label>{t('dash.vsFilter')}</Label>
+        <select className="select" value={officeFilter} onChange={(e) => setOfficeFilter(e.target.value)} aria-label={t('tab.office')}>
+          <option value="">{t('dash.allOffices')}</option>
+          {offices.map(([id, name]) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </select>
+        {sources.length > 1 && (
+          <select className="select" value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value as AgentSource | '')} aria-label={t('side.source')}>
+            <option value="">{t('dash.allSources')}</option>
+            {sources.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        )}
+        <button type="button" className="link-btn vs-reset" onClick={() => onChange(DEFAULT_DASH_VIEW)}>
+          {t('dash.vsReset')}
+        </button>
+      </div>
+    </Popover>
   );
 }
 
@@ -46,6 +115,9 @@ export function Dashboard() {
   const [officeFilter, setOfficeFilter] = useState('');
   const [sourceFilter, setSourceFilter] = useState<AgentSource | ''>('');
   const [logAgent, setLogAgent] = useState('');
+  const [view, setViewPref] = usePref<DashView>(DASH_VIEW_KEY, DEFAULT_DASH_VIEW, isDashView);
+  const filter = useStore((s) => s.dashFilter);
+  const setFilter = useStore((s) => s.setDashFilter);
 
   const all = useMemo(() => Object.values(agentsById), [agentsById]);
   const offices = useMemo(() => {
@@ -59,7 +131,9 @@ export function Dashboard() {
     () => all.filter((a) => (!officeFilter || officeOf(a).id === officeFilter) && (!sourceFilter || a.source === sourceFilter)),
     [all, officeFilter, sourceFilter],
   );
-  const rows = useMemo(() => scoped.filter((a) => matchesQuery(a, query)), [scoped, query]);
+  const searched = useMemo(() => scoped.filter((a) => matchesQuery(a, query)), [scoped, query]);
+  const counts = useMemo(() => dashFilterCounts(searched), [searched]);
+  const rows = useMemo(() => searched.filter((a) => matchesDashFilter(a, filter)), [searched, filter]);
   const attention = useMemo(() => attentionItems(scoped), [scoped]);
   const harnessAttention = useMemo(() => {
     const names = new Map(offices);
@@ -94,16 +168,38 @@ export function Dashboard() {
     setQuery('');
     setOfficeFilter('');
     setSourceFilter('');
+    setFilter('all');
   };
   const scopeName = officeFilter ? offices.find(([id]) => id === officeFilter)?.[1] : undefined;
 
   return (
     <section className="view view-scroll dash">
-      <BackBar title={t('tab.dashboard')}>
-        <span className="muted small">
-          {t('dash.keysShortcut')} <kbd>/</kbd> {t('dash.keysSearch')}, <kbd>?</kbd> {t('dash.keysHelp')}
-        </span>
-      </BackBar>
+      <header className="dash-head">
+        <h1 className="view-title">{t('tab.dashboard')}</h1>
+        {loaded && all.length > 0 && <span className="dash-sum">{t('dash.summary', { n: live.length, working, tokens: compact(tokensIn + tokensOut) })}</span>}
+        <span className="dash-head-gap" />
+        <input
+          id={SEARCH_ID}
+          className="input search dash-search"
+          type="search"
+          placeholder={t('dash.searchPh')}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label={t('dash.searchLabel')}
+          aria-keyshortcuts="/"
+          title={`${t('dash.keysShortcut')} / ${t('dash.keysSearch')}, ? ${t('dash.keysHelp')}`}
+        />
+        <ViewSettings
+          view={view}
+          onChange={setViewPref}
+          offices={offices}
+          officeFilter={officeFilter}
+          setOfficeFilter={setOfficeFilter}
+          sources={sources}
+          sourceFilter={sourceFilter}
+          setSourceFilter={setSourceFilter}
+        />
+      </header>
 
       {!loaded ? (
         <div className="dash-loading" aria-busy="true">
@@ -115,74 +211,59 @@ export function Dashboard() {
         <>
           <AttentionStrip items={attention} harness={harnessAttention} now={now} onOpen={openInOffice} onOpenTask={openTask} />
 
-          <div className="kpis2">
-            <Kpi label={scopeName ? t('dash.kpiAgentsIn', { name: scopeName }) : t('dash.kpiAgents')} value={t('topbar.working', { n: working })} sub={t('dash.kpiAlive', { live: live.length, all: scoped.length })} />
-            <Kpi
-              label={t('cp.attention')}
-              value={String(attention.length + harnessAttention.length)}
-              sub={`${t('dash.kpiAttention', { waiting, errors, ctx: ctxRisk })}${harnessAttention.length ? `, ${t('dash.kpiHarness', { n: harnessAttention.length })}` : ''}`}
-              {...(waiting + errors + harnessAttention.length > 0 ? { tone: 'warn' as const } : {})}
-            />
-            <Kpi label={t('team.tokens')} value={compact(tokensIn + tokensOut)} sub={t('dash.kpiInOut', { in: compact(tokensIn), out: compact(tokensOut) })} title={t('dash.kpiTokensTip')} />
-            <Kpi
-              label={t('dash.kpiCost')}
-              value={priced.length > 0 ? formatUsd(costs.costToday) : t('common.na')}
-              {...(priced.length > 0 ? {} : { dim: true })}
-              sub={priced.length > 0 ? t('dash.kpiCostSub', { week: formatUsd(costs.costWeek), total: formatUsd(costs.costUsd) }) : t('dash.kpiNoPriced')}
-              title={`${costTip()}${top ? ` ${t('dash.kpiTop', { name: top.name, usd: formatUsd(top.usage!.costUsd) })}.` : ''} ${t('dash.kpiWeek')}`}
-            />
-            <Kpi
-              label={t('dash.kpiProcs')}
-              value={sys ? t('dash.cpuCores', { n: cpuCores(sys.aiProcs.cpu) }) : '—'}
-              sub={sys ? t('dash.cpuSub', { pct: Math.round(sys.aiProcs.cpu), gb: (sys.aiProcs.rssMb / 1024).toFixed(1) }) : t('cp.measuring')}
-              title={t('cp.aiCpuTip')}
-            />
-          </div>
+          {view.kpis && (
+            <div className="kpis2">
+              <Kpi label={scopeName ? t('dash.kpiAgentsIn', { name: scopeName }) : t('dash.kpiAgents')} value={t('topbar.working', { n: working })} sub={t('dash.kpiAlive', { live: live.length, all: scoped.length })} />
+              <Kpi
+                label={t('cp.attention')}
+                value={String(attention.length + harnessAttention.length)}
+                sub={`${t('dash.kpiAttention', { waiting, errors, ctx: ctxRisk })}${harnessAttention.length ? `, ${t('dash.kpiHarness', { n: harnessAttention.length })}` : ''}`}
+                {...(waiting + errors + harnessAttention.length > 0 ? { tone: 'warn' as const } : {})}
+              />
+              <Kpi label={t('team.tokens')} value={compact(tokensIn + tokensOut)} sub={t('dash.kpiInOut', { in: compact(tokensIn), out: compact(tokensOut) })} title={t('dash.kpiTokensTip')} />
+              <Kpi
+                label={t('dash.kpiCost')}
+                value={priced.length > 0 ? formatUsd(costs.costToday) : t('common.na')}
+                {...(priced.length > 0 ? {} : { dim: true })}
+                sub={priced.length > 0 ? t('dash.kpiCostSub', { week: formatUsd(costs.costWeek), total: formatUsd(costs.costUsd) }) : t('dash.kpiNoPriced')}
+                title={`${costTip()}${top ? ` ${t('dash.kpiTop', { name: top.name, usd: formatUsd(top.usage!.costUsd) })}.` : ''} ${t('dash.kpiWeek')}`}
+              />
+              <Kpi
+                label={t('dash.kpiProcs')}
+                value={sys ? t('dash.cpuCores', { n: cpuCores(sys.aiProcs.cpu) }) : '—'}
+                sub={sys ? t('dash.cpuSub', { pct: Math.round(sys.aiProcs.cpu), gb: (sys.aiProcs.rssMb / 1024).toFixed(1) }) : t('cp.measuring')}
+                title={t('cp.aiCpuTip')}
+              />
+            </div>
+          )}
 
-          <div className="dash-cols">
-            <section className="card dash-agents" aria-label={t('dash.kpiAgents')}>
-              <div className="toolbar">
-                <h2>{t('dash.kpiAgents')}</h2>
-                <input
-                  id={SEARCH_ID}
-                  className="input search"
-                  type="search"
-                  placeholder={t('dash.searchPh')}
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  aria-label={t('dash.searchLabel')}
-                />
-                <select className="select" value={officeFilter} onChange={(e) => setOfficeFilter(e.target.value)} aria-label={t('tab.office')}>
-                  <option value="">{t('dash.allOffices')}</option>
-                  {offices.map(([id, name]) => (
-                    <option key={id} value={id}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-                {sources.length > 1 && (
-                  <select className="select" value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value as AgentSource | '')} aria-label={t('side.source')}>
-                    <option value="">{t('dash.allSources')}</option>
-                    {sources.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
-                )}
+          <Seg<DashFilter>
+            label={t('dash.filterLabel')}
+            value={filter}
+            onChange={setFilter}
+            className="dash-seg"
+            items={[
+              { value: 'all', label: t('dash.fAll'), count: counts.all },
+              { value: 'attention', label: t('cp.attention'), count: counts.attention },
+              { value: 'working', label: t('dash.fWorking'), count: counts.working },
+              { value: 'resting', label: t('dash.fResting'), count: counts.resting },
+            ]}
+          />
+
+          <section className="dash-agents" aria-label={t('dash.kpiAgents')}>
+            {rows.length === 0 ? (
+              <div className="dash-none">
+                {t('dash.noMatch')}{' '}
+                <button className="link-btn" onClick={clearFilters}>
+                  {t('dash.clearFilters')}
+                </button>
               </div>
-              {rows.length === 0 ? (
-                <div className="dash-none">
-                  {t('dash.noMatch')}{' '}
-                  <button className="link-btn" onClick={clearFilters}>
-                    {t('dash.clearFilters')}
-                  </button>
-                </div>
-              ) : (
-                <AgentTable agents={rows} now={now} onOpen={openInOffice} />
-              )}
-            </section>
+            ) : (
+              <AgentTable agents={rows} now={now} onOpen={openInOffice} columns={view.columns} />
+            )}
+          </section>
 
+          {view.lanes && (
             <section className="card dash-activity" aria-label={t('dash.activity')}>
               <div className="toolbar">
                 <h2>{t('dash.activity30')}</h2>
@@ -220,7 +301,7 @@ export function Dashboard() {
                 </ol>
               </details>
             </section>
-          </div>
+          )}
         </>
       )}
     </section>

@@ -2,30 +2,40 @@ import { useState } from 'react';
 import { costToday, type AgentState, type RepoState } from '@oma/shared';
 import { useStore } from '../../store.ts';
 import { CI_LABEL, repoSummary, workSummary } from '../../repo.ts';
-import { cssColor, STATUS_COLORS, STATUS_LABELS } from '../../office/palette.ts';
+import { AgentPill } from '../../components/ui.tsx';
 import { relTime } from '../../time.ts';
 import { compact } from '../dashboardModel.ts';
 import { formatUsd } from '../../control.ts';
 import { ContextGauge, costTip } from '../../components/Usage.tsx';
 import { DEFAULT_DIR, groupByOffice, lastActivity, type SortDir, type SortKey } from '../dashModel.ts';
 import { detailText, locale, t } from '../../i18n/index.ts';
+import type { DashColumn } from '../../prefs.ts';
 
-const COLUMNS: { key: SortKey | null; label: () => string; className?: string }[] = [
-  { key: 'status', label: () => t('team.status') },
-  { key: 'name', label: () => t('team.name') },
-  { key: null, label: () => t('table.doing'), className: 'col-doing' },
-  { key: 'context', label: () => t('team.context') },
-  { key: 'tokens', label: () => t('team.tokens'), className: 'num' },
-  { key: 'cost', label: () => t('team.costToday'), className: 'num' },
-  { key: null, label: () => t('table.repo'), className: 'col-repo' },
-  { key: 'activity', label: () => t('side.lastActivity'), className: 'num' },
+type Col = { id: 'status' | 'name' | 'doing' | 'activity' | DashColumn; key: SortKey | null; label: () => string; className?: string };
+
+/** 기본 4열 + 보기 설정에서 켠 열 (상태·이름·하는 일 … 마지막 활동 순서) */
+const ALL_COLUMNS: Col[] = [
+  { id: 'status', key: 'status', label: () => t('team.status'), className: 'col-status' },
+  { id: 'name', key: 'name', label: () => t('team.name'), className: 'col-name' },
+  { id: 'doing', key: null, label: () => t('table.doing'), className: 'col-doing' },
+  { id: 'model', key: null, label: () => t('dash.colModel'), className: 'col-model' },
+  { id: 'context', key: 'context', label: () => t('team.context') },
+  { id: 'tokens', key: 'tokens', label: () => t('team.tokens'), className: 'num' },
+  { id: 'cost', key: 'cost', label: () => t('team.costToday'), className: 'num' },
+  { id: 'repo', key: null, label: () => t('table.repo'), className: 'col-repo' },
+  { id: 'activity', key: 'activity', label: () => t('side.lastActivity'), className: 'num col-activity' },
 ];
+
+export function visibleColumns(extra: readonly DashColumn[]): Col[] {
+  const on = new Set<string>(['status', 'name', 'doing', 'activity', ...extra]);
+  return ALL_COLUMNS.filter((c) => on.has(c.id));
+}
 
 function shortModel(m: string | undefined): string | undefined {
   return m?.replace(/^claude-/, '').replace(/-\d{8}$/, '');
 }
 
-function Row({ a, now, onOpen, index }: { a: AgentState; now: number; onOpen: (id: string) => void; index: number }) {
+function Row({ a, now, onOpen, index, cols }: { a: AgentState; now: number; onOpen: (id: string) => void; index: number; cols: ReadonlySet<string> }) {
   const last = lastActivity(a);
   const model = shortModel(a.usage?.model);
   return (
@@ -43,31 +53,40 @@ function Row({ a, now, onOpen, index }: { a: AgentState; now: number; onOpen: (i
       className={`agent-row ${a.status === 'offline' ? 'is-away' : ''}`}
     >
       <td className="col-status">
-        <span className="dot" style={{ background: cssColor(STATUS_COLORS[a.status]) }} />
-        {STATUS_LABELS[a.status]}
+        <AgentPill status={a.status} />
       </td>
-      <td className="col-name" title={a.id}>
+      <td className="col-name" title={`${a.id} · ${a.source}`}>
         <div className="nm">{a.name}</div>
-        <div className="sub">
-          {model ?? a.source}
-          {model && <span className="sub-src">{a.source}</span>}
-        </div>
       </td>
       <td className="col-doing" title={detailText(a.detail)}>
         {a.detail ? <span className="doing">{detailText(a.detail)}</span> : <span className="muted">—</span>}
       </td>
-      <td className="col-ctx">
-        <ContextGauge usage={a.usage} compactView />
-      </td>
-      <td className="num" title={`in ${a.tokens.in.toLocaleString()} / out ${a.tokens.out.toLocaleString()}`}>
-        {compact(a.tokens.in + a.tokens.out)}
-      </td>
-      <td className="num" title={a.usage?.costUsd !== undefined ? `${t('cost.todayTotal', { total: formatUsd(a.usage.costUsd) })}\n${costTip()}` : t('cost.unpricedModel')}>
-        {formatUsd(costToday(a.usage, now))}
-      </td>
-      <td className="col-repo">
-        <WorkCell a={a} />
-      </td>
+      {cols.has('model') && (
+        <td className="col-model">
+          {model ?? a.source}
+          {model && <span className="sub-src">{a.source}</span>}
+        </td>
+      )}
+      {cols.has('context') && (
+        <td className="col-ctx">
+          <ContextGauge usage={a.usage} compactView />
+        </td>
+      )}
+      {cols.has('tokens') && (
+        <td className="num" title={`in ${a.tokens.in.toLocaleString()} / out ${a.tokens.out.toLocaleString()}`}>
+          {compact(a.tokens.in + a.tokens.out)}
+        </td>
+      )}
+      {cols.has('cost') && (
+        <td className="num" title={a.usage?.costUsd !== undefined ? `${t('cost.todayTotal', { total: formatUsd(a.usage.costUsd) })}\n${costTip()}` : t('cost.unpricedModel')}>
+          {formatUsd(costToday(a.usage, now))}
+        </td>
+      )}
+      {cols.has('repo') && (
+        <td className="col-repo">
+          <WorkCell a={a} />
+        </td>
+      )}
       <td className="num muted" title={new Date(last).toLocaleString(locale())}>
         {relTime(last, now)}
       </td>
@@ -107,7 +126,9 @@ function RepoChip({ repo }: { repo: RepoState | undefined }) {
 }
 
 /** 오피스별로 묶은 에이전트 표. 자리 비움은 기본 접힘, 열 제목을 눌러 정렬 */
-export function AgentTable({ agents, now, onOpen }: { agents: AgentState[]; now: number; onOpen: (id: string) => void }) {
+export function AgentTable({ agents, now, onOpen, columns = [] }: { agents: AgentState[]; now: number; onOpen: (id: string) => void; columns?: readonly DashColumn[] }) {
+  const COLUMNS = visibleColumns(columns);
+  const cols = new Set<string>(columns);
   const [sort, setSort] = useState<{ key: SortKey; dir: SortDir }>({ key: 'status', dir: 'asc' });
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [showAway, setShowAway] = useState<Set<string>>(new Set());
@@ -134,7 +155,7 @@ export function AgentTable({ agents, now, onOpen }: { agents: AgentState[]; now:
           <tr aria-rowindex={1}>
             {COLUMNS.map((c) => (
               <th
-                key={c.label()}
+                key={c.id}
                 className={c.className}
                 aria-sort={c.key && sort.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}
               >
@@ -177,10 +198,10 @@ export function AgentTable({ agents, now, onOpen }: { agents: AgentState[]; now:
                   </span>
                   {g.waiting > 0 && <span className="pill warn">{t('topbar.waiting', { n: g.waiting })}</span>}
                   {g.errors > 0 && <span className="pill err">{t('topbar.errors', { n: g.errors })}</span>}
-                  <RepoChip repo={repos[g.office.id]} />
+                  {cols.has('repo') && <RepoChip repo={repos[g.office.id]} />}
                 </td>
               </tr>
-              {!isCollapsed && g.active.map((a) => <Row key={a.id} a={a} now={now} onOpen={onOpen} index={nextRow()} />)}
+              {!isCollapsed && g.active.map((a) => <Row key={a.id} a={a} now={now} onOpen={onOpen} index={nextRow()} cols={cols} />)}
               {!isCollapsed && g.away.length > 0 && (
                 <tr className="away-toggle" aria-rowindex={nextRow()}>
                   <td colSpan={COLUMNS.length}>
@@ -190,7 +211,7 @@ export function AgentTable({ agents, now, onOpen }: { agents: AgentState[]; now:
                   </td>
                 </tr>
               )}
-              {!isCollapsed && awayOpen && g.away.map((a) => <Row key={a.id} a={a} now={now} onOpen={onOpen} index={nextRow()} />)}
+              {!isCollapsed && awayOpen && g.away.map((a) => <Row key={a.id} a={a} now={now} onOpen={onOpen} index={nextRow()} cols={cols} />)}
             </tbody>
           );
         })}
