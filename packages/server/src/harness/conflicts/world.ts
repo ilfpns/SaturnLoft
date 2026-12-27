@@ -1,3 +1,4 @@
+import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { remoteSlugs } from './hookScope.ts';
@@ -11,11 +12,16 @@ import { koText, msg } from '@oma/shared';
 
 const MAX_BYTES = 256 * 1024;
 
-/** 파일 앞부분 (없거나 못 읽으면 undefined). 읽기 전용으로 연다 */
+/**
+ * 파일 앞부분 (없거나 못 읽으면 undefined). 읽기 전용으로 연다.
+ * Regular files only (sec-7 S7-3): paths come from repo-controlled settings (hook commands), so a FIFO or a device
+ * (`/dev/stdin`, a named pipe) must not block a libuv thread forever — open non-blocking, then require isFile().
+ */
 export async function readText(path: string, max = MAX_BYTES): Promise<string | undefined> {
   let fh;
   try {
-    fh = await open(path, 'r');
+    fh = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+    if (!(await fh.stat()).isFile()) return undefined;
     const buf = Buffer.alloc(max);
     const { bytesRead } = await fh.read(buf, 0, max, 0);
     return buf.subarray(0, bytesRead).toString('utf8');

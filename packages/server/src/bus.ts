@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { redactDeep, redactSecrets } from './redact.ts';
+import { redactDeep, redactMeta, redactSecrets } from './redact.ts';
 import { addUsage, DEFAULT_PRICING, priceUsage, usageTokens, type AgentEvent, type AgentOffice, type AgentKind, type AgentResources, type AgentState, type AgentWork, type PricingTable, type Task } from '@oma/shared';
 
 /** 에이전트당 보관하는 로그 개수 기본값 (WS로는 최근 SNAPSHOT_LOG_LIMIT개만 보낸다) */
@@ -115,12 +115,9 @@ export class Bus {
    * e.mode가 'meta'면 name/meta만 갱신하고('event' 없음), 아직 없는 에이전트면 보류했다가 생길 때 적용한다 → undefined.
    */
   emit(e: AgentEvent): AgentState | undefined {
+    // 화면에 나가는 글: 뚜렷한 비밀 값은 들어올 때 가린다 (원문은 보관하지 않음, sec-2 F9 · sec-7 S7-5: name·meta도)
+    e = redactEvent(e);
     if (e.mode === 'meta') return this.annotate(e);
-    // 화면에 나가는 글: 뚜렷한 비밀 값은 들어올 때 가린다 (원문은 보관하지 않음, sec-2 F9)
-    if (e.detail) {
-      const detail = redactSecrets(e.detail);
-      if (detail !== e.detail) e = { ...e, detail };
-    }
 
     let agent = this.agents.get(e.agentId);
     if (!agent) {
@@ -282,4 +279,22 @@ export class Bus {
     this.tasks.set(task.id, redactDeep(task));
     this.emitter.emit('tasks', [...this.tasks.values()]);
   }
+}
+
+/** detail·name·meta 문자열의 비밀 값을 가린 이벤트 (바뀐 것이 없으면 같은 객체) */
+function redactEvent(e: AgentEvent): AgentEvent {
+  let out = e;
+  if (e.detail) {
+    const detail = redactSecrets(e.detail);
+    if (detail !== e.detail) out = { ...out, detail };
+  }
+  if (e.name) {
+    const name = redactSecrets(e.name);
+    if (name !== e.name) out = { ...out, name };
+  }
+  if (e.meta) {
+    const meta = redactMeta(e.meta);
+    if (meta !== e.meta) out = { ...out, meta };
+  }
+  return out;
 }

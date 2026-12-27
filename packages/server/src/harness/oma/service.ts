@@ -9,6 +9,7 @@ import { readLock, type LockEnv } from './lock.ts';
 import { checkPrefix, suggestPrefix, type NamedPane } from './prefix.ts';
 import { presetRoles } from './presets.ts';
 import { checkOfficeRoles, parseRole, serializeRole } from './roleFile.ts';
+import { committedUnderOtherCase } from './committed.ts';
 
 export type OmaError = { error: string; errorMsg?: Msg; status: number };
 /** 사람용 오류 (한국어 error + 메시지 코드) */
@@ -67,7 +68,8 @@ export async function omaCommitted(runner: GitRunner, root: string): Promise<boo
     await runner.git(['rev-parse', '--verify', '--quiet', `HEAD:${OMA_DIR}`], { cwd: root });
     return true;
   } catch {
-    return false; // not in HEAD (or no commits yet)
+    // not in HEAD under that exact name — but `.OMA/` (or another spelling the file system folds to `.oma`) is the same folder (sec-7 S7-2)
+    return committedUnderOtherCase(runner, root, OMA_DIR);
   }
 }
 

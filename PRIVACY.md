@@ -66,3 +66,9 @@ Team mode is not released yet. When it is, sharing will default to **status and 
 ## Contact
 
 Questions or concerns: open an issue on the repository.
+
+## Website and early-bird form
+
+The website (saturnloft.pages.dev) is a static page hosted on Cloudflare Pages. It sets no cookies, runs no analytics or trackers, and loads nothing from third parties (enforced by its Content-Security-Policy). Cloudflare, as the host, processes standard request data (such as IP address) to serve the page.
+
+The "Reserve early-bird pricing" button opens a **Google Form** in a new tab. Anything you enter there goes to Google Forms and to us, under Google's privacy policy; the app never sends data to that form.
