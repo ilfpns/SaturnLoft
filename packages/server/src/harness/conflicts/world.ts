@@ -1,5 +1,6 @@
 import { open } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
+import { remoteSlugs } from './hookScope.ts';
 import type { DocFile, SettingsFile } from './types.ts';
 
 /**
@@ -98,4 +99,43 @@ export async function readScripts(commands: readonly string[], root: string, hom
     }
   }
   return out;
+}
+
+const INTERPRETERS = /^(?:\S*\/)?(bash|sh|zsh|dash|python[0-9.]*|node|bun|deno|ruby|perl|tsx)$/;
+
+/**
+ * 훅 명령이 스크립트 하나를 부르는 단순한 꼴이면 그 경로 (`~/x.sh`, `bash "$CLAUDE_PROJECT_DIR/h.sh"`).
+ * 셸 제어(`;`·`&&`·`|`·`if`·`$(`)가 있는 인라인 명령은 undefined.
+ */
+export function mainScript(command: string, root: string, home: string): string | undefined {
+  if (/[;&|`]|\$\(|^\s*(if|case|for|while)\b/.test(command)) return undefined;
+  const words = command
+    .trim()
+    .split(/\s+/)
+    .filter((w) => !/^[A-Z_][A-Z0-9_]*=/.test(w));
+  let i = 0;
+  if (words[0] && INTERPRETERS.test(words[0].replace(/["']/g, ''))) {
+    i = 1;
+    while (words[i]?.startsWith('-')) i++;
+  }
+  const w = words[i];
+  if (!w) return undefined;
+  const [p] = scriptPaths(w, root, home);
+  return p;
+}
+
+/** 이 저장소 git remote의 `owner/repo` (`.git/config`를 읽기만; 못 읽으면 []) */
+export async function readRemoteSlugs(root: string): Promise<string[]> {
+  let text = await readText(join(root, '.git', 'config'), 64 * 1024);
+  if (text === undefined) {
+    // 연결된 worktree: `.git` 파일 → gitdir → commondir
+    const link = await readText(join(root, '.git'), 4096);
+    const gitdir = link && /^gitdir:\s*(.+)$/m.exec(link)?.[1]?.trim();
+    if (gitdir) {
+      const abs = resolve(root, gitdir);
+      const common = (await readText(join(abs, 'commondir'), 4096))?.trim();
+      text = await readText(join(common ? resolve(abs, common) : abs, 'config'), 64 * 1024);
+    }
+  }
+  return text ? remoteSlugs(text) : [];
 }

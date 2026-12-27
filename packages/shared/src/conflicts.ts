@@ -41,6 +41,8 @@ export interface Conflict {
   resolution?: string;
   /** 조건이 아직 남아 있다 (auto-resolved 기록이 지금도 적용 중) */
   ongoing?: boolean;
+  /** auto-resolved 기록의 정도: info = 알림만 (예: 이 저장소에 적용되지 않는 훅), warning = 막을 수도 있음 (범위 불명) */
+  level?: 'info' | 'warning';
 }
 
 /** GET /api/offices/:id/conflicts */

@@ -31,11 +31,13 @@ function Ticks({ text }: { text: string }) {
 function ConflictCard({ c, now, busy, onAction }: { c: Conflict; now: number; busy: boolean; onAction: (c: Conflict, action: string) => void }) {
   const open = isOpenConflict(c);
   return (
-    <li className={`conflict-card ${open ? 'open' : c.severity === 'auto-resolved' ? 'auto' : 'closed'}`}>
+    <li className={`conflict-card ${open ? 'open' : c.severity === 'auto-resolved' ? 'auto' : 'closed'}${c.level === 'warning' ? ' warn' : ''}`}>
       <div className="gate-head">
         {c.code && <span className="conflict-code">{c.code}</span>}
         <span className="gate-kind">{CONFLICT_ITEM_LABEL[c.item]}</span>
         {!open && c.severity === 'unresolvable' && <span className="gate-status approved">해결됨{c.resolution ? ` · ${c.resolution}` : ''}</span>}
+        {c.level === 'warning' && <span className="gate-status conflict-warn">주의 · 막을 수도 있음</span>}
+        {c.level === 'info' && <span className="gate-status">정보</span>}
         {c.ongoing && <span className="gate-status">적용 중</span>}
         <span className="muted small">{relTime(open ? c.detectedAt : (c.resolvedAt ?? c.detectedAt), now)}</span>
       </div>
@@ -48,7 +50,7 @@ function ConflictCard({ c, now, busy, onAction }: { c: Conflict; now: number; bu
         <dd>
           <Ticks text={c.with} />
         </dd>
-        <dt>{c.severity === 'auto-resolved' ? '앱이 한 일' : '이걸 빼거나 바꾸면 해결'}</dt>
+        <dt>{c.level ? '판단' : c.severity === 'auto-resolved' ? '앱이 한 일' : '이걸 빼거나 바꾸면 해결'}</dt>
         <dd>
           <ul className="conflict-fix">
             {c.fix.map((f, i) => (

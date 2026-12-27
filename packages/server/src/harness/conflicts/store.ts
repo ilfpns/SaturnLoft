@@ -31,7 +31,8 @@ const isConflict = (v: unknown): v is Conflict => {
     CONFLICT_ITEMS.includes(c.item as Conflict['item']) &&
     (c.severity === 'auto-resolved' || c.severity === 'unresolvable') &&
     typeof c.what === 'string' &&
-    typeof c.detectedAt === 'number'
+    typeof c.detectedAt === 'number' &&
+    (c.level === undefined || c.level === 'info' || c.level === 'warning')
   );
 };
 const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
@@ -77,7 +78,7 @@ export function mergeFindings(prev: readonly Conflict[], findings: readonly Find
   for (const f of findings) {
     if (seen.has(f.key)) continue;
     seen.add(f.key);
-    const body = { item: f.item, severity: f.severity, what: f.what, with: f.with, fix: [...f.fix], actions: f.actions.map((a) => ({ ...a })) };
+    const body = { item: f.item, severity: f.severity, what: f.what, with: f.with, fix: [...f.fix], actions: f.actions.map((a) => ({ ...a })), ...(f.level ? { level: f.level } : {}) };
     if (f.severity === 'unresolvable') {
       const open = out.find((c) => c.key === f.key && c.severity === 'unresolvable' && c.resolvedAt === undefined);
       if (open) {
@@ -87,7 +88,10 @@ export function mergeFindings(prev: readonly Conflict[], findings: readonly Find
       } else out.push({ id: id(), office: ctx.office, key: f.key, ...body, ...(f.code ? { code: f.code } : {}), detectedAt: now });
     } else {
       const live = out.find((c) => c.key === f.key && c.severity === 'auto-resolved' && c.ongoing);
-      if (live) Object.assign(live, body);
+      if (live) {
+        Object.assign(live, body);
+        if (!f.level) delete live.level;
+      }
       else out.push({ id: id(), office: ctx.office, key: f.key, ...body, ...(f.code ? { code: f.code } : {}), detectedAt: now, resolvedAt: now, ongoing: true });
     }
   }

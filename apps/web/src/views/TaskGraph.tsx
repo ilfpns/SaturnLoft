@@ -10,6 +10,7 @@ import { ApiError, fetchOfficeTasks, guardedFetch, postOfficeGoal, setHarnessPau
 import { ATTENTION_LABEL, LOUD_ATTENTIONS, PHASE_LABEL, STATUS_LABEL, TaskFilesModal, TaskSide } from './TaskSide.tsx';
 import { GatesPanel } from './GatesPanel.tsx';
 import { ConflictsPanel } from './ConflictsPanel.tsx';
+import { RolesPanel } from './RolesPanel.tsx';
 import { openConflictCount } from '../harness.ts';
 import { useNow } from '../hooks.ts';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
@@ -138,6 +139,7 @@ export function TaskGraph() {
   const [filesFor, setFilesFor] = useState<string | null>(null);
   const [gatesOpen, setGatesOpen] = useState(false);
   const [conflictsOpen, setConflictsOpen] = useState(false);
+  const [rolesOpen, setRolesOpen] = useState(false);
   const openConflicts = useStore((s) => (officeId ? openConflictCount(s.conflicts[officeId]) : 0));
 
   useEffect(() => {
@@ -286,6 +288,9 @@ export function TaskGraph() {
             </span>
             {runtime.budget && <BudgetMeter budget={runtime.budget} />}
             <LimitChips limits={runtime.limits ?? []} now={now} />
+            <button className="btn ghost" type="button" onClick={() => setRolesOpen(true)} title="역할 목록·추가·편집, pane 띄우기, /oma-agent 스킬">
+              역할
+            </button>
             {runtime.worktrees && (
               <button
                 className={`btn ${runtime.gatesPending ? 'gate-btn pending' : 'ghost'}`}
@@ -375,6 +380,7 @@ export function TaskGraph() {
         )}
       </div>
 
+      {rolesOpen && officeId && <RolesPanel officeId={officeId} onClose={() => setRolesOpen(false)} onToast={(text, kind) => setToast({ text, kind })} />}
       {conflictsOpen && officeId && <ConflictsPanel officeId={officeId} onClose={() => setConflictsOpen(false)} onToast={(text, kind) => setToast({ text, kind })} />}
       {gatesOpen && officeId && <GatesPanel officeId={officeId} onClose={() => setGatesOpen(false)} onToast={(text, kind) => setToast({ text, kind })} />}
       {filesFor && officeId && <TaskFilesModal officeId={officeId} taskId={filesFor} onClose={() => setFilesFor(null)} />}

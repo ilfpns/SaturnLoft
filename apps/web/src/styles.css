@@ -3991,6 +3991,13 @@ table.branches {
   border-left-color: #6b6862;
   opacity: 0.75;
 }
+.conflict-card.auto.warn {
+  border-left-color: var(--accent);
+}
+.gate-status.conflict-warn {
+  border-color: var(--accent);
+  color: var(--accent);
+}
 .conflict-code {
   font-size: 11px;
   font-weight: 700;
@@ -4021,4 +4028,57 @@ table.branches {
 .conflict-fix {
   margin: 0;
   padding-left: 16px;
+}
+
+/* 하네스 "역할" 탭 */
+.role-card {
+  border: 1px solid var(--p-line);
+  border-left: 4px solid var(--accent);
+  background: var(--p-card);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.role-card.bad {
+  border-left-color: #e0533f;
+}
+.role-issues {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12px;
+}
+.role-form {
+  max-height: 52vh;
+  overflow-y: auto;
+}
+.role-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px 12px;
+  align-items: end;
+}
+.role-perms {
+  border: 1px solid var(--p-line);
+  padding: 6px 10px 8px;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px 12px;
+  align-items: end;
+}
+.role-perms legend {
+  font-size: 12px;
+  color: var(--p-label);
+  padding: 0 4px;
+}
+.role-preview.stale .role-file {
+  opacity: 0.5;
+}
+.modal-pre.role-file,
+.modal-pre.role-cmd {
+  max-height: 30vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
