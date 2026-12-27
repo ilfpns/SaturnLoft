@@ -1,5 +1,8 @@
 /* SaturnLoft landing v2 — design brief-5. Same-origin only: self-hosted OFL fonts, no inline styles, no external requests. */
 @font-face { font-family: "Space Grotesk"; src: url("fonts/SpaceGrotesk-var.woff2") format("woff2"); font-weight: 300 700; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2190-2199, U+2212, U+2215; }
+/* Hangul: Pretendard (OFL 1.1), subset to the syllables the Korean copy uses and renamed (Reserved Font Name) — rebuild with site/tools/subset-ko-font.py.
+   The unicode-range keeps it to Hangul, so Latin inside Korean text still comes from Space Grotesk / the body font. */
+@font-face { font-family: "OMA Sans KR"; src: url("fonts/OMASansKR-var.woff2") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+1100-11FF, U+3000-303F, U+3130-318F, U+AC00-D7A3; }
 @font-face { font-family: "JetBrains Mono"; src: url("fonts/JetBrainsMono-var.woff2") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0000-00FF, U+2000-206F, U+2190-2199; }
 
 :root {
@@ -34,6 +37,15 @@ a:focus-visible, button:focus-visible, select:focus-visible, summary:focus-visib
 .br { display: inline; }
 @media (min-width: 720px) { .br { display: block; } }
 html[lang="ko"] body { word-break: keep-all; overflow-wrap: anywhere; }
+/* Korean: Hangul from the self-hosted subset, Latin from the same fonts as EN */
+html[lang="ko"] { --display: "Space Grotesk", "OMA Sans KR", system-ui, -apple-system, "Segoe UI", var(--cjk), sans-serif;
+  --sans: "OMA Sans KR", system-ui, -apple-system, "Segoe UI", Roboto, var(--cjk), sans-serif;
+  --mono: "JetBrains Mono", "OMA Sans KR", ui-monospace, SFMono-Regular, Menlo, Consolas, var(--cjk), monospace; }
+/* CJK: Hangul/Han need more leading than Latin; the wide uppercase tracking of the mono labels would pull syllables apart */
+:is(html[lang="ko"], html[lang="zh-Hans"], html[lang="ja"]) body { line-height: 1.7; }
+/* (monospace spaces are as wide as a letter, so CJK labels switch to the proportional body font) */
+:is(html[lang="ko"], html[lang="zh-Hans"], html[lang="ja"]) :is(.eyebrow, .works-label, .links, .tag, .note) { font-family: var(--sans); letter-spacing: .02em; text-transform: none; }
+:is(html[lang="ko"], html[lang="zh-Hans"], html[lang="ja"]) :is(.eyebrow, .works-label, .links) { font-size: 13px; }
 html[lang="zh-Hans"] body, html[lang="ja"] body { line-break: strict; }
 html[lang="ja"] :is(h1, h2, h3, .lead, .sub) { word-break: auto-phrase; } /* Chrome 119+: break Japanese at phrase (bunsetsu) boundaries; others fall back to normal */
 h1, h2, h3 { text-wrap: balance; } p { text-wrap: pretty; }
@@ -70,7 +82,7 @@ select.pill { appearance: none; padding-right: 26px; cursor: pointer; background
 .eyebrow { display: inline-flex; align-items: center; gap: 10px; margin: 0 0 22px; font: 500 12px var(--mono); letter-spacing: .2em; text-transform: uppercase; color: var(--muted); }
 .eyebrow.center { display: flex; justify-content: center; }
 h1 { font: 600 clamp(38px, 7.4vw, 108px)/0.98 var(--display); letter-spacing: -0.035em; margin: 0 auto 26px; }
-html[lang="ko"] h1, html[lang="zh-Hans"] h1, html[lang="ja"] h1 { letter-spacing: -0.02em; line-height: 1.08; font-size: clamp(34px, 6.4vw, 92px); }
+html[lang="ko"] h1, html[lang="zh-Hans"] h1, html[lang="ja"] h1 { letter-spacing: -0.02em; line-height: 1.2; font-size: clamp(34px, 6.4vw, 92px); }
 .dim { color: var(--dim); }
 .lead { color: var(--muted); font-size: clamp(16px, 1.5vw, 19px); max-width: 44em; margin: 0 auto 32px; }
 .install { display: flex; max-width: 440px; margin: 0 auto; border: 1px solid var(--line2); border-radius: 12px; background: rgba(15,18,32,.85); overflow: hidden; box-shadow: 0 0 0 4px rgba(111,207,106,.04); }
@@ -116,7 +128,9 @@ html[lang="ko"] h1, html[lang="zh-Hans"] h1, html[lang="ja"] h1 { letter-spacing
 .section { max-width: var(--max); margin: 0 auto; padding: clamp(72px, 10vw, 128px) var(--pad) 0; }
 .head { max-width: 760px; margin-bottom: clamp(32px, 5vw, 56px); }
 h2 { font: 600 clamp(30px, 4.6vw, 60px)/1.04 var(--display); letter-spacing: -0.03em; margin: 0 0 16px; }
-html[lang="ko"] h2, html[lang="zh-Hans"] h2, html[lang="ja"] h2 { letter-spacing: -0.015em; line-height: 1.15; }
+html[lang="ko"] h2, html[lang="zh-Hans"] h2, html[lang="ja"] h2 { letter-spacing: -0.015em; line-height: 1.2; font-size: clamp(28px, 4.2vw, 54px); }
+:is(html[lang="ko"], html[lang="zh-Hans"], html[lang="ja"]) .big { font-size: clamp(32px, 5.6vw, 76px); line-height: 1.2; }
+:is(html[lang="ko"], html[lang="zh-Hans"], html[lang="ja"]) .copy h3 { letter-spacing: -0.01em; line-height: 1.3; }
 .sub { color: var(--muted); font-size: 17px; margin: 0; max-width: 40em; }
 .sub.center { margin: 0 auto; text-align: center; }
 
@@ -143,7 +157,7 @@ html[lang="ko"] h2, html[lang="zh-Hans"] h2, html[lang="ja"] h2 { letter-spacing
 .offer { display: grid; gap: 32px; align-items: center; }
 @media (min-width: 900px) { .offer { grid-template-columns: 7fr 5fr; } }
 .checks { list-style: none; padding: 0; margin: 22px 0 0; display: grid; gap: 10px; color: var(--muted); }
-.checks li { display: flex; gap: 12px; } .checks li::before { content: ""; flex: none; width: 8px; height: 8px; margin-top: 9px; background: var(--accent); }
+.checks li { display: flex; gap: 12px; } .checks li::before { content: ""; flex: none; width: 8px; height: 8px; margin-top: 9px; margin-top: calc((1lh - 8px) / 2); background: var(--accent); } /* centred on the first line at any line-height */
 .price-card { text-align: center; padding: clamp(28px, 4vw, 44px); border-radius: 20px; border: 1px solid rgba(111,207,106,.28);
   background: radial-gradient(120% 80% at 50% 0%, rgba(111,207,106,.14), rgba(15,18,32,.9) 60%); box-shadow: 0 30px 100px rgba(111,207,106,.10); }
 .price { margin: 0; font: 700 clamp(48px, 6vw, 72px)/1 var(--display); letter-spacing: -0.03em; }
