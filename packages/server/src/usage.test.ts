@@ -24,6 +24,7 @@ describe('pricing', () => {
     expect(findPrice('claude-opus-5-1')).toBe(DEFAULT_PRICING['claude-opus-5']); // opus-5 계열
     expect(findPrice('claude-sonnet-4-6[1m]')).toBe(DEFAULT_PRICING['claude-sonnet-4-6']);
     expect(findPrice('claude-haiku-4-5-20251001')!.context).toBe(200_000);
+    expect(findPrice('claude-sonnet-4-5-20250929')).toBe(DEFAULT_PRICING['claude-sonnet-4-5']); // qa-5 P2-10
     expect(findPrice('gpt-5.5-codex')).toBeUndefined();
     expect(findPrice('claude-opus-55')).toBeUndefined(); // 경계가 '-'가 아니면 매칭 안 함
     expect(findPrice(undefined)).toBeUndefined();

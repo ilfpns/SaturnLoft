@@ -680,7 +680,7 @@ export const ko: Record<keyof typeof en, string> = {
   'tg.lockedBanner': '다른 SaturnLoft 서버(pid {pid}, {host})가 이 오피스 하네스를 실행 중입니다. 이 서버는 지시를 보내지 않으며, 그 서버를 끄면 이어서 맡습니다.',
   'tg.emptyTitle': '아직 작업이 없습니다',
   'tg.emptyLocked': '이 오피스의 Task는 하네스를 실행 중인 다른 서버 화면에서 볼 수 있습니다.',
-  'tg.emptyHarness': '목표를 입력하면 하네스가 Task로 나눠 역할 담당(herdr {prefix}-<역할>)에게 보냅니다.',
+  'tg.emptyHarness': '목표를 입력하면 하네스가 작업으로 나눠 역할 담당(herdr {prefix}-<역할>)에게 보냅니다.',
   'tg.clearTitle': '작업 모두 지우기',
   'tg.clearBody': '작업 그래프의 작업 {n}개를 모두 지웁니다. 되돌릴 수 없습니다.',
   'ts.pending': '보류',
@@ -869,6 +869,8 @@ export const ko: Record<keyof typeof en, string> = {
   'about.github': 'GitHub',
   'about.privacy': '개인정보 보호',
   'about.license': '라이선스',
+  'about.licenseCore': '(코어)',
+  'about.licenseEe': '(ee/)',
   'about.coffee': '개발자에게 커피 사주기',
   // @end-ui
 };

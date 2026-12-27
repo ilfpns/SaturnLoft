@@ -868,6 +868,8 @@ export const en = {
   'about.github': 'GitHub',
   'about.privacy': 'Privacy',
   'about.license': 'License',
+  'about.licenseCore': '(core)',
+  'about.licenseEe': '(ee/)',
   'about.coffee': 'Buy the developer a coffee',
   // @end-ui
 };

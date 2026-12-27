@@ -68,7 +68,11 @@ export function AboutMenu() {
             <dt>{t('about.version')}</dt>
             <dd>{version ?? t('about.versionUnknown')}</dd>
             <dt>{t('about.license')}</dt>
-            <dd>{link(`${REPO_URL}/blob/main/LICENSE`, 'AGPL-3.0')}</dd>
+            <dd>
+              {link(`${REPO_URL}/blob/main/LICENSE`, 'AGPL-3.0')} {t('about.licenseCore')}
+              <span aria-hidden="true"> · </span>
+              {link(`${REPO_URL}/blob/main/ee/LICENSE.txt`, 'ELv2')} {t('about.licenseEe')}
+            </dd>
           </dl>
           <p className="about-links">
             {link(REPO_URL, t('about.github'))}

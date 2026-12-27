@@ -267,7 +267,11 @@ export function Lobby() {
                   )}
                 </div>
               )}
-              {o.path && <div className="oc-path mono">{o.path}</div>}
+              {o.path && (
+                <div className="oc-path mono">
+                  <bdi dir="ltr">{o.path}</bdi>
+                </div>
+              )}
             </button>
           );
         })}

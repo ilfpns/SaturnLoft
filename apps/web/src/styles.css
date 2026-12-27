@@ -781,6 +781,24 @@ table.fields {
   flex: 1;
   min-width: 0;
 }
+/* 작업 그래프 툴바: 목표 칸이 남는 폭을 채운다. 좁으면(≤1100) 목표 칸이 한 줄을 다 쓰고
+   칩·버튼은 다음 줄 왼쪽부터 — "← 오피스로"와 왼쪽 끝이 맞는다 (qa-5 P2-N4) */
+.view-graph .backbar-extra {
+  flex: 1 1 auto;
+}
+.view-graph .goal {
+  flex: 1 1 320px;
+  width: auto;
+}
+@media (max-width: 1100px) {
+  .view-graph .backbar-extra {
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+  .view-graph .goal {
+    flex-basis: 100%;
+  }
+}
 .graph-area {
   flex: 1;
   min-height: 0;
@@ -1670,6 +1688,9 @@ table.team {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* 넘치면 앞쪽을 줄임표로 (끝의 저장소 이름이 남는다, 마법사 경로 칩과 같게) */
+  direction: rtl;
+  text-align: left;
 }
 .pill.warn {
   color: var(--accent);
@@ -4197,16 +4218,26 @@ table.branches {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-wrap: wrap;
+  /* 7칸을 4+3 격자로 — 마지막 칩("6 동의")이 혼자 줄바꿈되지 않게 (qa-5 P2-2) */
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
   font-size: 12px;
+}
+@media (max-width: 480px) {
+  .hx-steps {
+    display: flex;
+    flex-wrap: wrap;
+  }
 }
 .hx-steps li {
   padding: 2px 6px;
   font-size: 12px;
   border: 1px solid var(--p-line);
   color: var(--p-label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .hx-steps li.done {
   color: var(--p-text-2);
