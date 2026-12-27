@@ -4,11 +4,18 @@ import { deleteRole, fetchRoles, fetchSkill, installSkill, planPaneStart, previe
 import { Modal } from '../components/RepoActions.tsx';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
 import { GIT_LABEL, LANG_OPTIONS } from '../harness.ts';
-import { canStart, emptyDraft, paneLine, parsePaths, roleLine, roleTitle, rowDraft, sameDraft, sortIssues } from './rolesModel.ts';
+import { canStart, emptyDraft, paneLine, parsePaths, roleParts, roleTitle, rowDraft, sameDraft, sortIssues } from './rolesModel.ts';
 import { MenuButton, More, Notice } from '../components/ui.tsx';
 import { KV } from '../components/panel/parts.tsx';
 import { t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
+import { HERDR_URL } from '../components/HerdrStatus.tsx';
+
+/** 삭제 확인 본문에 쓸 쉬운 역할 이름 (읽지 못한 역할은 파일 이름 그대로) */
+const roleTitleOf = (data: OfficeRoles | null, name: string): string => {
+  const r = data?.roles.find((x) => x.role?.name === name)?.role;
+  return r ? roleTitle(r) : name;
+};
 
 type Toast = (text: string, kind: 'ok' | 'warn' | 'err') => void;
 
@@ -165,10 +172,14 @@ function RoleForm({ officeId, initial, editing, onDone, onCancel, onToast }: { o
   );
 }
 
-/** 역할 카드 (brief-10 §3-10): 아이콘 · 쉬운 이름 + 실제 이름 · 한 줄(하는 일 · 코드 · git) · 종류 칩 · (시작) · ··· */
+/**
+ * 역할 카드 (brief-10 §3-10, fix-1 P1-4): 1줄 아이콘 · 쉬운 이름 · 실제 이름 · 종류 칩 / 2줄 하는 일 / 3줄 권한 칩 2개 (+ 시작).
+ * 오른쪽에는 ···만 — 설명이 칩에 눌려 끊기지 않게
+ */
 function RoleCard({ row, herdr, prefix, busy, onEdit, onStart, onDelete }: { row: RoleRow; herdr: boolean; prefix: string; busy: boolean; onEdit: () => void; onStart: () => void; onDelete: () => void }) {
   const r = row.role;
   const startable = canStart(row, herdr);
+  const parts = r ? roleParts(r) : null;
   return (
     <li className={`ez-card ez-role${row.issues.some((i) => i.severity === 'error') ? ' bad' : ''}`}>
       <span className={`ez-role-icon${r?.orchestrator ? ' lead' : ''}`} aria-hidden>
@@ -178,8 +189,23 @@ function RoleCard({ row, herdr, prefix, busy, onEdit, onStart, onDelete }: { row
         <div className="ez-row ez-wrap ez-role-name">
           <b>{r ? roleTitle(r) : row.file}</b>
           {r && <span className="ez-dim mono-sm">{`${prefix}-${r.name}`}</span>}
+          {r && <span className="ez-chip ez-role-kind">{r.kind === 'codex' ? 'Codex' : 'Claude'}</span>}
         </div>
-        {r && <div className="ez-sub">{roleLine(r)}</div>}
+        {parts && <div className="ez-sub ez-role-duty">{parts.duty}</div>}
+        {parts && (
+          <div className="ez-row ez-wrap ez-role-perms">
+            {parts.perms.map((p) => (
+              <span key={p} className="ez-perm">
+                {p}
+              </span>
+            ))}
+            {startable && (
+              <button className="btn sm ez-role-start" type="button" disabled={busy} onClick={onStart}>
+                {t('roles.start')}
+              </button>
+            )}
+          </div>
+        )}
         {row.panes.length > 0 && (
           <div className="ez-dim">
             {row.panes.some((p) => p.status === 'blocked') && <span className="warn-text">● </span>}
@@ -188,12 +214,6 @@ function RoleCard({ row, herdr, prefix, busy, onEdit, onStart, onDelete }: { row
         )}
         <Issues list={row.issues} />
       </div>
-      {r && <span className="ez-chip">{r.kind === 'codex' ? 'Codex' : 'Claude'}</span>}
-      {startable && (
-        <button className="btn sm" type="button" disabled={busy} onClick={onStart}>
-          {t('roles.start')}
-        </button>
-      )}
       <MenuButton
         label={t('ez.moreActions', { name: r?.name ?? row.file })}
         items={[
@@ -363,7 +383,17 @@ export function RolesPanel({ officeId, onClose, onToast }: { officeId: string; o
             {!error && !data && <p className="modal-summary">{t('common.reading')}</p>}
             {data && (
               <>
-                {!data.herdr && <Notice tone="wait" title={t('roles.noHerdrPane')} />}
+                {!data.herdr && (
+                  <Notice
+                    tone="wait"
+                    title={t('roles.noHerdrPane')}
+                    action={
+                      <a className="btn sm" href={HERDR_URL} target="_blank" rel="noopener noreferrer">
+                        {t('roles.installHerdr')}
+                      </a>
+                    }
+                  />
+                )}
                 {data.roles.length === 0 ? (
                   <p className="modal-summary">{t('roles.none')}</p>
                 ) : (
@@ -427,7 +457,8 @@ export function RolesPanel({ officeId, onClose, onToast }: { officeId: string; o
       {plan && <StartConfirm plan={plan} busy={busy} onClose={() => setPlan(null)} onConfirm={() => void doStart()} />}
       {delName && (
         <ConfirmModal title={t('roles.deleteTitle')} confirmLabel={t('common.delete')} note={t('ez.undoRoleDelete')} onClose={() => setDelName(null)} onConfirm={() => void doDelete(delName)}>
-          {tRich('roles.deleteBody', { name: delName })}
+          {t('roles.deleteBody', { label: roleTitleOf(data, delName) })}
+          <span className="ez-dim ez-path-line">{tRich('roles.deletePath', { name: delName })}</span>
         </ConfirmModal>
       )}
       {skillConfirm && skill && (

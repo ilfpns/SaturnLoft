@@ -262,7 +262,7 @@ export function ControlPanel({ agentId, officeId }: { agentId: string; officeId:
         </section>
       )}
 
-      <div className="ez-card ez-row">
+      <div className="ez-card ez-row ez-today">
         <div className="ez-grow">
           <div className="ez-dim">{t('ez.today')}</div>
           <div className="ez-strong">

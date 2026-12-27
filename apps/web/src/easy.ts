@@ -32,13 +32,16 @@ export function resumeCommand(a: Pick<AgentState, 'id' | 'source' | 'meta'>): st
   return undefined;
 }
 
-/** "최근 활동" 카드: 최신부터 n줄, 같은 상태·내용이 이어진 줄은 하나로 */
+/** "최근 활동" 카드: 최신부터 n줄, 같은 문장은 한 줄로 (최신 시각) */
 export function recentActivity(log: readonly AgentEvent[], n = 3): AgentEvent[] {
   const out: AgentEvent[] = [];
+  const seen = new Set<string>();
   for (let i = log.length - 1; i >= 0 && out.length < n; i--) {
     const e = log[i]!;
-    const prev = out[out.length - 1];
-    if (prev && prev.kind === e.kind && (prev.detail ?? '') === (e.detail ?? '')) continue;
+    // 보이는 문장 기준(내용이 있으면 내용, 없으면 상태) — 같은 문장은 최신 한 줄만
+    const key = e.detail !== undefined && e.detail !== '' ? `d:${JSON.stringify(e.detail)}` : `k:${e.kind}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
     out.push(e);
   }
   return out;

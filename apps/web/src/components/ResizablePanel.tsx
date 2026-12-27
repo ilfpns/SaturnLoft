@@ -78,14 +78,14 @@ export function ResizablePanel({ kind, className, label, children }: { kind: Pan
   }, []);
 
   useEffect(() => {
-    const onResize = () => setWidth((w) => clampPanelWidth(w, viewport()));
+    const onResize = () => setWidth((w) => clampPanelWidth(w, viewport(), kind));
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
   /** 드래그 중: rAF로 한 프레임에 한 번 CSS 변수만 */
   const preview = (w: number) => {
-    live.current = clampPanelWidth(w, viewport());
+    live.current = clampPanelWidth(w, viewport(), kind);
     if (frame.current) return;
     frame.current = requestAnimationFrame(() => {
       frame.current = 0;
@@ -96,7 +96,7 @@ export function ResizablePanel({ kind, className, label, children }: { kind: Pan
   const commit = (w: number) => {
     if (frame.current) cancelAnimationFrame(frame.current);
     frame.current = 0;
-    const c = clampPanelWidth(w, viewport());
+    const c = clampPanelWidth(w, viewport(), kind);
     aside.current?.style.setProperty('--panel-w', `${c}px`);
     setInsetVar(c);
     setWidth(c);
@@ -112,7 +112,7 @@ export function ResizablePanel({ kind, className, label, children }: { kind: Pan
         aria-label={t('panel.resizeLabel')}
         aria-valuenow={width}
         aria-valuemin={320}
-        aria-valuemax={Math.floor(viewport() * 0.75)}
+        aria-valuemax={clampPanelWidth(1e6, viewport(), kind)}
         tabIndex={0}
         title={t('panel.resizeTitle')}
         onPointerDown={(e) => {

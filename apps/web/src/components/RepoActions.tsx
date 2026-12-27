@@ -295,8 +295,11 @@ export function CommitComposer({ repo, ctl, agents, inputRef }: { repo: RepoStat
 
 // ─── 대화 상자 ───────────────────────────────────────────────
 
-export function Modal({ title, onClose, children, danger }: { title: string; onClose: () => void; children: ReactNode; danger?: boolean }) {
+/** head = 제목 줄 오른쪽(닫기 왼쪽)에 둘 작은 버튼 */
+export function Modal({ title, onClose, children, danger, head }: { title: string; onClose: () => void; children: ReactNode; danger?: boolean; head?: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
+  // 다른 대화 상자 위에 뜨면(역할 → 삭제 확인) 덮개를 더 어둡게 — 아래 대화 상자가 뒤로 물러나 보이게
+  const [stacked] = useState(() => !!document.querySelector('.modal-back'));
   // Esc는 포커스가 어디 있든 맨 위 대화 상자만 닫는다
   useEscLayer(onClose);
   useEffect(() => {
@@ -306,7 +309,7 @@ export function Modal({ title, onClose, children, danger }: { title: string; onC
   }, []);
   return createPortal(
     <div
-      className="modal-back"
+      className={`modal-back${stacked ? ' stacked' : ''}`}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -320,9 +323,18 @@ export function Modal({ title, onClose, children, danger }: { title: string; onC
       >
         <header className="modal-head">
           <h3>{title}</h3>
-          <button className="close" onClick={onClose} aria-label={t('common.close')}>
-            ×
-          </button>
+          {head ? (
+            <div className="modal-head-actions">
+              {head}
+              <button className="close" onClick={onClose} aria-label={t('common.close')}>
+                ×
+              </button>
+            </div>
+          ) : (
+            <button className="close" onClick={onClose} aria-label={t('common.close')}>
+              ×
+            </button>
+          )}
         </header>
         {children}
       </div>

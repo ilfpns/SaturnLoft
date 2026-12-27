@@ -4,15 +4,20 @@ export const PANEL_MIN = 320;
 export const PANEL_MAX_RATIO = 0.75;
 export const PANEL_STEP = 16;
 
+/** 에이전트·관제 패널(쉬운 화면)의 최대 폭 — 저장소 패널은 화면 75%까지 */
+export const EZ_PANEL_MAX = 560;
+
 export type PanelKind = 'side' | 'control' | 'repo';
 
+/** 에이전트·관제 패널: 1280 이상 400, 그 아래 340 (≤900 전체 폭은 CSS). 저장소: 화면 절반(최대 640) */
 export function defaultPanelWidth(kind: PanelKind, viewport: number): number {
-  return clampPanelWidth(kind === 'control' ? Math.min(760, viewport * 0.55) : kind === 'repo' ? Math.min(640, viewport * 0.5) : 340, viewport);
+  return clampPanelWidth(kind === 'repo' ? Math.min(640, viewport * 0.5) : viewport >= 1280 ? 400 : 340, viewport, kind);
 }
 
-/** 최소 320px, 최대 화면의 75% (화면이 아주 좁으면 화면 폭까지) */
-export function clampPanelWidth(w: number, viewport: number): number {
-  const max = Math.max(Math.min(PANEL_MIN, viewport), Math.floor(viewport * PANEL_MAX_RATIO));
+/** 최소 320px, 최대 화면의 75% (화면이 아주 좁으면 화면 폭까지). 에이전트·관제 패널은 560까지 */
+export function clampPanelWidth(w: number, viewport: number, kind: PanelKind = 'repo'): number {
+  const ratioMax = Math.max(Math.min(PANEL_MIN, viewport), Math.floor(viewport * PANEL_MAX_RATIO));
+  const max = kind === 'repo' ? ratioMax : Math.min(ratioMax, Math.max(Math.min(PANEL_MIN, viewport), EZ_PANEL_MAX));
   const min = Math.min(PANEL_MIN, max);
   if (!Number.isFinite(w)) return min;
   return Math.round(Math.max(min, Math.min(max, w)));
@@ -23,7 +28,7 @@ const key = (kind: PanelKind) => `oma.panelWidth.${kind}`;
 export function loadPanelWidth(kind: PanelKind, viewport: number): number {
   try {
     const v = Number(localStorage.getItem(key(kind)));
-    if (v > 0) return clampPanelWidth(v, viewport);
+    if (v > 0) return clampPanelWidth(v, viewport, kind);
   } catch {
     // 저장소를 못 쓰면 기본값
   }

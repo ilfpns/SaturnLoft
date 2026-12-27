@@ -54,11 +54,19 @@ export function roleTitle(role: { name: string; orchestrator: boolean }): string
   return role.name;
 }
 
-/** 역할 한 줄: 무엇을 하는지 · 코드 권한 · git 권한 */
-export function roleLine(role: { orchestrator: boolean; permissions: { write: boolean; git: 'none' | 'read' | 'write' } }): string {
+type RolePerm = { orchestrator: boolean; permissions: { write: boolean; git: 'none' | 'read' | 'write' } };
+
+/** 역할 카드 줄: 하는 일 · [코드 권한, git 권한] (권한은 작은 칩) */
+export function roleParts(role: RolePerm): { duty: string; perms: [string, string] } {
   const p = role.permissions;
   const duty = role.orchestrator ? t('ez.dutyLead') : p.git === 'write' ? t('ez.dutyGit') : p.write ? t('ez.dutyDev') : t('ez.dutyRead');
   const code = p.write ? t('ez.codeWrite') : t('ez.codeRead');
   const git = p.git === 'write' ? t('ez.gitWrite') : p.git === 'read' ? t('ez.gitRead') : t('ez.gitNone');
-  return `${duty} · ${code} · ${git}`;
+  return { duty, perms: [code, git] };
+}
+
+/** 역할 한 줄: 무엇을 하는지 · 코드 권한 · git 권한 */
+export function roleLine(role: RolePerm): string {
+  const { duty, perms } = roleParts(role);
+  return [duty, ...perms].join(' · ');
 }

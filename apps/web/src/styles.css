@@ -23,6 +23,7 @@
   /* 호박색은 "대기" 상태 전용 — 버튼에 쓰지 않는다 */
   --accent: #f2c14e;
   --pixel: 'Silkscreen', system-ui, sans-serif;
+  --sans: system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif;
   /* 유리 표면 (brief-9): 패널·헤더·토스트 = --glass, 모달 = --glass-strong, 유리 안 카드 = --glass-card.
      투명도 줄이기·backdrop-filter 미지원에서는 아래 '글래스' 절에서 불투명 값으로 바뀐다 */
   --glass: rgb(16 20 34 / 58%);
@@ -4011,6 +4012,11 @@ table.branches {
   margin: 0;
   font-size: 15px;
 }
+.modal-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .modal-summary {
   margin: 0;
   color: var(--p-text-2);
@@ -4882,7 +4888,7 @@ table.branches {
   padding: 18px 22px;
 }
 .help-backdrop {
-  background: rgb(4 6 12 / 28%);
+  background: rgb(4 6 12 / 32%);
 }
 .office-menu li,
 .nav-menu-item {
@@ -5040,7 +5046,11 @@ button.palert:hover {
 
 /* 모달: 옅은 덮개(블러 없음) + 진한 유리 */
 .modal-back {
-  background: rgb(4 6 12 / 28%);
+  background: rgb(4 6 12 / 32%);
+}
+/* 겹친 대화 상자: 덮개 하나 더 (아래 대화 상자 + 화면이 함께 물러남) */
+.modal-back.stacked {
+  background: rgb(4 6 12 / 48%);
 }
 .modal {
   --p-card: var(--glass-card);
@@ -5136,6 +5146,15 @@ button.palert:hover {
 }
 :is(.side, .modal, .help, .about-pop, .toast) .btn.primary {
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%);
+}
+/* 비활성 주 버튼: 어두운 초록 + 어두운 글자는 읽기 어렵다 → 옅은 흰 막 + 흐린 글자 (fix-1 P2-2, 작업 화면 "보내기"도) */
+.btn.primary:disabled,
+:is(.side, .modal, .help, .about-pop, .toast) .btn.primary:disabled {
+  opacity: 1;
+  background: rgb(255 255 255 / 6%);
+  border-color: var(--glass-card-edge);
+  color: var(--muted);
+  box-shadow: none;
 }
 :is(.side, .modal) :is(.input, .select) {
   border-radius: 10px;
@@ -5580,6 +5599,9 @@ button.palert:hover {
   place-items: center;
   background: rgb(255 255 255 / 6%);
   border: 1px solid var(--glass-card-edge);
+  font-size: 14px;
+  line-height: 1;
+  color: var(--c, var(--text));
 }
 .ez-name {
   margin: 0;
@@ -5596,6 +5618,11 @@ button.palert:hover {
 }
 :lang(en) .ez-kicker {
   text-transform: uppercase;
+}
+/* 한글은 mono + 넓은 자간이면 "메인  에이전트"처럼 벌어진다 (fix-1 P1-6) */
+:lang(ko) :is(.ez-kicker, .lbl) {
+  font-family: var(--sans);
+  letter-spacing: 0.02em;
 }
 .ez-quote {
   margin: 0;
@@ -5740,9 +5767,6 @@ button.palert:hover {
 .ez-empty .ez-sub {
   margin: 0;
 }
-.ez-intro {
-  align-items: flex-start;
-}
 .gate-card.ez-gate,
 .gate-card.ez-conflict {
   border: 1px solid rgb(242 193 78 / 35%);
@@ -5803,8 +5827,11 @@ button.palert:hover {
 }
 .ez-role {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 14px;
+}
+.ez-role > .ez-grow {
+  min-width: 0;
 }
 .ez-role.bad {
   border-color: rgb(224 83 63 / 45%);
@@ -5826,6 +5853,41 @@ button.palert:hover {
 }
 .ez-role-name {
   gap: 8px;
+}
+/* 종류 칩은 이름 옆, 권한은 작은 칩 2개 — 설명이 오른쪽 칩에 눌려 끊기지 않게 (fix-1 P1-4) */
+.ez-role-kind {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+.ez-role-duty {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.ez-role-perms {
+  margin-top: 6px;
+  gap: 6px;
+}
+.ez-perm {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: rgb(255 255 255 / 5%);
+  border: 1px solid var(--glass-card-edge);
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.ez-role-start {
+  margin-left: auto;
+}
+.ez-path-line {
+  display: block;
+  margin-top: 6px;
+  font-size: 12.5px;
 }
 .ez-role .role-issues {
   margin: 4px 0 0;
@@ -5877,6 +5939,9 @@ button.palert:hover {
 }
 .ez-src .btn {
   margin-top: 4px;
+  text-decoration: none;
+}
+.notice a.btn {
   text-decoration: none;
 }
 .card.ez-hook {
@@ -6050,4 +6115,14 @@ button.palert:hover {
 .ez-name:focus,
 .side.resizable .ez-name:focus-visible {
   outline: none;
+}
+
+/* 관제 "오늘" 카드: 좁은 화면에서는 "대시보드 →"를 아래 줄로 (fix-1 P2-3) */
+@media (max-width: 420px) {
+  .ez-today {
+    flex-wrap: wrap;
+  }
+  .ez-today > .ez-grow {
+    flex-basis: 100%;
+  }
 }

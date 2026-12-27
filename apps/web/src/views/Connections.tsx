@@ -23,13 +23,14 @@ const INSTALL_URL: Record<string, string> = {
   herdr: HERDR_URL,
 };
 
-const sourceInfo = (): Record<string, { title: string; desc: string }> => ({
-  'claude-code': { title: 'Claude Code', desc: t('src.claudeDesc') },
-  codex: { title: 'Codex', desc: t('src.codexDesc') },
-  herdr: { title: 'herdr', desc: t('src.herdrDesc') },
-  ollama: { title: 'Ollama', desc: t('src.ollamaDesc') },
-  'api-key': { title: t('keys.apiKey'), desc: t('src.apiDesc') },
-  webhook: { title: t('src.webhook'), desc: t('src.webhookDesc') },
+/** desc = 쉬운 한 줄, tip = 개발자용 설명(경로·주기) — 카드 title 툴팁 */
+const sourceInfo = (): Record<string, { title: string; desc: string; tip?: string }> => ({
+  'claude-code': { title: 'Claude Code', desc: t('src.claudeDesc'), tip: t('src.claudeTip') },
+  codex: { title: 'Codex', desc: t('src.codexDesc'), tip: t('src.codexTip') },
+  herdr: { title: 'herdr', desc: t('src.herdrDesc'), tip: t('src.herdrTip') },
+  ollama: { title: 'Ollama', desc: t('src.ollamaDesc'), tip: t('src.ollamaTip') },
+  'api-key': { title: t('keys.apiKey'), desc: t('src.apiDesc'), tip: t('src.apiTip') },
+  webhook: { title: t('src.webhook'), desc: t('src.webhookDesc'), tip: t('src.webhookTip') },
 });
 
 /** 카드에 덧붙일 한 줄 (어댑터별 info) */
@@ -139,7 +140,7 @@ export function Connections() {
                   const info = sourceInfo()[s.id] ?? { title: s.id, desc: '' };
                   const n = s.id === 'api-key' ? keys.list.length : countBySource(s.id);
                   return (
-                    <div key={s.id} className="card ez-src">
+                    <div key={s.id} className="card ez-src" title={info.tip}>
                       <div className="ez-row">
                         <b className="ez-grow">{info.title}</b>
                         <StatusPill tone="done">{t('src.detected')}</StatusPill>
@@ -159,7 +160,7 @@ export function Connections() {
                 {off.map((s) => {
                   const info = sourceInfo()[s.id] ?? { title: s.id, desc: '' };
                   return (
-                    <div key={s.id} className="card ez-src">
+                    <div key={s.id} className="card ez-src" title={info.tip}>
                       <div className="ez-row">
                         <b className="ez-grow">{info.title}</b>
                         <span className="ez-dim">{missingWord(s)}</span>

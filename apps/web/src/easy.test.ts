@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentEvent, AgentState, SourceStatus } from '@oma/shared';
 import { hooksLive, recentActivity, resumeCommand, sourceName, teamGroups } from './easy.ts';
 import { attentionSummary, type OfficeSummary } from './offices.ts';
-import { roleLine, roleTitle } from './views/rolesModel.ts';
+import { roleLine, roleParts, roleTitle } from './views/rolesModel.ts';
 import { conflictKey } from './views/ConflictsPanel.tsx';
 import { isConnected, missingWord } from './views/Connections.tsx';
 import { setLang } from './i18n/index.ts';
@@ -25,6 +25,10 @@ describe('recentActivity', () => {
     const log = [E('tool', 1, 'a.ts'), E('tool', 2, 'b.ts'), E('tool', 3, 'b.ts'), E('waiting-user', 4, 'ok?')];
     expect(recentActivity(log, 3).map((e) => e.ts)).toEqual([4, 3, 1]);
     expect(recentActivity([], 3)).toEqual([]);
+  });
+  it('same sentence shows once even with another line in between, or a different status', () => {
+    const log = [E('waiting-user', 1, 'Apply?'), E('tool', 2, 'x.sql'), E('thinking', 3, 'Apply?'), E('idle', 4), E('idle', 5)];
+    expect(recentActivity(log, 3).map((e) => e.ts)).toEqual([5, 3, 2]);
   });
 });
 
@@ -72,6 +76,8 @@ describe('roles in plain words', () => {
       setLang('ko', false);
     }
     expect(roleLine({ orchestrator: true, permissions: { write: false, git: 'read' } })).toBe('나와 대화하고, 일을 나누고, 결과를 검토해요 · 코드 읽기만 · git 읽기만');
+    // 카드: 하는 일은 한 줄, 권한은 칩 2개
+    expect(roleParts({ orchestrator: false, permissions: { write: true, git: 'none' } })).toEqual({ duty: '작업 하나를 구현하고 확인해요', perms: ['코드 수정 가능', 'git 사용 안 함'] });
   });
 });
 

@@ -3,7 +3,7 @@ import type { Gate, HarnessRuntimeState, Task } from '@oma/shared';
 import { harnessAttentionItems } from './dashModel.ts';
 import { pinOptions } from './TaskSide.tsx';
 import { reduceMessage, useStore, type Data } from '../store.ts';
-import { sortGates } from './GatesPanel.tsx';
+import { gateAskKinds, gateWhere, sortGates } from './GatesPanel.tsx';
 
 const t = (id: string, over: Partial<Task>): Task => ({ id, title: id.toUpperCase(), deps: [], status: 'queued', office: 'o1', ...over });
 const rt = (officeId: string, over: Partial<HarnessRuntimeState> = {}): HarnessRuntimeState => ({ officeId, state: 'running', prefix: 'h', planner: 'noop', ...over });
@@ -90,5 +90,14 @@ describe('harness attention (dashboard 주의 필요)', () => {
     const d = reduceMessage(empty, { type: 'gates', officeId: 'o1', gates: [g('a', 'approved', 1), g('b', 'pending', 2)] });
     expect(d.gates!.o1!.map((x) => x.id)).toEqual(['a', 'b']);
     expect(sortGates([g('a', 'approved', 5), g('b', 'pending', 1), g('c', 'rejected', 9), g('d', 'pending', 3)]).map((x) => x.id)).toEqual(['d', 'b', 'c', 'a']);
+  });
+
+  it('gates: "next steps" leaves out kinds already waiting; GitHub remote is named', () => {
+    const g = (kind: Gate['kind']): Gate => ({ id: kind, office: 'o1', kind, taskIds: [], summary: '', status: 'pending', createdAt: 0 });
+    expect(gateAskKinds([])).toEqual(['push', 'pr']);
+    expect(gateAskKinds([g('push')])).toEqual(['pr']);
+    expect(gateAskKinds([g('push'), g('pr'), g('merge-main')])).toEqual([]);
+    const gh = { upstream: 'up/main', remote: { provider: 'github', available: false, reason: '' } } as unknown as Parameters<typeof gateWhere>[0];
+    expect(gateWhere(gh)).toBe('GitHub(up)');
   });
 });

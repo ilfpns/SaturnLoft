@@ -4,7 +4,7 @@ import { useStore } from '../store.ts';
 import { guardedFetch } from '../api.ts';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
 import { Modal } from '../components/RepoActions.tsx';
-import { AgentPill, Label, Seg } from '../components/ui.tsx';
+import { AgentPill, Label, More, Seg } from '../components/ui.tsx';
 import { detailText, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 
@@ -64,12 +64,15 @@ export function ApiKeyDialog({ onClose, onSaved }: { onClose: () => void; onSave
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const service = serviceOf(form.provider);
+  const needsBase = form.provider === 'openai-compatible';
+  /** 모델 기본값 (OpenAI 호환은 서버마다 달라 직접 입력) */
+  const defaultModel = needsBase ? '' : MODEL_HINT[form.provider];
 
   const submit = async () => {
     setBusy(true);
     setError(null);
     try {
-      const body: Record<string, string> = { provider: form.provider, name: form.name, apiKey: form.apiKey, model: form.model };
+      const body: Record<string, string> = { provider: form.provider, name: form.name, apiKey: form.apiKey, model: form.model.trim() || defaultModel };
       if (form.provider === 'openai-compatible' || form.baseUrl.trim()) body.baseUrl = form.baseUrl;
       const res = await guardedFetch('/api/connections', { method: 'POST', body });
       const json = (await res.json()) as { error?: string; ping?: { ok: boolean; message: string } };
@@ -86,8 +89,19 @@ export function ApiKeyDialog({ onClose, onSaved }: { onClose: () => void; onSave
     }
   };
 
-  const needsBase = form.provider === 'openai-compatible';
-  const canSubmit = form.name.trim() && form.apiKey.trim() && form.model.trim() && (!needsBase || form.baseUrl.trim());
+  const canSubmit = form.name.trim() && form.apiKey.trim() && (form.model.trim() || defaultModel) && (!needsBase || form.baseUrl.trim());
+  const modelField = (
+    <label className="ez-field">
+      <Label>{t('team.model')}</Label>
+      <input className="input" placeholder={MODEL_HINT[form.provider]} value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} />
+    </label>
+  );
+  const baseField = (
+    <label className="ez-field">
+      <Label>Base URL</Label>
+      <input className="input" placeholder={needsBase ? 'http://localhost:8000/v1' : ''} value={form.baseUrl} onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} />
+    </label>
+  );
 
   return (
     <Modal title={t('ez.keyAdd')} onClose={onClose}>
@@ -131,15 +145,19 @@ export function ApiKeyDialog({ onClose, onSaved }: { onClose: () => void; onSave
           <Label>{t('keys.key')}</Label>
           <input className="input" type="password" autoComplete="off" placeholder={KEY_HINT[form.provider]} value={form.apiKey} onChange={(e) => setForm({ ...form, apiKey: e.target.value })} />
         </label>
-        <label className="ez-field">
-          <Label>{t('team.model')}</Label>
-          <input className="input" placeholder={MODEL_HINT[form.provider]} value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} />
-        </label>
-        {needsBase && (
-          <label className="ez-field">
-            <Label>Base URL</Label>
-            <input className="input" placeholder="http://localhost:8000/v1" value={form.baseUrl} onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} />
-          </label>
+        {/* 서비스 · 이름 · 키 3칸. 모델은 기본값이 있어 고급으로 접는다 (OpenAI 호환은 모델·주소가 필수라 그대로) */}
+        {needsBase ? (
+          <>
+            {modelField}
+            {baseField}
+          </>
+        ) : (
+          <More screen="apikey-advanced" title={t('ez.keyAdvanced')}>
+            <div className="ez-form">
+              {modelField}
+              {baseField}
+            </div>
+          </More>
         )}
         <p className="ez-sub">🔒 {tRich('ez.keyWhere')}</p>
         {error && <p className="note err-text">{error}</p>}

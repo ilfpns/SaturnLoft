@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, type CSSProperties } from 'react';
 import type { AgentState } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { relTime } from '../time.ts';
@@ -10,18 +10,17 @@ import { STATUS_LABELS } from '../office/palette.ts';
 import { ResizablePanel } from './ResizablePanel.tsx';
 import { WorkSection } from './WorkSection.tsx';
 import { CopyButton } from './CopyButton.tsx';
-import { StarIcon } from './StarIcon.tsx';
 import { CopyText, HarnessTaskLine, KV, RecentLog, ResourceStat, Section, UsageGrid } from './panel/parts.tsx';
-import { AgentPill, Label, More, Notice } from './ui.tsx';
+import { AgentPill, Label, More, Notice, toneOf } from './ui.tsx';
 import { detailText, locale, officeLabel, t } from '../i18n/index.ts';
 
-/** 머리: 별 아이콘 · 이름 · "Claude Code · 오피스" · 닫기 */
+/** 머리: 상태색 별(26px 칸) · 이름 · "Claude Code · 오피스" · 닫기 */
 export function EzPanelHead({ agent, kicker, onClose }: { agent: AgentState; kicker?: string; onClose: () => void }) {
   const office = officeLabel(agent.office) ?? t('office.lounge');
   return (
     <header className="ez-head">
-      <span className="ez-head-icon">
-        <StarIcon agent={agent} size={18} />
+      <span className="ez-head-icon" style={{ '--c': `var(--st-${toneOf(agent.status)})` } as CSSProperties} aria-hidden>
+        ✦
       </span>
       <div className="ez-grow">
         {kicker && <div className="ez-kicker">{kicker}</div>}

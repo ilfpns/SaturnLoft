@@ -212,13 +212,16 @@ export function ConflictsPanel({ officeId, onClose, onToast }: { officeId: strin
   };
 
   return (
-    <Modal title={list && open.length > 0 ? t('ez.cfxTitle', { n: open.length }) : t('ez.cfxTitle0')} onClose={onClose}>
-      <div className="ez-row ez-intro">
-        <p className="modal-summary muted ez-grow">{t('ez.cfxIntro')}</p>
+    <Modal
+      title={list && open.length > 0 ? t('ez.cfxTitle', { n: open.length }) : t('ez.cfxTitle0')}
+      onClose={onClose}
+      head={
         <button className="btn sm quiet" type="button" disabled={busy} onClick={() => void rescan()} title={scannedAt ? t('cfx.lastScan', { t: relTime(scannedAt, now) }) : undefined}>
           {t('cfx.rescan')}
         </button>
-      </div>
+      }
+    >
+      <p className="modal-summary muted">{t('ez.cfxIntro')}</p>
       {error && <p className="note err-text">{t('cfx.loadFailed', { error })}</p>}
       {!error && !list && <p className="modal-summary">{t('common.reading')}</p>}
       {list && open.length === 0 && (
@@ -234,17 +237,13 @@ export function ConflictsPanel({ officeId, onClose, onToast }: { officeId: strin
           ))}
         </ul>
       )}
-      {list && (
+      {list && auto.length > 0 && (
         <More screen="conflicts-auto" title={t('ez.cfxAuto', { n: auto.length })}>
-          {auto.length === 0 ? (
-            <p className="ez-sub">{t('cfx.noneAuto')}</p>
-          ) : (
-            <ul className="ez-auto-list">
-              {auto.slice(0, 30).map((c) => (
-                <AutoConflictRow key={c.id} c={c} now={now} busy={busy} onAction={(x, a) => void act(x, a)} />
-              ))}
-            </ul>
-          )}
+          <ul className="ez-auto-list">
+            {auto.slice(0, 30).map((c) => (
+              <AutoConflictRow key={c.id} c={c} now={now} busy={busy} onAction={(x, a) => void act(x, a)} />
+            ))}
+          </ul>
           {scannedAt && <p className="ez-dim">{t('cfx.lastScan', { t: relTime(scannedAt, now) })}</p>}
         </More>
       )}
