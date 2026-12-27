@@ -228,8 +228,6 @@ export class OfficeScene {
   private lastSample = 0;
   private labels = new Map<string, Label>();
   private hotspots: Hotspot[] = [];
-  private emptyText: Text | undefined;
-  private emptyPlate: Graphics | undefined;
   private leds = new Graphics();
   private lamps = new Graphics();
   private board = new Graphics();
@@ -497,8 +495,6 @@ export class OfficeScene {
     this.room.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.text.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.labels.clear();
-    this.emptyText = undefined;
-    this.emptyPlate = undefined;
     this.staticLayer = new Container();
     this.chairLayer = new Container();
     this.starLayer = new Container();
@@ -555,16 +551,7 @@ export class OfficeScene {
       }
     }
     this.placeLabels(st);
-    if (ordered.length === 0) {
-      const emptyText = t('scene.empty');
-      this.emptyText = new Text({
-        text: emptyText,
-        style: { fontFamily: nameFont(emptyText), fontSize: 14, fill: 0xe8e4da, align: 'center' },
-      });
-      this.emptyText.anchor.set(0.5);
-      this.emptyPlate = new Graphics();
-      this.text.addChild(this.emptyPlate, this.emptyText);
-    }
+    // 빈 정거장 안내는 React 환영 카드(EmptyState)가 맡는다
     this.applySelection();
     this.refreshLabels();
     this.tick();
@@ -811,20 +798,6 @@ export class OfficeScene {
     for (const h of this.hotspots) {
       const p = this.toScreen(h.rect.x + h.rect.w / 2, h.rect.y + h.rect.h + 3);
       h.label.position.set(Math.round(p.x), Math.round(p.y));
-    }
-    if (this.emptyText && this.station) {
-      const wk = this.station.work;
-      const p = this.toScreen(wk.x + wk.w / 2, this.station.floorY + 70);
-      const x = Math.round(p.x);
-      const y = Math.round(p.y);
-      this.emptyText.position.set(x, y);
-      const w = Math.ceil(this.emptyText.width) + 28;
-      const h = Math.ceil(this.emptyText.height) + 16;
-      const left = Math.round(x - w / 2);
-      const top = Math.round(y - h / 2);
-      this.emptyPlate?.clear();
-      this.emptyPlate?.rect(left - 1, top - 1, w + 2, h + 2).fill(OFFICE.plateEdge);
-      this.emptyPlate?.rect(left, top, w, h).fill({ color: 0x121318, alpha: 0.88 });
     }
     this.emitTargets();
   }

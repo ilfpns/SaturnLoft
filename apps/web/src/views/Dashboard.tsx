@@ -5,7 +5,7 @@ import { BackBar } from '../components/BackBar.tsx';
 import { cssColor, STATUS_COLORS } from '../office/palette.ts';
 import { clock } from '../time.ts';
 import { useNow } from '../hooks.ts';
-import { compact, presentSources, WORKING_KINDS } from './dashboardModel.ts';
+import { compact, cpuCores, presentSources, WORKING_KINDS } from './dashboardModel.ts';
 import { formatUsd, teamTotals } from '../control.ts';
 import { officeOf } from '../offices.ts';
 import { costTip, useSystem } from '../components/Usage.tsx';
@@ -14,15 +14,15 @@ import { AttentionStrip } from './dashboard/AttentionStrip.tsx';
 import { AgentTable } from './dashboard/AgentTable.tsx';
 import { Swimlanes } from './dashboard/Swimlanes.tsx';
 import { detailText, t } from '../i18n/index.ts';
-import { tRich } from '../i18n/rich.tsx';
+import { EmptyState } from '../components/EmptyState.tsx';
 
 export const SEARCH_ID = 'dash-search';
 
-function Kpi({ label, value, sub, tone, title }: { label: string; value: string; sub?: string; tone?: 'warn' | 'err'; title?: string }) {
+function Kpi({ label, value, sub, tone, title, dim }: { label: string; value: string; sub?: string; tone?: 'warn' | 'err'; title?: string; dim?: boolean }) {
   return (
     <div className={`kpi2 ${tone ?? ''}`} title={title}>
       <div className="kpi2-label">{label}</div>
-      <div className="kpi2-value">{value}</div>
+      <div className={`kpi2-value ${dim ? 'dim' : ''}`}>{value}</div>
       {sub && <div className="kpi2-sub">{sub}</div>}
     </div>
   );
@@ -78,7 +78,6 @@ export function Dashboard() {
   const waiting = attention.filter((i) => i.kind === 'waiting').length;
   const errors = attention.filter((i) => i.kind === 'error').length;
   const ctxRisk = attention.filter((i) => i.kind === 'context').length;
-  const memUsed = sys ? (sys.usedMemMb ?? sys.totalMemMb - sys.freeMemMb) / sys.totalMemMb : undefined;
 
   const log = useMemo(() => {
     const list = events.filter((e) => scopedById[e.agentId] && (!logAgent || e.agentId === logAgent));
@@ -106,25 +105,12 @@ export function Dashboard() {
         </span>
       </BackBar>
 
-      {!connected && (
-        <div className="banner err" role="alert">
-          {tRich('dash.disconnected')}
-          {loaded && ` ${t('dash.staleValues')}`}
-        </div>
-      )}
-
       {!loaded ? (
         <div className="dash-loading" aria-busy="true">
           {t('dash.loading')}
         </div>
       ) : all.length === 0 ? (
-        <div className="dash-empty">
-          <h2>{t('dash.emptyTitle')}</h2>
-          <p>{t('dash.emptyBody')}</p>
-          <button className="btn" onClick={() => setView('connections')}>
-            {t('dash.openConnections')}
-          </button>
-        </div>
+        connected && <EmptyState />
       ) : (
         <>
           <AttentionStrip items={attention} harness={harnessAttention} now={now} onOpen={openInOffice} onOpenTask={openTask} />
@@ -140,14 +126,15 @@ export function Dashboard() {
             <Kpi label={t('team.tokens')} value={compact(tokensIn + tokensOut)} sub={t('dash.kpiInOut', { in: compact(tokensIn), out: compact(tokensOut) })} title={t('dash.kpiTokensTip')} />
             <Kpi
               label={t('dash.kpiCost')}
-              value={priced.length > 0 ? formatUsd(costs.costToday) : '—'}
+              value={priced.length > 0 ? formatUsd(costs.costToday) : t('common.na')}
+              {...(priced.length > 0 ? {} : { dim: true })}
               sub={priced.length > 0 ? t('dash.kpiCostSub', { week: formatUsd(costs.costWeek), total: formatUsd(costs.costUsd) }) : t('dash.kpiNoPriced')}
               title={`${costTip()}${top ? ` ${t('dash.kpiTop', { name: top.name, usd: formatUsd(top.usage!.costUsd) })}.` : ''} ${t('dash.kpiWeek')}`}
             />
             <Kpi
               label={t('dash.kpiProcs')}
-              value={sys ? `CPU ${sys.aiProcs.cpu.toFixed(0)}%` : '—'}
-              sub={sys ? t('dash.kpiMem', { gb: (sys.aiProcs.rssMb / 1024).toFixed(1), pct: Math.round((memUsed ?? 0) * 100) }) : t('cp.measuring')}
+              value={sys ? t('dash.cpuCores', { n: cpuCores(sys.aiProcs.cpu) }) : '—'}
+              sub={sys ? t('dash.cpuSub', { pct: Math.round(sys.aiProcs.cpu), gb: (sys.aiProcs.rssMb / 1024).toFixed(1) }) : t('cp.measuring')}
               title={t('cp.aiCpuTip')}
             />
           </div>

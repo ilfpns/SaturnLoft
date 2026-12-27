@@ -5,7 +5,8 @@ import { buildOffices, type OfficeSummary } from '../offices.ts';
 import { cssColor, hashString, mixColor, STATION, STATUS_COLORS } from '../office/palette.ts';
 import { StarIcon } from '../components/StarIcon.tsx';
 import { isResting, starColor } from '../office/star.ts';
-import { useNow } from '../hooks.ts';
+import { useNow, useStationEmpty } from '../hooks.ts';
+import { EmptyState } from '../components/EmptyState.tsx';
 import { CI_LABEL, repoSummary } from '../repo.ts';
 import { t } from '../i18n/index.ts';
 
@@ -177,6 +178,7 @@ export function Lobby() {
   const repos = useStore((s) => s.repos);
   const now = useNow(5000);
   const offices = useMemo(() => buildOffices(agents, now, pinned), [agents, now, pinned]);
+  const empty = useStationEmpty();
 
   return (
     <section className="view view-scroll lobby">
@@ -225,8 +227,8 @@ export function Lobby() {
             </button>
           );
         })}
-        {offices.length === 0 && <p className="muted">{t('lobby.empty')}</p>}
       </div>
+      {empty && <EmptyState />}
     </section>
   );
 }

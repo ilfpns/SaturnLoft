@@ -127,3 +127,12 @@ export function formatHash(view: string, officeId: string | null): string {
   if (view === 'office') return officeId ? `#/office/${encodeURIComponent(officeId)}` : '#/office';
   return `#/${view}`;
 }
+
+/**
+ * 환영 카드(EmptyState)를 띄울지: 첫 스냅샷을 받았고 서버와 연결돼 있으며 보이는 오피스가 하나도 없을 때만.
+ * 끊긴 동안에는 마지막 데이터를 그대로 두고 카드를 띄우지 않는다
+ */
+export function stationEmpty(s: { loaded: boolean; connected: boolean; agents: Record<string, AgentState> }, now: number): boolean {
+  if (!s.loaded || !s.connected) return false;
+  return !Object.values(s.agents).some((a) => visibleInOffice(a, now));
+}

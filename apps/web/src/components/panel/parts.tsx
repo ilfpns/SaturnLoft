@@ -205,13 +205,13 @@ export function TokenStack({ usage, fallback }: { usage: AgentUsage | undefined;
   );
 }
 
-/** 오늘 비용(큰 숫자) · 세션 누적(아래 줄). now는 날짜 경계용 */
+/** 오늘 비용(큰 숫자) · 세션 누적(아래 줄). now는 날짜 경계용. 단가를 모르면 "n/a"(흐림) */
 export function CostStat({ usage, now }: { usage: AgentUsage | undefined; now: number }) {
   const total = usage?.costUsd;
   const today = costToday(usage, now);
   return (
     <div className="stat" title={costTip()}>
-      <span className="stat-num">{formatUsd(today)}</span>
+      <span className={`stat-num ${today === undefined ? 'dim' : ''}`}>{today === undefined ? t('common.na') : formatUsd(today)}</span>
       {total !== undefined && <span className="stat-unit">{t('cp.todayEst')}</span>}
       <div className="stat-sub">{total === undefined ? t('cost.unpricedModel') : t('cp.total', { usd: formatUsd(total) })}</div>
     </div>
@@ -219,7 +219,13 @@ export function CostStat({ usage, now }: { usage: AgentUsage | undefined; now: n
 }
 
 export function ResourceStat({ r }: { r: AgentResources | undefined }) {
-  if (!r) return <div className="stat-sub">{t('parts.notMeasured')}</div>;
+  // herdr 용어는 툴팁에만 (herdr를 쓰는 사람에게만 의미가 있다)
+  if (!r)
+    return (
+      <div className="stat-sub" title={t('parts.notMeasuredTip')}>
+        {t('parts.notMeasured')}
+      </div>
+    );
   return (
     <div className="res">
       <div className="stat">
@@ -231,6 +237,45 @@ export function ResourceStat({ r }: { r: AgentResources | undefined }) {
         <span className="stat-unit">MB</span>
       </div>
       {r.pid !== undefined && <div className="stat-sub">{t('usage.pidGroup', { pid: r.pid })}</div>}
+    </div>
+  );
+}
+
+/** 사용량 카드에 보일 칸: 값이 없는 칸은 숨긴다 (webhook·api 에이전트는 보통 아무것도 보내지 않는다) */
+export function usageCells(agent: Pick<AgentState, 'usage' | 'tokens'>): { context: boolean; tokens: boolean; cost: boolean } {
+  const u = agent.usage;
+  return {
+    context: contextRatio(u) !== undefined,
+    tokens: !!u || agent.tokens.in + agent.tokens.out > 0,
+    cost: !!u,
+  };
+}
+
+/** 컨텍스트 · 누적 토큰 · 비용 (값 있는 칸만). 하나도 없으면 한 줄 안내 */
+export function UsageGrid({ agent, now }: { agent: AgentState; now: number }) {
+  const cells = usageCells(agent);
+  const u = agent.usage;
+  if (!cells.context && !cells.tokens && !cells.cost) return <p className="muted small usage-none">{t('parts.noUsage')}</p>;
+  return (
+    <div className="usage-grid">
+      {cells.context && (
+        <div className="usage-ctx">
+          <div className="mini-label">{t('team.context')}</div>
+          <ContextMeter usage={u} />
+        </div>
+      )}
+      {cells.tokens && (
+        <div>
+          <div className="mini-label">{t('usage.totalTokens')}</div>
+          <TokenStack usage={u} fallback={agent.tokens} />
+        </div>
+      )}
+      {cells.cost && (
+        <div>
+          <div className="mini-label">{t('usage.cost')}</div>
+          <CostStat usage={u} now={now} />
+        </div>
+      )}
     </div>
   );
 }

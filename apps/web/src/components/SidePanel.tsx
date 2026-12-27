@@ -6,7 +6,7 @@ import { herdrLine } from '../meta.ts';
 import { formatDuration } from '../control.ts';
 import { ResizablePanel } from './ResizablePanel.tsx';
 import { WorkSection } from './WorkSection.tsx';
-import { AgentAlert, ContextMeter, CostStat, KV, PanelHeader, RecentLog, ResourceStat, Section, TokenStack } from './panel/parts.tsx';
+import { AgentAlert, KV, PanelHeader, RecentLog, ResourceStat, Section, UsageGrid } from './panel/parts.tsx';
 import { locale, officeLabel, t } from '../i18n/index.ts';
 
 /** 일반 에이전트 패널: 이름·상태 → 지금 하는 일 → 상태 / 사용량 / 리소스 / 최근 로그 */
@@ -42,29 +42,16 @@ export function SidePanel({ agentId }: { agentId: string }) {
               items={[
                 [t('tab.office'), officeLabel(agent.office) ?? t('office.lounge')],
                 [t('side.source'), agent.source],
-                [t('team.model'), u?.model ?? '—'],
+                ...(u?.model ? ([[t('team.model'), u.model]] as [string, React.ReactNode][]) : []),
                 ...(parent ? ([[t('side.parent'), <span className="mono-sm">{parent}</span>]] as [string, React.ReactNode][]) : []),
                 [t('side.lastActivity'), <span title={new Date(agent.lastTs).toLocaleString(locale())}>{relTime(agent.lastTs, now)}</span>],
-                [t('usage.session'), u?.firstTs !== undefined ? t('usage.sessionValue', { d: formatDuration(now - u.firstTs), n: u.turns }) : '—'],
+                ...(u?.firstTs !== undefined ? ([[t('usage.session'), t('usage.sessionValue', { d: formatDuration(now - u.firstTs), n: u.turns })]] as [string, React.ReactNode][]) : []),
               ]}
             />
           </Section>
 
           <Section title={t('side.usage')}>
-            <div className="usage-grid">
-              <div className="usage-ctx">
-                <div className="mini-label">{t('team.context')}</div>
-                <ContextMeter usage={u} />
-              </div>
-              <div>
-                <div className="mini-label">{t('usage.totalTokens')}</div>
-                <TokenStack usage={u} fallback={agent.tokens} />
-              </div>
-              <div>
-                <div className="mini-label">{t('usage.cost')}</div>
-                <CostStat usage={u} now={now} />
-              </div>
-            </div>
+            <UsageGrid agent={agent} now={now} />
           </Section>
 
           <Section title={t('usage.resources')}>

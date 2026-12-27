@@ -15,6 +15,7 @@ import { RolesPanel } from './RolesPanel.tsx';
 import { openConflictCount } from '../harness.ts';
 import { useNow } from '../hooks.ts';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
+import { HarnessDialog } from '../components/HarnessDialog.tsx';
 import { locale, msgText, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 
@@ -143,6 +144,7 @@ export function TaskGraph() {
   const [gatesOpen, setGatesOpen] = useState(false);
   const [conflictsOpen, setConflictsOpen] = useState(false);
   const [rolesOpen, setRolesOpen] = useState(false);
+  const [harnessOpen, setHarnessOpen] = useState(false);
   const openConflicts = useStore((s) => (officeId ? openConflictCount(s.conflicts[officeId]) : 0));
 
   useEffect(() => {
@@ -260,26 +262,39 @@ export function TaskGraph() {
   };
 
   const paused = runtime?.state === 'paused';
+  // 하네스가 없고 작업도 없으면 목표 입력 대신 안내 + 하네스 만들기 (외부 하네스가 Task를 올렸으면 입력을 그대로 둔다)
+  const noHarness = mode === 'legacy' && tasks.length === 0;
   return (
     <section className="view view-graph">
       <BackBar title={t('tab.graph')}>
-        <form
-          className="goal"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void send();
-          }}
-        >
-          <input
-            className="input"
-            placeholder={mode === 'harness' ? t('tg.goalPhHarness') : t('tg.goalPh')}
-            value={goal}
-            onChange={(e) => setGoal(e.target.value)}
-          />
-          <button className="btn" type="submit" disabled={!goal.trim() || sending || mode === 'loading' || mode === 'locked'}>
-            {sending ? t('tg.sending') : t('ra.send')}
-          </button>
-        </form>
+        {noHarness ? (
+          <div className="goal goal-none">
+            <span className="muted">{officeId ? t('tg.noHarnessHint') : t('tg.noHarnessPick')}</span>
+            {officeId && (
+              <button className="btn ghost" type="button" onClick={() => setHarnessOpen(true)}>
+                {t('tg.setupHarness')}
+              </button>
+            )}
+          </div>
+        ) : (
+          <form
+            className="goal"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void send();
+            }}
+          >
+            <input
+              className="input"
+              placeholder={mode === 'harness' ? t('tg.goalPhHarness') : t('tg.goalPh')}
+              value={goal}
+              onChange={(e) => setGoal(e.target.value)}
+            />
+            <button className="btn" type="submit" disabled={!goal.trim() || sending || mode === 'loading' || mode === 'locked'}>
+              {sending ? t('tg.sending') : t('ra.send')}
+            </button>
+          </form>
+        )}
         {mode === 'locked' && runtime ? (
           <span className="rt-state locked" title={t('hx.chipPrefix', { p: runtime.prefix })}>
             {t('tg.lockedChip')} · {runtime.prefix}-*
@@ -317,9 +332,11 @@ export function TaskGraph() {
             </button>
           </>
         ) : (
-          <button className="btn ghost" type="button" onClick={() => setConfirmClear(true)} disabled={tasks.length === 0}>
-            {t('tg.clearAll')}
-          </button>
+          tasks.length > 0 && (
+            <button className="btn ghost" type="button" onClick={() => setConfirmClear(true)}>
+              {t('tg.clearAll')}
+            </button>
+          )
         )}
       </BackBar>
       {mode === 'harness' && runtime?.herdrMissing && <div className="rt-warn">{t('tg.herdrMissing')}</div>}
@@ -386,6 +403,7 @@ export function TaskGraph() {
       {rolesOpen && officeId && <RolesPanel officeId={officeId} onClose={() => setRolesOpen(false)} onToast={(text, kind) => setToast({ text, kind })} />}
       {conflictsOpen && officeId && <ConflictsPanel officeId={officeId} onClose={() => setConflictsOpen(false)} onToast={(text, kind) => setToast({ text, kind })} />}
       {gatesOpen && officeId && <GatesPanel officeId={officeId} onClose={() => setGatesOpen(false)} onToast={(text, kind) => setToast({ text, kind })} />}
+      {harnessOpen && officeId && <HarnessDialog officeId={officeId} onClose={() => setHarnessOpen(false)} />}
       {filesFor && officeId && <TaskFilesModal officeId={officeId} taskId={filesFor} onClose={() => setFilesFor(null)} />}
       {confirmClear && (
         <ConfirmModal title={t('tg.clearTitle')} confirmLabel={t('tg.clearAll')} onClose={() => setConfirmClear(false)} onConfirm={() => void clearAll()}>

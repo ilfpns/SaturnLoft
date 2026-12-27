@@ -11,6 +11,8 @@ import { ShortcutHelp } from './components/ShortcutHelp.tsx';
 import { chordTarget } from './shortcuts.ts';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { t } from './i18n/index.ts';
+import { DisconnectedBanner, EmptyState } from './components/EmptyState.tsx';
+import { useDisconnected, useStationEmpty } from './hooks.ts';
 // 오피스 외 뷰는 열 때 불러온다 (작업 그래프의 xyflow 등으로 첫 화면이 무거워지지 않게)
 const Dashboard = lazy(() => import('./views/Dashboard.tsx').then((m) => ({ default: m.Dashboard })));
 const TaskGraph = lazy(() => import('./views/TaskGraph.tsx').then((m) => ({ default: m.TaskGraph })));
@@ -82,6 +84,8 @@ function AppMain() {
   const repoOpen = useStore((s) => s.repoOpen);
   // 메인 에이전트는 오피스마다 따로
   const mainId = useStore((s) => pickMainAgent(s.officeId ? agentsInOffice(s.agents, s.officeId) : s.agents, s.mainPinned));
+  const disconnected = useDisconnected();
+  const empty = useStationEmpty();
 
   // 해시 ↔ 스토어 (새로고침해도 같은 화면, 뒤로 가기 동작)
   useEffect(() => {
@@ -196,6 +200,7 @@ function AppMain() {
   return (
     <div className="app">
       <TopBar />
+      {disconnected && <DisconnectedBanner />}
       <main className="main">
         {/* 오피스는 다른 뷰로 가도 내리지 않는다 (Pixi 재초기화 방지) */}
         <OfficeView active={view === 'office'} />
@@ -209,6 +214,10 @@ function AppMain() {
           selected &&
           (selected === mainId ? <ControlPanel agentId={selected} officeId={officeId} /> : <SidePanel agentId={selected} />)}
         {view === 'office' && !selected && repoOpen && officeId && <RepoPanel officeId={officeId} />}
+        {/* 연결된 AI가 없으면 정거장 그림 위 가운데에 환영 카드 */}
+        {view === 'office' && empty && <EmptyState overlay />}
+        {/* 끊긴 동안: 마지막 데이터를 그대로 두고 어둡게 덮는다 (클릭은 통과) */}
+        {disconnected && <div className="disconnected-dim" aria-hidden />}
       </main>
       <ShortcutHelp />
       <VersionBanner />

@@ -1612,19 +1612,10 @@ kbd {
   color: #f2b3a8;
 }
 .dash-loading,
-.dash-empty,
 .dash-none {
   padding: 32px 16px;
   text-align: center;
   color: var(--muted);
-}
-.dash-empty h2 {
-  color: var(--text);
-  font-size: 18px;
-  margin: 0 0 6px;
-}
-.dash-empty p {
-  margin: 0 0 14px;
 }
 .link-btn {
   font: inherit;
@@ -4110,4 +4101,136 @@ table.branches {
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* ─── 빈 상태 환영 카드 (오피스·로비·대시보드 공통, brief-7 P0-1) ─── */
+.empty-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  pointer-events: none; /* 카드 밖은 정거장 캔버스로 */
+}
+.empty-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 48px 16px;
+}
+.empty-card {
+  pointer-events: auto;
+  width: min(420px, 100%);
+  box-sizing: border-box;
+  padding: 28px;
+  background: rgba(15, 18, 32, 0.92);
+  border: 1px solid #2a3150;
+  border-radius: 14px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5);
+  color: #eef0f6;
+}
+.empty-card-mark {
+  display: block;
+  width: 32px;
+  height: 32px;
+  color: #fff;
+}
+.empty-card-mark svg {
+  display: block;
+  width: 32px;
+  height: 32px;
+}
+.empty-card-title {
+  margin: 16px 0 8px;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.empty-card-body {
+  margin: 0 0 20px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #a3a9bd;
+}
+.empty-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.empty-card-primary {
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: #6fcf6a;
+  color: #07080d;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.empty-card-primary:hover {
+  filter: brightness(1.08);
+}
+.empty-card-primary:focus-visible,
+.empty-card-link:focus-visible {
+  outline: 2px solid #eef0f6;
+  outline-offset: 2px;
+}
+.empty-card-link {
+  color: #a3a9bd;
+  font-size: 14px;
+  text-decoration: none;
+}
+.empty-card-link:hover {
+  color: #eef0f6;
+  text-decoration: underline;
+}
+
+/* ─── 서버 연결 끊김 (brief-7 P0-2) ─── */
+.disconnected-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  box-sizing: border-box;
+  padding: 6px 14px;
+  background: rgba(224, 83, 63, 0.12);
+  border-bottom: 1px solid #e0533f;
+  color: #eef0f6;
+  font-size: 14px;
+}
+.disconnected-banner code {
+  font-size: 13px;
+}
+.disconnected-led {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  background: #e0533f;
+}
+.disconnected-dim {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: rgba(0, 0, 0, 0.3);
+  pointer-events: none;
+}
+
+/* 데이터 없는 값 (n/a), 사용량을 보내지 않는 연결 (brief-7 P1-4·5) */
+.stat-num.dim,
+.kpi2-value.dim {
+  color: #6a7390;
+}
+.usage-none {
+  margin: 0;
+}
+
+/* 작업 그래프: 하네스가 없을 때 입력 줄 대신 안내 (brief-7 P1-6) */
+.goal-none {
+  align-items: center;
+  gap: 10px;
+  width: auto;
 }

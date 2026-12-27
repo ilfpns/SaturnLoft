@@ -4,13 +4,13 @@ import { useStore } from '../store.ts';
 import { useNow } from '../hooks.ts';
 import { herdrLine } from '../meta.ts';
 import { alertsFor, formatDuration, formatUsd, teamRows, teamTotals } from '../control.ts';
-import { compact } from '../views/dashboardModel.ts';
+import { compact, cpuCores } from '../views/dashboardModel.ts';
 import { agentsInOffice } from '../offices.ts';
 import { hiddenColumns, teamLayout, type TeamCol } from '../panelLayout.ts';
 import { ContextGauge, costTip, useSystem } from './Usage.tsx';
 import { ResizablePanel, usePanelMode } from './ResizablePanel.tsx';
 import { WorkSection } from './WorkSection.tsx';
-import { ContextMeter, CostStat, KV, PanelHeader, RecentLog, ResourceStat, Section, StatusBadge, TokenStack } from './panel/parts.tsx';
+import { KV, PanelHeader, RecentLog, ResourceStat, Section, StatusBadge, UsageGrid } from './panel/parts.tsx';
 import { locale, t } from '../i18n/index.ts';
 
 const COL_KEY = { name: 'team.name', status: 'team.status', model: 'team.model', context: 'team.context', tokens: 'team.tokens', cost: 'team.costToday', resources: 'team.resources' } as const satisfies Record<TeamCol, string>;
@@ -217,26 +217,15 @@ export function ControlPanel({ agentId, officeId }: { agentId: string; officeId:
       <div className="cp-grid">
         <div className="cp-main">
           <Section title={t('cp.mainUsage')}>
-            <div className="usage-grid">
-              <div className="usage-ctx">
-                <div className="mini-label">{t('team.context')}</div>
-                <ContextMeter usage={u} />
-              </div>
-              <div>
-                <div className="mini-label">{t('usage.totalTokens')}</div>
-                <TokenStack usage={u} fallback={main.tokens} />
-              </div>
-              <div>
-                <div className="mini-label">{t('usage.cost')}</div>
-                <CostStat usage={u} now={now} />
-              </div>
-            </div>
-            <KV
-              items={[
-                [t('team.model'), u?.model ?? '—'],
-                [t('usage.session'), u?.firstTs !== undefined ? t('usage.sessionValue', { d: formatDuration(now - u.firstTs), n: u.turns }) : '—'],
-              ]}
-            />
+            <UsageGrid agent={main} now={now} />
+            {(u?.model || u?.firstTs !== undefined) && (
+              <KV
+                items={[
+                  ...(u?.model ? ([[t('team.model'), u.model]] as [string, React.ReactNode][]) : []),
+                  ...(u?.firstTs !== undefined ? ([[t('usage.session'), t('usage.sessionValue', { d: formatDuration(now - u.firstTs), n: u.turns })]] as [string, React.ReactNode][]) : []),
+                ]}
+              />
+            )}
           </Section>
           <Section title={t('usage.resources')}>
             <ResourceStat r={main.resources} />
@@ -267,8 +256,8 @@ export function ControlPanel({ agentId, officeId }: { agentId: string; officeId:
               </div>
             </div>
             <div className="stat" title={t('cp.aiCpuTip')}>
-              <span className="stat-num">{sys ? `${sys.aiProcs.cpu.toFixed(0)}%` : '—'}</span>
-              <span className="stat-unit">AI CPU</span>
+              <span className="stat-num">{sys ? cpuCores(sys.aiProcs.cpu) : '—'}</span>
+              <span className="stat-unit">{t('cp.aiCores')}</span>
               <div className="stat-sub">
                 {sys ? t('cp.aiMem', { gb: (sys.aiProcs.rssMb / 1024).toFixed(1), pct: Math.round((memUsed ?? 0) * 100) }) : t('cp.measuring')}
               </div>

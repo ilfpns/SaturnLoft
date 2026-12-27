@@ -66,3 +66,8 @@ export function compact(n: number): string {
   const s = a < 9.995 ? a.toFixed(2) : a < 99.95 ? a.toFixed(1) : a.toFixed(0);
   return `${sign}${s}${suffixes[i]}`;
 }
+
+/** CPU %(코어 1개 = 100%) → 코어 수, 소수 1자리 ("461%"는 100%를 넘어 오해를 산다 → "4.6 cores") */
+export function cpuCores(pct: number): string {
+  return (Math.max(0, pct) / 100).toFixed(1);
+}
