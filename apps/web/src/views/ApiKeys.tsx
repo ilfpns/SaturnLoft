@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { PROVIDERS, type ConnectionInfo, type Provider } from '@oma/shared';
 import { useStore } from '../store.ts';
+import { guardedFetch } from '../api.ts';
 import { cssColor, STATUS_COLORS, STATUS_LABELS } from '../office/palette.ts';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
 
@@ -49,11 +50,7 @@ export function ApiKeys() {
     try {
       const body: Record<string, string> = { provider: form.provider, name: form.name, apiKey: form.apiKey, model: form.model };
       if (form.provider === 'openai-compatible' || form.baseUrl.trim()) body.baseUrl = form.baseUrl;
-      const res = await fetch('/api/connections', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-      });
+      const res = await guardedFetch('/api/connections', { method: 'POST', body });
       const json = (await res.json()) as { error?: string; ping?: { ok: boolean; message: string } };
       if (!res.ok) {
         setMsg({ text: json.error ?? `HTTP ${res.status}`, ok: false });
@@ -70,7 +67,7 @@ export function ApiKeys() {
   };
 
   const remove = async (id: string) => {
-    await fetch(`/api/connections/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    await guardedFetch(`/api/connections/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => undefined);
     await load();
   };
 

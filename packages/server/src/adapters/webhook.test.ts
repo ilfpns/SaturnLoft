@@ -145,7 +145,7 @@ describe('HTTP routes', () => {
     expect((await app.inject('/api/info')).json()).toEqual({ port: 4999, version: '1.2.3+abc1234', actionsLogPath: '/tmp/x/git-actions.log' });
     await app.ready();
     const msgs: ServerMessage[] = [];
-    const ws = await app.injectWS('/ws', {}, { onInit: (s) => s.on('message', (d: Buffer) => msgs.push(JSON.parse(d.toString()) as ServerMessage)) });
+    const ws = await app.injectWS('/ws', { headers: { host: '127.0.0.1:4317' } }, { onInit: (s) => s.on('message', (d: Buffer) => msgs.push(JSON.parse(d.toString()) as ServerMessage)) });
     await vi.waitFor(() => expect(msgs[0]).toMatchObject({ type: 'snapshot', version: '1.2.3+abc1234' }));
     ws.terminate();
   });
@@ -187,7 +187,7 @@ describe('HTTP routes', () => {
     await app.ready();
     bus.emit({ agentId: 'x', source: 'webhook', kind: 'offline', ts: 0 });
     const msgs: ServerMessage[] = [];
-    const ws = await app.injectWS('/ws', {}, {
+    const ws = await app.injectWS('/ws', { headers: { host: '127.0.0.1:4317' } }, {
       onInit: (s) => s.on('message', (d: Buffer) => msgs.push(JSON.parse(d.toString()) as ServerMessage)),
     });
     await vi.waitFor(() => expect(msgs[0]?.type).toBe('snapshot'));

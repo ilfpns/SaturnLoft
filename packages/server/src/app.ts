@@ -11,7 +11,8 @@ import { noopHarness, type Harness, type HarnessContext } from './harness/index.
 import { registerTaskRoutes } from './routes/tasks.ts';
 import { registerConnectionRoutes } from './routes/connections.ts';
 import { registerRepoRoutes, type RepoSource } from './routes/repos.ts';
-import { registerActionRoutes, type ActionRouteOptions, type ActionSource } from './routes/actions.ts';
+import { allowedOrigins, registerActionRoutes, type ActionRouteOptions, type ActionSource } from './routes/actions.ts';
+import { registerLocalGate } from './security.ts';
 import { registerHarnessRoutes, type HarnessSource } from './routes/harness.ts';
 import { isOmaError, OmaService } from './harness/oma/service.ts';
 import { GitRunner } from './git/exec.ts';
@@ -92,6 +93,9 @@ export async function buildApp(
 ): Promise<{ app: FastifyInstance; bus: Bus; llm: LlmClient; harness: Harness; runtimes: HarnessRuntimes; conflicts: ConflictScanner }> {
   const bus = opts.bus ?? new Bus();
   const app = Fastify({ logger: opts.logger ?? false });
+  const origins = opts.actionRoutes?.origins ?? allowedOrigins();
+  // DNS rebinding / cross-origin pages / cross-origin WS: before every route (incl. /ws)
+  registerLocalGate(app, origins);
   await app.register(websocket);
 
   app.get('/api/health', async () => ({ ok: true }));
@@ -132,11 +136,11 @@ export async function buildApp(
   const llm = new LlmClient(store, emit, fetchOpt);
   const harness = opts.harness ?? noopHarness;
   const ctx: HarnessContext = { bus, agents: () => bus.snapshot().agents, llm };
-  registerTaskRoutes(app, bus, harness, ctx);
-  registerConnectionRoutes(app, store, apiKey, emit, (id) => bus.remove(id));
-  registerRepoRoutes(app, opts.repos ?? EMPTY_REPOS);
   const actions = typeof opts.actions === 'function' ? opts.actions(llm, store) : (opts.actions ?? NO_ACTIONS);
-  const { guard } = registerActionRoutes(app, actions, opts.actionRoutes);
+  const { guard } = registerActionRoutes(app, actions, { ...opts.actionRoutes, origins });
+  registerTaskRoutes(app, bus, harness, ctx, guard);
+  registerConnectionRoutes(app, store, apiKey, emit, (id) => bus.remove(id), guard);
+  registerRepoRoutes(app, opts.repos ?? EMPTY_REPOS);
   const offices = () => {
     const map = new Map<string, AgentOffice>();
     for (const a of bus.snapshot().agents) if (a.office) map.set(a.office.id, a.office);

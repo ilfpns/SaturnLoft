@@ -95,6 +95,8 @@ export interface GitActionsInfo {
   busy?: GitActionKind;
   /** 이 오피스의 git 에이전트 (있으면) */
   gitAgent?: { id: string; name: string; status: string };
+  /** 커밋 초안을 만들면 스테이징된 diff를 보낼 곳 (API 키 연결이 있을 때, 예: Anthropic) */
+  draftProvider?: string;
 }
 
 /** POST /api/repos/:officeId/actions/draft */

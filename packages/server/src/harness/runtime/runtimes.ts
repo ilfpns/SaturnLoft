@@ -11,6 +11,7 @@ import { RateLimits } from './rateLimit.ts';
 import type { GitPort } from './worktree.ts';
 import { isRecord } from '../../adapters/summary.ts';
 import { acquireLock, releaseLock, type LockEnv } from '../oma/lock.ts';
+import { redactDeep, redactSecrets } from '../../redact.ts';
 
 /** OmaService.runtimeInfo */
 export type RuntimeInfoSource = (
@@ -153,7 +154,7 @@ export class HarnessRuntimes {
       dispatcher: this.opts.herdr ? new HerdrDispatcher({ prefix, exec: this.opts.herdr }) : undefined,
       planner: this.opts.planner,
       ctx: this.opts.ctx,
-      onTask: (t) => this.opts.onTask?.(officeId, t),
+      onTask: (t) => this.opts.onTask?.(officeId, redactDeep(t)),
       onState: (s) => this.opts.onState?.(s),
       ...(this.opts.onAssign ? { onAssign: this.opts.onAssign } : {}),
       ...(this.opts.git ? { git: this.opts.git } : {}),
@@ -165,7 +166,7 @@ export class HarnessRuntimes {
     await rt.start();
     this.ready.push(rt);
     this.opts.onState?.(rt.runtimeState());
-    for (const t of rt.tasks()) this.opts.onTask?.(officeId, t);
+    for (const t of rt.tasks()) this.opts.onTask?.(officeId, redactDeep(t));
     void rt.tick();
     this.opts.onStarted?.(officeId);
     return rt;
@@ -212,19 +213,19 @@ export class HarnessRuntimes {
 
   /** WS 스냅샷용 (동기: 이미 띄운 것 + 잠겨서 못 띄운 것) */
   snapshot(): { tasks: Task[]; runtimes: HarnessRuntimeState[] } {
-    return { tasks: this.ready.flatMap((r) => r.tasks()), runtimes: [...this.ready.map((r) => r.runtimeState()), ...[...this.locked.values()].map((s) => ({ ...s }))] };
+    return { tasks: this.ready.flatMap((r) => r.tasks()).map((t) => redactDeep(t)), runtimes: [...this.ready.map((r) => r.runtimeState()), ...[...this.locked.values()].map((s) => ({ ...s }))] };
   }
 
   async tasks(officeId: string): Promise<OfficeTasks | OmaError> {
     const r = await this.get(officeId);
-    return isOmaError(r) ? r : r.snapshot();
+    return isOmaError(r) ? r : redactDeep(r.snapshot());
   }
 
   async plan(officeId: string, goal: string): Promise<{ planner: string; tasks: Task[] } | OmaError> {
     const r = await this.get(officeId);
     if (isOmaError(r)) return r;
     try {
-      return { planner: this.opts.planner.id, tasks: await r.plan(goal) };
+      return { planner: this.opts.planner.id, tasks: redactDeep(await r.plan(goal)) };
     } catch (err) {
       this.opts.log?.('harness.plan failed', { err: String(err), harness: this.opts.planner.id });
       return { error: `하네스(${this.opts.planner.id})가 계획에 실패했습니다`, status: 500 };
@@ -233,7 +234,9 @@ export class HarnessRuntimes {
 
   async patch(officeId: string, taskId: string, body: unknown): Promise<Task | OmaError> {
     const r = await this.get(officeId);
-    return isOmaError(r) ? r : r.patch(taskId, body);
+    if (isOmaError(r)) return r;
+    const t = await r.patch(taskId, body);
+    return isOmaError(t) ? t : redactDeep(t);
   }
 
   async setPaused(officeId: string, paused: boolean): Promise<HarnessRuntimeState | OmaError> {
@@ -268,7 +271,7 @@ export class HarnessRuntimes {
       const n = normalize(rel).split(sep).join('/');
       if (!n.startsWith(`${TASKS_DIR}/`) || n.includes('..')) return undefined;
       try {
-        return { path: n, text: await readFile(join(r.root, n), 'utf8') };
+        return { path: n, text: redactSecrets(await readFile(join(r.root, n), 'utf8')) };
       } catch {
         return undefined;
       }

@@ -131,7 +131,7 @@ describe('retry (D16)', () => {
     expect(decideRetry(['a', 'a', 'b'], ['a', 'b'])).toEqual({ action: 'needs-human' });
     expect(decideRetry(['a', 'a', 'b'], ['a', 'b', 'c'])).toEqual({ action: 'retry-other', avoid: ['a', 'b'] });
     expect(decideRetry(['a', 'a'], ['a', 'b'], 'a')).toEqual({ action: 'needs-human' }); // 고정이면 다른 담당으로 안 감
-    expect(failureNote('h-w', 'worker failed', 'line1\nline2')).toContain('> line2');
+    expect(failureNote('h-w', 'worker failed', 'line1\nline2')).toContain('line1\nline2\n```');
   });
 });
 

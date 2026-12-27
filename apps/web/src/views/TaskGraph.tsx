@@ -6,7 +6,7 @@ import { useStore } from '../store.ts';
 import { BackBar } from '../components/BackBar.tsx';
 import { cssColor, lookFor } from '../office/palette.ts';
 import { layoutTasks } from './taskLayout.ts';
-import { ApiError, fetchOfficeTasks, postOfficeGoal, setHarnessPaused } from '../api.ts';
+import { ApiError, fetchOfficeTasks, guardedFetch, postOfficeGoal, setHarnessPaused } from '../api.ts';
 import { ATTENTION_LABEL, LOUD_ATTENTIONS, PHASE_LABEL, STATUS_LABEL, TaskFilesModal, TaskSide } from './TaskSide.tsx';
 import { GatesPanel } from './GatesPanel.tsx';
 import { ConflictsPanel } from './ConflictsPanel.tsx';
@@ -220,11 +220,7 @@ export function TaskGraph() {
         setGoal('');
         return;
       }
-      const res = await fetch('/api/goals', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ goal: text }),
-      });
+      const res = await guardedFetch('/api/goals', { method: 'POST', body: { goal: text } });
       if (res.status === 404) setToast({ text: '하네스가 아직 연결되지 않았습니다', kind: 'warn' });
       else if (!res.ok) setToast({ text: `보내지 못했습니다 (HTTP ${res.status})`, kind: 'err' });
       else {
@@ -241,7 +237,7 @@ export function TaskGraph() {
 
   const clearAll = async () => {
     try {
-      const res = await fetch('/api/tasks', { method: 'DELETE' });
+      const res = await guardedFetch('/api/tasks', { method: 'DELETE' });
       setToast(res.ok ? { text: '작업을 모두 지웠습니다', kind: 'ok' } : { text: `지우지 못했습니다 (HTTP ${res.status})`, kind: 'err' });
     } catch {
       setToast({ text: '서버에 연결할 수 없습니다', kind: 'err' });

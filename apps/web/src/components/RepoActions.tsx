@@ -262,6 +262,7 @@ export function CommitComposer({ repo, ctl, agents, inputRef }: { repo: RepoStat
         onChange={(e) => ctl.setMessage(e.target.value)}
         aria-label="커밋 메시지"
       />
+      {ctl.info?.draftProvider && <p className="note small muted">초안을 만들면 스테이징된 변경(최대 12KB)이 {ctl.info.draftProvider}로 전송됩니다 (.env·키 파일 내용은 빼고 보냅니다).</p>}
       {note && <p className="note small">{note}</p>}
       <div className="composer-foot">
         <label className="check">
