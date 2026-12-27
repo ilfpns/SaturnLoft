@@ -11,7 +11,7 @@ import { StarIcon } from './StarIcon.tsx';
 import { CopyText, KV, Section } from './panel/parts.tsx';
 import { HarnessDialog } from './HarnessDialog.tsx';
 import { ActionBar, ActionDialogs, ActionLog, ActionToasts, AutoFetchToggle, CommitComposer, StageAll, StageBox, useActionCtl, type ActionCtl } from './RepoActions.tsx';
-import { labels, locale, t } from '../i18n/index.ts';
+import { labels, locale, msgText, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 
 const TABS: { id: RepoTab; label: () => string }[] = [
@@ -170,7 +170,7 @@ function Overview({ repo, now, ctl }: { repo: RepoState; now: number; ctl: Actio
         {r.provider !== 'github' ? (
           <p className="note">{t('rp.localOnly')}</p>
         ) : !r.available ? (
-          <p className="note">{r.reason}</p>
+          <p className="note">{msgText(r.reasonMsg, r.reason)}</p>
         ) : pr ? (
           <PrRow pr={pr} />
         ) : (
@@ -446,7 +446,7 @@ function Github({ repo, now }: { repo: RepoState; now: number }) {
   if (!r.available)
     return (
       <Section title={t('rp.ghNotConnected')}>
-        <p className="note">{r.reason}</p>
+        <p className="note">{msgText(r.reasonMsg, r.reason)}</p>
         <p className="note">
           {tRich('rp.ghLogin')}
         </p>

@@ -5,11 +5,14 @@ import { useEscLayer } from '../escape.ts';
 import { REPO_URL, safeHttpsUrl, SPONSOR_URL } from '../config.ts';
 import { Brand } from './Brand.tsx';
 import { CoffeeCup } from './CoffeeCup.tsx';
+import { DiagnosticsDialog, ReportBugLink } from './ReportBug.tsx';
 
-/** 헤더 로고 = About 버튼. 작은 팝오버: 버전, GitHub, 개인정보, 라이선스, 커피 링크(SPONSOR_URL이 있을 때만) */
+/** 헤더 로고 = About 버튼. 작은 팝오버: 버전, 라이선스, GitHub · 개인정보 · 커피(SPONSOR_URL이 있을 때만), 버그 제보 · 진단 정보 */
 export function AboutMenu() {
   const version = useStore((s) => s.serverVersion);
   const [open, setOpen] = useState(false);
+  // lives outside the popover: the dialog stays open after the popover closes
+  const [diag, setDiag] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -85,8 +88,23 @@ export function AboutMenu() {
               </a>
             )}
           </p>
+          {/* 문제가 있을 때: 버그 제보 · 진단 정보 복사 (dev-39) — 같은 작은 버튼 줄 */}
+          <p className="about-links about-bug ez-row ez-wrap">
+            <ReportBugLink className="btn sm" />
+            <button
+              type="button"
+              className="btn sm"
+              onClick={() => {
+                setOpen(false);
+                setDiag(true);
+              }}
+            >
+              {t('bug.diagnostics')}
+            </button>
+          </p>
         </div>
       )}
+      {diag && <DiagnosticsDialog onClose={() => setDiag(false)} />}
     </div>
   );
 }

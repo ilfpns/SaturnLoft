@@ -99,9 +99,11 @@ describe('GitRunner', () => {
     const r = new GitRunner(exec, undefined);
     expect(await r.git(['status', '--porcelain=v2'], { cwd: '/repo' })).toBe('ok');
     expect(await r.gh(['pr', 'list', '--json', 'number'], { cwd: '/repo' })).toBe('ok');
-    expect(calls[0]).toMatchObject({ cmd: 'git', cwd: '/repo', timeout: 5000 });
-    expect(calls[0]!.env.GIT_OPTIONAL_LOCKS).toBe('0'); // status가 인덱스를 쓰지 않게
-    expect(calls[1]).toMatchObject({ cmd: 'gh', timeout: 15000 });
+    // calls[0] = repo-local filter probe (`git config --list --show-scope`, sec-7 S7-1)
+    expect(calls[0]!.args.slice(0, 2)).toEqual(['config', '--null']);
+    expect(calls[1]).toMatchObject({ cmd: 'git', args: ['status', '--porcelain=v2'], cwd: '/repo', timeout: 5000 });
+    expect(calls[1]!.env.GIT_OPTIONAL_LOCKS).toBe('0'); // status가 인덱스를 쓰지 않게
+    expect(calls[2]).toMatchObject({ cmd: 'gh', timeout: 15000 });
     expect(r.audit()).toMatchObject({ total: 2, rejected: 0, byCommand: { 'git status': 1, 'gh pr list': 1 } });
   });
 

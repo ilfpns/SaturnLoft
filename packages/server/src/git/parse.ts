@@ -1,5 +1,5 @@
 /** git/gh 출력 파서 (순수 함수) */
-import type { CheckSummary, GithubPr, GithubRun, RepoBranch, RepoCommit, RepoFileChange, RepoWorktree } from '@oma/shared';
+import { msg, type CheckSummary, type GithubPr, type GithubRun, type Msg, type RepoBranch, type RepoCommit, type RepoFileChange, type RepoWorktree } from '@oma/shared';
 import { isRecord } from '../adapters/summary.ts';
 
 // ─── git status --porcelain=v2 --branch --show-stash -z ─────────────
@@ -348,12 +348,12 @@ export function parseGhRepo(json: string): { repo: string; url: string; defaultB
 }
 
 /** gh 실패 메시지 → 사용자에게 보여 줄 이유 */
-export function ghFailureReason(err: { code?: unknown; stderr?: string; message?: string }): string {
-  if (err.code === 'ENOENT') return 'gh CLI가 설치되어 있지 않습니다';
+export function ghFailureReason(err: { code?: unknown; stderr?: string; message?: string }): Msg {
+  if (err.code === 'ENOENT') return msg('gh.notInstalled');
   const text = `${err.stderr ?? ''} ${err.message ?? ''}`;
-  if (/auth login|not logged|authentication/i.test(text)) return 'gh에 로그인되어 있지 않습니다 (gh auth login)';
-  if (/rate limit/i.test(text)) return 'GitHub API 사용 한도에 걸렸습니다 — 잠시 뒤 다시 시도합니다';
-  if (/could not resolve|not found|404/i.test(text)) return 'GitHub에서 저장소를 찾을 수 없습니다 (권한 확인)';
-  if (/ETIMEDOUT|timed out|SIGTERM/i.test(text)) return 'GitHub 응답이 늦습니다 — 잠시 뒤 다시 시도합니다';
-  return `gh 호출 실패: ${text.trim().split('\n')[0]?.slice(0, 160) ?? ''}`;
+  if (/auth login|not logged|authentication/i.test(text)) return msg('gh.notLoggedIn');
+  if (/rate limit/i.test(text)) return msg('gh.rateLimited');
+  if (/could not resolve|not found|404/i.test(text)) return msg('gh.repoNotFound');
+  if (/ETIMEDOUT|timed out|SIGTERM/i.test(text)) return msg('gh.slow');
+  return msg('gh.failed', { error: text.trim().split('\n')[0]?.slice(0, 160) ?? '' });
 }

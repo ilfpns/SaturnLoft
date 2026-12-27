@@ -1,12 +1,13 @@
 import { Container, Graphics } from 'pixi.js';
 import type { AgentKind } from '@oma/shared';
-import { mixColor, shade, STATUS_COLORS } from './palette.ts';
+import { mixColor, shade, STATION, STATUS_COLORS } from './palette.ts';
 import type { Rect } from './layout.ts';
 import { arcY, CONSOLE_SEATS, CONSOLE_W, REST_SLOT, type ConsoleModule, type Station } from './station.ts';
 
 /**
- * 휴식 구역 = 관제 모듈 (brief-3 v3.3 §3-1): 운영 보드(첫 모듈) · 곡선 콘솔(자리 2) · 하나로 이어진 어항, 아래 남는 칸은 수경 선반.
- * 고정 그림은 한 번만 그리고, 움직이는 것(보드 막대·그래프, 빛줄기, 수초, 물고기, 물방울)은 각자의 작은 레이어만 갱신한다.
+ * 휴식 구역 = 관제 모듈 (brief-3 v3.3 §3-1): 운영 보드(첫 모듈) · 곡선 콘솔(자리 2) · 하나로 이어진 어항,
+ * 아래 남는 칸은 줄마다 다른 정거장 장비 (brief-11 A: 사물함 → 화물·연료 셀 → 생명 유지 탱크 → 작업대).
+ * 고정 그림은 한 번만 그리고, 움직이는 것(보드 막대·그래프, 빛줄기, 수초, 물고기, 물방울, 장비 불빛·액면·게이지)은 각자의 작은 레이어만 갱신한다.
  * 값의 기준: .herdr/design/space/station.js renderF `style === 'console'`.
  */
 
@@ -94,7 +95,10 @@ export class RestZoneView {
   private readonly plants = new Graphics();
   private readonly fish: Graphics[] = [];
   private readonly bubbles: Graphics[] = [];
-  private drawn = { board: '', rays: '', plants: '' };
+  private readonly equipAnim = new Graphics();
+  private readonly warnLeds = new Graphics();
+  private readonly equipRows: Rect[];
+  private drawn = { board: '', rays: '', plants: '', equip: '-' };
 
   constructor(private readonly st: Station) {
     this.root.eventMode = 'none';
@@ -102,10 +106,14 @@ export class RestZoneView {
     const first = st.consoles[0]!;
     drawOpsBoard(back, st.opsBoard, first.y);
     drawConsoles(back, st.consoles);
-    for (const s of st.shelves) drawShelf(back, s);
+    this.equipRows = equipRows(st.shelves);
+    this.equipRows.forEach((r, row) => {
+      drawEquip(back, r, row);
+      if (equipKind(row) === 'lockers') drawWarnLed(this.warnLeds, r, row);
+    });
     const a = st.aquarium;
     drawAquariumBack(back, a, st.consoles.length);
-    this.root.addChild(back, this.board);
+    this.root.addChild(back, this.board, this.equipAnim, this.warnLeds);
     // 물 안: 빛줄기 → 모래·돌 → 수초 → 물고기 → 물방울 → 유리·프레임
     const sand = new Graphics();
     drawSand(sand, a, st.consoles.length);
@@ -162,6 +170,16 @@ export class RestZoneView {
     if (plantKey !== this.drawn.plants) {
       this.drawn.plants = plantKey;
       drawPlants(this.plants, a, this.st.consoles.length, t, reduced);
+    }
+    // 장비: 노란 사물함 등은 밝기만, 액면·게이지는 1px 값이 바뀔 때만 다시 그린다
+    if (this.equipRows.length > 0) {
+      this.warnLeds.alpha = warnAlpha(tSec, reduced);
+      const waves = equipWaves(this.equipRows, tSec, reduced);
+      const equipKey = waves.join(',');
+      if (equipKey !== this.drawn.equip) {
+        this.drawn.equip = equipKey;
+        drawEquipAnim(this.equipAnim, this.equipRows, waves);
+      }
     }
     const boardKey = `${info.counts.join(',')}|${info.history.map((v) => Math.round(v * 12)).join('')}|${reduced ? 'r' : Math.floor(tSec * 3)}`;
     if (boardKey !== this.drawn.board) {
@@ -327,74 +345,318 @@ function drawFish(g: Graphics, col: number): void {
   px(g, 1, -1, 1, 1, 0x0b0d16);
 }
 
-/** 수경 선반 상자 3개의 x·폭, 상자 위 y */
-function shelfBoxes(r: Rect): { boxY: number; bw: number; xs: number[] } {
-  const boxes = 3;
-  const gap = 6;
-  const bw = Math.floor((r.w - 6 - gap * (boxes + 1)) / boxes);
-  return { boxY: r.y + r.h - 12, bw, xs: Array.from({ length: boxes }, (_, b) => r.x + 3 + gap + b * (bw + gap)) };
+// ─── 휴식 구역 아래 남는 칸: 정거장 장비 (brief-11 A) ─────────────────
+
+/** 줄마다 이 순서로 돈다 (인덱스 = 남는 칸 번호 % 4, 위에서부터 0) */
+export const EQUIP_KINDS = ['lockers', 'cargo', 'tanks', 'bench'] as const;
+export type EquipKind = (typeof EQUIP_KINDS)[number];
+
+export function equipKind(row: number): EquipKind {
+  return EQUIP_KINDS[((row % 4) + 4) % 4]!;
 }
 
-/**
- * 수경 선반 식물 배치 (고정 시드): 상자마다 2~3포기 (예전 4포기의 약 60%),
- * 높이는 상자마다 ±2단(1단 = 잎 간격 3px) + 포기마다 ±1단.
- */
-export function shelfPlants(r: Rect): { box: number; x: number; h: number }[] {
-  const { boxY, bw, xs } = shelfBoxes(r);
-  const maxH = Math.max(6, boxY - (r.y + 8));
-  const out: { box: number; x: number; h: number }[] = [];
-  xs.forEach((bx, b) => {
-    const seed = h2(bx, r.y);
-    const n = 2 + (seed % 2);
-    const boxDh = ((seed >>> 3) % 5) - 2;
-    const base = Math.round(maxH * 0.6) + boxDh * 3;
-    for (let p = 0; p < n; p++) {
-      const x = bx + 5 + Math.floor(((p + 0.5) * (bw - 12)) / n);
-      const jitter = (h2(x, r.y) % 3) - 1;
-      out.push({ box: b, x, h: Math.max(6, Math.min(maxH - 2, base + jitter * 3)) });
+/** 장비 색 (brief-11 §3-2 = 시안 filler.html 값). 팔레트에 같은 값이 있으면 그 이름을 쓴다 */
+const EQ = {
+  frame: STATION.boltMid,
+  frameHi: STATION.galleyTop,
+  frameLo: STATION.walkway,
+  gap: 0x1c2029,
+  lockerBody: STATION.pipe,
+  lockerHi: STATION.frameLight,
+  lockerLo: 0x262c38,
+  lockerLine: STATION.cableTray,
+  handle: 0x8a92a4,
+  ledOn: 0x6fcf6a,
+  ledWarn: STATION.doorLedOpen,
+  crates: [
+    [0x4a5a7a, 0x6a7a9a],
+    [0x5a4a6a, 0x7a6a8a],
+    [0x3f5a52, 0x5f7a72],
+  ] as const,
+  label: 0xe8eaee,
+  pallet: 0x3a3220,
+  tape: STATION.doorLedOpen,
+  rack: STATION.cableTray,
+  glass: 0x1a1e26,
+  fuel: 0x7fd8ff,
+  fuelHi: 0xc9f0ff,
+  pipe: 0x3a404c,
+  pipeHi: 0x565e70,
+  tankHi: STATION.benchTop,
+  tankLo: STATION.cableTray,
+  gaugeWin: STATION.deckSeam,
+  gauges: [0x6fcf6a, 0x7fd8ff, 0xc8a8ff] as const,
+  benchTop: 0x8a92a4,
+  benchHi: 0xa0a8b8,
+  benchLo: STATION.panelRivet,
+  benchLeg: STATION.benchFront,
+  tools: [STATION.doorLedOpen, 0x7fd8ff, 0xe0533f] as const,
+  pot: 0x5a4a6a,
+  potHi: 0x7a6a8a,
+  potLo: 0x3a2f46,
+  leafDark: 0x2f6b3a,
+  leaf: 0x3f8a46,
+  leafLight: 0x5fb85a,
+  leafShine: 0x7fd07a,
+} as const;
+
+/** 반복 단위 간격: 사물함 26, 연료 셀 13, 탱크 54 */
+export const LOCKER_PITCH = 26;
+export const CELL_PITCH = 13;
+export const TANK_PITCH = 54;
+/** 화물 줄 왼쪽 상자 묶음(팔레트) 폭과 랙까지 간격 */
+const CARGO_W = 70;
+const CARGO_GAP = 20;
+/** 작업대 줄: 작업대 → 간격 24 → 화분 26 */
+const POT_GAP = 24;
+const POT_W = 26;
+
+export function lockerCount(w: number): number {
+  return Math.max(1, Math.floor((w - 24) / LOCKER_PITCH));
+}
+export function tankCount(w: number): number {
+  return Math.max(1, Math.floor((w - 16) / TANK_PITCH));
+}
+/** 연료 셀 수: 랙 폭(= 셀 × 13 + 5)이 상자 묶음 오른쪽 남는 폭(좌우 여백 6)에 들어가게 */
+export function fuelCellCount(w: number): number {
+  return Math.max(1, Math.floor((w - 12 - CARGO_W - CARGO_GAP - 5) / CELL_PITCH));
+}
+export function benchLength(w: number): number {
+  return Math.round(w * 0.55);
+}
+
+/** 같은 줄(y)의 모듈별 칸을 하나로 합친다 (위에서부터). 장비는 줄 전체 폭에 맞춰 반복 단위 개수로 채운다 */
+export function equipRows(shelves: readonly Rect[]): Rect[] {
+  const byY = new Map<number, Rect>();
+  for (const s of shelves) {
+    const r = byY.get(s.y);
+    if (!r) {
+      byY.set(s.y, { ...s });
+      continue;
     }
+    const x1 = Math.max(r.x + r.w, s.x + s.w);
+    r.x = Math.min(r.x, s.x);
+    r.w = x1 - r.x;
+    r.h = Math.max(r.h, s.h);
+  }
+  return [...byY.values()].sort((a, b) => a.y - b.y);
+}
+
+export interface EquipLayout {
+  kind: EquipKind;
+  /** 반복 단위 x (사물함·연료 셀·탱크), 작업대 줄은 [작업대, 화분] */
+  xs: number[];
+  /** 그림이 차지하는 가로 범위 */
+  left: number;
+  right: number;
+}
+
+/** 칸 하나의 장비 배치: 가운데 정렬, 늘이기 없이 반복 단위 개수만 바꾼다 */
+export function equipLayout(r: Rect, row: number): EquipLayout {
+  const kind = equipKind(row);
+  const at = (span: number) => r.x + Math.floor((r.w - span) / 2);
+  if (kind === 'lockers') {
+    const n = lockerCount(r.w);
+    const span = n * LOCKER_PITCH - 2;
+    const x0 = at(span);
+    return { kind, xs: Array.from({ length: n }, (_, i) => x0 + i * LOCKER_PITCH), left: x0, right: x0 + span };
+  }
+  if (kind === 'cargo') {
+    const n = fuelCellCount(r.w);
+    const span = CARGO_W + CARGO_GAP + n * CELL_PITCH + 5;
+    const x0 = at(span);
+    const rx = x0 + CARGO_W + CARGO_GAP;
+    return { kind, xs: Array.from({ length: n }, (_, i) => rx + 6 + i * CELL_PITCH), left: x0, right: x0 + span };
+  }
+  if (kind === 'tanks') {
+    const n = tankCount(r.w);
+    const span = n * TANK_PITCH - 18;
+    const x0 = at(span);
+    // 배관은 칸 폭 전체 (좌우 여백 6)
+    return { kind, xs: Array.from({ length: n }, (_, i) => x0 + i * TANK_PITCH), left: r.x + 6, right: r.x + r.w - 6 };
+  }
+  const len = benchLength(r.w);
+  const span = len + POT_GAP + POT_W;
+  const x0 = at(span);
+  return { kind, xs: [x0, x0 + len + POT_GAP], left: x0, right: x0 + span };
+}
+
+/** 연료 셀 채움 비율 (셀마다 다르게, 고정) */
+const FILLS = [0.37, 0.76, 0.5, 0.89, 0.63, 0.45, 0.82] as const;
+/** 탱크 게이지 길이 (창 안쪽 10 중) */
+const GAUGE_LENS = [9, 6, 10, 7, 8] as const;
+
+/** 칸 안으로 잘라서 그린다 (칸이 68보다 낮으면 위쪽이 잘린다) */
+function clipPx(g: Graphics, r: Rect): (x: number, y: number, w: number, h: number, c: number, alpha?: number) => void {
+  return (x, y, w, h, c, alpha = 1) => {
+    const y0 = Math.max(y, r.y);
+    px(g, x, y0, w, Math.min(y + h, r.y + r.h) - y0, c, alpha);
+  };
+}
+
+/** 1px 테두리 상자: 어두운 테두리, 몸, 위·왼쪽 하이라이트 */
+function box(R: ReturnType<typeof clipPx>, x: number, y: number, w: number, h: number, body: number, hi: number, lo: number): void {
+  R(x, y, w, h, lo);
+  R(x + 1, y + 1, w - 2, h - 2, body);
+  R(x + 1, y + 1, w - 2, 1, hi);
+  R(x + 1, y + 1, 1, h - 2, hi);
+}
+
+/** 사물함 높이 (칸 높이 68이면 52) */
+function lockerH(r: Rect): number {
+  return Math.max(16, Math.min(52, r.h - 16));
+}
+/** 상태등 y: 사물함 아래에서 10 위, 낮은 칸(사물함 < 36)은 4 위 */
+function lockerLedY(r: Rect): number {
+  const lh = lockerH(r);
+  return r.y + r.h - 8 - (lh >= 36 ? 10 : 4);
+}
+/** 노란 상태등은 한 칸만 (세 번째) */
+function warnLocker(n: number): number {
+  return Math.min(2, n - 1);
+}
+
+/** 장비 고정 그림 (움직이는 상태등·액체·게이지는 drawEquipAnim) */
+export function drawEquip(g: Graphics, r: Rect, row: number): void {
+  const L = equipLayout(r, row);
+  const R = clipPx(g, r);
+  const b = r.y + r.h;
+  const oy = b - 68; // 시안 좌표 기준 (칸 높이 68)
+  if (L.kind === 'lockers') {
+    const lh = lockerH(r);
+    const ly = b - 8 - lh;
+    const warn = warnLocker(L.xs.length);
+    L.xs.forEach((x, i) => {
+      box(R, x, ly, 24, lh, EQ.lockerBody, EQ.lockerHi, EQ.lockerLo);
+      if (lh >= 36) {
+        R(x + 3, ly + 6, 18, 1, EQ.lockerLine);
+        R(x + 3, ly + lh - 14, 18, 1, EQ.lockerLine);
+        for (let v = 0; v < 3; v++) R(x + 6, ly + 10 + v * 3, 12, 1, EQ.gap);
+      } else for (let v = 0; v < 2; v++) R(x + 6, ly + 4 + v * 3, 12, 1, EQ.gap);
+      R(x + 19, ly + Math.floor(lh / 2) - (lh >= 36 ? 4 : 2), 2, lh >= 36 ? 6 : 4, EQ.handle);
+      if (i !== warn) R(x + 4, lockerLedY(r), 2, 2, EQ.ledOn);
+    });
+    return;
+  }
+  if (L.kind === 'cargo') {
+    const cx = L.left;
+    R(cx, oy + 58, CARGO_W, 4, EQ.pallet);
+    R(cx, oy + 62, CARGO_W, 2, EQ.tape);
+    const crate = (x: number, y: number, w: number, h: number, k: number) => {
+      if (y < r.y) return; // 잘린 상자는 그리지 않는다
+      const [c, hi] = EQ.crates[k]!;
+      box(R, x, y, w, h, c, hi, EQ.gap);
+      R(x + 2, y + Math.floor(h / 2), w - 4, 1, EQ.gap);
+      R(x + 4, y + 4, 8, 3, EQ.label);
+    };
+    crate(cx + 2, oy + 34, 30, 24, 0);
+    crate(cx + 34, oy + 34, 34, 24, 1);
+    crate(cx + 12, oy + 12, 34, 22, 2);
+    const rx = cx + CARGO_W + CARGO_GAP;
+    const rackTop = Math.max(oy + 10, r.y + 2);
+    box(R, rx, rackTop, L.right - rx, oy + 60 - rackTop, EQ.rack, EQ.frame, EQ.frameLo);
+    for (const x of L.xs) R(x, rackTop + 6, 9, oy + 54 - rackTop - 6, EQ.glass);
+    return;
+  }
+  if (L.kind === 'tanks') {
+    R(L.left, oy + 14, L.right - L.left, 4, EQ.pipe);
+    R(L.left, oy + 14, L.right - L.left, 1, EQ.pipeHi);
+    R(L.left, oy + 26, L.right - L.left, 3, EQ.pipe);
+    const th = Math.min(28, r.h - 8);
+    const ty = b - 8 - th;
+    for (const x of L.xs) {
+      R(x + 14, oy + 10, 6, 12, EQ.tankLo);
+      R(x + 16, oy + 26, 4, ty - (oy + 26), EQ.pipe);
+      box(R, x, ty, 36, th, EQ.frame, EQ.tankHi, EQ.tankLo);
+      R(x + 4, ty + 6, 28, 1, EQ.tankLo);
+      R(x + 4, ty + th - 6, 28, 1, EQ.tankLo);
+      R(x + 12, ty + Math.floor(th / 2) - 4, 12, 8, EQ.gaugeWin);
+    }
+    return;
+  }
+  // 작업대 + 공구 + 로봇 팔, 오른쪽 끝에 화분 하나 (잎 3톤 덩어리)
+  const [bx, potX] = L.xs as [number, number];
+  const len = potX - POT_GAP - bx;
+  box(R, bx, oy + 36, len, 8, EQ.benchTop, EQ.benchHi, EQ.benchLo);
+  R(bx + 4, oy + 44, 6, 16, EQ.benchLeg);
+  R(bx + len - 10, oy + 44, 6, 16, EQ.benchLeg);
+  R(bx + 12, oy + 30, 26, 6, EQ.rack);
+  R(bx + 14, oy + 31, 4, 4, EQ.tools[0]);
+  R(bx + 20, oy + 31, 6, 4, EQ.tools[1]);
+  R(bx + 28, oy + 32, 6, 3, EQ.tools[2]);
+  R(bx + 54, oy + 30, 8, 6, EQ.frame);
+  R(bx + 57, oy + 14, 3, 16, EQ.frameHi);
+  R(bx + 57, oy + 14, 18, 3, EQ.frameHi);
+  R(bx + 74, oy + 14, 4, 6, EQ.tools[0]);
+  R(bx + 75, oy + 20, 2, 3, EQ.gap);
+  box(R, potX, oy + 46, POT_W, 14, EQ.pot, EQ.potHi, EQ.potLo);
+  const leaves: readonly [number, number, number, number, number][] = [
+    [4, 30, 10, 10, EQ.leafDark],
+    [12, 24, 12, 12, EQ.leaf],
+    [-2, 36, 10, 9, EQ.leaf],
+    [16, 34, 10, 10, EQ.leafDark],
+    [8, 34, 10, 10, EQ.leafLight],
+    [16, 26, 6, 5, EQ.leafShine],
+    [4, 32, 4, 3, EQ.leafShine],
+  ];
+  for (const [x, y, w, h, c] of leaves) R(potX + x, oy + y, w, h, c);
+}
+
+/** 움직임 값 (brief-11 §3-3): 연료 액면 4초 · 게이지 6초 주기 ±1px. reduced면 0 */
+export function equipWave(i: number, tSec: number, periodSec: number, reduced: boolean): number {
+  if (reduced) return 0;
+  return Math.round(Math.sin((tSec / periodSec) * Math.PI * 2 + i * 1.3));
+}
+/** 노란 사물함 등 밝기: 2.4초 주기 1 ↔ 0.55 (reduced면 1) */
+export function warnAlpha(tSec: number, reduced: boolean): number {
+  if (reduced) return 1;
+  return 0.775 + 0.225 * Math.cos((tSec / 2.4) * Math.PI * 2);
+}
+
+/** 노란 상태등 2×2 하나 (사물함 줄마다, 밝기는 alpha로만) */
+function drawWarnLed(g: Graphics, r: Rect, row: number): void {
+  const L = equipLayout(r, row);
+  const x = L.xs[warnLocker(L.xs.length)]!;
+  px(g, x + 4, lockerLedY(r), 2, 2, EQ.ledWarn);
+}
+
+/** 줄 순서대로 연료 셀(4초)·게이지(6초)의 ±1px 값 */
+function equipWaves(rows: readonly Rect[], t: number, reduced: boolean): number[] {
+  const out: number[] = [];
+  rows.forEach((r, row) => {
+    const L = equipLayout(r, row);
+    if (L.kind === 'cargo' || L.kind === 'tanks') for (let i = 0; i < L.xs.length; i++) out.push(equipWave(out.length, t, L.kind === 'cargo' ? 4 : 6, reduced));
   });
   return out;
 }
 
-/** 수경 선반: 3px 금속 프레임 + 식물등 띠 2px + 화분 상자, 잎은 2~3톤 덩어리 (점 노이즈 없음) */
-export function drawShelf(g: Graphics, r: Rect): void {
-  const metal = 0x4a5262;
-  px(g, r.x, r.y, 3, r.h, metal);
-  px(g, r.x, r.y, 1, r.h, 0x5a6478);
-  px(g, r.x + r.w - 3, r.y, 3, r.h, 0x3a4252);
-  px(g, r.x, r.y, r.w, 3, metal);
-  px(g, r.x, r.y, r.w, 1, 0x6a7290);
-  px(g, r.x + 3, r.y + 3, r.w - 6, 2, 0xd6a8ff);
-  px(g, r.x + 3, r.y + 5, r.w - 6, 6, 0xd6a8ff, 0.07);
-  const boardY = r.y + r.h - 4;
-  px(g, r.x, boardY, r.w, 3, metal);
-  px(g, r.x, boardY, r.w, 1, 0x6a7290);
-  px(g, r.x, boardY + 3, r.w, 1, 0x14161c);
-  const { boxY, bw, xs } = shelfBoxes(r);
-  // 잎은 한 단계 어둡게, 밝은 잎(0x6fbf58)은 꼭대기에만
-  const tones = [0x2f7038, 0x3f8a46, 0x4f9a4a];
-  const tip = 0x6fbf58;
-  // 잎 (상자 뒤로 줄기가 내려간다): 줄기 2px, 3px마다 양쪽 잎 3×2(두 톤 엇갈림), 꼭대기 덩어리 6×4
-  shelfPlants(r).forEach(({ box, x: sx, h: hh }, p) => {
-    const tone = tones[(p + box) % 3]!;
-    const other = tones[(p + box + 1) % 3]!;
-    px(g, sx, boxY - hh, 2, hh, shade(tone, 0.7));
-    for (let k = 2; k < hh - 3; k += 3) {
-      const odd = (k / 3 + p) % 2 === 0;
-      px(g, sx - 3, boxY - k - 2, 3, 2, odd ? tone : other);
-      px(g, sx + 2, boxY - k - 3, 3, 2, odd ? other : tone);
+/** 연료 액체(표면 1px 하이라이트 포함)와 탱크 게이지 막대 */
+function drawEquipAnim(g: Graphics, rows: readonly Rect[], waves: readonly number[]): void {
+  g.clear();
+  let k = 0;
+  rows.forEach((r, row) => {
+    const L = equipLayout(r, row);
+    const b = r.y + r.h;
+    const oy = b - 68;
+    if (L.kind === 'cargo') {
+      const top = Math.max(oy + 10, r.y + 2) + 6;
+      const cellH = oy + 54 - top;
+      L.xs.forEach((x, i) => {
+        const f = FILLS[(i + row) % FILLS.length]!;
+        const lvl = Math.max(2, Math.min(cellH - 1, Math.round(cellH * f) + (waves[k++] ?? 0)));
+        px(g, x + 1, oy + 54 - lvl, 7, lvl, EQ.fuel);
+        px(g, x + 2, oy + 54 - lvl, 1, lvl, EQ.fuelHi);
+        px(g, x + 1, oy + 54 - lvl, 7, 1, EQ.fuelHi);
+      });
+    } else if (L.kind === 'tanks') {
+      const th = Math.min(28, r.h - 8);
+      const gy = b - 8 - th + Math.floor(th / 2) - 3;
+      L.xs.forEach((x, i) => {
+        const len = Math.max(1, Math.min(10, GAUGE_LENS[(i + row) % GAUGE_LENS.length]! + (waves[k++] ?? 0)));
+        px(g, x + 13, gy, len, 6, EQ.gauges[i % 3]!);
+      });
     }
-    px(g, sx - 2, boxY - hh - 3, 6, 4, tone);
-    px(g, sx - 1, boxY - hh - 4, 4, 1, tip);
-    px(g, sx - 1, boxY - hh - 3, 3, 1, tip);
-    px(g, sx - 2, boxY - hh, 6, 1, shade(tone, 0.8));
   });
-  for (const bx of xs) {
-    px(g, bx, boxY, bw, 8, 0x2e3440);
-    px(g, bx, boxY, bw, 1, 0x56607a);
-    px(g, bx + 2, boxY + 3, bw - 4, 1, 0x3a4050);
-  }
 }
 
 // ─── 움직이는 그림 ──────────────────────────────────────────────

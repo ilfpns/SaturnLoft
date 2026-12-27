@@ -1,3 +1,5 @@
+import type { Msg } from './messages.ts';
+
 /** 저장소(오피스) 개발물 모니터링 — 읽기 전용 상태 */
 
 export type ChangeGroup = 'staged' | 'unstaged' | 'untracked' | 'conflict';
@@ -93,7 +95,7 @@ export interface GithubRun {
 
 export type RepoRemote =
   | { provider: 'local'; url?: string }
-  | { provider: 'github'; available: false; reason: string; repo?: string; url?: string }
+  | { provider: 'github'; available: false; reason: string; reasonMsg?: Msg; repo?: string; url?: string }
   | {
       provider: 'github';
       available: true;

@@ -43,7 +43,8 @@ export function pingRequest(c: Connection): { url: string; headers: Record<strin
 export async function ping(c: Connection, fetchFn: FetchFn = fetch): Promise<PingResult> {
   const { url, headers } = pingRequest(c);
   try {
-    const res = await fetchFn(url, { headers, signal: AbortSignal.timeout(PING_TIMEOUT_MS) });
+    // never follow redirects: a cross-origin 3xx would re-send x-api-key (undici strips only authorization/cookie) — sec-7 S7-4
+    const res = await fetchFn(url, { headers, redirect: 'error', signal: AbortSignal.timeout(PING_TIMEOUT_MS) });
     if (res.ok) return { ok: true, status: res.status, message: '연결됨' };
     return { ok: false, status: res.status, message: `HTTP ${res.status}` };
   } catch {
@@ -144,6 +145,7 @@ export class LlmClient {
       const res = await this.fetchFn(`${c.baseUrl ?? ANTHROPIC_BASE}/v1/messages`, {
         method: 'POST',
         signal,
+        redirect: 'error', // sec-7 S7-4: a redirect would re-send the key to whatever host Location names
         headers: { 'content-type': 'application/json', 'x-api-key': c.apiKey, 'anthropic-version': ANTHROPIC_VERSION },
         body: JSON.stringify({ model: c.model, max_tokens: MAX_TOKENS, messages: [{ role: 'user', content: prompt }] }),
       });
@@ -160,6 +162,7 @@ export class LlmClient {
       const res = await this.fetchFn(`${c.baseUrl ?? OPENAI_BASE}/chat/completions`, {
         method: 'POST',
         signal,
+        redirect: 'error', // sec-7 S7-4: a redirect would re-send the key to whatever host Location names
         headers: { 'content-type': 'application/json', authorization: `Bearer ${c.apiKey}` },
         body: JSON.stringify({ model: c.model, messages: [{ role: 'user', content: prompt }] }),
       });

@@ -1,0 +1,71 @@
+name: Bug report
+description: Something in SaturnLoft doesn't work as expected.
+title: "[bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > [!WARNING]
+        > **Never paste API keys, tokens, passwords or AI transcripts** (Claude Code / Codex conversation logs) into this issue — it is public.
+        > Logs and screenshots can contain them too: check before you attach.
+
+        Thanks for reporting! SaturnLoft sends nothing automatically — what you write here is all we see.
+        Security problems: please use [private reporting](https://github.com/ilfpns/SaturnLoft/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: A short description of the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open …
+        2. Click …
+        3. See …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs actual
+      description: What you expected to happen, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: SaturnLoft version
+      description: Shown in the About menu (click the logo). Filled in when you use "Report a bug" in the app.
+      placeholder: 0.4.2+abc1234
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS
+      placeholder: macOS 15 / Ubuntu 24.04 / Windows 11
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node version
+      description: Output of `node --version`.
+      placeholder: v22.12.0
+  - type: input
+    id: browser
+    attributes:
+      label: Browser
+      placeholder: Chrome 131 / Safari 18 / Firefox 133
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics (optional)
+      description: |
+        In the app: logo → About → "Copy diagnostics". Paths, repo names and keys are already masked — still, please read it before pasting.
+      render: text

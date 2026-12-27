@@ -58,3 +58,18 @@ export function redactDeep<T>(value: T, depth = 0): T {
   }
   return (out ?? value) as T;
 }
+
+/**
+ * meta 안의 문자열 값을 가린다 (sec-7 S7-5). 오피스 매핑·부모 연결에 쓰는 식별/경로 키는 그대로 둔다
+ * (경로가 바뀌면 오피스가 갈라진다). 바뀐 것이 없으면 같은 객체.
+ */
+const META_IDENTITY_KEYS: ReadonlySet<string> = new Set(['cwd', 'office', 'parent', 'transcript', 'herdr']);
+export function redactMeta(meta: Record<string, unknown>): Record<string, unknown> {
+  let out: Record<string, unknown> | undefined;
+  for (const [k, v] of Object.entries(meta)) {
+    if (META_IDENTITY_KEYS.has(k)) continue;
+    const r = redactDeep(v, 1);
+    if (r !== v) (out ??= { ...meta })[k] = r;
+  }
+  return out ?? meta;
+}

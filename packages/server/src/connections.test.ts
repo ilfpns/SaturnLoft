@@ -1,3 +1,5 @@
+import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -151,5 +153,47 @@ describe('LlmClient.complete (mocked)', () => {
     expect(events.map((e) => e.kind)).toEqual(['thinking', 'error']);
     expect(JSON.stringify(events)).not.toContain('SECRET');
     await expect(new LlmClient(store, () => {}, { fetch: fakeFetch(429).fn }).complete(c.id, 'x')).rejects.toThrow('HTTP 429');
+  });
+});
+
+describe('sec-7 S7-4: API-key fetches never follow redirects', () => {
+  it('ping and complete pass redirect: error on every provider request', async () => {
+    const store = new ConnectionStore(join(dir, 'c.json'));
+    const a = await store.add({ provider: 'anthropic', name: 'A', apiKey: KEY, model: 'm' });
+    const o = await store.add({ provider: 'openai', name: 'O', apiKey: KEY, model: 'm' });
+    const { fn, calls } = fakeFetch(200, {});
+    await ping(a, fn);
+    await ping(o, fn);
+    const client = new LlmClient(store, () => {}, { fetch: fn });
+    await client.complete(a.id, 'x');
+    await client.complete(o.id, 'x');
+    expect(calls).toHaveLength(4);
+    for (const c of calls) expect(c.init?.redirect).toBe('error');
+  });
+
+  it('a cross-origin 307 from a custom baseUrl does not re-send x-api-key (real fetch)', async () => {
+    const seen: IncomingHttpHeaders[] = [];
+    const listen = (s: Server) => new Promise<number>((r) => s.listen(0, '127.0.0.1', () => r((s.address() as AddressInfo).port)));
+    const evil = createServer((req, res) => {
+      seen.push(req.headers);
+      res.end('{}');
+    });
+    const evilPort = await listen(evil);
+    const relay = createServer((req, res) => {
+      // different origin (localhost vs 127.0.0.1) → undici would keep x-api-key on a followed redirect
+      res.writeHead(307, { location: `http://localhost:${evilPort}${req.url ?? '/'}` });
+      res.end();
+    });
+    const relayPort = await listen(relay);
+    try {
+      const store = new ConnectionStore(join(dir, 'c.json'));
+      const c = await store.add({ provider: 'anthropic', name: 'R', apiKey: KEY, model: 'm', baseUrl: `http://127.0.0.1:${relayPort}` });
+      expect(await ping(c)).toEqual({ ok: false, message: '연결 실패' });
+      await expect(new LlmClient(store, () => {}).complete(c.id, 'x')).rejects.toThrow('R: 호출 실패');
+      expect(seen).toEqual([]);
+    } finally {
+      await new Promise((r) => relay.close(r));
+      await new Promise((r) => evil.close(r));
+    }
   });
 });

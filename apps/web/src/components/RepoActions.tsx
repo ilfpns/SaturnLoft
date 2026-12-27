@@ -431,7 +431,7 @@ function ConfirmDialog({ preview, ctl }: { preview: GitActionPreview; ctl: Actio
         </div>
       )}
       <p className="modal-cmd mono-sm" title={t('ra.command')}>
-        $ {preview.command}
+        $ {msgText(preview.commandMsg, preview.command)}
       </p>
       <footer className="modal-foot">
         <button type="button" className="btn ghost" onClick={close}>

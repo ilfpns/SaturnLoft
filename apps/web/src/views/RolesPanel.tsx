@@ -7,7 +7,7 @@ import { GIT_LABEL, LANG_OPTIONS } from '../harness.ts';
 import { canStart, emptyDraft, paneLine, parsePaths, roleParts, roleTitle, rowDraft, sameDraft, sortIssues } from './rolesModel.ts';
 import { MenuButton, More, Notice } from '../components/ui.tsx';
 import { KV } from '../components/panel/parts.tsx';
-import { t } from '../i18n/index.ts';
+import { msgText, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 import { HERDR_URL } from '../components/HerdrStatus.tsx';
 
@@ -233,7 +233,7 @@ function StartConfirm({ plan, busy, onClose, onConfirm }: { plan: PaneStartPlan;
       <p className="modal-summary small">
         {tRich(plan.tab.exists ? 'roles.startSplit' : 'roles.startNew', { tab: plan.tab.label })} {t('roles.cwd')} <span className="mono-sm">{plan.cwd}</span>
       </p>
-      <pre className="modal-pre role-cmd">{plan.commands.join('\n')}</pre>
+      <pre className="modal-pre role-cmd">{(plan.commandsMsg?.map((m) => msgText(m)) ?? plan.commands).join('\n')}</pre>
       {plan.permissionMode && (
         <p className="note small">
           {t('roles.permMode')} <code>{plan.permissionMode}</code> — {plan.permissionMode === 'auto' ? t('roles.permAuto') : t('roles.permDefault')}
@@ -245,7 +245,7 @@ function StartConfirm({ plan, busy, onClose, onConfirm }: { plan: PaneStartPlan;
           {t('roles.blockers')}
           <ul className="role-issues">
             {plan.blockers.map((b, i) => (
-              <li key={i}>{b}</li>
+              <li key={i}>{msgText(plan.blockersMsg?.[i], b)}</li>
             ))}
           </ul>
         </div>
@@ -313,7 +313,7 @@ export function RolesPanel({ officeId, onClose, onToast }: { officeId: string; o
         onToast(t('roles.trustPending'), 'warn');
       } else {
         setPending(null);
-        onToast(r.message, 'ok');
+        onToast(msgText(r.messageMsg, r.message), 'ok');
       }
       setPlan(null);
       await load();

@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
-import { appendFile } from 'node:fs/promises';
-import { isAbsolute } from 'node:path';
+import { appendFile, stat } from 'node:fs/promises';
+import { isAbsolute, join } from 'node:path';
 
 /**
  * git/gh 명령 화이트리스트.
@@ -22,6 +22,7 @@ const GIT_RULES: Record<string, Rule> = {
   'rev-parse': any,
   'rev-list': any,
   'for-each-ref': any,
+  'ls-tree': any,
   // 하위 명령이 있는 것은 읽기 형태만
   remote: (r) => r.length === 1 && r[0] === '-v',
   worktree: (r) => r[0] === 'list',
@@ -189,10 +190,40 @@ export interface AuditEntry {
  * 외부 diff·textconv는 각 호출의 `--no-ext-diff --no-textconv`로 막는다.
  * 사용자 환경에 이미 GIT_CONFIG_COUNT가 있으면 그 뒤에 이어 붙인다.
  */
-export function readOnlyConfigEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+export function readOnlyConfigEnv(env: NodeJS.ProcessEnv = process.env, blank: readonly string[] = []): Record<string, string> {
   const n = Number(env.GIT_CONFIG_COUNT);
   const base = Number.isInteger(n) && n > 0 ? n : 0;
-  return { GIT_CONFIG_COUNT: String(base + 1), [`GIT_CONFIG_KEY_${base}`]: 'core.fsmonitor', [`GIT_CONFIG_VALUE_${base}`]: 'false' };
+  const out: Record<string, string> = { GIT_CONFIG_COUNT: String(base + 1 + blank.length), [`GIT_CONFIG_KEY_${base}`]: 'core.fsmonitor', [`GIT_CONFIG_VALUE_${base}`]: 'false' };
+  blank.forEach((key, i) => {
+    out[`GIT_CONFIG_KEY_${base + 1 + i}`] = key;
+    out[`GIT_CONFIG_VALUE_${base + 1 + i}`] = '';
+  });
+  return out;
+}
+
+/** Read-only commands that compare the work tree (and so run `filter.<driver>.clean|process` on changed files) */
+const WORKTREE_READS = new Set(['status', 'diff']);
+const FILTER_KEY = /^filter\..+\.(clean|smudge|process)$/i;
+const UNTRUSTED_SCOPES = new Set(['local', 'worktree']);
+const FILTER_TTL_MS = 30_000;
+
+/**
+ * sec-7 S7-1: `filter.<driver>.clean/process` defined in the repo's own config (`.git/config`, its includes, `config.worktree`)
+ * would run as a command when `git diff`/`git status` hash a changed work-tree file. Keys from that config are blanked
+ * (an empty value = no filter). Global/system drivers (git-lfs) stay. Input: `git config --null --list --show-scope --name-only`.
+ * `scoped: false` (old git without --show-scope: `--null --list --name-only`) blanks every filter key (fail safe).
+ */
+export function untrustedFilterKeys(out: string, scoped = true): string[] {
+  const parts = out.split('\0');
+  const keys = new Set<string>();
+  if (!scoped) {
+    for (const k of parts) if (FILTER_KEY.test(k)) keys.add(k);
+    return [...keys];
+  }
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    if (UNTRUSTED_SCOPES.has(parts[i]!) && FILTER_KEY.test(parts[i + 1]!)) keys.add(parts[i + 1]!);
+  }
+  return [...keys];
 }
 
 /** 실제 실행 함수 (테스트에서 바꾼다) */
@@ -227,7 +258,33 @@ export class GitRunner {
   git(args: string[], opts: RunOptions): Promise<string> {
     const reason = checkGitArgs(args);
     if (reason) return this.reject(reason);
-    return this.run('git', args, opts, { GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', LC_ALL: 'C', ...readOnlyConfigEnv() });
+    const base = { GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', LC_ALL: 'C' };
+    if (!WORKTREE_READS.has(args[0]!) || !isAbsolute(opts.cwd)) return this.run('git', args, opts, { ...base, ...readOnlyConfigEnv() });
+    return this.filterKeys(opts.cwd, { ...base, ...readOnlyConfigEnv() }).then((blank) => this.run('git', args, opts, { ...base, ...readOnlyConfigEnv(process.env, blank) }));
+  }
+
+  /** cwd → last filter probe, reused while `<cwd>/.git/config` is unchanged (mtime/size/inode) and younger than FILTER_TTL_MS */
+  private readonly filterCache = new Map<string, { sig: string; at: number; keys: string[] }>();
+
+  /** Repo-local filter drivers to blank before a work-tree read (see untrustedFilterKeys). Not audited: config listing only */
+  private async filterKeys(cwd: string, env: Record<string, string>): Promise<string[]> {
+    const st = await stat(join(cwd, '.git', 'config')).catch(() => undefined);
+    const sig = st?.isFile() ? `${st.mtimeMs}:${st.size}:${st.ino}` : undefined;
+    const hit = this.filterCache.get(cwd);
+    if (sig && hit && hit.sig === sig && Date.now() - hit.at < FILTER_TTL_MS) return hit.keys;
+    const o = { cwd, timeout: 5_000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, ...env } };
+    let keys: string[];
+    try {
+      keys = untrustedFilterKeys(await this.exec('git', ['config', '--null', '--list', '--show-scope', '--name-only'], o));
+    } catch {
+      // git < 2.26 has no --show-scope: blank every filter driver; not a repo / no git → nothing to blank
+      keys = await this.exec('git', ['config', '--null', '--list', '--name-only'], o).then((out) => untrustedFilterKeys(out, false), () => []);
+    }
+    if (sig) {
+      if (this.filterCache.size > 200) this.filterCache.clear();
+      this.filterCache.set(cwd, { sig, at: Date.now(), keys });
+    }
+    return keys;
   }
 
   /**

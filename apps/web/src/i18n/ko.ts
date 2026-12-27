@@ -1022,6 +1022,14 @@ export const ko: Record<keyof typeof en, string> = {
   'ez.gateConfirmNext': '승인하면 한 번 더 확인 창이 떠요.',
   'ez.keyAdvanced': '고급 — 모델 · 주소',
   'ez.error': '오류',
+  'bug.report': '버그 제보',
+  'bug.errorHint': '계속 이러나요?',
+  'bug.diagnostics': '진단 정보 복사',
+  'bug.diagTitle': '진단 정보',
+  'bug.diagIntro': '이슈에 붙여 넣기 전에 내용을 확인하세요. 경로·저장소 이름·키는 가려져 있고, 어디로도 보내지 않아요.',
+  'bug.diagLoading': '모으는 중…',
+  'bug.diagFailed': '서버에 연결할 수 없어요 — 진단 정보는 서버가 켜져 있어야 볼 수 있어요.',
+  'bug.diagCopy': '클립보드에 복사',
   // @end-ui
 };
 
