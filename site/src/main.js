@@ -72,7 +72,8 @@ const t = (key) => DICT[lang][key] ?? EN[key];
 const formUrl = (reserve.dataset.formUrl || '').trim();
 if (/^https:\/\/\S+$/.test(formUrl)) {
   reserve.href = formUrl;
-  reserve.rel = 'noopener';
+  reserve.target = '_blank';
+  reserve.rel = 'noopener noreferrer';
   reserve.removeAttribute('aria-disabled');
   reserve.dataset.i18n = 'team.cta';
 }

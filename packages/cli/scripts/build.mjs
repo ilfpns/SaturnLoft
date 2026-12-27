@@ -59,8 +59,27 @@ const parts = [
   'SaturnLoft bundles the third-party components below (web app in dist/web, server in dist/server.js).',
   'Silkscreen font: SIL Open Font License 1.1, Copyright 2001 The Silkscreen Project Authors (https://github.com/googlefonts/silkscreen).',
 ];
+// MIT packages that ship no license file: the standard MIT text with the copyright from package.json `author`
+// (or the first `Copyright` line in their sources, e.g. react-compiler-runtime's Meta header)
+const MIT = `Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.`;
+const copyrightOf = (dir, name) => {
+  const meta = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+  const author = typeof meta.author === 'string' ? meta.author : meta.author?.name;
+  if (author) return `Copyright (c) ${author}`;
+  for (const f of ['index.js', 'src/index.ts', 'src/index.js', 'dist/index.js']) {
+    const line = existsSync(join(dir, f)) && readFileSync(join(dir, f), 'utf8').match(/Copyright \(c\)[^\n*]*/i)?.[0];
+    if (line) return line.trim();
+  }
+  return `Copyright (c) the ${name} authors`;
+};
 for (const e of entries) {
-  const text = e.paths.map(licenseText).find(Boolean);
+  const text =
+    e.paths.map(licenseText).find(Boolean) ??
+    (e.license === 'MIT' && e.paths[0] ? `MIT License\n\n${copyrightOf(e.paths[0], e.name)}\n\n${MIT}` : undefined);
   parts.push(`${'='.repeat(72)}\n${e.name} ${e.versions.join(', ')} — ${e.license}${e.homepage ? `\n${e.homepage}` : ''}\n\n${text ?? `(no license file shipped; license: ${e.license})`}`);
 }
 const ofl = join(root, 'apps', 'web', 'src', 'assets', 'fonts', 'OFL.txt');

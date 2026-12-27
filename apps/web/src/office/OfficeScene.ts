@@ -1,3 +1,5 @@
+// CSP: the static build forbids eval; Pixi's polyfilled shader/uniform sync then avoids new Function (must load before Application)
+import 'pixi.js/unsafe-eval';
 import { Application, Container, Graphics, Rectangle, Text, TextureStyle, type TextStyleOptions } from 'pixi.js';
 import type { AgentState } from '@oma/shared';
 import type { View } from '../store.ts';

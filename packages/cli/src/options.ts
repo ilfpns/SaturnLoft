@@ -69,9 +69,16 @@ export async function findFreePort(start: number, tries = 20, host = '127.0.0.1'
   return undefined;
 }
 
-/** 브라우저 여는 명령 (플랫폼별) */
+/** Only our own loopback URL may reach a shell-ish opener (cmd.exe parses `&|^<>` in its command line). */
+const SAFE_URL = /^http:\/\/127\.0\.0\.1:\d{1,5}\/?$/;
+
+/**
+ * 브라우저 여는 명령 (플랫폼별). Windows: the command line is passed verbatim (see cli.ts), because Node's default
+ * quoting turns `""` into `"\"\""`, which cmd.exe does not understand (start would take it as the target).
+ */
 export function openCommand(url: string, platform: NodeJS.Platform = process.platform): [string, string[]] {
+  if (!SAFE_URL.test(url)) throw new Error(`refusing to open ${JSON.stringify(url)}`);
   if (platform === 'darwin') return ['open', [url]];
-  if (platform === 'win32') return ['cmd', ['/c', 'start', '""', url]];
+  if (platform === 'win32') return ['cmd', ['/d', '/s', '/c', `start "" "${url}"`]];
   return ['xdg-open', [url]];
 }

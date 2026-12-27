@@ -17,9 +17,9 @@ function version(): string {
 }
 
 function openBrowser(url: string): void {
-  const [cmd, args] = openCommand(url);
   try {
-    const child = spawn(cmd, args, { stdio: 'ignore', detached: true, windowsHide: true });
+    const [cmd, args] = openCommand(url);
+    const child = spawn(cmd, args, { stdio: 'ignore', detached: true, windowsHide: true, windowsVerbatimArguments: process.platform === 'win32' });
     child.on('error', () => console.log(`  Open ${url} in your browser.`));
     child.unref();
   } catch {

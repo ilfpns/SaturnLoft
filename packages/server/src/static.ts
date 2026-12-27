@@ -25,6 +25,40 @@ const TYPES: Record<string, string> = {
   '.wasm': 'application/wasm',
 };
 
+/**
+ * Content-Security-Policy for the built app. Everything is same-origin (no CDN, no inline scripts; the WS is ws://<same host>/ws,
+ * which `'self'` covers in CSP3 browsers). `style-src 'unsafe-inline'`: React Flow / Pixi set inline styles.
+ * `frame-ancestors 'none'` (+ X-Frame-Options) stops other sites from framing the UI (clickjacking on push/dispatch buttons).
+ */
+export const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+/** Headers for every static response (HTML gets CSP/framing headers too). */
+export function securityHeaders(html: boolean): Record<string, string> {
+  const h: Record<string, string> = {
+    'x-content-type-options': 'nosniff',
+    'cross-origin-resource-policy': 'same-origin',
+    'referrer-policy': 'no-referrer',
+  };
+  if (html) {
+    h['content-security-policy'] = CSP;
+    h['x-frame-options'] = 'DENY';
+    h['cross-origin-opener-policy'] = 'same-origin';
+  }
+  return h;
+}
+
 /** 요청 경로 → root 안의 파일 경로. root 밖(.. 등)이나 잘못된 인코딩이면 undefined */
 export function resolveStatic(root: string, urlPath: string): string | undefined {
   let path: string;
@@ -57,7 +91,7 @@ export function registerStatic(app: FastifyInstance, root: string): void {
     const hit = (await isFile(file)) ? file : extname(url) ? undefined : index;
     if (!hit) return reply.code(404).send({ error: 'not found' });
     reply.header('content-type', TYPES[extname(hit).toLowerCase()] ?? 'application/octet-stream');
-    reply.header('x-content-type-options', 'nosniff');
+    reply.headers(securityHeaders(extname(hit).toLowerCase() === '.html'));
     reply.header('cache-control', hit !== index && url.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache');
     return reply.send(await readFile(hit));
   });

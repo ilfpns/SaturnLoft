@@ -43,8 +43,15 @@ describe('ports', () => {
 
 describe('openCommand', () => {
   it('per platform', () => {
-    expect(openCommand('http://x', 'darwin')).toEqual(['open', ['http://x']]);
-    expect(openCommand('http://x', 'linux')).toEqual(['xdg-open', ['http://x']]);
-    expect(openCommand('http://x', 'win32')[0]).toBe('cmd');
+    const u = 'http://127.0.0.1:4318';
+    expect(openCommand(u, 'darwin')).toEqual(['open', [u]]);
+    expect(openCommand(u, 'linux')).toEqual(['xdg-open', [u]]);
+    // one verbatim command line for cmd.exe (cli.ts spawns with windowsVerbatimArguments on win32)
+    expect(openCommand(u, 'win32')).toEqual(['cmd', ['/d', '/s', '/c', `start "" "${u}"`]]);
+  });
+
+  it('refuses anything but our loopback URL (no shell metacharacters reach cmd.exe / xdg-open)', () => {
+    for (const bad of ['http://127.0.0.1:4317&calc', 'http://127.0.0.1:4317/"&calc&"', 'file:///etc/passwd', 'http://evil.example:4317', '-a Calculator', 'http://127.0.0.1:43a7'])
+      for (const p of ['darwin', 'linux', 'win32'] as const) expect(() => openCommand(bad, p), `${p} ${bad}`).toThrow(/refusing/);
   });
 });
