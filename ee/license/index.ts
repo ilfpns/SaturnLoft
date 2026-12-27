@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Elastic-2.0
 import { MockLicenseProvider } from './mock.ts';
 import { PolarLicenseProvider } from './polar.ts';
 import type { LicenseProvider, LicenseProviderConfig } from './types.ts';

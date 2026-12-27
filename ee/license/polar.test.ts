@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Elastic-2.0
 import { describe, expect, it } from 'vitest';
 import { PolarLicenseProvider, POLAR_API, POLAR_SANDBOX_API } from './polar.ts';
 import { createLicenseProvider } from './index.ts';

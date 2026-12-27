@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Elastic-2.0
 import type { LicenseCheck, LicenseInstance, LicenseProvider } from './types.ts';
 
 const DAY = 86_400_000;

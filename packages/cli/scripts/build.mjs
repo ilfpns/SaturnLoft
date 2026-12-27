@@ -50,6 +50,8 @@ chmodSync(join(dist, 'cli.js'), 0o755);
 
 // 3. 라이선스: 이 패키지(AGPL) + 번들에 들어간 서드파티 원문 (MIT/ISC/BSD는 사본에 고지 원문을 함께 실어야 한다)
 cpSync(join(root, 'LICENSE'), join(dist, 'LICENSE'));
+// ee/ 코드(라이선스 키 어댑터)는 server.js에 번들되지만 Elastic License 2.0이라 원문을 따로 싣는다
+cpSync(join(root, 'ee', 'LICENSE.txt'), join(dist, 'LICENSE-ee.txt'));
 const prod = JSON.parse(
   execFileSync('pnpm', ['licenses', 'list', '--prod', '--json', '--filter', '@oma/web', '--filter', '@oma/server'], { cwd: root, encoding: 'utf8', maxBuffer: 64 << 20 }),
 );
@@ -62,6 +64,7 @@ const licenseText = (dir) => {
 };
 const parts = [
   'SaturnLoft bundles the third-party components below (web app in dist/web, server in dist/server.js).',
+  'SaturnLoft is AGPL-3.0-only (LICENSE), except the code from its ee/ directory bundled into dist/server.js (license-key adapters for team features), which is under the Elastic License 2.0 (LICENSE-ee.txt).',
   'Silkscreen font: SIL Open Font License 1.1, Copyright 2001 The Silkscreen Project Authors (https://github.com/googlefonts/silkscreen).',
 ];
 // MIT packages that ship no license file: the standard MIT text with the copyright from package.json `author`

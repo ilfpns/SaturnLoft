@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Elastic-2.0
 /**
  * License-key provider adapters (team features). One adapter per payment provider (Polar now, Lemon Squeezy later).
  * The only data an adapter may send is the license key and this install's instance id (+ the provider's public
