@@ -3,7 +3,7 @@ import { labelList, labels, selfName, t } from './i18n/index.ts';
 
 /** 하네스 온보딩 (순수 함수) */
 
-export const ONBOARD_STEPS = labelList(['hx.stepLang', 'hx.stepPrefix', 'hx.stepTest', 'hx.stepBudget', 'hx.stepRoles', 'hx.stepConsent']);
+export const ONBOARD_STEPS = labelList(['hx.stepAbout', 'hx.stepLang', 'hx.stepPrefix', 'hx.stepTest', 'hx.stepBudget', 'hx.stepRoles', 'hx.stepConsent']);
 
 export const LANG_OPTIONS: { value: string; label: string }[] = [
   { value: 'ko', label: selfName('ko') },

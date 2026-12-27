@@ -16,6 +16,8 @@ import { openConflictCount } from '../harness.ts';
 import { useNow } from '../hooks.ts';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
 import { HarnessDialog } from '../components/HarnessDialog.tsx';
+import { EmptyCard, HARNESS_README_URL } from '../components/EmptyState.tsx';
+import { HerdrBanner } from '../components/HerdrStatus.tsx';
 import { locale, msgText, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 
@@ -120,7 +122,7 @@ export function LimitChips({ limits, now }: { limits: HarnessLimit[]; now: numbe
 
 type Toast = { text: string; kind: 'ok' | 'warn' | 'err' };
 /**
- * harness = 이 오피스에 `.oma/` 하네스가 있음, legacy = 외부 하네스(PUT /api/tasks)·noop 전역 목록,
+ * harness = 이 오피스에 `.oma/` 하네스가 있음, legacy = 하네스 없음 (외부 하네스가 PUT /api/tasks로 올린 목록만, 목표 입력 없음),
  * locked = 다른 SaturnLoft 서버가 이 오피스 하네스를 잡고 있음 (이 서버는 Task가 없다)
  */
 type Mode = 'loading' | 'harness' | 'legacy' | 'locked';
@@ -131,6 +133,7 @@ export function TaskGraph() {
   const agents = useStore((s) => s.agents);
   const runtime = useStore((s) => (officeId ? s.runtimes[officeId] : undefined));
   const apply = useStore((s) => s.apply);
+  const setView = useStore((s) => s.setView);
   const taskFocus = useStore((s) => s.taskFocus);
   const clearTaskFocus = useStore((s) => s.clearTaskFocus);
   const now = useNow(15_000);
@@ -216,27 +219,19 @@ export function TaskGraph() {
     return { nodes, edges };
   }, [tasks, agents, selectedId]);
 
+  // 목표는 이 오피스의 `.oma/` 하네스에만 보낸다 (하네스가 없으면 입력 대신 안내 카드 — 아무도 안 가져갈 Task를 만들지 않는다)
   const send = async () => {
     const text = goal.trim();
-    if (!text || sending) return;
+    if (!text || sending || mode !== 'harness' || !officeId) return;
     setSending(true);
     try {
-      if (mode === 'harness' && officeId) {
-        const r = await postOfficeGoal(officeId, text);
-        setToast({ text: t('tg.queued', { planner: r.planner, n: r.tasks.length }), kind: 'ok' });
-        setGoal('');
-        return;
-      }
-      const res = await guardedFetch('/api/goals', { method: 'POST', body: { goal: text } });
-      if (res.status === 404) setToast({ text: t('tg.noHarness'), kind: 'warn' });
-      else if (!res.ok) setToast({ text: t('tg.sendFailedHttp', { status: res.status }), kind: 'err' });
-      else {
-        const json = (await res.json()) as { harness?: string; tasks?: unknown[] };
-        setToast({ text: t('tg.split', { harness: json.harness ?? '?', n: json.tasks?.length ?? 0 }), kind: 'ok' });
-        setGoal('');
-      }
+      const r = await postOfficeGoal(officeId, text);
+      setToast({ text: t(r.tasks.length === 1 ? 'tg.splitOne' : 'tg.split', { n: r.tasks.length }), kind: 'ok' });
+      setGoal('');
     } catch (e) {
-      setToast({ text: e instanceof ApiError ? t('tg.sendFailed', { error: e.message }) : t('keys.noServer'), kind: 'err' });
+      // 그사이 `.oma/`가 사라졌으면 서버가 harness.none으로 답한다 → 안내 카드로
+      if (e instanceof ApiError && e.code === 'harness.none') setMode('legacy');
+      else setToast({ text: e instanceof ApiError ? t('tg.sendFailed', { error: e.message }) : t('keys.noServer'), kind: 'err' });
     } finally {
       setSending(false);
     }
@@ -262,21 +257,13 @@ export function TaskGraph() {
   };
 
   const paused = runtime?.state === 'paused';
-  // 하네스가 없고 작업도 없으면 목표 입력 대신 안내 + 하네스 만들기 (외부 하네스가 Task를 올렸으면 입력을 그대로 둔다)
+  // 하네스가 없으면 목표 입력이 없다. 작업도 없으면 그래프 자리에 안내 카드 (외부 하네스가 Task를 올렸으면 그래프만)
+  const showGoal = mode === 'harness' || mode === 'locked' || mode === 'loading';
   const noHarness = mode === 'legacy' && tasks.length === 0;
   return (
     <section className="view view-graph">
       <BackBar title={t('tab.graph')}>
-        {noHarness ? (
-          <div className="goal goal-none">
-            <span className="muted">{officeId ? t('tg.noHarnessHint') : t('tg.noHarnessPick')}</span>
-            {officeId && (
-              <button className="btn ghost" type="button" onClick={() => setHarnessOpen(true)}>
-                {t('tg.setupHarness')}
-              </button>
-            )}
-          </div>
-        ) : (
+        {showGoal && (
           <form
             className="goal"
             onSubmit={(e) => {
@@ -284,13 +271,8 @@ export function TaskGraph() {
               void send();
             }}
           >
-            <input
-              className="input"
-              placeholder={mode === 'harness' ? t('tg.goalPhHarness') : t('tg.goalPh')}
-              value={goal}
-              onChange={(e) => setGoal(e.target.value)}
-            />
-            <button className="btn primary" type="submit" disabled={!goal.trim() || sending || mode === 'loading' || mode === 'locked'}>
+            <input className="input" placeholder={t('tg.goalPhHarness')} value={goal} onChange={(e) => setGoal(e.target.value)} />
+            <button className="btn primary" type="submit" disabled={!goal.trim() || sending || mode !== 'harness'}>
               {sending ? t('tg.sending') : t('ra.send')}
             </button>
           </form>
@@ -301,7 +283,7 @@ export function TaskGraph() {
           </span>
         ) : mode === 'harness' && runtime ? (
           <>
-            <span className={`rt-state ${runtime.state}`} title={t('tg.rtTip', { p: runtime.prefix, planner: runtime.planner })}>
+            <span className={`rt-state ${runtime.state}`} title={t('tg.rtTip', { p: runtime.prefix })}>
               {paused ? t('tg.paused') : t('src.running')} · {runtime.prefix}-*
             </span>
             {runtime.budget && <BudgetMeter budget={runtime.budget} />}
@@ -339,7 +321,7 @@ export function TaskGraph() {
           )
         )}
       </BackBar>
-      {mode === 'harness' && runtime?.herdrMissing && <div className="rt-warn">{t('tg.herdrMissing')}</div>}
+      {mode === 'harness' && runtime?.herdrMissing && <HerdrBanner />}
       {mode === 'harness' && runtime?.roleErrors?.length ? (
         <div className="rt-warn" role="alert">
           {t('tg.roleErrors', { n: runtime.roleErrors.length, list: runtime.roleErrors.join(' · ') })}
@@ -353,21 +335,23 @@ export function TaskGraph() {
 
       <div className="graph-wrap">
         <div className="graph-area">
-          {tasks.length === 0 ? (
+          {noHarness ? (
+            officeId ? (
+              <EmptyCard
+                overlay
+                title={t('tg.noneTitle')}
+                body={t('tg.noneBody')}
+                action={{ label: t('tg.setupHarness'), onClick: () => setHarnessOpen(true) }}
+                link={{ label: t('tg.noneWhat'), href: HARNESS_README_URL }}
+                note={tRich('tg.noneNote')}
+              />
+            ) : (
+              <EmptyCard overlay title={t('tg.pickTitle')} body={t('tg.pickBody')} action={{ label: t('tg.openLobby'), onClick: () => setView('lobby') }} />
+            )
+          ) : tasks.length === 0 ? (
             <div className="empty">
               <h2>{t('tg.emptyTitle')}</h2>
-              {mode === 'locked' ? (
-                <p>{t('tg.emptyLocked')}</p>
-              ) : mode === 'harness' ? (
-                <p>{t('tg.emptyHarness', { prefix: runtime?.prefix ?? '' })}</p>
-              ) : (
-                <>
-                  <p>{t('tg.emptyExternal')}</p>
-                  <p>
-                    {tRich('tg.emptyPut')}
-                  </p>
-                </>
-              )}
+              {mode === 'locked' ? <p>{t('tg.emptyLocked')}</p> : mode === 'harness' ? <p>{t('tg.emptyHarness', { prefix: runtime?.prefix ?? '' })}</p> : null}
             </div>
           ) : (
             <ReactFlow

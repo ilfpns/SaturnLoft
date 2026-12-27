@@ -84,6 +84,10 @@ const initEmpty = async () => {
 describe('office harness runtime API', () => {
   it('409 before init, 404 unknown office, 400 lounge', async () => {
     expect((await app!.inject(`/api/offices/${OFFICE}/tasks`)).statusCode).toBe(409);
+    // goal before init: coded harness.none (the UI renders it as the "set up a harness" card), no task made
+    const goal = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/goals`, headers: H, payload: { goal: 'x' } });
+    expect(goal.statusCode).toBe(409);
+    expect(goal.json()).toMatchObject({ errorMsg: { code: 'harness.none' } });
     expect((await app!.inject('/api/offices/nope/tasks')).statusCode).toBe(404);
     expect((await app!.inject('/api/offices/lounge/tasks')).statusCode).toBe(400);
   });

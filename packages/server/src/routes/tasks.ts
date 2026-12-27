@@ -5,6 +5,7 @@ import type { Harness, HarnessContext } from '../harness/types.ts';
 import type { CsrfGuard } from './actions.ts';
 import { msg } from '@oma/shared';
 import { errBody, omaError } from '../harness/oma/service.ts';
+import { noopHarness } from '../harness/noop.ts';
 
 const STATUSES: readonly TaskStatus[] = ['pending', 'running', 'done', 'failed'];
 
@@ -26,6 +27,7 @@ export function parseTask(raw: unknown): Task | string {
 
 /**
  * POST /api/goals, GET/PUT/DELETE /api/tasks
+ * POST /api/goals needs a loaded harness (OMA_HARNESS); with the default noop it answers 409 `harness.none` and creates nothing.
  * PUT stays token-free (external harness scripts); UI-only mutations (goals = LLM spend, DELETE) need the CSRF guard.
  */
 export function registerTaskRoutes(app: FastifyInstance, bus: Bus, harness: Harness, ctx: HarnessContext, guard?: CsrfGuard): void {
@@ -34,12 +36,14 @@ export function registerTaskRoutes(app: FastifyInstance, bus: Bus, harness: Harn
     const body = req.body as { goal?: unknown } | undefined;
     const goal = typeof body?.goal === 'string' ? body.goal.trim() : '';
     if (!goal) return reply.code(400).send({ error: 'goal is required' });
+    // No harness loaded (noop): don't make a task nobody picks up — the UI shows the "set up a harness" card
+    if (harness.id === noopHarness.id) return reply.code(409).send(errBody(omaError(409, msg('harness.none'))));
     let tasks: Task[];
     try {
       tasks = await harness.plan(goal, ctx);
     } catch (err) {
       req.log.error({ err, harness: harness.id }, 'harness.plan failed');
-      return reply.code(500).send(errBody(omaError(500, msg('harness.planFailed', { id: harness.id }))));
+      return reply.code(500).send(errBody(omaError(500, msg('harness.planFailed'))));
     }
     if (harness.assign) {
       const agents = ctx.agents();

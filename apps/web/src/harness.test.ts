@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { parseBudget, permSummary, presetPreview } from './harness.ts';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { interpolate } from '@oma/shared';
+import { ONBOARD_STEPS, parseBudget, permSummary, presetPreview } from './harness.ts';
+import { HerdrRequirement, HERDR_URL } from './components/HerdrStatus.tsx';
+import { EmptyCard, HARNESS_README_URL } from './components/EmptyState.tsx';
+import { en, enSrv } from './i18n/en.ts';
+import { ko, koSrv } from './i18n/ko.ts';
+import { getLang, setLang, t } from './i18n/index.ts';
 
 describe('harness onboarding helpers', () => {
   it('parseBudget', () => {
@@ -19,5 +27,57 @@ describe('harness onboarding helpers', () => {
     expect(permSummary({ write: true, git: 'none' })).toBe('쓰기 · git 없음');
     expect(permSummary({ write: true, git: 'write', paths: ['src/**'] })).toBe('쓰기(src/**) · git 쓰기');
     expect(permSummary({ write: false, git: 'read' })).toBe('읽기 전용 · git 읽기');
+  });
+});
+
+describe('harness onboarding without herdr / no-harness graph (qa-3 P1-4, P1-6)', () => {
+  it('wizard starts with step 0 "About" (7 steps, 0–6)', () => {
+    expect(ONBOARD_STEPS.length).toBe(7);
+    expect(ONBOARD_STEPS[0]).toBe(t('hx.stepAbout'));
+  });
+
+  it('herdr requirement row: icon and text change with the state, install + check again only when missing', () => {
+    const before = getLang();
+    try {
+      for (const lang of ['en', 'ko'] as const) {
+        setLang(lang, false);
+        const cat = lang === 'en' ? en : ko;
+        const found = renderToStaticMarkup(createElement(HerdrRequirement, { check: { installed: true, connected: true }, busy: false, onRecheck: () => {} }));
+        expect(found).toContain('✓');
+        expect(found).toContain(cat['hx.herdrFound']);
+        expect(found).not.toContain(HERDR_URL);
+        const missing = renderToStaticMarkup(createElement(HerdrRequirement, { check: { installed: false, connected: false }, busy: false, onRecheck: () => {} }));
+        expect(missing).toContain('!');
+        expect(missing).toContain(cat['hx.herdrMissing'].replace(/'/g, '&#x27;'));
+        expect(missing).toContain(`href="${HERDR_URL}"`);
+        expect(missing).toContain(cat['hd.recheck']);
+        // installed after the server started: say a restart is needed
+        const later = renderToStaticMarkup(createElement(HerdrRequirement, { check: { installed: true, connected: false }, busy: false, onRecheck: () => {} }));
+        expect(later).toContain(cat['hd.restart'].replace(/'/g, '&#x27;'));
+      }
+    } finally {
+      setLang(before, false);
+    }
+  });
+
+  it('no-harness card: title, primary action, README link and the PUT /api/tasks note', () => {
+    const html = renderToStaticMarkup(
+      createElement(EmptyCard, { title: en['tg.noneTitle'], body: en['tg.noneBody'], action: { label: en['tg.setupHarness'], onClick: () => {} }, link: { label: en['tg.noneWhat'], href: HARNESS_README_URL }, note: 'note' }),
+    );
+    expect(html).toContain(en['tg.noneTitle']);
+    expect(html).toContain(en['tg.setupHarness']);
+    expect(html).toContain(`href="${HARNESS_README_URL}"`);
+    expect(html).toContain('empty-card-note');
+  });
+
+  it('planner ids never reach the UI copy: no "noop", no {planner}/{harness} params', () => {
+    for (const cat of [en, ko, enSrv, koSrv] as Record<string, string>[]) {
+      for (const [k, v] of Object.entries(cat)) {
+        expect(/noop/i.test(v), k).toBe(false);
+        expect(/\{(planner|harness)\}/.test(v), k).toBe(false);
+      }
+    }
+    expect(en['tg.splitOne']).toBe('Split into 1 task');
+    expect(interpolate(en['tg.split'], { n: 3 })).toBe('Split into 3 tasks');
   });
 });
