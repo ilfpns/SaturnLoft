@@ -3,6 +3,8 @@ import type { Task, TaskStatus } from '@oma/shared';
 import type { Bus } from '../bus.ts';
 import type { Harness, HarnessContext } from '../harness/types.ts';
 import type { CsrfGuard } from './actions.ts';
+import { msg } from '@oma/shared';
+import { errBody, omaError } from '../harness/oma/service.ts';
 
 const STATUSES: readonly TaskStatus[] = ['pending', 'running', 'done', 'failed'];
 
@@ -37,7 +39,7 @@ export function registerTaskRoutes(app: FastifyInstance, bus: Bus, harness: Harn
       tasks = await harness.plan(goal, ctx);
     } catch (err) {
       req.log.error({ err, harness: harness.id }, 'harness.plan failed');
-      return reply.code(500).send({ error: `하네스(${harness.id})가 계획에 실패했습니다` });
+      return reply.code(500).send(errBody(omaError(500, msg('harness.planFailed', { id: harness.id }))));
     }
     if (harness.assign) {
       const agents = ctx.agents();

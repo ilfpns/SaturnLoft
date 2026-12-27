@@ -1,24 +1,27 @@
-/** 상대 시간 ("방금", "12초 전", "3분 전", "2시간 전", "3일 전") */
+import { locale, t } from './i18n/index.ts';
+
+/** 상대 시간 ("방금", "12초 전", "3분 전", "2시간 전", "3일 전" / "just now", "12s ago", …) */
 export function relTime(ts: number, now: number): string {
   const s = Math.max(0, Math.floor((now - ts) / 1000));
-  if (s < 5) return '방금';
-  if (s < 60) return `${s}초 전`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}분 전`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}시간 전`;
-  return `${Math.floor(h / 24)}일 전`;
+  if (s < 5) return t('time.justNow');
+  return t('time.ago', { d: duration(s * 1000, true) });
 }
 
-/** 경과 시간 한국어: 45초 · 12분 · 1시간 23분 · 3일 */
+/** 경과 시간: 45초 · 12분 · 1시간 23분 · 3일 (영어: 45s · 12 min · 1h 23m · 3d) */
 export function durationKo(ms: number): string {
+  return duration(ms, false);
+}
+
+/** coarse = 시간 단위에서 분을 뺀다 (상대 시간) */
+function duration(ms: number, coarse: boolean): string {
   const s = Math.max(0, Math.floor(ms / 1000));
-  if (s < 60) return `${s}초`;
+  const n = (x: number) => x.toLocaleString(locale());
+  if (s < 60) return t('time.sec', { n: n(s) });
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m}분`;
+  if (m < 60) return t('time.min', { n: n(m) });
   const h = Math.floor(m / 60);
-  if (h < 24) return m % 60 ? `${h}시간 ${m % 60}분` : `${h}시간`;
-  return `${Math.floor(h / 24)}일`;
+  if (h < 24) return m % 60 && !coarse ? t('time.hourMin', { h: n(h), m: m % 60 }) : t('time.hour', { n: n(h) });
+  return t('time.day', { n: n(Math.floor(h / 24)) });
 }
 
 /** HH:MM:SS */

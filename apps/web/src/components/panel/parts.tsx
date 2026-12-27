@@ -6,8 +6,9 @@ import { contextRatio, formatUsd, gaugeLevel } from '../../control.ts';
 import { compact } from '../../views/dashboardModel.ts';
 import { relTime } from '../../time.ts';
 import { tokenShares } from '../../panelLayout.ts';
-import { COST_TIP } from '../Usage.tsx';
+import { costTip } from '../Usage.tsx';
 import { harnessTaskTitle } from '../../meta.ts';
+import { detailText, locale, t } from '../../i18n/index.ts';
 
 /** 색만으로 구분하지 않도록 상태마다 기호도 붙인다 */
 const STATUS_GLYPH: Record<AgentKind, string> = {
@@ -45,8 +46,8 @@ export function CopyText({ text, label }: { text: string; label: string }) {
       <button
         type="button"
         className="copytext-btn"
-        aria-label={`${label} 복사`}
-        title={`${label} 복사`}
+        aria-label={t('parts.copyX', { label })}
+        title={t('parts.copyX', { label })}
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(text);
@@ -57,7 +58,7 @@ export function CopyText({ text, label }: { text: string; label: string }) {
           }
         }}
       >
-        {done ? '복사됨' : '복사'}
+        {done ? t('copy.copied') : t('copy.copy')}
       </button>
     </span>
   );
@@ -69,7 +70,7 @@ export function HarnessTaskLine({ meta }: { meta: Record<string, unknown> | unde
   if (!title) return null;
   return (
     <p className="doing-harness" title={title}>
-      <span className="ph-chip">하네스 Task</span> {title}
+      <span className="ph-chip">{t('parts.harnessTask')}</span> {title}
     </p>
   );
 }
@@ -77,14 +78,14 @@ export function HarnessTaskLine({ meta }: { meta: Record<string, unknown> | unde
 /** "지금 하는 일": 본문 크기로 2줄, 길면 펼치기 */
 export function Doing({ text }: { text: string | undefined }) {
   const [open, setOpen] = useState(false);
-  if (!text) return <p className="doing2 doing2-none">지금 하는 일 정보가 없습니다.</p>;
+  if (!text) return <p className="doing2 doing2-none">{t('parts.noDoing')}</p>;
   const long = text.length > 90;
   return (
     <div className="doing2-wrap">
       <p className={`doing2 ${open ? 'open' : ''}`}>{text}</p>
       {long && (
         <button type="button" className="link-btn" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-          {open ? '접기' : '전체 보기'}
+          {open ? t('common.collapse') : t('parts.showAll')}
         </button>
       )}
     </div>
@@ -101,7 +102,7 @@ export function PanelHeader({ agent, kicker, onClose, meta }: { agent: AgentStat
             {agent.name}
           </h2>
         </div>
-        <button className="close" onClick={onClose} aria-label="패널 닫기 (Esc)" title="닫기 (Esc)">
+        <button className="close" onClick={onClose} aria-label={t('rp.closePanel')} title={t('rp.closeEsc')}>
           ×
         </button>
       </div>
@@ -109,9 +110,9 @@ export function PanelHeader({ agent, kicker, onClose, meta }: { agent: AgentStat
         <StatusBadge status={agent.status} />
       </div>
       <HarnessTaskLine meta={agent.meta} />
-      <Doing text={agent.detail} />
+      <Doing text={detailText(agent.detail)} />
       <div className="ph-meta">
-        <CopyText text={agent.id} label="에이전트 id" />
+        <CopyText text={agent.id} label={t('parts.agentId')} />
         {meta}
       </div>
     </header>
@@ -147,19 +148,19 @@ export function KV({ items }: { items: [string, ReactNode][] }) {
 /** 컨텍스트: 큰 % + 두꺼운 막대(80·90% 눈금) + 작은 토큰 수 */
 export function ContextMeter({ usage }: { usage: AgentUsage | undefined }) {
   const r = contextRatio(usage);
-  if (r === undefined) return <div className="meter muted">컨텍스트 정보 없음</div>;
+  if (r === undefined) return <div className="meter muted">{t('parts.noContext')}</div>;
   const pct = Math.round(r * 100);
   const level = gaugeLevel(r);
   return (
-    <div className={`meter ${level}`} title={`${usage!.contextTokens!.toLocaleString()} / ${usage!.contextWindow!.toLocaleString()} 토큰`}>
+    <div className={`meter ${level}`} title={t('usage.ctxTokens', { used: usage!.contextTokens!.toLocaleString(locale()), max: usage!.contextWindow!.toLocaleString(locale()) })}>
       <div className="meter-num">
         <span className="meter-pct">{pct}%</span>
         <span className="meter-sub">
           {compact(usage!.contextTokens!)} / {compact(usage!.contextWindow!)}
         </span>
-        {level !== 'ok' && <span className="meter-warn">{level === 'danger' ? '곧 가득 참' : '80% 넘음'}</span>}
+        {level !== 'ok' && <span className="meter-warn">{level === 'danger' ? t('parts.almostFull') : t('parts.over80')}</span>}
       </div>
-      <div className="meter-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="컨텍스트 사용률">
+      <div className="meter-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={t('parts.ctxUsage')}>
         <span className="meter-fill" style={{ width: `${Math.min(100, pct)}%` }} />
         <span className="meter-tick" style={{ left: '80%' }} aria-hidden />
         <span className="meter-tick" style={{ left: '90%' }} aria-hidden />
@@ -177,9 +178,9 @@ export function TokenStack({ usage, fallback }: { usage: AgentUsage | undefined;
     return (
       <div className="stat">
         <span className="stat-num">{compact(total)}</span>
-        <span className="stat-unit">토큰</span>
+        <span className="stat-unit">{t('team.tokens')}</span>
         <div className="stat-sub">
-          입력 {compact(fallback.in)}, 출력 {compact(fallback.out)}
+          {t('dash.kpiInOut', { in: compact(fallback.in), out: compact(fallback.out) })}
         </div>
       </div>
     );
@@ -188,7 +189,7 @@ export function TokenStack({ usage, fallback }: { usage: AgentUsage | undefined;
   return (
     <div className="stat">
       <span className="stat-num">{compact(total)}</span>
-      <span className="stat-unit">토큰</span>
+      <span className="stat-unit">{t('team.tokens')}</span>
       <div className="stack" aria-hidden>
         {shares.map((s) => (s.share > 0 ? <span key={s.key} style={{ width: `${s.share * 100}%`, background: SHARE_COLORS[s.key] }} /> : null))}
       </div>
@@ -209,16 +210,16 @@ export function CostStat({ usage, now }: { usage: AgentUsage | undefined; now: n
   const total = usage?.costUsd;
   const today = costToday(usage, now);
   return (
-    <div className="stat" title={COST_TIP}>
+    <div className="stat" title={costTip()}>
       <span className="stat-num">{formatUsd(today)}</span>
-      {total !== undefined && <span className="stat-unit">오늘 · 추정</span>}
-      <div className="stat-sub">{total === undefined ? '단가를 모르는 모델' : `누적 ${formatUsd(total)}`}</div>
+      {total !== undefined && <span className="stat-unit">{t('cp.todayEst')}</span>}
+      <div className="stat-sub">{total === undefined ? t('cost.unpricedModel') : t('cp.total', { usd: formatUsd(total) })}</div>
     </div>
   );
 }
 
 export function ResourceStat({ r }: { r: AgentResources | undefined }) {
-  if (!r) return <div className="stat-sub">측정 안 됨 (herdr pane 밖의 에이전트)</div>;
+  if (!r) return <div className="stat-sub">{t('parts.notMeasured')}</div>;
   return (
     <div className="res">
       <div className="stat">
@@ -226,10 +227,10 @@ export function ResourceStat({ r }: { r: AgentResources | undefined }) {
         <span className="stat-unit">% CPU</span>
       </div>
       <div className="stat">
-        <span className="stat-num">{r.rssMb.toLocaleString()}</span>
+        <span className="stat-num">{r.rssMb.toLocaleString(locale())}</span>
         <span className="stat-unit">MB</span>
       </div>
-      {r.pid !== undefined && <div className="stat-sub">pid {r.pid} 프로세스 그룹 합계</div>}
+      {r.pid !== undefined && <div className="stat-sub">{t('usage.pidGroup', { pid: r.pid })}</div>}
     </div>
   );
 }
@@ -237,9 +238,9 @@ export function ResourceStat({ r }: { r: AgentResources | undefined }) {
 /** 이 에이전트가 사람을 기다리거나 위험할 때 패널 맨 위 띠 */
 export function AgentAlert({ agent }: { agent: AgentState }) {
   const r = contextRatio(agent.usage);
-  if (agent.status === 'waiting-user') return <div className="palert waiting">사용자 응답을 기다립니다{agent.detail ? `: ${agent.detail}` : ''}</div>;
-  if (agent.status === 'error') return <div className="palert error">오류{agent.detail ? `: ${agent.detail}` : ''}</div>;
-  if (r !== undefined && r >= 0.8) return <div className="palert context">컨텍스트 {Math.round(r * 100)}% 사용 — 곧 압축되거나 멈출 수 있습니다</div>;
+  if (agent.status === 'waiting-user') return <div className="palert waiting">{t('alert.waitingUser')}{agent.detail ? `: ${detailText(agent.detail)}` : ''}</div>;
+  if (agent.status === 'error') return <div className="palert error">{t('status.errorShort')}{agent.detail ? `: ${detailText(agent.detail)}` : ''}</div>;
+  if (r !== undefined && r >= 0.8) return <div className="palert context">{t('att.contextText', { pct: Math.round(r * 100) })}</div>;
   return null;
 }
 
@@ -248,7 +249,7 @@ function LogItem({ e, now }: { e: AgentEvent; now: number }) {
   const long = (e.detail?.length ?? 0) > 80;
   return (
     <li className="plog-item">
-      <span className="plog-time" title={new Date(e.ts).toLocaleString()}>
+      <span className="plog-time" title={new Date(e.ts).toLocaleString(locale())}>
         {relTime(e.ts, now)}
       </span>
       <span className="plog-kind">
@@ -257,10 +258,10 @@ function LogItem({ e, now }: { e: AgentEvent; now: number }) {
       </span>
       {e.detail && (
         <span className={`plog-detail ${open ? 'open' : ''}`}>
-          {e.detail}
+          {detailText(e.detail)}
           {long && (
             <button type="button" className="link-btn" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-              {open ? '접기' : '더 보기'}
+              {open ? t('common.collapse') : t('team.more')}
             </button>
           )}
         </span>
@@ -272,7 +273,7 @@ function LogItem({ e, now }: { e: AgentEvent; now: number }) {
 /** 최근 로그: 상대시간(올리면 절대시간), 색 점 + 라벨, detail 2줄 + 펼치기 */
 export function RecentLog({ log, now, limit = 20 }: { log: AgentEvent[]; now: number; limit?: number }) {
   const items = log.slice(-limit).reverse();
-  if (items.length === 0) return <p className="muted small">로그가 없습니다.</p>;
+  if (items.length === 0) return <p className="muted small">{t('parts.noLog')}</p>;
   return (
     <ol className="plog">
       {items.map((e, i) => (

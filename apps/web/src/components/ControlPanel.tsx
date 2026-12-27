@@ -7,12 +7,14 @@ import { alertsFor, formatDuration, formatUsd, teamRows, teamTotals } from '../c
 import { compact } from '../views/dashboardModel.ts';
 import { agentsInOffice } from '../offices.ts';
 import { hiddenColumns, teamLayout, type TeamCol } from '../panelLayout.ts';
-import { ContextGauge, COST_TIP, useSystem } from './Usage.tsx';
+import { ContextGauge, costTip, useSystem } from './Usage.tsx';
 import { ResizablePanel, usePanelMode } from './ResizablePanel.tsx';
 import { WorkSection } from './WorkSection.tsx';
 import { ContextMeter, CostStat, KV, PanelHeader, RecentLog, ResourceStat, Section, StatusBadge, TokenStack } from './panel/parts.tsx';
+import { locale, t } from '../i18n/index.ts';
 
-const COL_LABEL: Record<TeamCol, string> = { name: '이름', status: '상태', model: '모델', context: '컨텍스트', tokens: '토큰', cost: '오늘 비용', resources: 'CPU·메모리' };
+const COL_KEY = { name: 'team.name', status: 'team.status', model: 'team.model', context: 'team.context', tokens: 'team.tokens', cost: 'team.costToday', resources: 'team.resources' } as const satisfies Record<TeamCol, string>;
+const colLabel = (c: TeamCol) => t(COL_KEY[c]);
 const NUM_COLS: ReadonlySet<TeamCol> = new Set(['tokens', 'cost']);
 
 const shortModel = (m: string | undefined) => (m ? m.replace(/^claude-/, '').replace(/-\d{8}$/, '') : '—');
@@ -21,7 +23,7 @@ const resText = (a: AgentState) => (a.resources ? `${a.resources.cpu.toFixed(1)}
 /** 팀 비용 칸: 오늘 비용, 툴팁에 누적 */
 function TodayCost({ a, now }: { a: AgentState; now: number }) {
   const total = a.usage?.costUsd;
-  return <span title={total === undefined ? '단가를 모르는 모델' : `오늘 (추정) · 누적 ${formatUsd(total)}`}>{formatUsd(costToday(a.usage, now))}</span>;
+  return <span title={total === undefined ? t('cost.unpricedModel') : t('cost.todayTotal', { total: formatUsd(total) })}>{formatUsd(costToday(a.usage, now))}</span>;
 }
 
 function cell(a: AgentState, c: TeamCol, isMain: boolean, depth: number, now: number) {
@@ -30,7 +32,7 @@ function cell(a: AgentState, c: TeamCol, isMain: boolean, depth: number, now: nu
       return (
         <span className={`tm-name d${depth}`}>
           {depth > 0 && <span className="tm-branch" aria-hidden>└</span>}
-          {isMain && <span aria-label="메인">♛ </span>}
+          {isMain && <span aria-label={t('team.main')}>♛ </span>}
           {a.name}
         </span>
       );
@@ -73,11 +75,11 @@ function Team({ rows, mainId, now, onOpen }: { rows: { agent: AgentState; depth:
               <ContextGauge usage={a.usage} />
               <div className="tcard-stats">
                 <span>
-                  <small>토큰</small>
+                  <small>{t('team.tokens')}</small>
                   {compact(a.tokens.in + a.tokens.out)}
                 </span>
                 <span>
-                  <small>오늘 비용</small>
+                  <small>{t('team.costToday')}</small>
                   <TodayCost a={a} now={now} />
                 </span>
                 <span>
@@ -98,12 +100,12 @@ function Team({ rows, mainId, now, onOpen }: { rows: { agent: AgentState; depth:
         <tr>
           {layout.columns.map((c) => (
             <th key={c} className={NUM_COLS.has(c) ? 'num' : ''} scope="col">
-              {COL_LABEL[c]}
+              {colLabel(c)}
             </th>
           ))}
           {layout.expandable && (
             <th className="tm-exp" scope="col">
-              <span className="sr-only">더 보기</span>
+              <span className="sr-only">{t('team.more')}</span>
             </th>
           )}
         </tr>
@@ -126,7 +128,7 @@ function Team({ rows, mainId, now, onOpen }: { rows: { agent: AgentState; depth:
                       type="button"
                       className="tm-exp-btn"
                       aria-expanded={isOpen}
-                      aria-label={`${a.name} 자세히`}
+                      aria-label={t('team.details', { name: a.name })}
                       onClick={(e) => {
                         e.stopPropagation();
                         setOpen((s) => {
@@ -147,7 +149,7 @@ function Team({ rows, mainId, now, onOpen }: { rows: { agent: AgentState; depth:
                   <td colSpan={layout.columns.length + 1}>
                     {hidden.map((c) => (
                       <span key={c} className="tm-more-item">
-                        <small>{COL_LABEL[c]}</small> {cell(a, c, isMain, depth, now)}
+                        <small>{colLabel(c)}</small> {cell(a, c, isMain, depth, now)}
                       </span>
                     ))}
                   </td>
@@ -192,20 +194,20 @@ export function ControlPanel({ agentId, officeId }: { agentId: string; officeId:
   const u = main.usage;
 
   return (
-    <ResizablePanel kind="control" className="side control" label="관제 패널">
+    <ResizablePanel kind="control" className="side control" label={t('cp.label')}>
       <PanelHeader
         agent={main}
-        kicker={`♛ 메인 에이전트${officeName ? ` · ${officeName} 오피스` : ''}`}
+        kicker={`♛ ${t('cp.mainAgent')}${officeName ? ` · ${t('cp.officeNamed', { name: officeName })}` : ''}`}
         onClose={() => select(null)}
         meta={herdr && <span className="ph-chip">herdr {herdr}</span>}
       />
 
       {alerts.length > 0 && (
-        <ul className="palerts" aria-label="주의 필요">
+        <ul className="palerts" aria-label={t('cp.attention')}>
           {alerts.map((a) => (
             <li key={`${a.kind}-${a.agentId}`}>
               <button className={`palert ${a.kind === 'waiting' ? 'waiting' : a.kind === 'error' ? 'error' : 'context'}`} onClick={() => select(a.agentId)}>
-                <b>{a.kind === 'waiting' ? '대기' : a.kind === 'error' ? '오류' : '컨텍스트'}</b> {a.name}: {a.text}
+                <b>{a.kind === 'waiting' ? t('status.waitingShort') : a.kind === 'error' ? t('status.errorShort') : t('team.context')}</b> {a.name}: {a.text}
               </button>
             </li>
           ))}
@@ -214,74 +216,74 @@ export function ControlPanel({ agentId, officeId }: { agentId: string; officeId:
 
       <div className="cp-grid">
         <div className="cp-main">
-          <Section title="메인 에이전트 사용량">
+          <Section title={t('cp.mainUsage')}>
             <div className="usage-grid">
               <div className="usage-ctx">
-                <div className="mini-label">컨텍스트</div>
+                <div className="mini-label">{t('team.context')}</div>
                 <ContextMeter usage={u} />
               </div>
               <div>
-                <div className="mini-label">누적 토큰</div>
+                <div className="mini-label">{t('usage.totalTokens')}</div>
                 <TokenStack usage={u} fallback={main.tokens} />
               </div>
               <div>
-                <div className="mini-label">비용</div>
+                <div className="mini-label">{t('usage.cost')}</div>
                 <CostStat usage={u} now={now} />
               </div>
             </div>
             <KV
               items={[
-                ['모델', u?.model ?? '—'],
-                ['세션', u?.firstTs !== undefined ? `${formatDuration(now - u.firstTs)}, 요청 ${u.turns}회` : '—'],
+                [t('team.model'), u?.model ?? '—'],
+                [t('usage.session'), u?.firstTs !== undefined ? t('usage.sessionValue', { d: formatDuration(now - u.firstTs), n: u.turns }) : '—'],
               ]}
             />
           </Section>
-          <Section title="리소스">
+          <Section title={t('usage.resources')}>
             <ResourceStat r={main.resources} />
           </Section>
-          <WorkSection agent={main} now={now} title="메인 세션의 개발물" />
+          <WorkSection agent={main} now={now} title={t('cp.mainWork')} />
         </div>
 
-        <Section title={officeName ? `${officeName} 오피스` : '오피스'} className="cp-summary">
+        <Section title={officeName ? t('cp.officeNamed', { name: officeName }) : t('tab.office')} className="cp-summary">
           <div className="sum-grid">
             <div className="stat">
               <span className="stat-num">{totals.agents}</span>
-              <span className="stat-unit">에이전트</span>
+              <span className="stat-unit">{t('cp.agents')}</span>
               <div className="stat-sub">
-                일하는 중 {totals.working}, 대기 <span className={totals.waiting ? 'warn-text' : ''}>{totals.waiting}</span>
+                {t('cp.workingWaiting', { n: totals.working })} <span className={totals.waiting ? 'warn-text' : ''}>{totals.waiting}</span>
               </div>
             </div>
-            <div className="stat" title={`입력 ${totals.tokensIn.toLocaleString()} / 출력 ${totals.tokensOut.toLocaleString()}`}>
+            <div className="stat" title={t('cp.inOut', { in: totals.tokensIn.toLocaleString(locale()), out: totals.tokensOut.toLocaleString(locale()) })}>
               <span className="stat-num">{compact(totals.tokensIn + totals.tokensOut)}</span>
-              <span className="stat-unit">토큰</span>
-              <div className="stat-sub">출력 {compact(totals.tokensOut)}</div>
+              <span className="stat-unit">{t('team.tokens')}</span>
+              <div className="stat-sub">{t('cp.output', { n: compact(totals.tokensOut) })}</div>
             </div>
-            <div className="stat" title={`${COST_TIP}${totals.unpriced > 0 ? ` 단가 모름 ${totals.unpriced}명 제외.` : ''}`}>
+            <div className="stat" title={`${costTip()}${totals.unpriced > 0 ? ` ${t('cp.unpricedExcl', { n: totals.unpriced })}.` : ''}`}>
               <span className="stat-num">{formatUsd(totals.costToday)}</span>
-              <span className="stat-unit">오늘 · 추정</span>
+              <span className="stat-unit">{t('cp.todayEst')}</span>
               <div className="stat-sub">
-                누적 {formatUsd(totals.costUsd)}
-                {totals.unpriced > 0 && `, 단가 모름 ${totals.unpriced}명 제외`}
+                {t('cp.total', { usd: formatUsd(totals.costUsd) })}
+                {totals.unpriced > 0 && `, ${t('cp.unpricedExcl', { n: totals.unpriced })}`}
               </div>
             </div>
-            <div className="stat" title="claude/codex/ollama 프로세스와 그 자식(MCP 서버·도구 명령) 합계">
+            <div className="stat" title={t('cp.aiCpuTip')}>
               <span className="stat-num">{sys ? `${sys.aiProcs.cpu.toFixed(0)}%` : '—'}</span>
               <span className="stat-unit">AI CPU</span>
               <div className="stat-sub">
-                {sys ? `${(sys.aiProcs.rssMb / 1024).toFixed(1)}GB, 머신 메모리 ${Math.round((memUsed ?? 0) * 100)}%` : '측정 중'}
+                {sys ? t('cp.aiMem', { gb: (sys.aiProcs.rssMb / 1024).toFixed(1), pct: Math.round((memUsed ?? 0) * 100) }) : t('cp.measuring')}
               </div>
             </div>
           </div>
           <p className="building">
-            건물 전체: {building.agents} 에이전트, 일하는 중 {building.working}, 토큰 {compact(building.tokensIn + building.tokensOut)}, 비용 오늘 {formatUsd(building.costToday)} · 누적 {formatUsd(building.costUsd)} (추정)
+            {t('cp.building', { agents: building.agents, working: building.working, tokens: compact(building.tokensIn + building.tokensOut), today: formatUsd(building.costToday), total: formatUsd(building.costUsd) })}
           </p>
         </Section>
 
-        <Section title={`팀 ${rows.length}명`} className="cp-team">
+        <Section title={t('cp.team', { n: rows.length })} className="cp-team">
           <Team rows={rows} mainId={agentId} now={now} onOpen={(id) => select(id)} />
         </Section>
 
-        <Section title="메인 에이전트 최근 로그" className="cp-log">
+        <Section title={t('cp.mainLog')} className="cp-log">
           <RecentLog log={main.log} now={now} limit={15} />
         </Section>
       </div>
@@ -289,10 +291,10 @@ export function ControlPanel({ agentId, officeId }: { agentId: string; officeId:
       <div className="panel-actions">
         {pinned === agentId ? (
           <button className="btn ghost small-btn" onClick={() => setMainPinned(null)}>
-            메인 지정 해제
+            {t('cp.unpin')}
           </button>
         ) : (
-          <span className="note">자동으로 고른 메인입니다 (herdr 이름이 master로 끝나거나 서브에이전트가 가장 많음). 다른 에이전트 패널에서 바꿀 수 있습니다.</span>
+          <span className="note">{t('cp.autoMain')}</span>
         )}
       </div>
     </ResizablePanel>

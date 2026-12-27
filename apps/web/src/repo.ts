@@ -1,9 +1,10 @@
 /** 저장소 패널·게시판·카드용 순수 함수 */
 import { repoCiState, type AgentState, type AgentWork, type ChangeGroup, type RepoCommit, type RepoFileChange, type RepoState } from '@oma/shared';
+import { labels, t } from './i18n/index.ts';
 
 export type CiState = ReturnType<typeof repoCiState>;
 
-export const CI_LABEL: Record<CiState, string> = { failed: 'CI 실패', pending: 'CI 진행 중', passed: 'CI 통과', none: 'CI 없음' };
+export const CI_LABEL: Record<CiState, string> = labels({ failed: 'repo.ciFailed', pending: 'repo.ciPending', passed: 'repo.ciPassed', none: 'repo.ciNone' });
 
 /** 변경된 파일 수 (staged·unstaged에 모두 있는 파일은 하나로) */
 export function changedCount(repo: RepoState | undefined): number {
@@ -14,7 +15,7 @@ export function changedCount(repo: RepoState | undefined): number {
 export function repoSummary(repo: RepoState | undefined): { branch: string; changes: number; ci: CiState; ahead: number; behind: number } | undefined {
   if (!repo || !repo.ok) return undefined;
   return {
-    branch: repo.branch ?? (repo.head ? `@${repo.head.slice(0, 7)}` : '(없음)'),
+    branch: repo.branch ?? (repo.head ? `@${repo.head.slice(0, 7)}` : t('repo.none')),
     changes: changedCount(repo),
     ci: repoCiState(repo),
     ahead: repo.ahead ?? 0,
@@ -23,7 +24,7 @@ export function repoSummary(repo: RepoState | undefined): { branch: string; chan
 }
 
 export const GROUP_ORDER: readonly ChangeGroup[] = ['conflict', 'staged', 'unstaged', 'untracked'];
-export const GROUP_LABEL: Record<ChangeGroup, string> = { conflict: '충돌', staged: '스테이징됨', unstaged: '수정됨 (스테이징 안 됨)', untracked: '추적 안 됨' };
+export const GROUP_LABEL: Record<ChangeGroup, string> = labels({ conflict: 'repo.gConflict', staged: 'repo.gStaged', unstaged: 'repo.gUnstaged', untracked: 'repo.gUntracked' });
 
 export function groupChanges(changes: readonly RepoFileChange[]): { group: ChangeGroup; items: RepoFileChange[] }[] {
   return GROUP_ORDER.map((group) => ({ group, items: changes.filter((c) => c.group === group).sort((a, b) => a.path.localeCompare(b.path)) })).filter((g) => g.items.length > 0);

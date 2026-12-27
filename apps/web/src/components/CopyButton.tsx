@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { t } from '../i18n/index.ts';
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -18,7 +19,7 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-export function CopyButton({ text, label = '복사' }: { text: string; label?: string }) {
+export function CopyButton({ text, label = t('copy.copy') }: { text: string; label?: string }) {
   const [state, setState] = useState<'idle' | 'ok' | 'fail'>('idle');
   return (
     <button
@@ -28,7 +29,7 @@ export function CopyButton({ text, label = '복사' }: { text: string; label?: s
         setTimeout(() => setState('idle'), 1500);
       }}
     >
-      {state === 'ok' ? '복사됨' : state === 'fail' ? '복사 실패' : label}
+      {state === 'ok' ? t('copy.copied') : state === 'fail' ? t('copy.failed') : label}
     </button>
   );
 }

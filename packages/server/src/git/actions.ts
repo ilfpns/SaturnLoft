@@ -24,12 +24,14 @@ import {
   type GitActionsInfo,
   type RepoState,
 } from '@oma/shared';
+import { koText, msg, type Msg } from '@oma/shared';
 import { CommandFailed, CommandRejected, safePath, type GitRunner } from './exec.ts';
 import { parseNumstatZ, parseRemotes, parseStatusV2, type StatusInfo } from './parse.ts';
 import { redactSecrets } from '../redact.ts';
 
 export interface ActionError {
   error: string;
+  errorMsg?: Msg;
   status: number;
 }
 
@@ -162,7 +164,9 @@ interface Plan {
   run: (root: string) => Promise<{ output: string; commit?: string; url?: string }>;
 }
 
-const err = (status: number, error: string): ActionError => ({ status, error });
+const err = (status: number, error: string | Msg): ActionError => (typeof error === 'string' ? { status, error } : { status, error: koText(error), errorMsg: error });
+/** 미리보기 한 줄 (한국어 + 코드) */
+const sum = (m: Msg): { summary: string; summaryMsg: Msg } => ({ summary: koText(m), summaryMsg: m });
 
 const clipOut = (s: string) => (s.length > OUTPUT_LIMIT ? `${s.slice(0, OUTPUT_LIMIT)}\n… (잘림)` : s);
 
@@ -199,7 +203,7 @@ export class GitActions {
       fingerprint = await this.fingerprint(t.root, status);
       plan = await this.plan(officeId, t.root, t.state, status, req);
     } catch (e) {
-      return err(500, (e as Error).message.split('\n')[0] ?? 'git 실패');
+      return err(500, (e as Error).message.split('\n')[0] ?? msg('git.gitFailed'));
     }
     if (isActionError(plan)) return plan;
     this.sweep();
@@ -221,19 +225,19 @@ export class GitActions {
     // 토큰은 한 번만 쓴다 (실패해도 다시 미리보기)
     this.pending.delete(body.token);
     this.plans.delete(body.token);
-    if (!p || !plan || p.officeId !== officeId) return err(404, '미리보기가 없거나 이미 쓴 토큰입니다. 다시 미리보기 하세요.');
-    if (p.expiresAt < this.now()) return err(410, '미리보기가 만료됐습니다. 다시 미리보기 하세요.');
+    if (!p || !plan || p.officeId !== officeId) return err(404, msg('git.unknownToken'));
+    if (p.expiresAt < this.now()) return err(410, msg('git.expired'));
     if (p.preview.confirmText !== undefined && body.confirmText !== p.preview.confirmText)
-      return err(400, `기본 브랜치로 보내려면 브랜치 이름(${p.preview.confirmText})을 정확히 입력해야 합니다.`);
+      return err(400, msg('git.confirmBranch', { branch: p.preview.confirmText }));
     const t = this.opts.repos.target(officeId);
     if (!t) return err(404, 'unknown repo');
-    if (this.busy.has(officeId)) return err(409, `이 저장소에서 이미 작업이 실행 중입니다 (${this.busy.get(officeId)}).`);
+    if (this.busy.has(officeId)) return err(409, msg('git.busy', { action: this.busy.get(officeId) ?? '' }));
     this.busy.set(officeId, p.req.kind);
     try {
       const status = await this.status(t.root);
-      if ((await this.fingerprint(t.root, status)) !== p.fingerprint) return err(409, '미리보기 뒤에 HEAD나 스테이징이 바뀌었습니다. 다시 미리보기 하세요.');
-      if (p.req.kind === 'switch' && dirty(status)) return err(409, '작업 트리에 변경이 있습니다. 먼저 커밋하거나 stash 하세요.');
-      return await this.run(officeId, t, p.req.kind, p.preview.summary, () => plan.run(t.root));
+      if ((await this.fingerprint(t.root, status)) !== p.fingerprint) return err(409, msg('git.changedSincePreview'));
+      if (p.req.kind === 'switch' && dirty(status)) return err(409, msg('git.dirty'));
+      return await this.run(officeId, t, p.req.kind, p.preview.summaryMsg ?? p.preview.summary, () => plan.run(t.root));
     } finally {
       this.busy.delete(officeId);
     }
@@ -243,26 +247,28 @@ export class GitActions {
     officeId: string,
     t: { root: string; state: RepoState },
     kind: GitActionKind,
-    summary: string,
+    summaryIn: string | Msg,
     fn: () => Promise<{ output: string; commit?: string; url?: string }>,
   ): Promise<GitActionResult> {
+    const s = typeof summaryIn === 'string' ? { summary: summaryIn } : sum(summaryIn);
     let result: GitActionResult;
     try {
       const r = await fn();
-      result = { ok: true, kind, summary, output: clipOut(r.output.trim()) };
+      result = { ok: true, kind, ...s, output: clipOut(r.output.trim()) };
       if (r.commit) result.commit = r.commit;
       if (r.url) result.url = r.url;
     } catch (e) {
       const failed = e instanceof CommandFailed;
       const output = failed ? `${e.stderr}${e.stdout ? `\n${e.stdout}` : ''}`.trim() : '';
       const first = (failed ? e.stderr.trim().split('\n').find(Boolean) : undefined) ?? (e instanceof CommandRejected ? e.reason : (e as Error).message.split('\n')[0]);
-      result = { ok: false, kind, summary, output: clipOut(output), error: first ?? '실패' };
+      result = { ok: false, kind, ...s, output: clipOut(output), ...(first ? { error: first } : { error: koText(msg('git.failed')), errorMsg: msg('git.failed') }) };
     }
     await this.opts.repos.refreshOffice(officeId).catch(() => undefined);
-    const entry: GitActionLogEntry = { ts: this.now(), officeId, office: t.state.name, action: kind, ok: result.ok, summary };
+    const entry: GitActionLogEntry = { ts: this.now(), officeId, office: t.state.name, action: kind, ok: result.ok, ...s };
     if (result.commit) entry.commit = result.commit;
     if (result.url) entry.url = result.url;
     if (result.error) entry.error = result.error;
+    if (result.errorMsg) entry.errorMsg = result.errorMsg;
     await this.append(entry);
     return result;
   }
@@ -275,18 +281,18 @@ export class GitActions {
     switch (req.kind) {
       case 'fetch': {
         const remotes = parseRemotes(await read(['remote', '-v']).catch(() => ''));
-        if (!remotes.size) return err(409, '원격(remote)이 없어 가져올 곳이 없습니다.');
+        if (!remotes.size) return err(409, msg('git.noRemoteFetch'));
         return {
-          preview: { kind: 'fetch', summary: '원격의 새 커밋·브랜치 정보를 가져옵니다 (작업 트리는 바뀌지 않음)', command: 'git fetch --prune' },
+          preview: { kind: 'fetch', ...sum(msg('git.fetchSummary')), command: 'git fetch --prune' },
           run: async () => ({ output: await git(['fetch', '--prune']) }),
         };
       }
       case 'switch': {
-        if (st.branch === req.branch) return err(409, `이미 ${req.branch} 브랜치입니다.`);
-        if (!(await this.branchExists(root, req.branch))) return err(404, `로컬 브랜치 ${req.branch}가 없습니다.`);
-        if (dirty(st)) return err(409, '작업 트리에 변경이 있습니다. 먼저 커밋하거나 stash 하세요.');
+        if (st.branch === req.branch) return err(409, msg('git.alreadyOn', { branch: req.branch }));
+        if (!(await this.branchExists(root, req.branch))) return err(404, msg('git.noLocalBranch', { branch: req.branch }));
+        if (dirty(st)) return err(409, msg('git.dirty'));
         return {
-          preview: { kind: 'switch', summary: `${req.branch} 브랜치로 전환합니다`, command: `git switch ${req.branch}`, target: { branch: req.branch } },
+          preview: { kind: 'switch', ...sum(msg('git.switchSummary', { branch: req.branch })), command: `git switch ${req.branch}`, target: { branch: req.branch } },
           run: async () => ({ output: await git(['switch', req.branch]) }),
         };
       }
@@ -298,12 +304,12 @@ export class GitActions {
           () => true,
           () => false,
         );
-        if (!ok) return err(400, `브랜치 이름으로 쓸 수 없습니다: ${req.name}`);
-        if (await this.branchExists(root, req.name)) return err(409, `이미 있는 브랜치입니다: ${req.name}`);
+        if (!ok) return err(400, msg('git.badBranchName', { name: req.name }));
+        if (await this.branchExists(root, req.name)) return err(409, msg('git.branchExists', { name: req.name }));
         return {
           preview: {
             kind: 'branch',
-            summary: `${st.branch ?? 'HEAD'}에서 새 브랜치 ${req.name}를 만들고 전환합니다 (변경은 그대로 따라감)`,
+            ...sum(msg('git.branchSummary', { from: st.branch ?? 'HEAD', name: req.name })),
             command: `git switch -c ${req.name}`,
             target: { branch: req.name },
           },
@@ -320,7 +326,7 @@ export class GitActions {
         return {
           preview: {
             kind: req.kind,
-            summary: stage ? `파일 ${paths.length}개를 스테이징합니다` : `파일 ${paths.length}개를 스테이징에서 뺍니다 (작업 트리 내용은 그대로)`,
+            ...sum(msg(stage ? 'git.stageSummary' : 'git.unstageSummary', { n: paths.length })),
             command: `git ${args.slice(0, stage ? 2 : 3).join(' ')} ${paths.length === 1 ? paths[0] : `<${paths.length}개>`}`,
             files,
           },
@@ -329,13 +335,13 @@ export class GitActions {
       }
       case 'commit': {
         const files = st.changes.filter((c) => c.group === 'staged').map((c) => ({ path: c.path, status: c.status }));
-        if (!files.length) return err(409, '스테이징된 파일이 없습니다.');
-        if (st.changes.some((c) => c.group === 'conflict')) return err(409, '충돌이 남아 있어 커밋할 수 없습니다.');
+        if (!files.length) return err(409, msg('git.nothingStaged'));
+        if (st.changes.some((c) => c.group === 'conflict')) return err(409, msg('git.conflictsLeft'));
         const message = req.message.trim();
         return {
           preview: {
             kind: 'commit',
-            summary: `${st.branch ?? '분리된 HEAD'}에 파일 ${files.length}개를 커밋합니다`,
+            ...sum(msg('git.commitSummary', { branch: st.branch ?? msg('git.detachedHead'), n: files.length })),
             command: 'git commit -m <메시지>',
             files,
             message,
@@ -354,12 +360,12 @@ export class GitActions {
         return this.planPr(root, state, st, req);
       case 'delegate': {
         const agent = findGitAgent(this.opts.agents(), officeId);
-        if (!agent) return err(404, '이 오피스에 git 에이전트(herdr 이름이 -git으로 끝남)가 없습니다.');
+        if (!agent) return err(404, msg('git.noGitAgent'));
         const herdr = this.opts.herdr;
-        if (!herdr) return err(503, 'herdr를 찾을 수 없어 부탁을 보낼 수 없습니다.');
+        if (!herdr) return err(503, msg('git.noHerdr'));
         const text = req.request.trim();
         return {
-          preview: { kind: 'delegate', summary: `${agent.name}에게 부탁합니다`, command: `herdr agent prompt ${agent.name} "…"`, message: text, agent },
+          preview: { kind: 'delegate', ...sum(msg('git.delegateSummary', { name: agent.name })), command: `herdr agent prompt ${agent.name} "…"`, message: text, agent },
           run: async () => ({ output: (await herdr(agent.name, text)) || `${agent.name}에게 보냈습니다.` }),
         };
       }
@@ -373,17 +379,17 @@ export class GitActions {
     git: (a: string[]) => Promise<string>,
     read: (a: string[]) => Promise<string>,
   ): Promise<Plan | ActionError> {
-    if (st.detached || !st.branch) return err(409, '분리된 HEAD에서는 push할 수 없습니다. 브랜치로 전환하세요.');
+    if (st.detached || !st.branch) return err(409, msg('git.pushDetached'));
     const branch = st.branch;
     const remotes = parseRemotes(await read(['remote', '-v']).catch(() => ''));
-    if (!remotes.size) return err(409, '원격(remote)이 없습니다.');
+    if (!remotes.size) return err(409, msg('git.noRemote'));
     let remote: string;
     let remoteBranch: string;
     let setUpstream = false;
     let range: string[];
     if (st.upstream) {
       const split = splitUpstream(st.upstream, remotes.keys());
-      if (!split) return err(409, `upstream ${st.upstream}의 원격을 찾지 못했습니다.`);
+      if (!split) return err(409, msg('git.noUpstreamRemote', { upstream: st.upstream ?? '' }));
       [remote, remoteBranch] = split;
       range = [`${st.upstream}..HEAD`];
     } else {
@@ -401,16 +407,16 @@ export class GitActions {
         return { sha, short, subject };
       });
     // upstream이 없는 새 브랜치는 새 커밋이 없어도 올릴 수 있다 (브랜치 공개 + upstream 연결)
-    if (!commits.length && !setUpstream) return err(409, '보낼 커밋이 없습니다.');
+    if (!commits.length && !setUpstream) return err(409, msg('git.nothingToPush'));
     const refspec = `${branch}:${remoteBranch}`;
     const args = setUpstream ? ['push', '-u', remote, refspec] : ['push', remote, refspec];
     const protectedTarget = isProtectedBranch(remoteBranch, state.defaultBranch);
     const summary = commits.length
-      ? `커밋 ${commits.length}개를 ${remote}/${remoteBranch}로 보냅니다${setUpstream ? ' (upstream 연결)' : ''}`
-      : `브랜치를 원격에 올립니다 (${remote}/${remoteBranch}, upstream 연결 — 새 커밋 없음)`;
+      ? msg(setUpstream ? 'git.pushSummaryUpstream' : 'git.pushSummary', { n: commits.length, remote, branch: remoteBranch })
+      : msg('git.pushBranchOnly', { remote, branch: remoteBranch });
     const preview: Plan['preview'] = {
       kind: 'push',
-      summary: `${summary}${st.behind ? ` — 원격이 ${st.behind}개 앞서 있어 거절될 수 있습니다` : ''}`,
+      ...sum(st.behind ? msg('git.pushBehind', { summary, n: st.behind }) : summary),
       command: `git ${args.join(' ')}`,
       commits,
       target: { remote, branch: remoteBranch, setUpstream },
@@ -421,22 +427,22 @@ export class GitActions {
 
   private async planPr(root: string, state: RepoState, st: StatusInfo, req: Extract<GitActionRequest, { kind: 'pr' }>): Promise<Plan | ActionError> {
     const r = state.remote;
-    if (r.provider !== 'github') return err(409, 'GitHub 원격이 없는 저장소입니다.');
-    if (!r.available) return err(409, `GitHub에 연결되지 않았습니다: ${r.reason}`);
-    if (st.detached || !st.branch) return err(409, '분리된 HEAD에서는 PR을 만들 수 없습니다.');
-    if (!st.upstream) return err(409, '이 브랜치가 아직 원격에 없습니다. 먼저 push 하세요.');
-    if (st.ahead) return err(409, `원격에 보내지 않은 커밋 ${st.ahead}개가 있습니다. 먼저 push 하세요.`);
+    if (r.provider !== 'github') return err(409, msg('git.noGithub'));
+    if (!r.available) return err(409, msg('git.githubUnavailable', { reason: r.reason ?? '' }));
+    if (st.detached || !st.branch) return err(409, msg('git.prDetached'));
+    if (!st.upstream) return err(409, msg('git.notOnRemote'));
+    if (st.ahead) return err(409, msg('git.unpushed', { n: st.ahead }));
     const head = st.upstream.split('/').slice(1).join('/') || st.branch;
-    if (head === req.base) return err(400, 'base와 head가 같습니다.');
+    if (head === req.base) return err(400, msg('git.sameBase'));
     const existing = r.prs.find((p) => p.branch === head && p.state === 'OPEN');
-    if (existing) return err(409, `이 브랜치의 열린 PR이 이미 있습니다: #${existing.number}`);
+    if (existing) return err(409, msg('git.prExists', { n: existing.number }));
     const title = req.title.trim();
     const body = `${req.body.trimEnd()}${req.body.trim() ? '\n\n' : ''}${PR_FOOTER}`;
     const args = ['pr', 'create', '--repo', r.repo, '--base', req.base, '--head', head, '--title', title, '--body', body];
     return {
       preview: {
         kind: 'pr',
-        summary: `${r.repo}에 ${head} → ${req.base} PR을 만듭니다`,
+        ...sum(msg('git.prSummary', { repo: r.repo, head, base: req.base })),
         command: `gh pr create --repo ${r.repo} --base ${req.base} --head ${head}`,
         message: title,
         body,
@@ -464,7 +470,7 @@ export class GitActions {
         const n = stats.find((s) => s.path === c.path);
         return { path: c.path, status: c.status, added: n?.added, deleted: n?.deleted };
       });
-    if (!files.length) return err(409, '스테이징된 파일이 없습니다.');
+    if (!files.length) return err(409, msg('git.nothingStaged'));
     const template = templateMessage(files);
     const llm = this.opts.llm;
     const conns = llm ? await llm.connections().catch(() => []) : [];
@@ -486,7 +492,7 @@ export class GitActions {
         clipped,
       ].join('\n');
       const text = (await llm.complete(conns[0]!.id, prompt)).replace(/^```\w*\n?|```$/g, '').trim();
-      return text ? { message: `${text}\n`, source: 'llm' } : { message: template, source: 'template', note: 'LLM 응답이 비어 있습니다' };
+      return text ? { message: `${text}\n`, source: 'llm' } : { message: template, source: 'template', note: koText(msg('git.llmEmpty')), noteMsg: msg('git.llmEmpty') };
     } catch (e) {
       return { message: template, source: 'template', note: (e as Error).message };
     }
@@ -537,7 +543,7 @@ export class GitActions {
       this.lastAutoFetch.set(id, now);
       this.busy.set(id, 'fetch');
       try {
-        await this.run(id, t, 'fetch', '자동 fetch', () => this.opts.runner.gitWrite(['fetch', '--prune'], { cwd: t.root }).then((output) => ({ output })));
+        await this.run(id, t, 'fetch', msg('git.autoFetch'), () => this.opts.runner.gitWrite(['fetch', '--prune'], { cwd: t.root }).then((output) => ({ output })));
       } finally {
         this.busy.delete(id);
       }

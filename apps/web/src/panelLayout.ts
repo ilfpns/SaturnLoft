@@ -1,4 +1,5 @@
 import type { AgentUsage } from '@oma/shared';
+import { t } from './i18n/index.ts';
 
 /** 패널 "자기 폭" 기준 단계 (CSS container query와 같은 경계) */
 export type PanelMode = 'narrow' | 'medium' | 'wide';
@@ -47,10 +48,10 @@ export interface TokenShare {
 /** 입력 / 캐시읽기 / 캐시쓰기 / 출력 비율 (스택 바) */
 export function tokenShares(u: Pick<AgentUsage, 'input' | 'cacheRead' | 'cacheWrite5m' | 'cacheWrite1h' | 'output'>): TokenShare[] {
   const parts: [TokenShare['key'], string, number][] = [
-    ['input', '입력', u.input],
-    ['cacheRead', '캐시 읽기', u.cacheRead],
-    ['cacheWrite', '캐시 쓰기', u.cacheWrite5m + u.cacheWrite1h],
-    ['output', '출력', u.output],
+    ['input', t('tok.input'), u.input],
+    ['cacheRead', t('tok.cacheRead'), u.cacheRead],
+    ['cacheWrite', t('tok.cacheWrite'), u.cacheWrite5m + u.cacheWrite1h],
+    ['output', t('tok.output'), u.output],
   ];
   const total = parts.reduce((s, [, , v]) => s + Math.max(0, v), 0);
   return parts.map(([key, label, value]) => ({ key, label, value, share: total > 0 ? Math.max(0, value) / total : 0 }));

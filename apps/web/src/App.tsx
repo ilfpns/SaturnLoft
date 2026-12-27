@@ -10,6 +10,7 @@ import { OfficeView } from './office/OfficeView.tsx';
 import { ShortcutHelp } from './components/ShortcutHelp.tsx';
 import { chordTarget } from './shortcuts.ts';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
+import { t } from './i18n/index.ts';
 // 오피스 외 뷰는 열 때 불러온다 (작업 그래프의 xyflow 등으로 첫 화면이 무거워지지 않게)
 const Dashboard = lazy(() => import('./views/Dashboard.tsx').then((m) => ({ default: m.Dashboard })));
 const TaskGraph = lazy(() => import('./views/TaskGraph.tsx').then((m) => ({ default: m.TaskGraph })));
@@ -58,9 +59,9 @@ function VersionBanner() {
   if (!newVersion) return null;
   return (
     <div className="version-banner" role="status">
-      새 버전이 있습니다 —{' '}
+      {t('app.newVersion')}{' '}
       <button className="btn sm primary" onClick={() => location.reload()}>
-        새로고침
+        {t('common.reload')}
       </button>
     </div>
   );
@@ -130,7 +131,7 @@ function AppMain() {
         if (!to) return;
         if ('officeId' in to) now.enterOffice(to.officeId);
         else now.setView('lobby');
-        now.notify('오피스를 찾을 수 없습니다');
+        now.notify(t('app.officeNotFound'));
       }, STALE_OFFICE_MS);
     };
     check(useStore.getState());

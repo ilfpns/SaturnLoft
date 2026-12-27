@@ -24,6 +24,7 @@ import { CONFLICTS_FILE, firstSeen, mergeFindings } from './store.ts';
 import type { Finding, ScanWorld } from './types.ts';
 import { mainScript, readScripts, readSettings, scriptPaths } from './world.ts';
 import { blockSites, remoteSlugs } from './hookScope.ts';
+import { textOf } from '@oma/shared';
 
 const NOW = Date.parse('2026-12-27T10:00:00Z');
 const roles = (): RoleDef[] => presetRoles({ user: 'ko', worker: 'en' });
@@ -305,7 +306,7 @@ describe('trigger', () => {
   it('external prompt → hold agent; persistent → U4', () => {
     const agents = [agent('cc:1', { lastPrompt: { text: 'please refactor everything', ts: NOW - 60_000 } })];
     const fs = detectTrigger(world({ panes: [pane], agents }));
-    expect(fs[0]!.effect).toEqual({ kind: 'hold-agent', name: 'oma-dev', reason: '외부 사용 중' });
+    expect(fs[0]!.effect).toEqual({ kind: 'hold-agent', name: 'oma-dev', reason: '외부 사용 중', reasonMsg: { code: 'cf.trigger.external' } });
     const later = detectTrigger(world({ panes: [pane], agents, firstSeen: { 'trigger:external:oma-dev': NOW - EXTERNAL_PERSIST_MS } }));
     const u4 = later.find((f) => f.code === 'U4')!;
     expect(u4.actions[0]!.id).toBe('exclude-pane:oma-dev');
@@ -565,7 +566,7 @@ describe('ConflictScanner (fixture repos)', () => {
     });
     expect(s.holds('o1')).toEqual({ agents: {} });
     await s.scan('o1');
-    expect(s.holds('o1').agents['oma-dev']).toBe('외부 사용 중');
+    expect(textOf(s.holds('o1').agents['oma-dev']!)).toBe('외부 사용 중');
     expect(s.snapshot()['o1']!.length).toBeGreaterThan(0);
   });
 

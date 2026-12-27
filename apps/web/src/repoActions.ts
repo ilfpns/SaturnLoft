@@ -1,5 +1,6 @@
 /** 저장소 조작 버튼의 사용 가능 여부·문구 (순수 함수) */
 import { CLAUDE_TRAILER, type GitActionKind, type GitActionsInfo, type RepoState } from '@oma/shared';
+import { labels, t } from './i18n/index.ts';
 
 export type BarAction = 'fetch' | 'switch' | 'commit' | 'push' | 'pr' | 'delegate';
 
@@ -9,17 +10,17 @@ export interface Availability {
   reason?: string;
 }
 
-export const ACTION_LABEL: Record<GitActionKind, string> = {
-  fetch: '가져오기',
-  switch: '브랜치 전환',
-  branch: '새 브랜치',
-  stage: '스테이징',
-  unstage: '스테이징 해제',
-  commit: '커밋',
-  push: '푸시',
-  pr: 'PR 만들기',
-  delegate: '에이전트에게 부탁',
-};
+export const ACTION_LABEL: Record<GitActionKind, string> = labels({
+  fetch: 'act.fetch',
+  switch: 'act.switch',
+  branch: 'act.branch',
+  stage: 'act.stage',
+  unstage: 'act.unstage',
+  commit: 'act.commit',
+  push: 'act.push',
+  pr: 'act.pr',
+  delegate: 'act.delegate',
+});
 
 const no = (reason: string): Availability => ({ ok: false, reason });
 const yes: Availability = { ok: true };
@@ -41,29 +42,29 @@ export function hasRemote(repo: RepoState): boolean {
 export function availability(repo: RepoState, info: GitActionsInfo | null, busy: GitActionKind | null): Record<BarAction, Availability> {
   const running = busy ?? info?.busy;
   if (running) {
-    const r = no(`실행 중: ${ACTION_LABEL[running]}`);
+    const r = no(t('act.running', { action: ACTION_LABEL[running] }));
     return { fetch: r, switch: r, commit: r, push: r, pr: r, delegate: r };
   }
   const out: Record<BarAction, Availability> = { fetch: yes, switch: yes, commit: yes, push: yes, pr: yes, delegate: yes };
-  if (!hasRemote(repo)) out.fetch = no('원격(remote)이 없습니다');
+  if (!hasRemote(repo)) out.fetch = no(t('act.noRemote'));
 
-  if (!repo.changes.length) out.commit = no('변경된 파일이 없습니다');
-  else if (!stagedCount(repo)) out.commit = no('스테이징된 파일이 없습니다 — 변경 탭에서 파일을 고르세요');
-  else if (repo.changes.some((c) => c.group === 'conflict')) out.commit = no('충돌을 먼저 해결하세요');
+  if (!repo.changes.length) out.commit = no(t('act.noChanges'));
+  else if (!stagedCount(repo)) out.commit = no(t('act.noStaged'));
+  else if (repo.changes.some((c) => c.group === 'conflict')) out.commit = no(t('act.resolveConflicts'));
 
-  if (repo.detached || !repo.branch) out.push = no('분리된 HEAD — 브랜치로 전환하세요');
-  else if (!hasRemote(repo)) out.push = no('원격(remote)이 없습니다');
-  else if (repo.upstream && !repo.ahead) out.push = no('보낼 커밋이 없습니다 (앞섬 0)');
+  if (repo.detached || !repo.branch) out.push = no(t('act.detachedSwitch'));
+  else if (!hasRemote(repo)) out.push = no(t('act.noRemote'));
+  else if (repo.upstream && !repo.ahead) out.push = no(t('act.nothingToPush'));
 
   const r = repo.remote;
-  if (r.provider !== 'github') out.pr = no('GitHub 원격이 없습니다');
-  else if (!r.available) out.pr = no(`GitHub 연결 안 됨: ${r.reason}`);
-  else if (repo.detached || !repo.branch) out.pr = no('분리된 HEAD');
-  else if (repo.branch === (repo.defaultBranch ?? r.defaultBranch)) out.pr = no('기본 브랜치에서는 PR을 만들 수 없습니다 — 새 브랜치를 만드세요');
-  else if (!repo.upstream || repo.ahead) out.pr = no('먼저 push 하세요');
-  else if (r.currentPr?.state === 'OPEN') out.pr = no(`이미 열린 PR이 있습니다: #${r.currentPr.number}`);
+  if (r.provider !== 'github') out.pr = no(t('act.noGithub'));
+  else if (!r.available) out.pr = no(t('act.githubUnavailable', { reason: r.reason ?? '' }));
+  else if (repo.detached || !repo.branch) out.pr = no(t('act.detached'));
+  else if (repo.branch === (repo.defaultBranch ?? r.defaultBranch)) out.pr = no(t('act.prOnDefault'));
+  else if (!repo.upstream || repo.ahead) out.pr = no(t('act.pushFirst'));
+  else if (r.currentPr?.state === 'OPEN') out.pr = no(t('act.prOpen', { n: r.currentPr.number }));
 
-  if (!info?.gitAgent) out.delegate = no('이 오피스에 git 에이전트(herdr 이름 …-git)가 없습니다');
+  if (!info?.gitAgent) out.delegate = no(t('act.noGitAgent'));
   return out;
 }
 
@@ -90,23 +91,23 @@ export function prDefaults(repo: RepoState): { title: string; body: string; base
 
 export type DelegatePreset = 'commit' | 'push' | 'pr' | 'free';
 
-export const DELEGATE_PRESETS: { id: DelegatePreset; label: string }[] = [
-  { id: 'commit', label: '커밋' },
-  { id: 'push', label: '푸시' },
-  { id: 'pr', label: 'PR' },
-  { id: 'free', label: '직접 쓰기' },
-];
+export const DELEGATE_PRESETS: { id: DelegatePreset; label: string }[] = (['commit', 'push', 'pr', 'free'] as const).map((id) => ({
+  id,
+  get label() {
+    return id === 'pr' ? 'PR' : t(id === 'free' ? 'act.free' : id === 'commit' ? 'act.commit' : 'act.push');
+  },
+}));
 
 /** git 에이전트에게 보낼 부탁 문구 (사용자가 고친다) */
 export function delegateText(preset: DelegatePreset, repo: RepoState): string {
-  const where = `${repo.path} (브랜치 ${repo.branch ?? '분리된 HEAD'})`;
+  const where = t('del.where', { path: repo.path, branch: repo.branch ?? t('act.detached') });
   switch (preset) {
     case 'commit':
-      return `${where}의 스테이징된 변경을 확인하고 알맞은 메시지로 커밋해 주세요.`;
+      return t('del.commit', { where });
     case 'push':
-      return `${where}의 커밋을 원격에 push 해 주세요. force push는 하지 마세요.`;
+      return t('del.push', { where });
     case 'pr':
-      return `${where} 브랜치로 ${repo.defaultBranch ?? 'main'} 대상 PR을 만들어 주세요.`;
+      return t('del.pr', { where, base: repo.defaultBranch ?? 'main' });
     case 'free':
       return `${where}: `;
   }

@@ -1,5 +1,6 @@
 import type { HarnessLimit } from '@oma/shared';
 import { isRecord } from '../../adapters/summary.ts';
+import { koText, msg, type Msg } from '@oma/shared';
 
 /**
  * 계정 레이트리밋 감지 (D32). 신호 문자열은 실제 도구에서 확인한 것:
@@ -19,6 +20,7 @@ export const OVERLOADED_COOLDOWN_MS = 2 * 60_000;
 export interface LimitSignal {
   until: number;
   reason: string;
+  reasonMsg?: Msg;
 }
 
 const CLAUDE_CODES = new Set(['rate_limit', 'overloaded', 'billing_error']);
@@ -92,6 +94,8 @@ export function detectClaudeLimit(obj: unknown, now: number): LimitSignal | null
   return detectLimitText(text, now);
 }
 
+const limitWhy = (m: Msg): { reason: string; reasonMsg: Msg } => ({ reason: koText(m), reasonMsg: m });
+
 /** Codex 세션 한 줄 → 신호 */
 export function detectCodexLimit(obj: unknown, now: number): LimitSignal | null {
   if (!isRecord(obj) || obj.type !== 'event_msg' || !isRecord(obj.payload)) return null;
@@ -101,7 +105,7 @@ export function detectCodexLimit(obj: unknown, now: number): LimitSignal | null 
       const w = p.rate_limits[key];
       if (!isRecord(w) || typeof w.used_percent !== 'number' || w.used_percent < 100) continue;
       const reset = typeof w.resets_at === 'number' ? w.resets_at * 1000 : undefined;
-      return { until: reset && reset > now ? reset : now + LIMIT_COOLDOWN_MS, reason: `Codex ${key} 한도 ${w.used_percent}% 사용` };
+      return { until: reset && reset > now ? reset : now + LIMIT_COOLDOWN_MS, ...limitWhy(msg('limit.codex', { key, pct: w.used_percent })) };
     }
     return null;
   }
@@ -123,7 +127,7 @@ export class RateLimits {
     if (s.until <= this.now()) return false;
     const have = this.map.get(kind);
     if (have && have.until >= s.until) return false;
-    this.map.set(kind, { kind, until: s.until, reason: s.reason });
+    this.map.set(kind, { kind, until: s.until, reason: s.reason, ...(s.reasonMsg ? { reasonMsg: s.reasonMsg } : {}) });
     for (const l of this.listeners) l();
     return true;
   }

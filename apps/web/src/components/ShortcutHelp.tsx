@@ -1,15 +1,17 @@
 import { useStore } from '../store.ts';
+import { t } from '../i18n/index.ts';
 
-export const SHORTCUTS: [string, string][] = [
-  ['/', '대시보드 검색'],
-  ['g 다음 o', '오피스'],
-  ['g 다음 l', '로비'],
-  ['g 다음 d', '대시보드'],
-  ['g 다음 t', '작업 그래프'],
-  ['g 다음 c', '연결'],
-  ['[  ]', '이전 / 다음 오피스'],
-  ['Esc', '패널 닫기, 오피스로'],
-  ['?', '이 도움말'],
+/** [키 (공백으로 나눈 연속 키), 설명] */
+export const shortcuts = (): [string[], string][] => [
+  [['/'], t('keys.search')],
+  [['g', 'o'], t('tab.office')],
+  [['g', 'l'], t('tab.lobby')],
+  [['g', 'd'], t('tab.dashboard')],
+  [['g', 't'], t('tab.graph')],
+  [['g', 'c'], t('tab.connections')],
+  [['[  ]'], t('keys.prevNext')],
+  [['Esc'], t('keys.esc')],
+  [['?'], t('keys.help')],
 ];
 
 export function ShortcutHelp() {
@@ -18,15 +20,15 @@ export function ShortcutHelp() {
   if (!open) return null;
   return (
     <div className="help-backdrop" onClick={() => setOpen(false)}>
-      <div className="help" role="dialog" aria-modal="true" aria-label="단축키" onClick={(e) => e.stopPropagation()}>
-        <h2>단축키</h2>
+      <div className="help" role="dialog" aria-modal="true" aria-label={t('keys.title')} onClick={(e) => e.stopPropagation()}>
+        <h2>{t('keys.title')}</h2>
         <dl>
-          {SHORTCUTS.map(([k, d]) => (
-            <div key={k} style={{ display: 'contents' }}>
+          {shortcuts().map(([k, d]) => (
+            <div key={k.join(' ')} style={{ display: 'contents' }}>
               <dt>
-                {k.split(' 다음 ').map((part, i) => (
+                {k.map((part, i) => (
                   <span key={part}>
-                    {i > 0 && ' 다음 '}
+                    {i > 0 && ` ${t('keys.then')} `}
                     <kbd>{part}</kbd>
                   </span>
                 ))}

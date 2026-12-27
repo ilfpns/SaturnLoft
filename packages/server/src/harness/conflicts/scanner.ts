@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { isOpenConflict, type AgentOffice, type AgentState, type Conflict, type HarnessConfig, type HarnessLimit, type OfficeConflicts, type RoleDef, type Task } from '@oma/shared';
 import { OMA_DIR, readConfig, writeConfig } from '../oma/config.ts';
-import { isOmaError, type OmaError } from '../oma/service.ts';
+import { isOmaError, omaError, type OmaError } from '../oma/service.ts';
 import { checkPrefix } from '../oma/prefix.ts';
 import { parseRole, serializeRole } from '../oma/roleFile.ts';
 import { parseWorktreeList } from '../runtime/worktree.ts';
@@ -13,6 +13,7 @@ import { firstSeen, loadConflicts, mergeFindings, saveConflicts, type ConflictFi
 import type { Effect, Finding, OtherOffice, ScanPane, ScanWorld } from './types.ts';
 import { mainScript, readDocs, readRemoteSlugs, readScripts, readSettings } from './world.ts';
 import { listHooks } from './detectors.ts';
+import { joinDot, koText, msg, type Msg, type MsgParam } from '@oma/shared';
 
 /** 5분마다 다시 검사 */
 export const SCAN_INTERVAL_MS = 5 * 60_000;
@@ -214,11 +215,17 @@ export class ConflictScanner {
       }
       const busy = (w.runtime?.tasks ?? []).filter((t) => t.status === 'running').length;
       if (busy) {
-        out.push({ ...f, key: `${f.key}:waiting`, fix: [`실행 중인 Task ${busy}개가 끝나면 접두사를 \`${f.effect.to}\`(으)로 바꿉니다`] });
+        {
+          const m = msg('cf.prefix.waiting', { n: busy, to: f.effect.to });
+          out.push({ ...f, key: `${f.key}:waiting`, fix: [koText(m)], fixMsg: [m] });
+        }
         continue;
       }
       const r = await this.changePrefix(officeId, w.root, f.effect.to, false);
-      if (isOmaError(r)) out.push({ ...f, key: `${f.key}:failed`, severity: 'unresolvable', fix: [`접두사를 바꾸지 못했습니다: ${r.error}`, '접두사를 직접 바꾸면 해결됩니다'], actions: [] });
+      if (isOmaError(r)) {
+        const fix = [msg('cf.prefix.failed', { error: r.errorMsg ?? r.error }), msg('cf.prefix.failedFix')];
+        out.push({ ...f, key: `${f.key}:failed`, severity: 'unresolvable', fix: fix.map(koText), fixMsg: fix, actions: [] });
+      }
       else out.push(f);
     }
     return out;
@@ -227,7 +234,7 @@ export class ConflictScanner {
   /** `.oma/config.json`의 prefix만 바꾸고 런타임을 다시 띄운다 */
   private async changePrefix(officeId: string, root: string, to: string, pinned: boolean): Promise<HarnessConfig | OmaError> {
     const cfg = await readConfig(root);
-    if (!cfg || 'error' in cfg) return { error: cfg ? cfg.error : 'config.json 없음', status: 409 };
+    if (!cfg || 'error' in cfg) return cfg ? { error: cfg.error, status: 409 } : omaError(409, msg('cf.err.noConfig'));
     const next: HarnessConfig = { ...cfg, prefix: to };
     if (pinned) next.prefixPinned = true;
     await writeConfig(root, next);
@@ -262,12 +269,13 @@ export class ConflictScanner {
     const hit = this.find(conflictId);
     if (!hit) return { error: 'unknown conflict', status: 404 };
     const { officeId, s, c } = hit;
-    if (actionId !== 'rescan' && !c.actions.some((a) => a.id === actionId)) return { error: `이 충돌에 없는 조치입니다: ${actionId}`, status: 400 };
+    if (actionId !== 'rescan' && !c.actions.some((a) => a.id === actionId)) return omaError(400, msg('cf.err.notAction', { action: actionId }));
     const [verb, arg = ''] = splitAction(actionId);
-    const resolve = (why: string) => {
+    const resolve = (why: Msg) => {
       if (c.severity === 'unresolvable' && c.resolvedAt === undefined) {
         c.resolvedAt = this.now();
-        c.resolution = why;
+        c.resolution = koText(why);
+        c.resolutionMsg = why;
       }
     };
     switch (verb) {
@@ -275,7 +283,7 @@ export class ConflictScanner {
         break;
       case 'accept':
         if (!s.file.dismissed.includes(c.key)) s.file.dismissed.push(c.key);
-        resolve('위험 수용');
+        resolve(msg('cf.res.accepted'));
         break;
       case 'change-prefix': {
         const info = await this.opts.info(officeId);
@@ -284,7 +292,7 @@ export class ConflictScanner {
         const to = checkPrefix(info.config.prefix, world).suggestion;
         const r = await this.changePrefix(officeId, info.root, to, true);
         if (isOmaError(r)) return r;
-        resolve(`접두사를 ${to}(으)로 변경`);
+        resolve(msg('cf.res.prefix', { to }));
         break;
       }
       case 'grant-git':
@@ -301,12 +309,12 @@ export class ConflictScanner {
           }
         });
         if (isOmaError(r)) return r;
-        resolve(`역할 ${arg} 수정`);
+        resolve(msg('cf.res.role', { role: arg }));
         break;
       }
       case 'exclude-pane':
         if (arg && !s.file.excluded.includes(arg)) s.file.excluded.push(arg);
-        resolve(`${arg}을(를) 하네스에서 뺌`);
+        resolve(msg('cf.res.excluded', { name: arg }));
         break;
       case 'include-pane':
         s.file.excluded = s.file.excluded.filter((n) => n !== arg);
@@ -314,11 +322,11 @@ export class ConflictScanner {
       case 'skip-held': {
         const rt = this.opts.runtimes?.running(officeId);
         for (const t of rt?.tasks() ?? []) if (t.status === 'queued' && t.attention === 'conflict-hold') await rt!.patch(t.id, { status: 'skipped' });
-        resolve('보류된 Task 건너뜀');
+        resolve(msg('cf.res.skipped'));
         break;
       }
       default:
-        return { error: `모르는 조치: ${actionId}`, status: 400 };
+        return omaError(400, msg('cf.err.unknownAction', { action: actionId }));
     }
     await this.save(s);
     const r = await this.scan(officeId);
@@ -339,14 +347,18 @@ const splitAction = (id: string): [string, string?] => {
 
 /** 이번 결과의 보류 (외부 사용 중·승인 모드 담당, 쓰기 Task) */
 export function holdsOf(findings: readonly Finding[]): ConflictHolds {
-  const agents: Record<string, string> = {};
-  let writeTasks: string | undefined;
+  const agentParts: Record<string, MsgParam[]> = {};
+  const writeParts: MsgParam[] = [];
   for (const f of findings) {
     const e: Effect | undefined = f.effect;
-    if (e?.kind === 'hold-agent') agents[e.name] = agents[e.name] ? `${agents[e.name]} · ${e.reason}` : e.reason;
-    else if (e?.kind === 'hold-writes') writeTasks = writeTasks ? `${writeTasks} · ${e.reason}` : e.reason;
+    if (e?.kind === 'hold-agent') (agentParts[e.name] ??= []).push(e.reasonMsg ?? e.reason);
+    else if (e?.kind === 'hold-writes') writeParts.push(e.reasonMsg ?? e.reason);
   }
-  return writeTasks ? { agents, writeTasks } : { agents };
+  // 사유가 모두 문자열이면 예전처럼 " · "로 잇고, 코드가 있으면 언어마다 그려지게 Msg로
+  const join = (parts: MsgParam[]): string | Msg => (parts.every((p) => typeof p === 'string') ? parts.join(' · ') : (joinDot(parts) as Msg));
+  const agents: Record<string, string | Msg> = {};
+  for (const [name, parts] of Object.entries(agentParts)) agents[name] = join(parts);
+  return writeParts.length ? { agents, writeTasks: join(writeParts) } : { agents };
 }
 
 /** `.oma/roles/` 안에서 이름이 name인 역할 파일을 고친다 (이 앱의 파일만) */
@@ -356,7 +368,7 @@ async function editRole(root: string, name: string, change: (role: RoleDef) => v
   try {
     files = (await readdir(dir)).filter((f) => f.endsWith('.md'));
   } catch {
-    return { error: '역할 폴더가 없습니다', status: 404 };
+    return omaError(404, msg('cf.err.noRoles'));
   }
   for (const file of files) {
     const path = join(dir, file);
@@ -368,5 +380,5 @@ async function editRole(root: string, name: string, change: (role: RoleDef) => v
     await rename(tmp, path);
     return role;
   }
-  return { error: `역할 없음: ${name}`, status: 404 };
+  return omaError(404, msg('cf.err.noRole', { role: name }));
 }

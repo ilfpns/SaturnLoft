@@ -1,4 +1,5 @@
 import type { AgentState, ConflictAction, ConflictCode, ConflictItem, HarnessLimit, RoleDef, Task } from '@oma/shared';
+import type { Msg } from '@oma/shared';
 
 /** herdr pane (필요한 것만, HerdrPane과 호환) */
 export interface ScanPane {
@@ -26,6 +27,8 @@ export interface DocFile {
   scope: 'global' | 'project';
   /** 사람에게 보일 경로 */
   label: string;
+  /** label의 메시지 코드 (전역/프로젝트 표시) */
+  labelMsg?: Msg;
   /** 이 파일을 읽는 종류 (CLAUDE.md → claude, AGENTS.md → codex) */
   kind: 'claude' | 'codex';
   text: string;
@@ -85,6 +88,10 @@ export interface Finding {
   what: string;
   with: string;
   fix: string[];
+  /** what/with/fix의 메시지 코드 */
+  whatMsg?: Msg;
+  withMsg?: Msg;
+  fixMsg?: Msg[];
   actions: ConflictAction[];
   /** 앱이 할 일 (자동 회피) */
   effect?: Effect;
@@ -96,6 +103,6 @@ export interface Finding {
  * - hold-agent: 이 담당에게 새 배정을 하지 않는다
  * - hold-writes: 쓰기 Task 배정을 보류한다
  */
-export type Effect = { kind: 'change-prefix'; to: string } | { kind: 'hold-agent'; name: string; reason: string } | { kind: 'hold-writes'; reason: string };
+export type Effect = { kind: 'change-prefix'; to: string } | { kind: 'hold-agent'; name: string; reason: string; reasonMsg?: Msg } | { kind: 'hold-writes'; reason: string; reasonMsg?: Msg };
 
 export type Detector = (w: ScanWorld) => Finding[];

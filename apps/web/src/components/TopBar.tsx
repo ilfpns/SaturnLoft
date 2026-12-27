@@ -3,14 +3,29 @@ import { useStore, type View } from '../store.ts';
 import { buildOffices, otherOfficeAlerts } from '../offices.ts';
 import { useNow } from '../hooks.ts';
 import { Brand, ConnStatus } from './Brand.tsx';
+import { selfName, setLang, t, useLang } from '../i18n/index.ts';
 
-const TABS: { view: View; label: string }[] = [
-  { view: 'lobby', label: '로비' },
-  { view: 'office', label: '오피스' },
-  { view: 'dashboard', label: '대시보드' },
-  { view: 'graph', label: '작업 그래프' },
-  { view: 'connections', label: '연결' },
+const TABS: { view: View; label: () => string }[] = [
+  { view: 'lobby', label: () => t('tab.lobby') },
+  { view: 'office', label: () => t('tab.office') },
+  { view: 'dashboard', label: () => t('tab.dashboard') },
+  { view: 'graph', label: () => t('tab.graph') },
+  { view: 'connections', label: () => t('tab.connections') },
 ];
+
+/** 헤더 언어 전환: EN | 한국어 */
+function LangToggle() {
+  const lang = useLang();
+  return (
+    <div className="lang-toggle" role="group" aria-label={t('lang.toggle')}>
+      {(['en', 'ko'] as const).map((l) => (
+        <button key={l} type="button" className={`lang-btn ${lang === l ? 'on' : ''}`} aria-pressed={lang === l} lang={l} onClick={() => setLang(l)}>
+          {l === 'en' ? 'EN' : selfName('ko')}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export function TopBar() {
   const view = useStore((s) => s.view);
@@ -96,14 +111,14 @@ export function TopBar() {
             }}
             aria-haspopup="listbox"
             aria-expanded={open}
-            title="오피스 전환 ( [ / ] )"
+            title={t('topbar.switchTitle')}
           >
-            <span className="office-btn-name">{current?.name ?? (officeId ? '빈 오피스' : '오피스 선택')}</span>
+            <span className="office-btn-name">{current?.name ?? (officeId ? t('topbar.emptyOffice') : t('topbar.pickOffice'))}</span>
             {current && <span className="muted"> · {current.total}</span>}
             <span className="caret">▾</span>
           </button>
           {open && (
-            <ul className="office-menu" role="listbox" aria-label="오피스" ref={list} onKeyDown={onMenuKey}>
+            <ul className="office-menu" role="listbox" aria-label={t('tab.office')} ref={list} onKeyDown={onMenuKey}>
               {offices.map((o, i) => (
                 <li
                   key={o.id}
@@ -116,10 +131,10 @@ export function TopBar() {
                 >
                   <span className="om-name">{o.name}</span>
                   <span className="muted small">
-                    {o.total}명{o.working ? ` · 일하는 중 ${o.working}` : ''}
+                    {t('topbar.people', { n: o.total })}{o.working ? ` · ${t('topbar.working', { n: o.working })}` : ''}
                   </span>
-                  {o.waiting > 0 && <span className="pill warn">대기 {o.waiting}</span>}
-                  {o.errors > 0 && <span className="pill err">오류 {o.errors}</span>}
+                  {o.waiting > 0 && <span className="pill warn">{t('topbar.waiting', { n: o.waiting })}</span>}
+                  {o.errors > 0 && <span className="pill err">{t('topbar.errors', { n: o.errors })}</span>}
                 </li>
               ))}
               <li
@@ -130,16 +145,16 @@ export function TopBar() {
                 onMouseMove={() => active !== offices.length && setActive(offices.length)}
                 onClick={() => pick(offices.length)}
               >
-                🏢 로비 (전체 지도)
+                🏢 {t('topbar.lobbyAll')}
               </li>
             </ul>
           )}
         </div>
         {alerts.slice(0, 3).map((o) => (
-          <button key={o.id} className="office-alert" onClick={() => enterOffice(o.id)} title={`${o.name} 오피스로`}>
-            {o.name} · {o.waiting > 0 ? `대기 ${o.waiting}` : ''}
+          <button key={o.id} className="office-alert" onClick={() => enterOffice(o.id)} title={t('topbar.goOffice', { name: o.name })}>
+            {o.name} · {o.waiting > 0 ? t('topbar.waiting', { n: o.waiting }) : ''}
             {o.waiting > 0 && o.errors > 0 ? ' · ' : ''}
-            {o.errors > 0 ? `오류 ${o.errors}` : ''}
+            {o.errors > 0 ? t('topbar.errors', { n: o.errors }) : ''}
           </button>
         ))}
       </div>
@@ -147,11 +162,12 @@ export function TopBar() {
         <nav className="tabs">
           {TABS.map((t) => (
             <button key={t.view} className={`tab ${view === t.view ? 'active' : ''}`} onClick={() => setView(t.view)}>
-              {t.label}
+              {t.label()}
             </button>
           ))}
         </nav>
         {/* 연결 상태는 로고와 떼어 탭 영역 오른쪽 끝에 둔다 */}
+        <LangToggle />
         <ConnStatus connected={connected} />
       </div>
     </header>

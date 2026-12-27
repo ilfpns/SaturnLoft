@@ -7,6 +7,7 @@ import { WORKING_KINDS } from '../views/dashboardModel.ts';
 import type { AgentState, Task } from '@oma/shared';
 import { repoSummary } from '../repo.ts';
 import { openConflictCount } from '../harness.ts';
+import { t } from '../i18n/index.ts';
 
 /** 방 분위기 숫자: 이 오피스의 일하는/대기 수와 작업 진행, 건물 전체 활동량과 연결된 source 수 */
 export function ambientFor(all: Record<string, AgentState>, scoped: Record<string, AgentState>, tasks: readonly Task[]): Ambient {
@@ -125,7 +126,7 @@ export function OfficeView({ active }: { active: boolean }) {
     <>
       <div ref={host} className="office" style={style} />
       {/* 키보드·스크린 리더용: 캔버스의 오브젝트·책상 위에 겹친 투명 버튼 (마우스는 캔버스가 받는다) */}
-      <div className="office-a11y" style={style} role="group" aria-label="오피스">
+      <div className="office-a11y" style={style} role="group" aria-label={t('tab.office')}>
         {targets.map((t) => (
           <button
             key={t.key}

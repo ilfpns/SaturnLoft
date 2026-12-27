@@ -11,16 +11,18 @@ import { StarIcon } from './StarIcon.tsx';
 import { CopyText, KV, Section } from './panel/parts.tsx';
 import { HarnessDialog } from './HarnessDialog.tsx';
 import { ActionBar, ActionDialogs, ActionLog, ActionToasts, AutoFetchToggle, CommitComposer, StageAll, StageBox, useActionCtl, type ActionCtl } from './RepoActions.tsx';
+import { labels, locale, t } from '../i18n/index.ts';
+import { tRich } from '../i18n/rich.tsx';
 
-const TABS: { id: RepoTab; label: string }[] = [
-  { id: 'overview', label: '개요' },
-  { id: 'changes', label: '변경' },
-  { id: 'commits', label: '커밋' },
-  { id: 'branches', label: '브랜치' },
-  { id: 'github', label: 'GitHub' },
+const TABS: { id: RepoTab; label: () => string }[] = [
+  { id: 'overview', label: () => t('rp.overview') },
+  { id: 'changes', label: () => t('rp.changes') },
+  { id: 'commits', label: () => t('rp.commits') },
+  { id: 'branches', label: () => t('rp.branches') },
+  { id: 'github', label: () => 'GitHub' },
 ];
 
-const STATUS_NAME: Record<string, string> = { M: '수정', A: '추가', D: '삭제', R: '이름 바뀜', C: '복사', T: '형식 바뀜', U: '충돌', '?': '새 파일' };
+const STATUS_NAME: Record<string, string> = labels({ M: 'rp.stM', A: 'rp.stA', D: 'rp.stD', R: 'rp.stR', C: 'rp.stC', T: 'rp.stT', U: 'rp.stU', '?': 'rp.stNew' });
 
 export function CiBadge({ state, label }: { state: CiState; label?: string }) {
   if (state === 'none' && !label) return null;
@@ -37,7 +39,7 @@ function Avatars({ ids, agents, max = 3 }: { ids: string[] | undefined; agents: 
   const shown = ids.map((id) => agents[id]).filter((a): a is AgentState => !!a);
   if (!shown.length) return null;
   return (
-    <span className="avatars" aria-label={`건드린 에이전트: ${shown.map((a) => a.name).join(', ')}`}>
+    <span className="avatars" aria-label={t('rp.touchedBy', { names: shown.map((a) => a.name).join(', ') })}>
       {shown.slice(0, max).map((a) => (
         <StarIcon key={a.id} agent={a} size={16} />
       ))}
@@ -47,7 +49,7 @@ function Avatars({ ids, agents, max = 3 }: { ids: string[] | undefined; agents: 
 }
 
 function PlusMinus({ added, deleted, binary }: { added?: number | undefined; deleted?: number | undefined; binary?: boolean | undefined }) {
-  if (binary) return <span className="pm muted">바이너리</span>;
+  if (binary) return <span className="pm muted">{t('rp.binary')}</span>;
   if (added === undefined && deleted === undefined) return null;
   return (
     <span className="pm">
@@ -61,8 +63,8 @@ function PlusMinus({ added, deleted, binary }: { added?: number | undefined; del
 export function DiffView({ text, truncated, binary }: { text: string; truncated?: boolean; binary?: boolean }) {
   const blocks = useMemo(() => foldDiff(parseDiff(text)), [text]);
   const [open, setOpen] = useState<Set<number>>(new Set());
-  if (binary) return <p className="note">바이너리 파일이라 내용을 보여 주지 않습니다.</p>;
-  if (!text.trim()) return <p className="note">보여 줄 변경 내용이 없습니다.</p>;
+  if (binary) return <p className="note">{t('rp.binaryNote')}</p>;
+  if (!text.trim()) return <p className="note">{t('rp.noDiff')}</p>;
   const row = (l: DiffLine, k: string) =>
     l.kind === 'hunk' || l.kind === 'meta' ? (
       <tr key={k} className={`dl dl-${l.kind}`}>
@@ -89,7 +91,7 @@ export function DiffView({ text, truncated, binary }: { text: string; truncated?
               <tr key={i} className="dl dl-fold">
                 <td colSpan={4}>
                   <button type="button" className="link-btn" onClick={() => setOpen((s) => new Set(s).add(i))}>
-                    ⋯ 변경 없는 {b.lines.length}줄 펼치기
+                    ⋯ {t('rp.expand', { n: b.lines.length })}
                   </button>
                 </td>
               </tr>
@@ -97,7 +99,7 @@ export function DiffView({ text, truncated, binary }: { text: string; truncated?
           )}
         </tbody>
       </table>
-      {truncated && <p className="note">200KB를 넘어 뒷부분은 잘렸습니다.</p>}
+      {truncated && <p className="note">{t('rp.truncated')}</p>}
     </div>
   );
 }
@@ -117,8 +119,8 @@ function FileDiff({ officeId, change }: { officeId: string; change: RepoFileChan
       live = false;
     };
   }, [officeId, key]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (state.error) return <p className="note err-text">diff를 불러오지 못했습니다: {state.error}</p>;
-  if (!state.diff) return <p className="note">불러오는 중…</p>;
+  if (state.error) return <p className="note err-text">{t('rp.diffFailed', { error: state.error })}</p>;
+  if (!state.diff) return <p className="note">{t('common.loading')}</p>;
   return <DiffView text={state.diff.diff} truncated={state.diff.truncated} binary={state.diff.binary} />;
 }
 
@@ -131,54 +133,54 @@ function Overview({ repo, now, ctl }: { repo: RepoState; now: number; ctl: Actio
   const logPath = useServerInfo()?.actionsLogPath ?? '~/.oh-my-agents/git-actions.log';
   return (
     <>
-      <Section title="지금 상태">
+      <Section title={t('rp.now')}>
         <KV
           items={[
-            ['브랜치', repo.detached ? <span>분리된 HEAD {repo.head?.slice(0, 7)}</span> : <b className="mono-sm">{repo.branch ?? '—'}</b>],
+            [t('ra.branch'), repo.detached ? <span>{t('act.detached')} {repo.head?.slice(0, 7)}</span> : <b className="mono-sm">{repo.branch ?? '—'}</b>],
             [
               'upstream',
               repo.upstream ? (
                 <span>
-                  <span className="mono-sm">{repo.upstream}</span> · 앞섬 {repo.ahead ?? 0} · 뒤처짐 {repo.behind ?? 0}
+                  <span className="mono-sm">{repo.upstream}</span> · {t('rp.aheadBehind', { ahead: repo.ahead ?? 0, behind: repo.behind ?? 0 })}
                 </span>
               ) : (
-                <span className="muted">연결된 upstream 없음</span>
+                <span className="muted">{t('rp.noUpstream')}</span>
               ),
             ],
             [
-              '마지막 fetch',
+              t('rp.lastFetch'),
               <span className="kv-stack">
-                {repo.lastFetchTs ? <span title={new Date(repo.lastFetchTs).toLocaleString()}>{relTime(repo.lastFetchTs, now)} (앞섬/뒤처짐은 이 시점 기준)</span> : <span className="muted">fetch 기록 없음</span>}
+                {repo.lastFetchTs ? <span title={new Date(repo.lastFetchTs).toLocaleString(locale())}>{relTime(repo.lastFetchTs, now)} ({t('rp.fetchBasis')})</span> : <span className="muted">{t('rp.noFetch')}</span>}
                 <AutoFetchToggle ctl={ctl} />
               </span>,
             ],
             [
-              '변경',
+              t('rp.changes'),
               <span>
-                <b>{sum?.changes ?? 0}</b>개 파일 · 스테이징 {count('staged')} · 수정 {count('unstaged')} · 새 파일 {count('untracked')}
-                {count('conflict') > 0 && <b className="err-text"> · 충돌 {count('conflict')}</b>}
+                <b>{sum?.changes ?? 0}</b>{t('rp.changeCounts', { staged: count('staged'), unstaged: count('unstaged'), untracked: count('untracked') })}
+                {count('conflict') > 0 && <b className="err-text"> · {t('rp.conflictsN', { n: count('conflict') })}</b>}
               </span>,
             ],
-            ['스태시', String(repo.stashCount)],
-            ['기본 브랜치', <span className="mono-sm">{repo.defaultBranch ?? '—'}</span>],
+            [t('rp.stash'), String(repo.stashCount)],
+            [t('rp.defaultBranch'), <span className="mono-sm">{repo.defaultBranch ?? '—'}</span>],
           ]}
         />
       </Section>
-      <Section title="현재 브랜치 PR · CI">
+      <Section title={t('rp.prCi')}>
         {r.provider !== 'github' ? (
-          <p className="note">GitHub 원격이 없는 로컬 저장소입니다.</p>
+          <p className="note">{t('rp.localOnly')}</p>
         ) : !r.available ? (
           <p className="note">{r.reason}</p>
         ) : pr ? (
           <PrRow pr={pr} />
         ) : (
           <div className="row-gap">
-            <span className="muted">이 브랜치의 PR이 없습니다.</span>
+            <span className="muted">{t('rp.noPr')}</span>
             <CiBadge state={sum?.ci ?? 'none'} />
           </div>
         )}
       </Section>
-      <Section title="최근 작업" aside={<span className="muted small mono-sm">{logPath}</span>}>
+      <Section title={t('rp.recentActions')} aside={<span className="muted small mono-sm">{logPath}</span>}>
         <ActionLog ctl={ctl} now={now} />
       </Section>
     </>
@@ -204,7 +206,7 @@ function Changes({
     const hit = focusPath ? repo.changes.find((c) => c.path === focusPath) : undefined;
     return hit ? `${hit.group}:${hit.path}` : null;
   });
-  if (!groups.length) return <p className="note">작업 트리가 깨끗합니다 — 변경된 파일이 없습니다.</p>;
+  if (!groups.length) return <p className="note">{t('rp.clean')}</p>;
   return (
     <div className="changes">
       <CommitComposer repo={repo} ctl={ctl} agents={agents} inputRef={composerRef} />
@@ -272,22 +274,22 @@ function CommitDetail({ officeId, sha }: { officeId: string; sha: string }) {
       live = false;
     };
   }, [officeId, sha]);
-  if (state.error) return <p className="note err-text">커밋을 불러오지 못했습니다: {state.error}</p>;
+  if (state.error) return <p className="note err-text">{t('rp.commitFailed', { error: state.error })}</p>;
   const d = state.d;
-  if (!d) return <p className="note">불러오는 중…</p>;
+  if (!d) return <p className="note">{t('common.loading')}</p>;
   return (
     <div className="commit-detail">
       <div className="row-gap">
-        <CopyText text={d.sha} label="커밋 해시" />
+        <CopyText text={d.sha} label={t('rp.commitHash')} />
         {d.url && (
           <a href={d.url} target="_blank" rel="noreferrer">
-            GitHub에서 보기 ↗
+            {t('rp.viewOnGithub')} ↗
           </a>
         )}
       </div>
       <div className="muted small">
-        {d.author} &lt;{d.email}&gt; · {new Date(d.ts).toLocaleString()}
-        {d.parents.length > 1 && ` · 병합 (부모 ${d.parents.length})`}
+        {d.author} &lt;{d.email}&gt; · {new Date(d.ts).toLocaleString(locale())}
+        {d.parents.length > 1 && ` · ${t('rp.merge', { n: d.parents.length })}`}
       </div>
       {d.body && d.body !== d.subject && <pre className="commit-body">{d.body}</pre>}
       <ul className="commit-files">
@@ -307,7 +309,7 @@ function Commits({ repo, agents, now, focusSha }: { repo: RepoState; agents: Rec
   const graph = useMemo(() => commitGraph(repo.commits), [repo.commits]);
   const authors = useMemo(() => commitAuthors(Object.values(agents)), [agents]);
   const [sel, setSel] = useState<string | null>(focusSha ?? null);
-  if (!repo.commits.length) return <p className="note">아직 커밋이 없습니다.</p>;
+  if (!repo.commits.length) return <p className="note">{t('rp.noCommits')}</p>;
   return (
     <ol className="commits">
       {repo.commits.map((c, i) => {
@@ -346,16 +348,16 @@ function Commits({ repo, agents, now, focusSha }: { repo: RepoState; agents: Rec
 function Branches({ repo, now }: { repo: RepoState; now: number }) {
   return (
     <>
-      <Section title={`브랜치 ${repo.branches.length}개`} aside={repo.defaultBranch && <span className="muted small">기준: {repo.defaultBranch}</span>}>
+      <Section title={t('rp.branchesN', { n: repo.branches.length })} aside={repo.defaultBranch && <span className="muted small">{t('rp.base', { branch: repo.defaultBranch })}</span>}>
         <table className="branches">
           <thead>
             <tr>
-              <th scope="col">이름</th>
+              <th scope="col">{t('team.name')}</th>
               <th scope="col" className="num">
-                기준 대비
+                {t('rp.vsBase')}
               </th>
               <th scope="col" className="num">
-                마지막 커밋
+                {t('rp.lastCommit')}
               </th>
             </tr>
           </thead>
@@ -364,16 +366,16 @@ function Branches({ repo, now }: { repo: RepoState; now: number }) {
               <tr key={b.name} className={b.current ? 'is-current' : ''}>
                 <td>
                   <span className="mono-sm">
-                    {b.current && <span aria-label="현재 브랜치">● </span>}
+                    {b.current && <span aria-label={t('lobby.branch')}>● </span>}
                     {b.name}
                   </span>
                   {b.upstream && <div className="muted small">↔ {b.upstream}</div>}
                 </td>
                 <td className="num">
                   {b.aheadMain === undefined ? (
-                    <span className="muted">{b.name === repo.defaultBranch ? '기준' : '—'}</span>
+                    <span className="muted">{b.name === repo.defaultBranch ? t('rp.baseShort') : '—'}</span>
                   ) : (
-                    <span title="기본 브랜치보다 앞선 커밋 / 뒤처진 커밋">
+                    <span title={t('rp.aheadBehindTip')}>
                       ↑{b.aheadMain} ↓{b.behindMain}
                     </span>
                   )}
@@ -386,7 +388,7 @@ function Branches({ repo, now }: { repo: RepoState; now: number }) {
           </tbody>
         </table>
       </Section>
-      <Section title={`worktree ${repo.worktrees.length}개`}>
+      <Section title={t('rp.worktrees', { n: repo.worktrees.length })}>
         <ul className="worktrees">
           {repo.worktrees.map((w) => (
             <li key={w.path}>
@@ -394,7 +396,7 @@ function Branches({ repo, now }: { repo: RepoState; now: number }) {
                 {w.current && '● '}
                 {w.path}
               </span>
-              <span className="muted small">{w.bare ? 'bare' : w.detached ? `분리됨 ${w.head?.slice(0, 7) ?? ''}` : w.branch}</span>
+              <span className="muted small">{w.bare ? 'bare' : w.detached ? t('rp.detachedAt', { sha: w.head?.slice(0, 7) ?? '' }) : w.branch}</span>
             </li>
           ))}
         </ul>
@@ -403,7 +405,7 @@ function Branches({ repo, now }: { repo: RepoState; now: number }) {
   );
 }
 
-const REVIEW_LABEL: Record<string, string> = { APPROVED: '승인됨', CHANGES_REQUESTED: '수정 요청', REVIEW_REQUIRED: '리뷰 필요' };
+const REVIEW_LABEL: Record<string, string> = labels({ APPROVED: 'rp.approved', CHANGES_REQUESTED: 'rp.changesRequested', REVIEW_REQUIRED: 'rp.reviewRequired' });
 
 function PrRow({ pr }: { pr: GithubPr }) {
   const st = checkState(pr.checks);
@@ -412,16 +414,16 @@ function PrRow({ pr }: { pr: GithubPr }) {
       <span className="pr-num">#{pr.number}</span>
       <span className="pr-main">
         <span className="pr-title">
-          {pr.draft && <span className="pill">초안</span>} {pr.title}
+          {pr.draft && <span className="pill">{t('rp.draftPr')}</span>} {pr.title}
         </span>
         <span className="muted small mono-sm">
           {pr.branch} → {pr.base}
           {pr.author && ` · ${pr.author}`}
-          {pr.state !== 'OPEN' && ` · ${pr.state === 'MERGED' ? '병합됨' : '닫힘'}`}
+          {pr.state !== 'OPEN' && ` · ${pr.state === 'MERGED' ? t('rp.merged') : t('rp.closed')}`}
         </span>
       </span>
       <span className="pr-side">
-        <CiBadge state={st} label={st === 'none' ? '체크 없음' : `${CI_LABEL[st]} ${pr.checks.passed}/${pr.checks.total}`} />
+        <CiBadge state={st} label={st === 'none' ? t('rp.noChecks') : `${CI_LABEL[st]} ${pr.checks.passed}/${pr.checks.total}`} />
         {pr.review && <span className={`review r-${pr.review}`}>{REVIEW_LABEL[pr.review] ?? pr.review}</span>}
       </span>
     </a>
@@ -438,22 +440,22 @@ function Github({ repo, now }: { repo: RepoState; now: number }) {
   if (r.provider === 'local')
     return (
       <Section title="GitHub">
-        <p className="note">이 저장소는 GitHub 원격이 없습니다{r.url ? ` (원격: ${r.url})` : ' (원격 없음)'}. 로컬 정보만 보여 줍니다.</p>
+        <p className="note">{r.url ? t('rp.noGithubRemote', { url: r.url }) : t('rp.noRemoteAtAll')}</p>
       </Section>
     );
   if (!r.available)
     return (
-      <Section title="GitHub 연결 안 됨">
+      <Section title={t('rp.ghNotConnected')}>
         <p className="note">{r.reason}</p>
         <p className="note">
-          터미널에서 <code>gh auth login</code>으로 로그인하면 1분 안에 PR과 CI 정보가 나타납니다. 서버는 gh로 읽기만 합니다.
+          {tRich('rp.ghLogin')}
         </p>
       </Section>
     );
   return (
     <>
       <Section
-        title={`열린 PR ${r.prs.length}개`}
+        title={t('rp.openPrs', { n: r.prs.length })}
         aside={
           <a href={r.url} target="_blank" rel="noreferrer" className="small">
             {r.repo} ↗
@@ -469,16 +471,16 @@ function Github({ repo, now }: { repo: RepoState; now: number }) {
             ))}
           </ul>
         ) : (
-          <p className="note">열린 PR이 없습니다.</p>
+          <p className="note">{t('rp.noOpenPrs')}</p>
         )}
       </Section>
-      <Section title="최근 워크플로 실행" aside={<span className="muted small">갱신 {relTime(r.fetchedAt, now)}</span>}>
+      <Section title={t('rp.runs')} aside={<span className="muted small">{t('rp.updated', { t: relTime(r.fetchedAt, now) })}</span>}>
         {r.runs.length ? (
           <ul className="runs">
             {r.runs.map((run) => (
               <li key={run.id}>
                 <a className="run-row" href={run.url} target="_blank" rel="noreferrer">
-                  <CiBadge state={runState(run)} label={run.status === 'completed' ? run.conclusion || '완료' : run.status} />
+                  <CiBadge state={runState(run)} label={run.status === 'completed' ? run.conclusion || t('pane.done') : run.status} />
                   <span className="run-main">
                     <span className="trunc">
                       {run.name} · {run.title}
@@ -495,7 +497,7 @@ function Github({ repo, now }: { repo: RepoState; now: number }) {
             ))}
           </ul>
         ) : (
-          <p className="note">워크플로 실행 기록이 없습니다.</p>
+          <p className="note">{t('rp.noRuns')}</p>
         )}
       </Section>
     </>
@@ -533,21 +535,21 @@ export function RepoPanel({ officeId }: { officeId: string }) {
   const sum = repoSummary(repo);
   const r = repo?.remote;
   return (
-    <ResizablePanel kind="repo" className="side repo-panel" label="저장소 패널">
+    <ResizablePanel kind="repo" className="side repo-panel" label={t('rp.label')}>
       {harnessOpen && <HarnessDialog officeId={officeId} onClose={() => setHarnessOpen(false)} />}
       <header className="ph">
         <div className="ph-top">
           <div className="ph-title">
-            <div className="ph-kicker">GIT 게시판</div>
-            <h2 className="ph-name">{repo?.name ?? '저장소'}</h2>
+            <div className="ph-kicker">{t('rp.kicker')}</div>
+            <h2 className="ph-name">{repo?.name ?? t('table.repo')}</h2>
           </div>
           <div className="ph-btns">
             {repo?.ok && (
-              <button type="button" className="btn sm" onClick={() => setHarnessOpen(true)} title="이 저장소의 하네스 (.oma/) 설정·역할">
-                하네스
+              <button type="button" className="btn sm" onClick={() => setHarnessOpen(true)} title={t('rp.harnessTip')}>
+                {t('rp.harness')}
               </button>
             )}
-            <button className="close" onClick={() => setRepoOpen(false)} aria-label="패널 닫기 (Esc)" title="닫기 (Esc)">
+            <button className="close" onClick={() => setRepoOpen(false)} aria-label={t('rp.closePanel')} title={t('rp.closeEsc')}>
               ×
             </button>
           </div>
@@ -556,35 +558,35 @@ export function RepoPanel({ officeId }: { officeId: string }) {
           <div className="repo-chips">
             <span className="chip mono-sm">⎇ {sum.branch}</span>
             {repo.upstream && (
-              <span className="chip" title={`${repo.upstream} 대비 (마지막 fetch 기준)`}>
+              <span className="chip" title={t('rp.vsUpstream', { upstream: repo.upstream })}>
                 ↑{sum.ahead} ↓{sum.behind}
               </span>
             )}
-            <span className={`chip ${sum.changes ? 'chip-warn' : ''}`}>변경 {sum.changes}</span>
+            <span className={`chip ${sum.changes ? 'chip-warn' : ''}`}>{t('table.changes', { n: sum.changes })}</span>
             <CiBadge state={sum.ci} />
-            <span className="chip">{r?.provider === 'github' ? 'GitHub' : '로컬'}</span>
+            <span className="chip">{r?.provider === 'github' ? 'GitHub' : t('rp.local')}</span>
           </div>
         )}
         {repo && (
           <div className="ph-meta">
-            <CopyText text={repo.path} label="저장소 경로" />
+            <CopyText text={repo.path} label={t('rp.repoPath')} />
           </div>
         )}
       </header>
 
       {!repo ? (
-        <p className="note">이 오피스는 git 저장소가 아니거나 아직 읽는 중입니다.</p>
+        <p className="note">{t('rp.notRepo')}</p>
       ) : !repo.ok ? (
-        <p className="note err-text">저장소를 읽지 못했습니다: {repo.error}</p>
+        <p className="note err-text">{t('rp.readFailed', { error: repo.error ?? '' })}</p>
       ) : (
         <>
           <ActionBar repo={repo} ctl={ctl} onCommit={openComposer} />
-          <div className="ptabs" role="tablist" aria-label="저장소 보기">
-            {TABS.map((t) => (
-              <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={`ptab ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}>
-                {t.label}
-                {t.id === 'changes' && sum && sum.changes > 0 && <span className="ptab-n">{sum.changes}</span>}
-                {t.id === 'github' && sum?.ci === 'failed' && <span className="ptab-n err">!</span>}
+          <div className="ptabs" role="tablist" aria-label={t('rp.views')}>
+            {TABS.map((tb) => (
+              <button key={tb.id} type="button" role="tab" aria-selected={tab === tb.id} className={`ptab ${tab === tb.id ? 'active' : ''}`} onClick={() => setTab(tb.id)}>
+                {tb.label()}
+                {tb.id === 'changes' && sum && sum.changes > 0 && <span className="ptab-n">{sum.changes}</span>}
+                {tb.id === 'github' && sum?.ci === 'failed' && <span className="ptab-n err">!</span>}
               </button>
             ))}
           </div>

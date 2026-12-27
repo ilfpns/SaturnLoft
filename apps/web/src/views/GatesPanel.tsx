@@ -4,9 +4,10 @@ import { useStore } from '../store.ts';
 import { relTime } from '../time.ts';
 import { approveGate, createGate, fetchGates, rejectGate } from '../api.ts';
 import { ActionDialogs, ActionToasts, Modal, useActionCtl } from '../components/RepoActions.tsx';
+import { labels, msgText, t } from '../i18n/index.ts';
 
-export const GATE_KIND_LABEL: Record<GateKind, string> = { 'merge-main': 'main 머지', push: '원격에 올리기', pr: 'PR 만들기' };
-const STATUS_TEXT: Record<Gate['status'], string> = { pending: '승인 대기', approved: '승인됨', rejected: '거절됨' };
+export const GATE_KIND_LABEL: Record<GateKind, string> = labels({ 'merge-main': 'gate.mergeMain', push: 'gate.push', pr: 'act.pr' });
+const STATUS_TEXT: Record<Gate['status'], string> = labels({ pending: 'pane.blocked', approved: 'rp.approved', rejected: 'gate.rejected' });
 
 /** 대기 중 먼저, 그 안에서는 최신 먼저 */
 export function sortGates(gates: readonly Gate[]): Gate[] {
@@ -43,14 +44,14 @@ function GateCard({
         <span className="muted small">{relTime(gate.decidedAt ?? gate.createdAt, now)}</span>
         <span className="muted small mono-sm">{gate.id}</span>
       </div>
-      <p className="gate-summary">{gate.summary}</p>
-      {gate.reason && <p className={`gate-reason${pending ? ' warn' : ''}`}>{pending ? `승인하지 못함: ${gate.reason}` : `사유: ${gate.reason}`}</p>}
+      <p className="gate-summary">{msgText(gate.summaryMsg, gate.summary)}</p>
+      {gate.reason && <p className={`gate-reason${pending ? ' warn' : ''}`}>{pending ? t('gate.couldntApprove', { reason: msgText(gate.reasonMsg, gate.reason) }) : t('gate.reason', { reason: msgText(gate.reasonMsg, gate.reason) })}</p>}
       {d && (
         <div className="gate-detail">
           {d.commits.length > 0 && (
             <details open={pending}>
               <summary>
-                커밋 {d.commits.length}개 <span className="mono-sm">{d.from} → {d.to}</span>
+                {t('gate.commits', { n: d.commits.length })} <span className="mono-sm">{d.from} → {d.to}</span>
               </summary>
               <ul className="modal-list">
                 {d.commits.map((c) => (
@@ -65,7 +66,7 @@ function GateCard({
           {d.files.length > 0 && (
             <details open={pending}>
               <summary>
-                파일 {d.files.length}개{' '}
+                {t('gate.files', { n: d.files.length })}{' '}
                 <span className="gate-plus">+{add}</span> <span className="gate-minus">−{del}</span>
               </summary>
               <ul className="modal-list">
@@ -79,37 +80,37 @@ function GateCard({
               </ul>
             </details>
           )}
-          {d.tests.map((t) => (
-            <details key={`t-${t.taskId}`}>
+          {d.tests.map((tr) => (
+            <details key={`t-${tr.taskId}`}>
               <summary>
-                테스트 <span className={t.ok ? 'gate-ok' : 'gate-bad'}>{t.ok ? '통과' : '실패'}</span> · {t.taskId}
+                {t('hx.test')} <span className={tr.ok ? 'gate-ok' : 'gate-bad'}>{tr.ok ? t('gate.pass') : t('ra.fail')}</span> · {tr.taskId}
               </summary>
               <pre className="modal-pre test-tail">
-                {t.command ? `$ ${t.command}\n` : ''}
-                {t.tail}
+                {tr.command ? `$ ${tr.command}\n` : ''}
+                {tr.tail}
               </pre>
             </details>
           ))}
           {d.reviews.length > 0 && (
             <p className="gate-line">
-              리뷰:{' '}
+              {t('gate.reviews')}{' '}
               {d.reviews.map((r) => (
                 <span key={r.taskId} className={r.blocking === 0 ? 'gate-ok' : 'gate-bad'}>
-                  {r.taskId} {r.blocking === null ? '판정 없음' : r.blocking === 0 ? 'Blocking 없음' : `Blocking ${r.blocking}`}{' '}
+                  {r.taskId} {r.blocking === null ? t('gate.noVerdict') : r.blocking === 0 ? t('gate.noBlocking') : `Blocking ${r.blocking}`}{' '}
                 </span>
               ))}
             </p>
           )}
-          {d.tests.length === 0 && d.reviews.length === 0 && gate.kind === 'merge-main' && <p className="gate-line muted">테스트·리뷰 기록 없음</p>}
+          {d.tests.length === 0 && d.reviews.length === 0 && gate.kind === 'merge-main' && <p className="gate-line muted">{t('gate.noTests')}</p>}
         </div>
       )}
       {pending && !rejecting && (
         <div className="gate-actions">
           <button className="btn primary sm" type="button" disabled={busy} onClick={() => onApprove(gate)}>
-            {gate.kind === 'merge-main' ? `승인 — ${d?.to ?? 'main'}에 머지` : gate.kind === 'push' ? '승인 — 올리기 확인 창 열기' : '승인 — PR 확인 창 열기'}
+            {gate.kind === 'merge-main' ? t('gate.approveMerge', { to: d?.to ?? 'main' }) : gate.kind === 'push' ? t('gate.approvePush') : t('gate.approvePr')}
           </button>
           <button className="btn ghost sm" type="button" disabled={busy} onClick={() => setRejecting(true)}>
-            거절
+            {t('gate.reject')}
           </button>
         </div>
       )}
@@ -121,12 +122,12 @@ function GateCard({
             if (reason.trim()) onReject(gate, reason.trim());
           }}
         >
-          <input className="input" autoFocus placeholder="거절 사유 (필수)" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} aria-label="거절 사유" />
+          <input className="input" autoFocus placeholder={t('gate.rejectPh')} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} aria-label={t('gate.rejectReason')} />
           <button className="btn sm" type="submit" disabled={busy || !reason.trim()}>
-            거절하기
+            {t('gate.doReject')}
           </button>
           <button className="btn ghost sm" type="button" onClick={() => setRejecting(false)}>
-            취소
+            {t('common.cancel')}
           </button>
         </form>
       )}
@@ -165,15 +166,15 @@ export function GatesPanel({ officeId, onClose, onToast }: { officeId: string; o
     if (!hit) return;
     setRunning(null);
     approveGate(officeId, running.gateId, hit.url ?? hit.summary).then(
-      () => onToast(`${GATE_KIND_LABEL[running.kind]} 완료 — 게이트를 승인으로 기록했습니다`, 'ok'),
-      (e: Error) => onToast(`게이트를 기록하지 못했습니다: ${e.message}`, 'err'),
+      () => onToast(t('gate.recorded', { kind: GATE_KIND_LABEL[running.kind] }), 'ok'),
+      (e: Error) => onToast(t('gate.recordFailed', { error: e.message }), 'err'),
     );
   }, [ctl.info, running, officeId, onToast]);
 
   const approve = async (g: Gate) => {
     if (g.kind !== 'merge-main') {
       if (!repo) {
-        onToast('저장소 상태를 아직 받지 못했습니다', 'warn');
+        onToast(t('gate.noRepo'), 'warn');
         return;
       }
       setRunning({ gateId: g.id, kind: g.kind, since: Date.now() });
@@ -184,9 +185,9 @@ export function GatesPanel({ officeId, onClose, onToast }: { officeId: string; o
     setBusy(true);
     try {
       await approveGate(officeId, g.id);
-      onToast(`승인했습니다 — oma/integration을 ${g.detail?.to ?? 'main'}에 머지했습니다`, 'ok');
+      onToast(t('gate.merged', { to: g.detail?.to ?? 'main' }), 'ok');
     } catch (e) {
-      onToast(`머지하지 않았습니다: ${(e as Error).message}`, 'warn');
+      onToast(t('gate.notMerged', { error: (e as Error).message }), 'warn');
     } finally {
       setBusy(false);
     }
@@ -196,9 +197,9 @@ export function GatesPanel({ officeId, onClose, onToast }: { officeId: string; o
     setBusy(true);
     try {
       await rejectGate(officeId, g.id, reason);
-      onToast('거절했습니다', 'ok');
+      onToast(t('gate.rejectedToast'), 'ok');
     } catch (e) {
-      onToast(`거절하지 못했습니다: ${(e as Error).message}`, 'err');
+      onToast(t('gate.rejectFailed', { error: (e as Error).message }), 'err');
     } finally {
       setBusy(false);
     }
@@ -208,33 +209,33 @@ export function GatesPanel({ officeId, onClose, onToast }: { officeId: string; o
     try {
       await createGate(officeId, kind);
     } catch (e) {
-      onToast(`게이트를 만들지 못했습니다: ${(e as Error).message}`, 'err');
+      onToast(t('gate.createFailed', { error: (e as Error).message }), 'err');
     }
   };
 
   return (
     <>
-      <Modal title="게이트 — 사람 승인" onClose={onClose}>
-        <p className="modal-summary small">테스트·리뷰를 통과한 Task는 oma/integration에 자동으로 머지됩니다. main 머지, push, PR은 여기서 승인해야 진행됩니다.</p>
+      <Modal title={t('gate.title')} onClose={onClose}>
+        <p className="modal-summary small">{t('gate.intro')}</p>
         <div className="gate-actions">
           <button className="btn sm" type="button" onClick={() => void create('push')}>
-            원격에 올리기
+            {t('gate.push')}
           </button>
           <button className="btn sm" type="button" onClick={() => void create('pr')}>
-            PR 만들기
+            {t('act.pr')}
           </button>
           {running && (
             <span className="muted small">
-              {GATE_KIND_LABEL[running.kind]} 확인 창에서 실행하면 게이트가 승인됩니다{' '}
+              {t('gate.runningHint', { kind: GATE_KIND_LABEL[running.kind] })}{' '}
               <button className="btn ghost sm" type="button" onClick={() => setRunning(null)}>
-                그만두기
+                {t('gate.stop')}
               </button>
             </span>
           )}
         </div>
-        {error && <p className="note err-text">게이트를 읽지 못했습니다: {error}</p>}
-        {!error && !gates && <p className="modal-summary">읽는 중…</p>}
-        {gates && list.length === 0 && <p className="modal-summary">아직 게이트가 없습니다. Task가 테스트·리뷰를 통과해 oma/integration에 머지되면 main 머지 게이트가 생깁니다.</p>}
+        {error && <p className="note err-text">{t('gate.loadFailed', { error })}</p>}
+        {!error && !gates && <p className="modal-summary">{t('common.reading')}</p>}
+        {gates && list.length === 0 && <p className="modal-summary">{t('gate.none')}</p>}
         <ul className="gate-list">
           {visible.map((g) => (
             <GateCard key={g.id} gate={g} now={now} busy={busy || !!running} onApprove={(x) => void approve(x)} onReject={(x, r) => void reject(x, r)} />

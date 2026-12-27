@@ -1,4 +1,5 @@
 import saturn16 from '../assets/brand/saturn-16.svg?raw';
+import { t } from '../i18n/index.ts';
 
 /** 16px 토성 마크 (디자인 확정 에셋 그대로). fill="currentColor"라 CSS color로 흑/백을 정한다 */
 export function SaturnMark({ className = 'brand-mark' }: { className?: string }) {
@@ -18,9 +19,9 @@ export function Brand() {
 /** 서버 연결 상태. 색만으로 구분하지 않도록 끊겼을 때는 글자도 보인다 */
 export function ConnStatus({ connected }: { connected: boolean }) {
   return (
-    <span className="conn-status" title={connected ? '서버 연결됨' : '서버 연결 끊김 — 재연결 중'}>
+    <span className="conn-status" title={connected ? t('conn.connected') : t('conn.disconnected')}>
       <span className={`conn ${connected ? 'on' : 'off'}`} />
-      {!connected && <span className="conn-text">재연결 중</span>}
+      {!connected && <span className="conn-text">{t('conn.reconnecting')}</span>}
     </span>
   );
 }

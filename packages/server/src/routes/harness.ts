@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { HarnessInitResult, HarnessStatus, PrefixCheck } from '@oma/shared';
-import { isOmaError, type OmaError } from '../harness/oma/service.ts';
+import { errBody, isOmaError, type OmaError } from '../harness/oma/service.ts';
 import type { CsrfGuard } from './actions.ts';
 import type { RuntimeInfoSource } from '../harness/runtime/runtimes.ts';
 
@@ -13,7 +13,7 @@ export interface HarnessSource {
   runtimeInfo?: RuntimeInfoSource;
 }
 
-const send = <T extends object>(reply: FastifyReply, r: T | OmaError) => (isOmaError(r) ? reply.code(r.status).send({ error: r.error }) : r);
+const send = <T extends object>(reply: FastifyReply, r: T | OmaError) => (isOmaError(r) ? reply.code(r.status).send(errBody(r)) : r);
 
 /**
  * GET  /api/offices/:id/harness → 상태 (설정·역할·잠금·exclude)

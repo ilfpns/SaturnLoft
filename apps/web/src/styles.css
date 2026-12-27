@@ -98,6 +98,34 @@ body,
   display: flex;
   align-items: center;
 }
+.lang-toggle {
+  display: flex;
+  margin-left: 10px;
+  border: 1px solid var(--line);
+}
+.lang-btn {
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+  padding: 3px 7px;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.lang-btn[lang='en'] {
+  font-family: var(--pixel);
+}
+.lang-btn:hover {
+  color: var(--text);
+}
+.lang-btn.on {
+  color: var(--text);
+  background: var(--panel-2);
+}
+.lang-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
 .conn-text {
   font-family: var(--pixel);
   font-size: 11px;

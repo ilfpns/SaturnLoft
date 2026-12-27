@@ -8,3 +8,4 @@ export * from './gitActions.ts';
 export * from './harness.ts';
 export * from './conflicts.ts';
 export * from './roles.ts';
+export * from './messages.ts';

@@ -7,6 +7,7 @@ import { StarIcon } from '../components/StarIcon.tsx';
 import { isResting, starColor } from '../office/star.ts';
 import { useNow } from '../hooks.ts';
 import { CI_LABEL, repoSummary } from '../repo.ts';
+import { t } from '../i18n/index.ts';
 
 const MINI_W = 128;
 const MINI_H = 80;
@@ -180,8 +181,8 @@ export function Lobby() {
   return (
     <section className="view view-scroll lobby">
       <div className="backbar">
-        <h1 className="view-title">로비 · 오피스 {offices.length}곳</h1>
-        <div className="backbar-extra muted small">작업(git 저장소)마다 오피스가 하나 · [ ] 로 이전/다음 오피스</div>
+        <h1 className="view-title">{t('lobby.title', { n: offices.length })}</h1>
+        <div className="backbar-extra muted small">{t('lobby.sub')}</div>
       </div>
       <div className="office-cards">
         {offices.map((o) => {
@@ -192,12 +193,12 @@ export function Lobby() {
               <MiniOffice office={o} agents={agents} />
               <div className="oc-head">
                 <span className="oc-name">{o.name}</span>
-                {o.waiting > 0 && <span className="pill warn">대기 {o.waiting}</span>}
-                {o.errors > 0 && <span className="pill err">오류 {o.errors}</span>}
+                {o.waiting > 0 && <span className="pill warn">{t('topbar.waiting', { n: o.waiting })}</span>}
+                {o.errors > 0 && <span className="pill err">{t('topbar.errors', { n: o.errors })}</span>}
               </div>
               <div className="oc-meta">
                 <span>
-                  에이전트 <b>{o.total}</b> · 일하는 중 <b>{o.working}</b>
+                  {t('lobby.agents')} <b>{o.total}</b> · {t('lobby.working')} <b>{o.working}</b>
                 </span>
                 {main && (
                   <span className="oc-main">
@@ -208,10 +209,10 @@ export function Lobby() {
               </div>
               {git && (
                 <div className="oc-repo">
-                  <span className="mono-sm oc-branch" title="현재 브랜치">
+                  <span className="mono-sm oc-branch" title={t('lobby.branch')}>
                     ⎇ {git.branch}
                   </span>
-                  <span className={git.changes ? 'warn-text' : 'muted'}>변경 {git.changes}</span>
+                  <span className={git.changes ? 'warn-text' : 'muted'}>{t('table.changes', { n: git.changes })}</span>
                   {git.ci !== 'none' && (
                     <span className="oc-ci" title={CI_LABEL[git.ci]}>
                       <span className={`ci-dot ci-${git.ci}`} aria-hidden />
@@ -224,7 +225,7 @@ export function Lobby() {
             </button>
           );
         })}
-        {offices.length === 0 && <p className="muted">아직 오피스가 없습니다 — 연결된 AI가 생기면 작업별로 방이 생깁니다.</p>}
+        {offices.length === 0 && <p className="muted">{t('lobby.empty')}</p>}
       </div>
     </section>
   );

@@ -1,4 +1,5 @@
 import type { AgentKind } from '@oma/shared';
+import { labels } from '../i18n/index.ts';
 
 /** 상태 색 — 오피스(모니터·상태 점)와 사이드 패널이 같이 쓴다. */
 export const STATUS_COLORS: Record<AgentKind, number> = {
@@ -13,17 +14,17 @@ export const STATUS_COLORS: Record<AgentKind, number> = {
   done: 0x6fd08c,
 };
 
-export const STATUS_LABELS: Record<AgentKind, string> = {
-  online: '접속',
-  offline: '자리 비움',
-  idle: '쉬는 중',
-  thinking: '생각 중',
-  tool: '도구 사용',
-  writing: '작성 중',
-  'waiting-user': '사용자 대기',
-  error: '오류',
-  done: '완료',
-};
+export const STATUS_LABELS: Record<AgentKind, string> = labels({
+  online: 'st.online',
+  offline: 'st.offline',
+  idle: 'st.idle',
+  thinking: 'st.thinking',
+  tool: 'st.tool',
+  writing: 'st.writing',
+  'waiting-user': 'st.waiting',
+  error: 'status.errorShort',
+  done: 'pane.done',
+});
 
 export function cssColor(c: number): string {
   return `#${c.toString(16).padStart(6, '0')}`;

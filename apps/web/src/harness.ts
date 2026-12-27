@@ -1,12 +1,13 @@
 import { isOpenConflict, type Conflict, type HarnessLang, type RoleDef, type RoleGitPerm } from '@oma/shared';
+import { labelList, labels, selfName, t } from './i18n/index.ts';
 
 /** 하네스 온보딩 (순수 함수) */
 
-export const ONBOARD_STEPS = ['언어', '접두사', '테스트 명령', '일일 예산', '시작 역할', '동의'] as const;
+export const ONBOARD_STEPS = labelList(['hx.stepLang', 'hx.stepPrefix', 'hx.stepTest', 'hx.stepBudget', 'hx.stepRoles', 'hx.stepConsent']);
 
 export const LANG_OPTIONS: { value: string; label: string }[] = [
-  { value: 'ko', label: '한국어' },
-  { value: 'en', label: 'English' },
+  { value: 'ko', label: selfName('ko') },
+  { value: 'en', label: selfName('en') },
 ];
 
 /** 예산 입력 → USD. 빈 칸 = null(상한 없음), 숫자가 아니거나 0 이하 = undefined(오류) */
@@ -17,7 +18,7 @@ export function parseBudget(text: string): number | null | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
-export const GIT_LABEL: Record<RoleGitPerm, string> = { none: '없음', read: '읽기', write: '쓰기' };
+export const GIT_LABEL: Record<RoleGitPerm, string> = labels({ none: 'hx.gitNone', read: 'hx.gitRead', write: 'hx.gitWrite' });
 
 /** 프리셋 미리보기 (서버 presets.ts와 같은 값) */
 export interface PresetPreview {
@@ -32,15 +33,15 @@ export interface PresetPreview {
 
 export function presetPreview(lang: HarnessLang): PresetPreview[] {
   return [
-    { name: 'master', kind: 'claude', orchestrator: true, write: false, git: 'read', lang: lang.user, duty: '사용자 대화, 분해, 배정, 검토, 보고' },
-    { name: 'dev', kind: 'claude', orchestrator: false, write: true, git: 'none', lang: lang.worker, duty: 'Task 1개 구현·검증' },
-    { name: 'git', kind: 'claude', orchestrator: false, write: false, git: 'write', lang: lang.worker, duty: 'worktree·브랜치·커밋·통합 머지 (push는 승인 후)' },
+    { name: 'master', kind: 'claude', orchestrator: true, write: false, git: 'read', lang: lang.user, duty: t('hx.dutyMaster') },
+    { name: 'dev', kind: 'claude', orchestrator: false, write: true, git: 'none', lang: lang.worker, duty: t('hx.dutyDev') },
+    { name: 'git', kind: 'claude', orchestrator: false, write: false, git: 'write', lang: lang.worker, duty: t('hx.dutyGit') },
   ];
 }
 
 /** 권한 한 줄 요약 */
 export function permSummary(p: { write: boolean; git: RoleGitPerm; paths?: string[] }): string {
-  const w = p.write ? (p.paths?.length ? `쓰기(${p.paths.join(', ')})` : '쓰기') : '읽기 전용';
+  const w = p.write ? (p.paths?.length ? t('hx.writePaths', { paths: p.paths.join(', ') }) : t('hx.gitWrite')) : t('hx.readOnly');
   return `${w} · git ${GIT_LABEL[p.git]}`;
 }
 

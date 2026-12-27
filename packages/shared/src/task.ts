@@ -1,4 +1,5 @@
 import type { HarnessLock } from './harness.ts';
+import type { Msg } from './messages.ts';
 
 /**
  * - pending: 외부 하네스(PUT /api/tasks)·예전 형식의 대기
@@ -104,6 +105,8 @@ export interface Task {
   attention?: TaskAttention;
   /** 사람이 읽을 사유 (attention·실패) */
   reason?: string;
+  /** reason의 메시지 코드 (웹이 지금 언어로 그린다) */
+  reasonMsg?: Msg;
   /** 결과 파일 앞부분 (~20줄) */
   summary?: string;
   /** 결과 파일이 없을 때 모은 pane 출력 (마지막 80줄) */
@@ -175,11 +178,13 @@ export interface Gate {
   taskIds: string[];
   /** 한 줄 요약 (한국어) */
   summary: string;
+  summaryMsg?: Msg;
   status: GateStatus;
   createdAt: number;
   decidedAt?: number;
   /** 거절 사유, 또는 승인을 실행하지 못한 이유 (pending 유지) */
   reason?: string;
+  reasonMsg?: Msg;
   detail?: GateDetail;
 }
 
@@ -209,6 +214,7 @@ export interface HarnessLimit {
   /** epoch ms */
   until: number;
   reason: string;
+  reasonMsg?: Msg;
 }
 
 /** GET /api/offices/:id/tasks */
