@@ -8,7 +8,7 @@ describe('header brand', () => {
     const html = renderToStaticMarkup(createElement(Brand));
     expect(html).toContain('viewBox="0 0 16 16"');
     expect(html).toContain('fill="currentColor"');
-    expect(html.indexOf('brand-mark')).toBeLessThan(html.indexOf('SATURNHUB'));
+    expect(html.indexOf('brand-mark')).toBeLessThan(html.indexOf('SATURNLOFT'));
   });
 
   it('shows "재연결 중" text only when disconnected and keeps the title', () => {

@@ -15,7 +15,7 @@ import type { AgentOffice, RepoState } from '@oma/shared';
 
 const HOST = '127.0.0.1';
 const port = Number(process.env.OMA_PORT ?? 4317);
-// CLI(`npx saturnhub`) 전용: 빌드된 웹 앱 폴더. 있으면 같은 포트에서 UI를 내보내고 로그는 경고 이상만
+// CLI(`npx saturnloft`) 전용: 빌드된 웹 앱 폴더. 있으면 같은 포트에서 UI를 내보내고 로그는 경고 이상만
 const webDir = process.env.OMA_WEB_DIR || undefined;
 
 const connections = new ConnectionStore();
@@ -109,8 +109,8 @@ try {
   process.exit(1);
 }
 // 로그에 묻히지 않게 열 주소를 따로 한 번 찍는다 (개발: 웹은 vite가 127.0.0.1:5173에 띄운다)
-if (webDir) console.log(`\n  SaturnHub  →  http://${HOST}:${port}\n  (Ctrl+C to stop)\n`);
-else console.log(`\n  SaturnHub  웹: http://127.0.0.1:5173   API: http://${HOST}:${port}\n`);
+if (webDir) console.log(`\n  SaturnLoft  →  http://${HOST}:${port}\n  (Ctrl+C to stop)\n`);
+else console.log(`\n  SaturnLoft  웹: http://127.0.0.1:5173   API: http://${HOST}:${port}\n`);
 
 // 서버가 먼저 뜨고, 어댑터는 뒤에서 감지·시작한다 (초기 트랜스크립트 읽기가 걸릴 수 있음).
 void registry

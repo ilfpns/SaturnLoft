@@ -1,4 +1,4 @@
-// `npx saturnhub`: 번들된 서버(dist/server.js)를 띄우고 같은 포트에서 웹 빌드(dist/web)를 내보낸다.
+// `npx saturnloft`: 번들된 서버(dist/server.js)를 띄우고 같은 포트에서 웹 빌드(dist/web)를 내보낸다.
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -32,7 +32,7 @@ async function main(): Promise<void> {
   try {
     opts = parseArgs(process.argv.slice(2));
   } catch (e) {
-    console.error(`saturnhub: ${(e as Error).message}\n\n${HELP}`);
+    console.error(`saturnloft: ${(e as Error).message}\n\n${HELP}`);
     process.exit(2);
   }
   if (opts.help) return void console.log(HELP);
@@ -40,12 +40,12 @@ async function main(): Promise<void> {
 
   const webDir = join(here, 'web');
   if (!existsSync(join(webDir, 'index.html'))) {
-    console.error(`saturnhub: web build missing at ${webDir} (broken install?)`);
+    console.error(`saturnloft: web build missing at ${webDir} (broken install?)`);
     process.exit(1);
   }
   const port = await findFreePort(opts.port);
   if (port === undefined) {
-    console.error(`saturnhub: no free port in ${opts.port}–${opts.port + 19} on ${HOST}. Try --port <n>.`);
+    console.error(`saturnloft: no free port in ${opts.port}–${opts.port + 19} on ${HOST}. Try --port <n>.`);
     process.exit(1);
   }
   if (port !== opts.port) console.log(`  Port ${opts.port} is in use — using ${port} instead.`);

@@ -1,4 +1,4 @@
-// saturnhub 패키지 빌드: 웹(vite build) → dist/web, 서버(+shared, 의존성 전부)와 CLI → dist/*.js 한 파일씩 (ESM, Node 20+).
+// saturnloft 패키지 빌드: 웹(vite build) → dist/web, 서버(+shared, 의존성 전부)와 CLI → dist/*.js 한 파일씩 (ESM, Node 20+).
 // 네이티브 의존성은 없다 (ws의 선택 모듈 bufferutil/utf-8-validate는 없으면 순수 JS로 돈다).
 import { execFileSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -56,7 +56,7 @@ const licenseText = (dir) => {
   return f ? readFileSync(join(dir, f), 'utf8').trim() : undefined;
 };
 const parts = [
-  'SaturnHub bundles the third-party components below (web app in dist/web, server in dist/server.js).',
+  'SaturnLoft bundles the third-party components below (web app in dist/web, server in dist/server.js).',
   'Silkscreen font: SIL Open Font License 1.1, Copyright 2001 The Silkscreen Project Authors (https://github.com/googlefonts/silkscreen).',
 ];
 for (const e of entries) {
@@ -68,4 +68,4 @@ if (existsSync(ofl)) parts.push(`${'='.repeat(72)}\nSilkscreen font — OFL-1.1\
 writeFileSync(join(dist, 'THIRD_PARTY_LICENSES.txt'), `${parts.join('\n\n')}\n`);
 
 const size = (f) => `${(statSync(join(dist, f)).size / 1024).toFixed(0)} KB`;
-console.log(`saturnhub ${JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')).version}: dist/server.js ${size('server.js')}, dist/cli.js ${size('cli.js')}`);
+console.log(`saturnloft ${JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')).version}: dist/server.js ${size('server.js')}, dist/cli.js ${size('cli.js')}`);

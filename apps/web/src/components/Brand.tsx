@@ -5,12 +5,12 @@ export function SaturnMark({ className = 'brand-mark' }: { className?: string })
   return <span className={className} aria-hidden="true" dangerouslySetInnerHTML={{ __html: saturn16 }} />;
 }
 
-/** 헤더 왼쪽 로고: [토성] SATURNHUB (표시 문자열만 대문자, 문서 제목은 그대로) */
+/** 헤더 왼쪽 로고: [토성] SATURNLOFT (표시 문자열만 대문자, 문서 제목은 그대로) */
 export function Brand() {
   return (
     <span className="brand-logo">
       <SaturnMark />
-      <span className="brand-name">SATURNHUB</span>
+      <span className="brand-name">SATURNLOFT</span>
     </span>
   );
 }

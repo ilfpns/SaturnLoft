@@ -1,12 +1,12 @@
 {
-  "name": "saturnhub",
-  "displayName": "SaturnHub",
+  "name": "saturnloft",
+  "displayName": "SaturnLoft",
   "version": "0.1.0",
-  "description": "SaturnHub — see your AI agents (Claude Code, Codex, API keys, Ollama, webhooks) at work in a local pixel office.",
+  "description": "SaturnLoft — see your AI agents (Claude Code, Codex, API keys, Ollama, webhooks) at work in a local pixel office.",
   "license": "AGPL-3.0-only",
   "type": "module",
   "bin": {
-    "saturnhub": "dist/cli.js"
+    "saturnloft": "dist/cli.js"
   },
   "files": [
     "dist"

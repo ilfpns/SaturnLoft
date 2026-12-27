@@ -114,7 +114,7 @@ export function LimitChips({ limits, now }: { limits: HarnessLimit[]; now: numbe
 type Toast = { text: string; kind: 'ok' | 'warn' | 'err' };
 /**
  * harness = 이 오피스에 `.oma/` 하네스가 있음, legacy = 외부 하네스(PUT /api/tasks)·noop 전역 목록,
- * locked = 다른 SaturnHub 서버가 이 오피스 하네스를 잡고 있음 (이 서버는 Task가 없다)
+ * locked = 다른 SaturnLoft 서버가 이 오피스 하네스를 잡고 있음 (이 서버는 Task가 없다)
  */
 type Mode = 'loading' | 'harness' | 'legacy' | 'locked';
 
@@ -313,7 +313,7 @@ export function TaskGraph() {
       ) : null}
       {mode === 'locked' && runtime?.lockedBy && (
         <div className="rt-warn" role="status">
-          다른 SaturnHub 서버(pid {runtime.lockedBy.pid}, {runtime.lockedBy.host})가 이 오피스 하네스를 실행 중입니다. 이 서버는 지시를 보내지 않으며, 그 서버를 끄면 이어서 맡습니다.
+          다른 SaturnLoft 서버(pid {runtime.lockedBy.pid}, {runtime.lockedBy.host})가 이 오피스 하네스를 실행 중입니다. 이 서버는 지시를 보내지 않으며, 그 서버를 끄면 이어서 맡습니다.
         </div>
       )}
 

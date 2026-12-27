@@ -180,7 +180,7 @@ describe('exclude', () => {
     expect(await readFile(excludePath(common), 'utf8')).toContain('.oma/\n');
     await writeFile(excludePath(common), '*.log');
     expect(await ensureExcluded(common)).toBe(true);
-    expect(await readFile(excludePath(common), 'utf8')).toBe('*.log\n# SaturnHub harness\n.oma/\n');
+    expect(await readFile(excludePath(common), 'utf8')).toBe('*.log\n# SaturnLoft harness\n.oma/\n');
   });
 });
 

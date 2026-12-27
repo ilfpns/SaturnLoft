@@ -11,9 +11,9 @@ export interface CliOptions {
 
 export const DEFAULT_PORT = 4317;
 
-export const HELP = `SaturnHub — your AI agents in a local pixel office
+export const HELP = `SaturnLoft — your AI agents in a local pixel office
 
-Usage: npx saturnhub [options]
+Usage: npx saturnloft [options]
 
 Options:
   -p, --port <n>   Port to listen on (default ${DEFAULT_PORT}, or OMA_PORT).

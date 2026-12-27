@@ -20,7 +20,7 @@ async function build(webDir?: (root: string) => string): Promise<FastifyInstance
   dir = await mkdtemp(join(tmpdir(), 'oma-static-'));
   const web = join(dir, 'web');
   await mkdir(join(web, 'assets'), { recursive: true });
-  await writeFile(join(web, 'index.html'), '<!doctype html><title>SaturnHub</title>');
+  await writeFile(join(web, 'index.html'), '<!doctype html><title>SaturnLoft</title>');
   await writeFile(join(web, 'assets', 'app-abc.js'), 'console.log(1)');
   await writeFile(join(web, 'favicon.svg'), '<svg/>');
   await writeFile(join(dir, 'secret.txt'), 'nope');
@@ -42,12 +42,12 @@ describe('static web build (CLI)', () => {
     expect(root.statusCode).toBe(200);
     expect(root.headers['content-type']).toBe('text/html; charset=utf-8');
     expect(root.headers['cache-control']).toBe('no-cache');
-    expect(root.body).toContain('<title>SaturnHub</title>');
+    expect(root.body).toContain('<title>SaturnLoft</title>');
     const js = await a.inject('/assets/app-abc.js?v=1');
     expect(js.headers['content-type']).toBe('text/javascript; charset=utf-8');
     expect(js.headers['cache-control']).toContain('immutable');
     expect((await a.inject('/favicon.svg')).headers['content-type']).toBe('image/svg+xml');
-    expect((await a.inject('/some/view')).body).toContain('SaturnHub');
+    expect((await a.inject('/some/view')).body).toContain('SaturnLoft');
     expect((await a.inject('/missing.js')).statusCode).toBe(404);
   });
 

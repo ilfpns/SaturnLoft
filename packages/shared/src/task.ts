@@ -141,7 +141,7 @@ export interface TaskTestResult {
 /** 오피스 하네스 런타임 상태 */
 export interface HarnessRuntimeState {
   officeId: string;
-  /** locked: 다른 SaturnHub 서버가 `.oma/lock`을 잡고 있어 이 서버는 이 오피스를 돌리지 않는다 (lockedBy) */
+  /** locked: 다른 SaturnLoft 서버가 `.oma/lock`을 잡고 있어 이 서버는 이 오피스를 돌리지 않는다 (lockedBy) */
   state: 'running' | 'paused' | 'locked';
   prefix: string;
   /** Harness.plan()을 하는 하네스 id (noop 또는 OMA_HARNESS) */

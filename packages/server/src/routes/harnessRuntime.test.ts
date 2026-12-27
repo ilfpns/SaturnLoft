@@ -168,7 +168,7 @@ describe('gate routes (H4)', () => {
 });
 
 describe('office lock (D21)', () => {
-  it('another live SaturnHub server holds .oma/lock → runtime refuses (409); free again → runs and takes the lock', async () => {
+  it('another live SaturnLoft server holds .oma/lock → runtime refuses (409); free again → runs and takes the lock', async () => {
     const { hostname } = await import('node:os');
     await mkdir(join(root, '.oma'), { recursive: true });
     const lock = join(root, '.oma', 'lock');

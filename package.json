@@ -1,6 +1,6 @@
 {
   "name": "oh-my-agents",
-  "displayName": "SaturnHub",
+  "displayName": "SaturnLoft",
   "private": true,
   "license": "AGPL-3.0-only",
   "packageManager": "pnpm@12.21.0",

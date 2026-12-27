@@ -3,7 +3,7 @@ import { extname, resolve, sep } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 
 /**
- * 빌드된 웹 앱(`vite build` 결과)을 같은 포트에서 내보낸다. `npx saturnhub`(CLI)만 켠다 — 개발 때는 vite가 띄운다.
+ * 빌드된 웹 앱(`vite build` 결과)을 같은 포트에서 내보낸다. `npx saturnloft`(CLI)만 켠다 — 개발 때는 vite가 띄운다.
  * - `/assets/*`는 파일 이름에 해시가 있어 오래 캐시, 나머지(index.html 등)는 매번 확인
  * - 없는 경로는 index.html (SPA). 단 `/api/*`·`/ws`는 JSON 404 그대로
  */
