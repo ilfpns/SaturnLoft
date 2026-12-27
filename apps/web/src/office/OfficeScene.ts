@@ -49,6 +49,7 @@ import {
 } from './sprites.ts';
 import { boardBranch } from '../repo.ts';
 import { easeInOut, makeMove, moveState, reverseMove, type Move, type Pt } from './walk.ts';
+import { labels, t } from '../i18n/index.ts';
 
 const NAME_MAX = 14;
 
@@ -106,13 +107,13 @@ export interface A11yTarget {
 }
 
 /** 오브젝트 이름표(영문 픽셀 글자) → 스크린 리더용 한국어 이름 */
-const SPOT_LABELS: Record<string, string> = {
-  graph: '작업 그래프 (TASK GRAPH)',
-  repo: '저장소 패널 (GIT BOARD)',
-  dashboard: '대시보드 (DASHBOARD)',
-  lobby: '로비로 나가기 (LOBBY)',
-  connections: '연결 관리 (CONNECTIONS)',
-};
+const SPOT_LABELS: Record<string, string> = labels({
+  graph: 'spot.graph',
+  repo: 'spot.repo',
+  dashboard: 'spot.dashboard',
+  lobby: 'spot.lobby',
+  connections: 'spot.connections',
+});
 
 function parentOf(a: AgentState): string | undefined {
   const p = a.meta?.parent;
@@ -541,9 +542,10 @@ export class OfficeScene {
     }
     this.placeLabels(st);
     if (ordered.length === 0) {
+      const emptyText = t('scene.empty');
       this.emptyText = new Text({
-        text: '연결된 AI가 없습니다 — 제어 패널을 눌러 연결하세요',
-        style: { fontFamily: UI_FONT, fontSize: 14, fill: 0xe8e4da, align: 'center' },
+        text: emptyText,
+        style: { fontFamily: nameFont(emptyText), fontSize: 14, fill: 0xe8e4da, align: 'center' },
       });
       this.emptyText.anchor.set(0.5);
       this.emptyPlate = new Graphics();
@@ -686,9 +688,10 @@ export class OfficeScene {
     const name = new Text({ text: '', style: { fontFamily: PIXEL_FONT, fontSize: 10, fill: 0xf0ebe0, stroke: { color: 0x1a1612, width: 3 } } });
     name.anchor.set(0, 0);
     const dot = new Graphics();
+    const awayText = t('st.offline');
     const away = new Text({
-      text: '자리 비움',
-      style: { fontFamily: UI_FONT, fontSize: 10, fill: 0xf0ebe0, stroke: { color: 0x1a1612, width: 3 } },
+      text: awayText,
+      style: { fontFamily: nameFont(awayText), fontSize: 10, fill: 0xf0ebe0, stroke: { color: 0x1a1612, width: 3 } },
     });
     away.anchor.set(0.5);
     away.alpha = 0.75;
@@ -805,14 +808,14 @@ export class OfficeScene {
     for (const h of this.hotspots) {
       const r = { x: h.rect.x - 2, y: h.rect.y - 2, w: h.rect.w + 4, h: h.rect.h + 4 };
       const conflicts = h.view === 'connections' ? (this.input.conflicts ?? 0) : 0;
-      const label = (SPOT_LABELS[h.view] ?? h.view) + (conflicts > 0 ? ` (충돌 ${conflicts}건)` : '');
+      const label = (SPOT_LABELS[h.view] ?? h.view) + (conflicts > 0 ? ` (${t('scene.conflicts', { n: conflicts })})` : '');
       out.push({ key: `spot:${h.view}`, label, spot: h.view, ...box(r) });
     }
     const hit = DESK_GEOM.hit;
     for (const [id, d] of this.deskOf) {
       const a = this.input.agents[id];
       const slot = st.desks[d]!;
-      const label = (a ? `에이전트 ${a.name} — ${STATUS_LABELS[a.status]}` : `에이전트 ${id}`) + (id === this.input.mainId ? ' (메인)' : a && parentOf(a) ? ' (서브에이전트)' : '');
+      const label = (a ? t('scene.agent', { name: a.name, status: STATUS_LABELS[a.status] }) : t('scene.agentId', { id })) + (id === this.input.mainId ? ` (${t('team.main')})` : a && parentOf(a) ? ` (${t('scene.sub')})` : '');
       out.push({ key: `agent:${id}`, label, agentId: id, ...box({ x: slot.x + hit.x, y: slot.y + hit.y, w: hit.w, h: hit.h }) });
     }
     const key = out.map((t) => `${t.key}|${t.label}|${t.x},${t.y},${t.w},${t.h}`).join(';');

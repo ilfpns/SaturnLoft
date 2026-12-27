@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { t } from '../i18n/index.ts';
 
 interface State {
   error: Error | null;
@@ -16,7 +17,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
   }
 
   override componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error('[oma] 화면 오류', error, info.componentStack);
+    console.error('[oma] render error', error, info.componentStack);
   }
 
   override render(): ReactNode {
@@ -29,20 +30,20 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
 export function ErrorFallback({ error, onRetry }: { error: Error; onRetry?: () => void }) {
   return (
     <div className="error-fallback" role="alert">
-      <h1 className="error-title">문제가 생겼습니다 — 새로고침</h1>
-      <p className="muted">화면을 그리다 오류가 났습니다. 새로고침하면 대부분 돌아옵니다.</p>
+      <h1 className="error-title">{t('error.title')}</h1>
+      <p className="muted">{t('error.body')}</p>
       <div className="error-actions">
         <button className="btn primary" onClick={() => location.reload()}>
-          새로고침
+          {t('common.reload')}
         </button>
         {onRetry && (
           <button className="btn" onClick={onRetry}>
-            다시 시도
+            {t('common.retry')}
           </button>
         )}
       </div>
       <details className="error-detail">
-        <summary>오류 내용</summary>
+        <summary>{t('error.details')}</summary>
         <pre>{`${error.name}: ${error.message}${error.stack ? `\n\n${error.stack}` : ''}`}</pre>
       </details>
     </div>

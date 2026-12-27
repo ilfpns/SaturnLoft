@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Gate, HarnessRuntimeState, OfficeTasks, Task, TaskFiles } from '@oma/shared';
-import { isOmaError, type OmaError } from '../harness/oma/service.ts';
+import { errBody, isOmaError, type OmaError } from '../harness/oma/service.ts';
 import type { CsrfGuard } from './actions.ts';
 
 /** 오피스 하네스 런타임 (HarnessRuntimes) — 라우트가 쓰는 것만 */
@@ -14,7 +14,7 @@ export interface RuntimeSource {
   gateAction?(officeId: string, action: 'create' | 'approve' | 'reject', gateId: string | undefined, body: unknown): Promise<Gate | OmaError>;
 }
 
-const send = <T extends object>(reply: FastifyReply, r: T | OmaError) => (isOmaError(r) ? reply.code(r.status).send({ error: r.error }) : r);
+const send = <T extends object>(reply: FastifyReply, r: T | OmaError) => (isOmaError(r) ? reply.code(r.status).send(errBody(r)) : r);
 
 /**
  * GET   /api/offices/:id/tasks                    → { runtime, tasks }
@@ -49,7 +49,7 @@ export function registerRuntimeRoutes(app: FastifyInstance, rt: RuntimeSource, g
   if (gates && gateAction) {
     app.get<P>('/api/offices/:id/gates', async (req, reply) => {
       const r = await gates(req.params.id);
-      return isOmaError(r) ? reply.code(r.status).send({ error: r.error }) : { gates: r };
+      return isOmaError(r) ? reply.code(r.status).send(errBody(r)) : { gates: r };
     });
     app.post<P>('/api/offices/:id/gates', { preHandler: guard }, async (req, reply) => send(reply, await gateAction(req.params.id, 'create', undefined, req.body)));
     for (const action of ['approve', 'reject'] as const) {

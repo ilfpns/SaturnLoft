@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type CSSPropert
 import { useStore } from '../store.ts';
 import { clampPanelWidth, defaultPanelWidth, loadPanelWidth, PANEL_STEP, savePanelWidth, type PanelKind } from '../panel.ts';
 import { panelMode, type PanelMode } from '../panelLayout.ts';
+import { t } from '../i18n/index.ts';
 
 const viewport = () => window.innerWidth;
 /** 이만큼(px) 움직여야 드래그로 본다 — 더블클릭의 첫 클릭이 폭을 바꾸지 않게 */
@@ -108,12 +109,12 @@ export function ResizablePanel({ kind, className, label, children }: { kind: Pan
         className={`resize-handle ${dragging ? 'active' : ''}`}
         role="separator"
         aria-orientation="vertical"
-        aria-label="패널 폭 조절 (←/→, 더블클릭 = 기본 폭)"
+        aria-label={t('panel.resizeLabel')}
         aria-valuenow={width}
         aria-valuemin={320}
         aria-valuemax={Math.floor(viewport() * 0.75)}
         tabIndex={0}
-        title="끌어서 폭 조절 · 더블클릭 = 기본 폭"
+        title={t('panel.resizeTitle')}
         onPointerDown={(e) => {
           e.preventDefault();
           (e.target as HTMLElement).setPointerCapture(e.pointerId);

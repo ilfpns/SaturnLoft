@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { CONFLICT_ITEMS, type Conflict } from '@oma/shared';
 import { OMA_DIR } from '../oma/config.ts';
 import type { Finding } from './types.ts';
+import { koText, msg } from '@oma/shared';
 
 export const CONFLICTS_FILE = `${OMA_DIR}/conflicts.json`;
 /** 끝난 기록은 최근 이만큼만 남긴다 */
@@ -78,7 +79,18 @@ export function mergeFindings(prev: readonly Conflict[], findings: readonly Find
   for (const f of findings) {
     if (seen.has(f.key)) continue;
     seen.add(f.key);
-    const body = { item: f.item, severity: f.severity, what: f.what, with: f.with, fix: [...f.fix], actions: f.actions.map((a) => ({ ...a })), ...(f.level ? { level: f.level } : {}) };
+    const body = {
+      item: f.item,
+      severity: f.severity,
+      what: f.what,
+      with: f.with,
+      fix: [...f.fix],
+      ...(f.whatMsg ? { whatMsg: f.whatMsg } : {}),
+      ...(f.withMsg ? { withMsg: f.withMsg } : {}),
+      ...(f.fixMsg ? { fixMsg: [...f.fixMsg] } : {}),
+      actions: f.actions.map((a) => ({ ...a })),
+      ...(f.level ? { level: f.level } : {}),
+    };
     if (f.severity === 'unresolvable') {
       const open = out.find((c) => c.key === f.key && c.severity === 'unresolvable' && c.resolvedAt === undefined);
       if (open) {
@@ -99,7 +111,8 @@ export function mergeFindings(prev: readonly Conflict[], findings: readonly Find
     if (seen.has(c.key)) continue;
     if (c.severity === 'unresolvable' && c.resolvedAt === undefined) {
       c.resolvedAt = now;
-      c.resolution = '조건이 사라짐';
+      c.resolutionMsg = msg('cf.res.gone');
+      c.resolution = koText(c.resolutionMsg);
     } else if (c.ongoing) delete c.ongoing;
   }
   const open = out.filter((c) => (c.severity === 'unresolvable' && c.resolvedAt === undefined) || c.ongoing);

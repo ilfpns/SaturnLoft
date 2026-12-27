@@ -1,3 +1,4 @@
+import type { Msg } from './messages.ts';
 /** 저장소 안전 조작 (2단계): 미리보기 → 토큰 → 실행. 파괴적인 명령은 없다 */
 
 export type GitActionKind = 'fetch' | 'switch' | 'branch' | 'stage' | 'unstage' | 'commit' | 'push' | 'pr' | 'delegate';
@@ -39,6 +40,7 @@ export interface GitActionPreview {
   kind: GitActionKind;
   /** 한 줄 설명 (한국어) */
   summary: string;
+  summaryMsg?: Msg;
   /** 실제로 실행할 명령 (보여 주기용) */
   command: string;
   needsConfirm: boolean;
@@ -69,22 +71,26 @@ export interface GitActionLogEntry {
   action: GitActionKind;
   ok: boolean;
   summary: string;
+  summaryMsg?: Msg;
   /** 커밋 해시 (commit) */
   commit?: string;
   /** PR URL (pr) */
   url?: string;
   error?: string;
+  errorMsg?: Msg;
 }
 
 export interface GitActionResult {
   ok: boolean;
   kind: GitActionKind;
   summary: string;
+  summaryMsg?: Msg;
   /** git/gh 출력 (stdout + stderr, 잘림) */
   output: string;
   commit?: string;
   url?: string;
   error?: string;
+  errorMsg?: Msg;
 }
 
 /** GET /api/repos/:officeId/actions */
@@ -105,6 +111,7 @@ export interface CommitDraft {
   source: 'llm' | 'template';
   /** LLM이 실패해서 템플릿으로 대신한 이유 */
   note?: string;
+  noteMsg?: Msg;
 }
 
 /** 기본 브랜치로 보이는 이름 (두 번 확인) */

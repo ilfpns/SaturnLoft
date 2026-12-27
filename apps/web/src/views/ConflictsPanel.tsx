@@ -4,16 +4,17 @@ import { useStore } from '../store.ts';
 import { relTime } from '../time.ts';
 import { conflictAction, fetchConflicts, scanConflicts } from '../api.ts';
 import { Modal } from '../components/RepoActions.tsx';
+import { actionLabel, conflictText, labels, t } from '../i18n/index.ts';
 
-export const CONFLICT_ITEM_LABEL: Record<ConflictItem, string> = {
-  namespace: '이름 공간',
-  hooks: '훅',
-  instructions: '지시문',
-  shared: '공유 자원',
-  trigger: '트리거',
-  permission: '권한·승인 모드',
-  cost: '비용·레이트리밋',
-};
+export const CONFLICT_ITEM_LABEL: Record<ConflictItem, string> = labels({
+  namespace: 'cfx.namespace',
+  hooks: 'cfx.hooks',
+  instructions: 'cfx.instructions',
+  shared: 'cfx.shared',
+  trigger: 'cfx.trigger',
+  permission: 'cfx.permission',
+  cost: 'cfx.cost',
+});
 
 /** 해결 필요(오래된 것부터) / 자동 처리 기록(최신부터) */
 export function splitConflicts(list: readonly Conflict[]): { open: Conflict[]; auto: Conflict[] } {
@@ -30,30 +31,31 @@ function Ticks({ text }: { text: string }) {
 
 function ConflictCard({ c, now, busy, onAction }: { c: Conflict; now: number; busy: boolean; onAction: (c: Conflict, action: string) => void }) {
   const open = isOpenConflict(c);
+  const ct = conflictText(c);
   return (
     <li className={`conflict-card ${open ? 'open' : c.severity === 'auto-resolved' ? 'auto' : 'closed'}${c.level === 'warning' ? ' warn' : ''}`}>
       <div className="gate-head">
         {c.code && <span className="conflict-code">{c.code}</span>}
         <span className="gate-kind">{CONFLICT_ITEM_LABEL[c.item]}</span>
-        {!open && c.severity === 'unresolvable' && <span className="gate-status approved">해결됨{c.resolution ? ` · ${c.resolution}` : ''}</span>}
-        {c.level === 'warning' && <span className="gate-status conflict-warn">주의 · 막을 수도 있음</span>}
-        {c.level === 'info' && <span className="gate-status">정보</span>}
-        {c.ongoing && <span className="gate-status">적용 중</span>}
+        {!open && c.severity === 'unresolvable' && <span className="gate-status approved">{t('cfx.resolved')}{ct.resolution ? ` · ${ct.resolution}` : ''}</span>}
+        {c.level === 'warning' && <span className="gate-status conflict-warn">{t('cfx.warning')}</span>}
+        {c.level === 'info' && <span className="gate-status">{t('cfx.info')}</span>}
+        {c.ongoing && <span className="gate-status">{t('cfx.ongoing')}</span>}
         <span className="muted small">{relTime(open ? c.detectedAt : (c.resolvedAt ?? c.detectedAt), now)}</span>
       </div>
       <dl className="conflict-parts">
-        <dt>무엇이</dt>
+        <dt>{t('cfx.what')}</dt>
         <dd>
-          <Ticks text={c.what} />
+          <Ticks text={ct.what} />
         </dd>
-        <dt>무엇과</dt>
+        <dt>{t('cfx.with')}</dt>
         <dd>
-          <Ticks text={c.with} />
+          <Ticks text={ct.with} />
         </dd>
-        <dt>{c.level ? '판단' : c.severity === 'auto-resolved' ? '앱이 한 일' : '이걸 빼거나 바꾸면 해결'}</dt>
+        <dt>{c.level ? t('cfx.verdict') : c.severity === 'auto-resolved' ? t('cfx.appDid') : t('cfx.fix')}</dt>
         <dd>
           <ul className="conflict-fix">
-            {c.fix.map((f, i) => (
+            {ct.fix.map((f, i) => (
               <li key={i}>
                 <Ticks text={f} />
               </li>
@@ -66,11 +68,11 @@ function ConflictCard({ c, now, busy, onAction }: { c: Conflict; now: number; bu
         {(open || c.ongoing) &&
           c.actions.map((a) => (
             <button key={a.id} className={`btn sm${a.id === 'accept' || !open ? ' ghost' : ' primary'}`} type="button" disabled={busy} onClick={() => onAction(c, a.id)}>
-              {a.label}
+              {actionLabel(a)}
             </button>
           ))}
         <button className="btn ghost sm" type="button" disabled={busy} onClick={() => onAction(c, 'rescan')}>
-          다시 검사
+          {t('cfx.rescan')}
         </button>
       </div>
     </li>
@@ -108,9 +110,9 @@ export function ConflictsPanel({ officeId, onClose, onToast }: { officeId: strin
       const r = await scanConflicts(officeId);
       apply({ type: 'conflicts', officeId, conflicts: r.conflicts });
       setScannedAt(r.scannedAt);
-      onToast('다시 검사했습니다', 'ok');
+      onToast(t('cfx.rescanned'), 'ok');
     } catch (e) {
-      onToast(`검사하지 못했습니다: ${(e as Error).message}`, 'err');
+      onToast(t('cfx.rescanFailed', { error: (e as Error).message }), 'err');
     } finally {
       setBusy(false);
     }
@@ -122,32 +124,32 @@ export function ConflictsPanel({ officeId, onClose, onToast }: { officeId: strin
     try {
       const r = await conflictAction(c.id, action);
       apply({ type: 'conflicts', officeId, conflicts: r.conflicts });
-      onToast(isOpenConflict(r.conflict) ? '조치했지만 아직 충돌이 남아 있습니다' : '해결했습니다', isOpenConflict(r.conflict) ? 'warn' : 'ok');
+      onToast(isOpenConflict(r.conflict) ? t('cfx.stillOpen') : t('cfx.solved'), isOpenConflict(r.conflict) ? 'warn' : 'ok');
     } catch (e) {
-      onToast(`조치하지 못했습니다: ${(e as Error).message}`, 'err');
+      onToast(t('cfx.actFailed', { error: (e as Error).message }), 'err');
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Modal title="충돌 — 다른 하네스와의 공존" onClose={onClose}>
+    <Modal title={t('cfx.title')} onClose={onClose}>
       <p className="modal-summary small">
-        피할 수 있는 충돌은 앱이 자동으로 처리하고 아래에 기록합니다. 피할 수 없는 것은 무엇이 무엇과 충돌하는지, 무엇을 빼거나 바꾸면 해결되는지 보여 줍니다. 앱은 다른 하네스의 파일·전역 설정·훅을 바꾸지 않습니다.
+        {t('cfx.intro')}
       </p>
       <div className="gate-actions">
         <button className="btn sm" type="button" disabled={busy} onClick={() => void rescan()}>
-          다시 검사
+          {t('cfx.rescan')}
         </button>
-        {scannedAt && <span className="muted small">마지막 검사 {relTime(scannedAt, now)}</span>}
+        {scannedAt && <span className="muted small">{t('cfx.lastScan', { t: relTime(scannedAt, now) })}</span>}
       </div>
-      {error && <p className="note err-text">충돌 목록을 읽지 못했습니다: {error}</p>}
-      {!error && !list && <p className="modal-summary">읽는 중…</p>}
+      {error && <p className="note err-text">{t('cfx.loadFailed', { error })}</p>}
+      {!error && !list && <p className="modal-summary">{t('common.reading')}</p>}
       {list && (
         <>
-          <h4 className="conflict-section">해결 필요 {open.length}</h4>
+          <h4 className="conflict-section">{t('cfx.needsFix', { n: open.length })}</h4>
           {open.length === 0 ? (
-            <p className="modal-summary">해결이 필요한 충돌이 없습니다.</p>
+            <p className="modal-summary">{t('cfx.noneOpen')}</p>
           ) : (
             <ul className="gate-list">
               {open.map((c) => (
@@ -155,9 +157,9 @@ export function ConflictsPanel({ officeId, onClose, onToast }: { officeId: strin
               ))}
             </ul>
           )}
-          <h4 className="conflict-section">자동 처리 기록 {auto.length}</h4>
+          <h4 className="conflict-section">{t('cfx.autoLog', { n: auto.length })}</h4>
           {auto.length === 0 ? (
-            <p className="modal-summary">아직 기록이 없습니다.</p>
+            <p className="modal-summary">{t('cfx.noneAuto')}</p>
           ) : (
             <ul className="gate-list">
               {auto.slice(0, 30).map((c) => (

@@ -1,4 +1,5 @@
 import type { AgentEvent, AgentKind, AgentState } from '@oma/shared';
+import { koText, msg, type Msg } from '@oma/shared';
 
 /**
  * 담당의 트랜스크립트로 본 지금 턴 (herdr idle만으로는 "끝났다"고 볼 수 없다 — 백그라운드 작업을 기다리며 idle일 수 있음):
@@ -47,6 +48,11 @@ export function midTurn(agent: AgentState | undefined, now: number): boolean {
 
 /** 사람용 경과 시간: 1분 미만이면 초 */
 export function elapsedKo(ms: number): string {
+  return koText(elapsedMsg(ms));
+}
+
+/** 경과 시간 (메시지 코드) */
+export function elapsedMsg(ms: number): Msg {
   const s = Math.max(0, Math.floor(ms / 1000));
-  return s < 60 ? `${s}초` : `${Math.floor(s / 60)}분`;
+  return s < 60 ? msg('elapsed.sec', { n: s }) : msg('elapsed.min', { n: Math.floor(s / 60) });
 }

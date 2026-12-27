@@ -1,9 +1,15 @@
-import type { OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff } from '@oma/shared';
+import type { OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff, Msg } from '@oma/shared';
+import { msgText } from './i18n/index.ts';
+
+/** 오류 본문 → 지금 언어 문구 (서버가 코드를 보냈으면 번역) */
+function errorText(body: { error?: string; errorMsg?: Msg }, status: number): string {
+  return body.errorMsg ? msgText(body.errorMsg, body.error) : (body.error ?? `HTTP ${status}`);
+}
 
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
-  const body = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new ApiError(body.error ?? `HTTP ${res.status}`, res.status);
+  const body = (await res.json().catch(() => ({}))) as T & { error?: string; errorMsg?: Msg };
+  if (!res.ok) throw new ApiError(errorText(body, res.status), res.status);
   return body;
 }
 
@@ -72,12 +78,12 @@ async function postJson<T>(url: string, body: unknown, retry = true, method: 'PO
     method === 'DELETE'
       ? await fetch(url, { method, headers: { 'x-oma-session': token } })
       : await fetch(url, { method, headers: { 'content-type': 'application/json', 'x-oma-session': token }, body: JSON.stringify(body ?? {}) });
-  const json = (await res.json().catch(() => ({}))) as T & { error?: string };
+  const json = (await res.json().catch(() => ({}))) as T & { error?: string; errorMsg?: Msg };
   if (res.status === 403 && retry && json.error === 'bad session token') {
     await sessionToken(true);
     return postJson(url, body, false, method);
   }
-  if (!res.ok) throw new ApiError(json.error ?? `HTTP ${res.status}`, res.status);
+  if (!res.ok) throw new ApiError(errorText(json, res.status), res.status);
   return json;
 }
 

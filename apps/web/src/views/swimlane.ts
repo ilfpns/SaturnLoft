@@ -1,5 +1,9 @@
 import type { AgentEvent, AgentKind, AgentOffice, AgentState } from '@oma/shared';
 import { LOUNGE_OFFICE, SNAPSHOT_LOG_LIMIT } from '@oma/shared';
+import { officeLabel } from '../i18n/index.ts';
+
+/** 공용 라운지 이름은 지금 언어로 */
+const officeLabelled = (o: { id: string; name: string; path: string }) => ({ ...o, name: officeLabel(o) ?? o.name });
 
 export const LANE_WINDOW_MS = 30 * 60_000;
 /** done은 잠깐 표시하고 쉬는 상태로 본다 (오피스와 같은 규칙) */
@@ -118,7 +122,7 @@ export function buildLanes(
       if (a.status !== 'offline') quiet++;
       continue;
     }
-    lanes.push({ agentId: a.id, name: a.name, office: a.office ?? LOUNGE_OFFICE, segments, lastBusy: busy[busy.length - 1]!.end });
+    lanes.push({ agentId: a.id, name: a.name, office: officeLabelled(a.office ?? LOUNGE_OFFICE), segments, lastBusy: busy[busy.length - 1]!.end });
   }
   lanes.sort((x, y) => y.lastBusy - x.lastBusy || x.name.localeCompare(y.name));
   return { lanes: lanes.slice(0, limit), quiet: quiet + Math.max(0, lanes.length - limit) };

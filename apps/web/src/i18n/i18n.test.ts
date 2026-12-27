@@ -1,0 +1,100 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import ts from 'typescript';
+import { describe, expect, it } from 'vitest';
+import { SRV_KO } from '@oma/shared';
+import { en, enSrv } from './en.ts';
+import { ko, koSrv } from './ko.ts';
+import { detectLang, getLang, msgText, setLang, t } from './index.ts';
+import { relTime } from '../time.ts';
+
+const SRC = join(__dirname, '..');
+const HANGUL = /[ᄀ-ᇿ㄰-㆏가-힣]/;
+
+function sources(dir: string, out: string[] = []): string[] {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) sources(p, out);
+    else if (/\.tsx?$/.test(e.name)) out.push(p);
+  }
+  return out;
+}
+
+/** 주석이 아닌 토큰(문자열·템플릿·JSX 텍스트·식별자 …)에 한글이 있는 곳 */
+function hangulTokens(file: string): string[] {
+  const text = readFileSync(file, 'utf8');
+  // 파서로 읽고 잎 노드(토큰)만 본다: 주석은 토큰이 아니라 걸리지 않는다
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const hits: string[] = [];
+  const visit = (n: ts.Node) => {
+    if (n.kind >= ts.SyntaxKind.FirstJSDocNode && n.kind <= ts.SyntaxKind.LastJSDocNode) return; // JSDoc 주석
+    if (n.getChildCount(sf) === 0) {
+      const tok = n.getText(sf);
+      if (HANGUL.test(tok)) hits.push(`${relative(SRC, file)}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}: ${tok.slice(0, 80)}`);
+      return;
+    }
+    n.getChildren(sf).forEach(visit);
+  };
+  visit(sf);
+  return hits;
+}
+
+describe('i18n catalogs', () => {
+  it('en and ko have the same UI keys and no empty English strings', () => {
+    expect(Object.keys(ko).sort()).toEqual(Object.keys(en).sort());
+    for (const [k, v] of Object.entries(en)) if (!v.trim()) throw new Error(`empty en: ${k}`);
+  });
+
+  it('server message codes: en covers every SRV_KO code and nothing else', () => {
+    expect(Object.keys(enSrv).sort()).toEqual(Object.keys(SRV_KO).sort());
+    expect(koSrv).toBe(SRV_KO);
+  });
+
+  it('placeholders match between languages', () => {
+    const ph = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+    for (const k of Object.keys(en) as (keyof typeof en)[]) expect(ph(ko[k]), k).toEqual(ph(en[k]));
+    for (const k of Object.keys(SRV_KO) as (keyof typeof SRV_KO)[]) expect(ph(enSrv[k]), k).toEqual(ph(SRV_KO[k]));
+  });
+
+  it('English catalog has no Hangul', () => {
+    for (const [k, v] of [...Object.entries(en), ...Object.entries(enSrv)]) expect(HANGUL.test(v), k).toBe(false);
+  });
+});
+
+describe('no Hangul in web code outside i18n/ko.ts', () => {
+  it('only comments and tests may contain Korean', () => {
+    const allow = (f: string) => f.endsWith(join('i18n', 'ko.ts')) || /\.test\.tsx?$/.test(f) || f.endsWith('vitest.setup.ts');
+    const hits = sources(SRC)
+      .filter((f) => !allow(f))
+      .flatMap(hangulTokens);
+    expect(hits).toEqual([]);
+  });
+});
+
+describe('t / msgText / detectLang', () => {
+  it('detects Korean browsers only', () => {
+    expect(detectLang('ko-KR')).toBe('ko');
+    expect(detectLang('ko')).toBe('ko');
+    expect(detectLang('en-US')).toBe('en');
+    expect(detectLang('ja')).toBe('en');
+    expect(detectLang(undefined)).toBe('en');
+  });
+
+  it('switches language and interpolates', () => {
+    const before = getLang();
+    try {
+      setLang('en', false);
+      expect(t('topbar.waiting', { n: 3 })).toBe('Waiting 3');
+      expect(relTime(0, 5 * 60_000)).toBe('5 min ago');
+      expect(relTime(0, 2000)).toBe('just now');
+      expect(msgText({ code: 'task.retrySame', params: { reason: { code: 'task.testTimeout' } } }, 'x')).toBe('Retry queued (same agent): Test timed out');
+      expect(msgText(undefined, '한국어 그대로')).toBe('한국어 그대로');
+      setLang('ko', false);
+      expect(t('topbar.waiting', { n: 3 })).toBe('대기 3');
+      expect(relTime(0, 5 * 60_000)).toBe('5분 전');
+      expect(msgText({ code: 'task.retrySame', params: { reason: { code: 'task.testTimeout' } } })).toBe('재시도 대기 (같은 담당): 테스트 시간 초과');
+    } finally {
+      setLang(before, false);
+    }
+  });
+});

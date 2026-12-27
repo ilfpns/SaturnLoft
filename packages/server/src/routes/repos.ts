@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { RepoCommitDetail, RepoDiff, RepoState } from '@oma/shared';
+import { errBody } from '../harness/oma/service.ts';
 
 /** 저장소 정보 제공자 (RepoWatcher). 읽기만 한다 */
 export interface RepoSource {
@@ -28,11 +29,11 @@ export function registerRepoRoutes(app: FastifyInstance, repos: RepoSource): voi
     if (typeof path !== 'string' || !path) return reply.code(400).send({ error: 'path required' });
     if (group !== undefined && !['staged', 'unstaged', 'untracked', 'conflict'].includes(group)) return reply.code(400).send({ error: 'bad group' });
     const r = await repos.diff(req.params.officeId, path, group);
-    return isError(r) ? reply.code(r.status).send({ error: r.error }) : r;
+    return isError(r) ? reply.code(r.status).send(errBody(r)) : r;
   });
 
   app.get<{ Params: { officeId: string; sha: string } }>('/api/repos/:officeId/commits/:sha', async (req, reply) => {
     const r = await repos.commit(req.params.officeId, req.params.sha);
-    return isError(r) ? reply.code(r.status).send({ error: r.error }) : r;
+    return isError(r) ? reply.code(r.status).send(errBody(r)) : r;
   });
 }

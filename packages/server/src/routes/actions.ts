@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { CommitDraft, GitActionPreview, GitActionResult, GitActionsInfo } from '@oma/shared';
 import { isActionError, type ActionError } from '../git/actions.ts';
+import { errBody } from '../harness/oma/service.ts';
 
 /** 저장소 조작 서비스 (GitActions) */
 export interface ActionSource {
@@ -56,7 +57,7 @@ export function registerActionRoutes(app: FastifyInstance, actions: ActionSource
   const token = opts.sessionToken ?? randomBytes(24).toString('base64url');
   const guard = csrfGuard(token, opts.origins ?? allowedOrigins());
 
-  const send = <T extends object>(reply: FastifyReply, r: T | ActionError) => (isActionError(r) ? reply.code(r.status).send({ error: r.error }) : r);
+  const send = <T extends object>(reply: FastifyReply, r: T | ActionError) => (isActionError(r) ? reply.code(r.status).send(errBody(r)) : r);
 
   app.get('/api/session', async () => ({ token }));
 

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import { useStore } from './store.ts';
 import { connectWs } from './ws.ts';
+import { useLang } from './i18n/index.ts';
 import './assets/fonts/silkscreen.css';
 import './styles.css';
 
@@ -14,8 +15,14 @@ if (import.meta.env.DEV) {
   (window as unknown as { __oma: unknown }).__oma = { store: useStore };
 }
 
+/** 언어를 바꾸면 화면 전체를 다시 만든다 (캔버스 이름표·모듈 상수까지 새 언어로). 화면 상태는 스토어에 있어 그대로 */
+function Root() {
+  const lang = useLang();
+  return <App key={lang} />;
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <Root />
   </StrictMode>,
 );

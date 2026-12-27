@@ -6,18 +6,19 @@ import { cssColor, STATUS_COLORS, STATUS_LABELS } from '../../office/palette.ts'
 import { relTime } from '../../time.ts';
 import { compact } from '../dashboardModel.ts';
 import { formatUsd } from '../../control.ts';
-import { ContextGauge, COST_TIP } from '../../components/Usage.tsx';
+import { ContextGauge, costTip } from '../../components/Usage.tsx';
 import { DEFAULT_DIR, groupByOffice, lastActivity, type SortDir, type SortKey } from '../dashModel.ts';
+import { detailText, locale, t } from '../../i18n/index.ts';
 
-const COLUMNS: { key: SortKey | null; label: string; className?: string }[] = [
-  { key: 'status', label: '상태' },
-  { key: 'name', label: '이름' },
-  { key: null, label: '지금 하는 일', className: 'col-doing' },
-  { key: 'context', label: '컨텍스트' },
-  { key: 'tokens', label: '토큰', className: 'num' },
-  { key: 'cost', label: '오늘 비용', className: 'num' },
-  { key: null, label: '저장소', className: 'col-repo' },
-  { key: 'activity', label: '마지막 활동', className: 'num' },
+const COLUMNS: { key: SortKey | null; label: () => string; className?: string }[] = [
+  { key: 'status', label: () => t('team.status') },
+  { key: 'name', label: () => t('team.name') },
+  { key: null, label: () => t('table.doing'), className: 'col-doing' },
+  { key: 'context', label: () => t('team.context') },
+  { key: 'tokens', label: () => t('team.tokens'), className: 'num' },
+  { key: 'cost', label: () => t('team.costToday'), className: 'num' },
+  { key: null, label: () => t('table.repo'), className: 'col-repo' },
+  { key: 'activity', label: () => t('side.lastActivity'), className: 'num' },
 ];
 
 function shortModel(m: string | undefined): string | undefined {
@@ -38,7 +39,7 @@ function Row({ a, now, onOpen, index }: { a: AgentState; now: number; onOpen: (i
       }}
       tabIndex={0}
       aria-rowindex={index}
-      title={`${a.name} 열기 (Enter)`}
+      title={t('table.openRow', { name: a.name })}
       className={`agent-row ${a.status === 'offline' ? 'is-away' : ''}`}
     >
       <td className="col-status">
@@ -52,8 +53,8 @@ function Row({ a, now, onOpen, index }: { a: AgentState; now: number; onOpen: (i
           {model && <span className="sub-src">{a.source}</span>}
         </div>
       </td>
-      <td className="col-doing" title={a.detail}>
-        {a.detail ? <span className="doing">{a.detail}</span> : <span className="muted">—</span>}
+      <td className="col-doing" title={detailText(a.detail)}>
+        {a.detail ? <span className="doing">{detailText(a.detail)}</span> : <span className="muted">—</span>}
       </td>
       <td className="col-ctx">
         <ContextGauge usage={a.usage} compactView />
@@ -61,13 +62,13 @@ function Row({ a, now, onOpen, index }: { a: AgentState; now: number; onOpen: (i
       <td className="num" title={`in ${a.tokens.in.toLocaleString()} / out ${a.tokens.out.toLocaleString()}`}>
         {compact(a.tokens.in + a.tokens.out)}
       </td>
-      <td className="num" title={a.usage?.costUsd !== undefined ? `오늘 (추정) · 누적 ${formatUsd(a.usage.costUsd)}\n${COST_TIP}` : '단가를 모르는 모델'}>
+      <td className="num" title={a.usage?.costUsd !== undefined ? `${t('cost.todayTotal', { total: formatUsd(a.usage.costUsd) })}\n${costTip()}` : t('cost.unpricedModel')}>
         {formatUsd(costToday(a.usage, now))}
       </td>
       <td className="col-repo">
         <WorkCell a={a} />
       </td>
-      <td className="num muted" title={new Date(last).toLocaleString()}>
+      <td className="num muted" title={new Date(last).toLocaleString(locale())}>
         {relTime(last, now)}
       </td>
     </tr>
@@ -80,10 +81,10 @@ function WorkCell({ a }: { a: AgentState }) {
   const w = workSummary(a.work);
   if (w.touched + w.commits + w.prs === 0) return <span className="muted">—</span>;
   return (
-    <span className="work-cell" title={`건드린 파일 ${w.touched}, 커밋 안 됨 ${w.uncommitted}, 커밋 ${w.commits}, PR ${w.prs}`}>
-      {w.uncommitted > 0 && <span className="warn-text">미커밋 {w.uncommitted}</span>}
-      {w.commits > 0 && <span>커밋 {w.commits}</span>}
-      {w.uncommitted === 0 && w.commits === 0 && <span className="muted">파일 {w.touched}</span>}
+    <span className="work-cell" title={t('table.workTip', { touched: w.touched, uncommitted: w.uncommitted, commits: w.commits, prs: w.prs })}>
+      {w.uncommitted > 0 && <span className="warn-text">{t('table.uncommitted', { n: w.uncommitted })}</span>}
+      {w.commits > 0 && <span>{t('table.commits', { n: w.commits })}</span>}
+      {w.uncommitted === 0 && w.commits === 0 && <span className="muted">{t('table.files', { n: w.touched })}</span>}
     </span>
   );
 }
@@ -95,7 +96,7 @@ function RepoChip({ repo }: { repo: RepoState | undefined }) {
   return (
     <span className="grp-repo">
       <span className="mono-sm">⎇ {s.branch}</span>
-      <span className={s.changes ? 'warn-text' : 'muted'}>변경 {s.changes}</span>
+      <span className={s.changes ? 'warn-text' : 'muted'}>{t('table.changes', { n: s.changes })}</span>
       {s.ci !== 'none' && (
         <span title={CI_LABEL[s.ci]}>
           <span className={`ci-dot ci-${s.ci}`} aria-hidden /> {CI_LABEL[s.ci]}
@@ -128,24 +129,24 @@ export function AgentTable({ agents, now, onOpen }: { agents: AgentState[]; now:
 
   return (
     <div className="table-wrap">
-      <table className="agents2" aria-label="에이전트 목록 (줄에서 Enter = 오피스에서 열기)">
+      <table className="agents2" aria-label={t('table.label')}>
         <thead>
           <tr aria-rowindex={1}>
             {COLUMNS.map((c) => (
               <th
-                key={c.label}
+                key={c.label()}
                 className={c.className}
                 aria-sort={c.key && sort.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}
               >
                 {c.key ? (
                   <button className={`th-btn ${sort.key === c.key ? 'on' : ''}`} onClick={() => sortBy(c.key!)}>
-                    {c.label}
+                    {c.label()}
                     <span className="arrow" aria-hidden>
                       {sort.key === c.key ? (sort.dir === 'asc' ? '▲' : '▼') : ''}
                     </span>
                   </button>
                 ) : (
-                  c.label
+                  c.label()
                 )}
               </th>
             ))}
@@ -172,10 +173,10 @@ export function AgentTable({ agents, now, onOpen }: { agents: AgentState[]; now:
                     <span className="grp-name">{g.office.name}</span>
                   </button>
                   <span className="grp-meta">
-                    {g.active.length}명{g.working > 0 && `, 일하는 중 ${g.working}`}
+                    {t('topbar.people', { n: g.active.length })}{g.working > 0 && `, ${t('topbar.working', { n: g.working })}`}
                   </span>
-                  {g.waiting > 0 && <span className="pill warn">대기 {g.waiting}</span>}
-                  {g.errors > 0 && <span className="pill err">오류 {g.errors}</span>}
+                  {g.waiting > 0 && <span className="pill warn">{t('topbar.waiting', { n: g.waiting })}</span>}
+                  {g.errors > 0 && <span className="pill err">{t('topbar.errors', { n: g.errors })}</span>}
                   <RepoChip repo={repos[g.office.id]} />
                 </td>
               </tr>
@@ -184,7 +185,7 @@ export function AgentTable({ agents, now, onOpen }: { agents: AgentState[]; now:
                 <tr className="away-toggle" aria-rowindex={nextRow()}>
                   <td colSpan={COLUMNS.length}>
                     <button className="link-btn" aria-expanded={awayOpen} onClick={() => setShowAway((s) => toggle(s, g.office.id))}>
-                      {awayOpen ? '자리 비움 숨기기' : `자리 비움 ${g.away.length}`}
+                      {awayOpen ? t('table.hideAway') : t('table.away', { n: g.away.length })}
                     </button>
                   </td>
                 </tr>

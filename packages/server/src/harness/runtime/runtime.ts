@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { joinDot, koText, msg, textOf, type Msg, type MsgParam, type SrvCode } from '@oma/shared';
 import type { Gate, GateDetail, GateKind, HarnessBudget, HarnessConfig, HarnessRuntimeState, OfficeTasks, RoleDef, RoleKind, Task, TaskAttention, TaskPatch } from '@oma/shared';
 import type { HerdrPane } from '../../adapters/herdr.ts';
 import type { Harness, HarnessContext } from '../types.ts';
@@ -11,12 +12,15 @@ import { detectLimitText, RateLimits } from './rateLimit.ts';
 import { decideRetry, failureNote } from './retry.ts';
 import { lastEventTs, stallState } from './stall.ts';
 import { emptyState, loadState, saveState, type RuntimeState } from './store.ts';
-import { midTurn, turnState, elapsedKo } from './turn.ts';
+import { midTurn, turnState, elapsedMsg } from './turn.ts';
 import { TaskFileWatcher, type ResultFile } from './watcher.ts';
 import { gitErrorText, INTEGRATION_BRANCH, Worktrees, type GitPort } from './worktree.ts';
 import { isReviewRole, loadGates, parseBlocking, pruneGates, runTestCommand, saveGates, TEST_TIMEOUT_MIN, type TestRunner } from './gates.ts';
 
-export type RuntimeError = { error: string; status: number };
+export type RuntimeError = { error: string; errorMsg?: Msg; status: number };
+
+/** 사람용 오류 (한국어 error + 메시지 코드) */
+export const omaErr = (status: number, m: Msg): RuntimeError => ({ error: koText(m), errorMsg: m, status });
 
 /** 하네스가 Task를 맡긴 에이전트 (오피스 캐릭터 "지금 하는 일") */
 export interface HarnessAssignment {
@@ -72,9 +76,9 @@ export interface HarnessRuntimeOptions {
 /** 충돌로 인한 배정 보류 (ConflictScanner → 런타임) */
 export interface ConflictHolds {
   /** herdr 이름 → 사유 (외부 사용 중, 승인 모드 등) */
-  agents: Readonly<Record<string, string>>;
+  agents: Readonly<Record<string, string | Msg>>;
   /** 있으면 쓰기 역할 Task를 보류 (메인 트리를 다른 하네스가 쓰는 중이고 worktree가 없음) */
-  writeTasks?: string;
+  writeTasks?: string | Msg;
 }
 
 export const NO_RESULT_MS = 60_000;
@@ -82,23 +86,8 @@ export const FALLBACK_LINES = 80;
 /** approval-waiting에 붙이는 화면 끝부분 */
 export const SCREEN_TAIL_LINES = 20;
 
-const ATTENTION_TEXT: Record<TaskAttention, string> = {
-  'no-agent-for-role': '역할 담당 없음',
-  'agent-busy': '담당이 다른 일을 하는 중',
-  'agent-blocked': '담당이 승인/질문 대기 중',
-  'dispatch-failed': '지시를 보내지 못함',
-  'no-result-file': '결과 파일 없음',
-  'herdr-missing': 'herdr를 찾을 수 없음',
-  stalled: '담당이 오래 조용함',
-  'approval-waiting': '승인 대기',
-  'needs-human': '주의 필요: 사람이 결정',
-  'budget-stop': '예산 초과로 배정 중지',
-  'rate-limited': '레이트리밋 쿨다운',
-  'merge-conflict': '병합 충돌',
-  'gate-failed': '게이트 불통과',
-  'role-error': '역할 설정 오류',
-  'conflict-hold': '충돌로 보류',
-};
+/** 사유가 없을 때 알림 기본 문구 (SRV_KO `attn.*`) */
+const attentionMsg = (a: TaskAttention): Msg => msg(`attn.${a}` as SrvCode);
 
 /** 대기 중인 Task의 배정 알림 (배정이 되거나 상황이 바뀌면 지운다) */
 const WAIT_ATTENTIONS: ReadonlySet<TaskAttention | undefined> = new Set(['no-agent-for-role', 'agent-busy', 'agent-blocked', 'dispatch-failed', 'herdr-missing', 'budget-stop', 'rate-limited', 'role-error', 'conflict-hold']);
@@ -106,7 +95,8 @@ const WAIT_ATTENTIONS: ReadonlySet<TaskAttention | undefined> = new Set(['no-age
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
 /** 병렬 규칙으로 기다리는 Task의 사유 (worktree를 못 쓰는 저장소) */
-export const SERIAL_REASON = '다른 Task 실행 중 — worktree가 없어 쓰기 Task와 같은 역할 Task는 하나씩';
+export const SERIAL_MSG = msg('task.serial');
+export const SERIAL_REASON = koText(SERIAL_MSG);
 
 /** deps가 모두 끝났나 (skipped도 끝난 것으로 본다. 리뷰 Task는 대상이 review 단계면 끝난 것으로) */
 export function depsSatisfied(task: Task, byId: ReadonlyMap<string, Task>): boolean {
@@ -121,13 +111,29 @@ const holdsAgent = (t: Task) => t.status === 'running' && (!t.phase || t.phase =
 
 /** 게이트 요약 한 줄 */
 export function gateSummary(d: GateDetail): string {
+  return textOf(gateSummaryMsg(d));
+}
+
+/** 게이트 요약 (메시지 코드) */
+export function gateSummaryMsg(d: GateDetail): Msg {
   const add = d.files.reduce((n, f) => n + f.added, 0);
   const del = d.files.reduce((n, f) => n + f.deleted, 0);
-  const parts = [`${d.from} → ${d.to}: 커밋 ${d.commits.length}개, 파일 ${d.files.length}개 (+${add} −${del})`];
-  if (d.tests.length) parts.push(`테스트 ${d.tests.filter((t) => t.ok).length}/${d.tests.length} 통과`);
-  if (d.reviews.length) parts.push(`리뷰 Blocking ${d.reviews.reduce((n, r) => n + (r.blocking ?? 0), 0)}`);
-  return parts.join(' · ');
+  const parts: MsgParam[] = [msg('gate.summary', { from: d.from, to: d.to, commits: d.commits.length, files: d.files.length, add, del })];
+  if (d.tests.length) parts.push(msg('gate.summaryTests', { ok: d.tests.filter((t) => t.ok).length, total: d.tests.length }));
+  if (d.reviews.length) parts.push(msg('gate.summaryReviews', { n: d.reviews.reduce((n, r) => n + (r.blocking ?? 0), 0) }));
+  return joinDot(parts) as Msg;
 }
+
+/** 사유 → Task 필드 (문자열이면 reason만, Msg면 한국어 reason + reasonMsg) */
+const reasonOf = (r: string | Msg): Pick<Task, 'reason' | 'reasonMsg'> => (typeof r === 'string' ? { reason: r } : { reason: koText(r), reasonMsg: r });
+/** 게이트 요약 필드 */
+const summaryOf = (m: Msg): Pick<Gate, 'summary' | 'summaryMsg'> => ({ summary: koText(m), summaryMsg: m });
+
+/** 보류 사유 목록 → 한 사유 */
+const heldText = (list: Msg[]): Msg => joinDot(list) as Msg;
+
+/** extra의 사유 (Msg가 있으면 Msg) */
+const extraReason = (e: Partial<Task>): string | Msg | undefined => e.reasonMsg ?? e.reason;
 
 /** 대기열에서 지금 실행할 수 있는 Task들 (원래 순서) */
 export function readyTasks(tasks: readonly Task[]): Task[] {
@@ -335,12 +341,12 @@ export class HarnessRuntime {
   async patch(id: string, body: unknown): Promise<Task | RuntimeError> {
     const task = this.state.tasks.find((t) => t.id === id);
     if (!task) return { error: 'unknown task', status: 404 };
-    if (task.status === 'running') return { error: '실행 중인 Task는 편집할 수 없습니다', status: 409 };
+    if (task.status === 'running') return omaErr(409, msg('edit.running'));
     if (typeof body !== 'object' || body === null || Array.isArray(body)) return { error: 'body must be an object', status: 400 };
     const b = body as Record<keyof TaskPatch, unknown>;
     // 끝난 Task는 다시 대기열에 넣을 때만 (그때 함께 고칠 수 있다)
     if ((task.status === 'done' || task.status === 'skipped') && b.status !== 'queued')
-      return { error: `${task.status === 'done' ? '끝난' : '건너뛴'} Task는 편집할 수 없습니다 — "다시 시도"로 대기열에 넣으세요`, status: 409 };
+      return omaErr(409, msg(task.status === 'done' ? 'edit.done' : 'edit.skipped'));
     const next: Task = { ...task };
     for (const k of ['title', 'goal', 'scope', 'doneCriteria', 'feature'] as const) {
       if (b[k] === undefined) continue;
@@ -368,7 +374,7 @@ export class HarnessRuntime {
     if (b.assigneeName !== undefined) {
       if (b.assigneeName === null || b.assigneeName === '') delete next.pin;
       else if (typeof b.assigneeName !== 'string' || !next.role || !isRoleAgent(b.assigneeName, this.prefix, next.role, roleNames))
-        return { error: `담당은 ${this.prefix}-${next.role ?? '<역할>'} 또는 ${this.prefix}-${next.role ?? '<역할>'}-<n>이어야 합니다`, status: 400 };
+        return omaErr(400, msg('edit.badAssignee', { a: `${this.prefix}-${next.role ?? '<role>'}`, b: `${this.prefix}-${next.role ?? '<role>'}-<n>` }));
       else next.pin = b.assigneeName;
     } else if (next.pin && next.role !== task.role && (!next.role || !isRoleAgent(next.pin, this.prefix, next.role, roleNames))) {
       delete next.pin; // 역할이 바뀌어 고정이 맞지 않음
@@ -377,7 +383,7 @@ export class HarnessRuntime {
     if (b.status !== undefined) {
       if (b.status === 'queued') {
         next.status = 'queued';
-        for (const k of ['attention', 'reason', 'fallbackOutput', 'endedAt', 'screenTail', 'failedOn', 'avoid'] as const) delete next[k];
+        for (const k of ['attention', 'reason', 'reasonMsg', 'fallbackOutput', 'endedAt', 'screenTail', 'failedOn', 'avoid'] as const) delete next[k];
         if (b.otherAgent === true) {
           const avoid = [...new Set([...(task.failedOn ?? []), ...(task.avoid ?? []), ...(task.assigneeName ? [task.assigneeName] : [])])];
           if (avoid.length) next.avoid = avoid;
@@ -385,7 +391,7 @@ export class HarnessRuntime {
       } else if (b.status === 'skipped') {
         next.status = 'skipped';
         delete next.attention;
-        next.reason = '사용자가 건너뜀';
+        Object.assign(next, reasonOf(msg('task.skippedByUser')));
         next.endedAt = this.now();
       } else return { error: "status must be 'queued' | 'skipped'", status: 400 };
     }
@@ -485,6 +491,8 @@ export class HarnessRuntime {
   }
 
   private update(task: Task, patch: Partial<Task>, remove: (keyof Task)[] = []): boolean {
+    // reasonMsg는 reason을 따라간다: 문자열 사유로 바꾸거나 사유를 지우면 예전 코드도 지운다
+    if (('reason' in patch && !('reasonMsg' in patch)) || remove.includes('reason')) remove = [...remove, 'reasonMsg'];
     let changed = false;
     for (const [k, v] of Object.entries(patch) as [keyof Task, unknown][]) {
       if (task[k] !== v) {
@@ -508,8 +516,8 @@ export class HarnessRuntime {
     this.opts.onTask?.({ ...task });
   }
 
-  private flag(task: Task, attention: TaskAttention, reason?: string): boolean {
-    return this.update(task, { attention, reason: reason ?? ATTENTION_TEXT[attention] });
+  private flag(task: Task, attention: TaskAttention, reason?: string | Msg): boolean {
+    return this.update(task, { attention, ...reasonOf(reason ?? attentionMsg(attention)) });
   }
 
   /** 대기 알림 지우기 (needs-human 등 사람 알림은 그대로) */
@@ -530,19 +538,19 @@ export class HarnessRuntime {
     }
     if (this.roleErrors.length) {
       // 역할 파일이 틀린 채로 배정하면 어느 정의를 쓸지 모른다 → 고칠 때까지 (경고는 막지 않는다)
-      const why = `역할 설정 오류 — 고칠 때까지 배정 중지: ${this.roleErrors.join(' · ')}`.slice(0, 500);
+      const why = msg('task.roleErrors', { errors: this.roleErrors.join(' · ').slice(0, 460) });
       for (const t of ready) changed = this.flag(t, 'role-error', why) || changed;
       if (changed) await this.persist();
       return;
     }
     if (this.budget.state === 'stop') {
-      const why = `오늘 ${usd(this.budget.todayUsd)} / 예산 ${usd(this.budget.limitUsd ?? 0)} — 새 배정 중지 (내일 또는 예산을 올리면 재개)`;
+      const why = msg('task.budgetStop', { today: usd(this.budget.todayUsd), limit: usd(this.budget.limitUsd ?? 0) });
       for (const t of ready) changed = this.flag(t, 'budget-stop', why) || changed;
       if (changed) await this.persist();
       return;
     }
     if (!panes) {
-      for (const t of ready) changed = this.flag(t, 'dispatch-failed', 'herdr agent list 실패') || changed;
+      for (const t of ready) changed = this.flag(t, 'dispatch-failed', msg('task.agentListFailed')) || changed;
       if (changed) await this.persist();
       return;
     }
@@ -561,14 +569,14 @@ export class HarnessRuntime {
     for (const task of ready) {
       const role = roleOf(task.role);
       if (!role) {
-        changed = this.flag(task, 'no-agent-for-role', task.role ? `역할 파일 없음: ${task.role}` : '역할이 정해지지 않음') || changed;
+        changed = this.flag(task, 'no-agent-for-role', task.role ? msg('task.roleFileMissing', { role: task.role }) : msg('task.noRole')) || changed;
         continue;
       }
       // worktree가 있으면 담당마다 하나씩 병렬 (D12). 없으면 예전 규칙 (쓰기·같은 역할은 하나씩)
       if (!this.wt && !canRunAlongside(role, runningRoles)) {
         // 다른 Task가 끝나길 기다린다 (예산·리밋 알림은 지금 상황이 아니면 지운다)
         changed = this.unflag(task, 'budget-stop', 'rate-limited', 'role-error') || changed;
-        if (!task.attention && !task.reason) changed = this.update(task, { reason: SERIAL_REASON }) || changed;
+        if (!task.attention && !task.reason) changed = this.update(task, reasonOf(SERIAL_MSG)) || changed;
         continue;
       }
       // 충돌 점검이 보류한 것 (외부 사용 중인 담당, 메인 트리 점유 중 쓰기 Task)
@@ -580,13 +588,13 @@ export class HarnessRuntime {
       const all = candidates(live, agents, this.prefix, role, roleNames);
       const usable = holds ? all.filter((c) => !holds.agents[c.name]) : all;
       if (all.length && !usable.length) {
-        changed = this.flag(task, 'conflict-hold', all.map((c) => `${c.name}: ${holds?.agents[c.name] ?? ''}`).join(' · ').slice(0, 500)) || changed;
+        changed = this.flag(task, 'conflict-hold', heldText(all.map((c) => msg('task.held', { name: c.name, reason: holds?.agents[c.name] ?? '' })))) || changed;
         continue;
       }
       const r = assign({ task, role, candidates: usable, busy, limitedKinds });
       if (!r.ok) {
         if (r.attention === 'needs-human') {
-          this.update(task, { status: 'failed', attention: 'needs-human', reason: r.reason, endedAt: this.now() });
+          this.update(task, { status: 'failed', attention: 'needs-human', ...reasonOf(r.reason), endedAt: this.now() });
           changed = true;
         } else changed = this.flag(task, r.attention, r.reason) || changed;
         continue;
@@ -637,7 +645,7 @@ export class HarnessRuntime {
     if (writes) {
       const p = await this.wt!.prepare(name, task.id);
       if (!p.ok) {
-        this.update(task, { status: 'failed', attention: 'needs-human', reason: p.reason, endedAt: this.now() });
+        this.update(task, { status: 'failed', attention: 'needs-human', ...reasonOf(p.reasonMsg ?? p.reason), endedAt: this.now() });
         this.opts.log?.('harness worktree prepare failed', { office: this.officeId, task: task.id, agent: name, reason: p.reason });
         await this.persist();
         return false;
@@ -672,7 +680,7 @@ export class HarnessRuntime {
     );
     const sent = await d.prompt(name, promptText(instructionPath));
     if (!sent.ok) {
-      this.flag(task, sent.blocked ? 'agent-blocked' : 'dispatch-failed', sent.blocked ? `${name}: 승인/질문 대기 중` : `herdr agent prompt 실패: ${sent.message.slice(0, 200)}`);
+      this.flag(task, sent.blocked ? 'agent-blocked' : 'dispatch-failed', sent.blocked ? msg('task.agentBlocked', { name }) : msg('task.promptFailed', { message: sent.message.slice(0, 200) }));
       await this.persist();
       return false;
     }
@@ -697,7 +705,7 @@ export class HarnessRuntime {
   private noteLimit(text: string, kind: RoleKind | undefined, who: string): void {
     if (!kind) return;
     const s = detectLimitText(text.split('\n').slice(-SCREEN_TAIL_LINES).join('\n'), this.now());
-    if (s && this.limits.mark(kind, { until: s.until, reason: `${who}: ${s.reason}` })) {
+    if (s && this.limits.mark(kind, { until: s.until, reason: `${who}: ${s.reason}`, ...(s.reasonMsg ? { reasonMsg: msg('join.colon', { a: who, b: s.reasonMsg }) } : {}) })) {
       this.opts.log?.('harness rate limit detected', { office: this.officeId, kind, agent: who, until: s.until, reason: s.reason });
     }
   }
@@ -722,7 +730,7 @@ export class HarnessRuntime {
       const agent = this.opts.ctx.agents().find((a) => a.id === pane.agentId);
       const last = Math.max(task.startedAt ?? 0, w.workingSince, lastEventTs(agent) ?? 0);
       if (stallState({ status: 'working', lastActivity: last, blockedSince: undefined, now, cfg }) === 'stalled') {
-        changed = this.flag(task, 'stalled', `${name}: ${elapsedKo(now - last)} 동안 이벤트 없음 (working)`);
+        changed = this.flag(task, 'stalled', msg('task.stalledWorking', { name, elapsed: elapsedMsg(now - last) }));
       } else if (task.attention === 'stalled' || task.attention === 'agent-blocked' || task.attention === 'approval-waiting') {
         changed = this.update(task, {}, ['attention', 'reason', 'screenTail']);
       }
@@ -741,10 +749,10 @@ export class HarnessRuntime {
       }
       if (stallState({ status: 'blocked', lastActivity: 0, blockedSince: w.blockedSince, now, cfg }) === 'approval-waiting') {
         if (task.attention !== 'approval-waiting') {
-          const tail = await d.read(name, SCREEN_TAIL_LINES).catch((e: Error) => `(herdr agent read 실패: ${e.message.slice(0, 200)})`);
-          changed = this.update(task, { attention: 'approval-waiting', reason: `${name}: ${elapsedKo(now - w.blockedSince)}째 승인/질문 대기`, screenTail: tail.split('\n').slice(-SCREEN_TAIL_LINES).join('\n') });
+          const tail = await d.read(name, SCREEN_TAIL_LINES).catch((e: Error) => koText(msg('task.readFailed', { error: e.message.slice(0, 200) })));
+          changed = this.update(task, { attention: 'approval-waiting', ...reasonOf(msg('task.approvalWaiting', { name, elapsed: elapsedMsg(now - w.blockedSince) })), screenTail: tail.split('\n').slice(-SCREEN_TAIL_LINES).join('\n') });
         }
-      } else if (task.attention !== 'agent-blocked') changed = this.flag(task, 'agent-blocked', `${name}: 승인/질문 대기 중`);
+      } else if (task.attention !== 'agent-blocked') changed = this.flag(task, 'agent-blocked', msg('task.agentBlocked', { name }));
       if (changed) await this.persist();
       return;
     }
@@ -757,9 +765,8 @@ export class HarnessRuntime {
     if (turn.kind === 'background' || turn.kind === 'in-turn') {
       delete w.idleSince;
       const last = Math.max(task.startedAt ?? 0, lastEventTs(agent) ?? 0);
-      const what = turn.kind === 'background' ? `백그라운드 작업 ${turn.ids.length}개 대기` : '턴 진행 중';
-      if (stallState({ status: 'working', lastActivity: last, blockedSince: undefined, now, cfg }) === 'stalled') {
-        changed = this.flag(task, 'stalled', `${name}: ${elapsedKo(now - last)} 동안 이벤트 없음 (idle, ${what})`);
+            if (stallState({ status: 'working', lastActivity: last, blockedSince: undefined, now, cfg }) === 'stalled') {
+        changed = this.flag(task, 'stalled', turn.kind === 'background' ? msg('task.stalledIdleBackground', { name, elapsed: elapsedMsg(now - last), n: turn.ids.length }) : msg('task.stalledIdleTurn', { name, elapsed: elapsedMsg(now - last) }));
       } else if (task.attention === 'stalled' || task.attention === 'agent-blocked' || task.attention === 'approval-waiting') {
         changed = this.update(task, {}, ['attention', 'reason', 'screenTail']);
       }
@@ -782,9 +789,9 @@ export class HarnessRuntime {
     this.finishing.add(task.id);
     let out = '';
     try {
-      out = pane ? await d.read(name, FALLBACK_LINES) : '(herdr 에이전트가 사라짐)';
+      out = pane ? await d.read(name, FALLBACK_LINES) : koText(msg('task.agentGone'));
     } catch (e) {
-      out = `(herdr agent read 실패: ${(e as Error).message.slice(0, 200)})`;
+      out = koText(msg('task.readFailed', { error: (e as Error).message.slice(0, 200) }));
     }
     this.noteLimit(out, this.kindOf(pane, task), name);
     const lines = out.split('\n');
@@ -824,17 +831,18 @@ export class HarnessRuntime {
       return;
     }
 
-    const reason = extra.reason ?? 'failed';
+    const reasonM = extraReason(extra) ?? 'failed';
+    const reason = textOf(reasonM);
     const failedOn = [...(task.failedOn ?? []), ...(name ? [name] : [])];
     const roleAgents = role && panes ? panes.flatMap((p) => (p.name && isRoleAgent(p.name, this.prefix, role.name, roles.map((r) => r.name)) ? [p.name] : [])) : [];
     const decision = name ? decideRetry(failedOn, roleAgents, task.pin) : { action: 'needs-human' as const };
     const output = extra.summary ?? extra.fallbackOutput;
     if (decision.action === 'needs-human') {
-      this.update(task, { ...extra, status: 'failed', endedAt: this.now(), failedOn, attention: 'needs-human', reason: `${reason} — 재시도 ${failedOn.length}번 실패, 사람이 결정` }, ['avoid', 'screenTail']);
+      this.update(task, { ...extra, status: 'failed', endedAt: this.now(), failedOn, attention: 'needs-human', ...reasonOf(msg('task.needsHuman', { reason: reasonM, n: failedOn.length })) }, ['avoid', 'screenTail']);
       this.opts.log?.('harness needs human', { office: this.officeId, task: task.id, failedOn });
       return;
     }
-    const patch: Partial<Task> = { ...extra, status: 'queued', failedOn, lastFailure: failureNote(name!, reason, output), reason: `재시도 대기 (${decision.action === 'retry-same' ? '같은 담당' : '다른 담당'}): ${reason}` };
+    const patch: Partial<Task> = { ...extra, status: 'queued', failedOn, lastFailure: failureNote(name!, reason, output), ...reasonOf(msg(decision.action === 'retry-same' ? 'task.retrySame' : 'task.retryOther', { reason: reasonM })) };
     delete patch.attention;
     delete patch.phase;
     if (decision.action === 'retry-other') patch.avoid = decision.avoid;
@@ -857,7 +865,7 @@ export class HarnessRuntime {
     if (!task || this.finishing.has(task.id)) return;
     this.finishing.add(task.id);
     const extra: Partial<Task> = { summary: r.summary };
-    if (task.role && r.role !== task.role) extra.reason = `결과 파일 마지막 줄의 역할(${r.role})이 Task 역할(${task.role})과 다름`;
+    if (task.role && r.role !== task.role) Object.assign(extra, reasonOf(msg('task.roleMismatch', { got: r.role, want: task.role })));
     else if (r.outcome === 'failed') extra.reason = `${r.role} failed`;
     if (task.reviewOf && r.outcome === 'done' && !extra.reason) {
       // D31: 판정 줄은 결과 파일 전체에서 찾는다
@@ -883,7 +891,7 @@ export class HarnessRuntime {
     const run = this.pipeline(task)
       .catch((err: unknown) => {
         this.opts.log?.('harness gate pipeline failed', { office: this.officeId, task: task.id, err: String(err) });
-        if (task.status === 'running') this.update(task, { status: 'failed', attention: 'gate-failed', reason: `게이트 처리 오류: ${String(err).slice(0, 200)}`, endedAt: this.now() });
+        if (task.status === 'running') this.update(task, { status: 'failed', attention: 'gate-failed', ...reasonOf(msg('task.gateError', { error: String(err).slice(0, 200) })), endedAt: this.now() });
       })
       .finally(() => {
         this.pipelines.delete(task.id);
@@ -898,7 +906,7 @@ export class HarnessRuntime {
     const wt = this.wt!;
     const branch = task.branch;
     if (!branch || !task.worktree) {
-      this.update(task, { status: 'failed', attention: 'gate-failed', reason: 'worktree/브랜치 정보가 없음', endedAt: this.now() });
+      this.update(task, { status: 'failed', attention: 'gate-failed', ...reasonOf(msg('task.noWorktree')), endedAt: this.now() });
       return;
     }
     if (task.phase === 'test') {
@@ -906,11 +914,11 @@ export class HarnessRuntime {
         const committed = await wt.commitAll(task.worktree, `oma: ${task.title}`);
         if (committed) this.opts.log?.('harness committed leftover changes', { office: this.officeId, task: task.id, branch });
       } catch (e) {
-        this.update(task, { status: 'failed', attention: 'gate-failed', reason: `커밋 실패: ${gitErrorText(e)}`, endedAt: this.now() });
+        this.update(task, { status: 'failed', attention: 'gate-failed', ...reasonOf(msg('task.commitFailed', { error: gitErrorText(e) })), endedAt: this.now() });
         return;
       }
       if ((await wt.ahead(INTEGRATION_BRANCH, branch)) === 0) {
-        this.update(task, { status: 'done', endedAt: this.now(), reason: `변경 없음 — ${branch}에 ${INTEGRATION_BRANCH}보다 앞선 커밋이 없어 머지하지 않음` }, ['phase', 'attention']);
+        this.update(task, { status: 'done', endedAt: this.now(), ...reasonOf(msg('task.noChanges', { branch, integration: INTEGRATION_BRANCH })) }, ['phase', 'attention']);
         return;
       }
       const cfg = this.config;
@@ -921,8 +929,8 @@ export class HarnessRuntime {
       this.opts.log?.('harness test gate', { office: this.officeId, task: task.id, ok: result.ok, code: result.code, ms: result.ms });
       if (!result.ok) {
         // 실패 사유(출력 끝)를 붙여 재시도 체인으로 (D16)
-        const why = result.timedOut ? '테스트 시간 초과' : `테스트 실패 (exit ${result.code ?? '?'})`;
-        await this.finish(task, 'failed', { reason: why, fallbackOutput: result.tail });
+        const why = result.timedOut ? msg('task.testTimeout') : msg('task.testFailed', { code: result.code ?? '?' });
+        await this.finish(task, 'failed', { ...reasonOf(why), fallbackOutput: result.tail });
         return;
       }
       // 리뷰 전에 통합 브랜치와 충돌하는지 본다 (리뷰가 충돌을 Blocking으로 돌려보내 재시도만 쓰지 않게)
@@ -992,13 +1000,13 @@ export class HarnessRuntime {
       if (conflicts?.length) this.markConflict(task, task.branch!, conflicts);
       else if (blocking === 0) this.update(task, { phase: 'merge' });
       else if (blocking === null) {
-        this.update(task, { status: 'failed', attention: 'gate-failed', reason: `리뷰 결과에 \`Blocking: none\` 줄이 없음 (${rt.id}) — 사람이 판단`, endedAt: this.now() });
+        this.update(task, { status: 'failed', attention: 'gate-failed', ...reasonOf(msg('task.reviewNoVerdict', { id: rt.id })), endedAt: this.now() });
       } else {
         // 막는 문제가 있음 → 리뷰 내용을 붙여 작업자에게 다시 (재시도 체인)
-        await this.finish(task, 'failed', { reason: `리뷰 Blocking ${blocking} (${rt.id})`, ...(rt.summary ? { fallbackOutput: rt.summary } : {}) });
+        await this.finish(task, 'failed', { ...reasonOf(msg('task.reviewBlocking', { n: blocking, id: rt.id })), ...(rt.summary ? { fallbackOutput: rt.summary } : {}) });
       }
     } else if (rt.status === 'failed' && rt.attention === 'needs-human') {
-      this.update(task, { status: 'failed', attention: 'gate-failed', reason: `리뷰 Task ${rt.id}가 실패함 — 사람이 판단`, endedAt: this.now() });
+      this.update(task, { status: 'failed', attention: 'gate-failed', ...reasonOf(msg('task.reviewFailed', { id: rt.id })), endedAt: this.now() });
     } else return;
     await this.persist();
     if (task.status === 'running' && task.phase === 'merge') this.startPipeline(task);
@@ -1017,7 +1025,7 @@ export class HarnessRuntime {
       this.markConflict(task, branch, r.files);
       return;
     }
-    this.update(task, { status: 'failed', attention: 'gate-failed', reason: r.reason, endedAt: this.now() });
+    this.update(task, { status: 'failed', attention: 'gate-failed', ...reasonOf(r.reasonMsg ?? r.reason), endedAt: this.now() });
   }
 
   /** 병합 충돌 → 사람 (U8). 다시 보내면 통합 브랜치를 먼저 머지해 둔다 (dispatch) */
@@ -1027,7 +1035,7 @@ export class HarnessRuntime {
       {
         status: 'failed',
         attention: 'merge-conflict',
-        reason: `${INTEGRATION_BRANCH}와 병합 충돌 (머지하지 않음): ${files.join(', ')} — 해결 방법을 정해 "다시 시도"하거나 건너뛰세요`,
+        ...reasonOf(msg('task.mergeConflict', { integration: INTEGRATION_BRANCH, files: files.join(', ') })),
         conflictFiles: files,
         endedAt: this.now(),
         lastFailure: `Merging ${branch} into ${INTEGRATION_BRANCH} conflicted in: ${files.join(', ')}.`,
@@ -1057,9 +1065,9 @@ export class HarnessRuntime {
       if (t?.test) detail.tests.push({ taskId: id, ok: t.test.ok, command: t.test.command, tail: t.test.tail });
       if (t?.review) detail.reviews.push({ taskId: t.review.taskId, blocking: t.review.blocking });
     }
-    if (gate) Object.assign(gate, { taskIds, detail, summary: gateSummary(detail) });
+    if (gate) Object.assign(gate, { taskIds, detail, ...summaryOf(gateSummaryMsg(detail)) });
     else {
-      gate = { id: this.gateId('merge-main'), office: this.officeId, kind: 'merge-main', taskIds, summary: gateSummary(detail), status: 'pending', createdAt: this.now(), detail };
+      gate = { id: this.gateId('merge-main'), office: this.officeId, kind: 'merge-main', taskIds, ...summaryOf(gateSummaryMsg(detail)), status: 'pending', createdAt: this.now(), detail };
       this.gateList.push(gate);
       this.opts.log?.('harness gate created', { office: this.officeId, gate: gate.id, kind: gate.kind });
     }
@@ -1088,7 +1096,7 @@ export class HarnessRuntime {
 
   /** push·PR 게이트 만들기 (게이트 탭 버튼). 같은 종류가 대기 중이면 그것 */
   async createGate(kind: unknown): Promise<Gate | RuntimeError> {
-    if (!this.wt) return { error: 'worktree를 쓸 수 없는 저장소라 게이트가 없습니다', status: 409 };
+    if (!this.wt) return omaErr(409, msg('gate.noWorktree'));
     if (kind !== 'push' && kind !== 'pr') return { error: "kind must be 'push' | 'pr'", status: 400 };
     const have = this.gateList.find((g) => g.kind === kind && g.status === 'pending');
     if (have) return { ...have };
@@ -1103,7 +1111,7 @@ export class HarnessRuntime {
       office: this.officeId,
       kind,
       taskIds: [],
-      summary: kind === 'push' ? `${to}를 원격에 올리기 (승인하면 저장소 패널의 push 확인 창으로)` : `${to}로 PR 만들기 (승인하면 저장소 패널의 PR 확인 창으로)`,
+      ...summaryOf(msg(kind === 'push' ? 'gate.pushSummary' : 'gate.prSummary', { to })),
       status: 'pending',
       createdAt: this.now(),
     };
@@ -1119,20 +1127,23 @@ export class HarnessRuntime {
   async approveGate(id: string, body: unknown): Promise<Gate | RuntimeError> {
     const gate = this.gateList.find((g) => g.id === id);
     if (!gate) return { error: 'unknown gate', status: 404 };
-    if (gate.status !== 'pending') return { error: `이미 ${gate.status === 'approved' ? '승인' : '거절'}된 게이트입니다`, status: 409 };
+    if (gate.status !== 'pending') return omaErr(409, msg(gate.status === 'approved' ? 'gate.alreadyApproved' : 'gate.alreadyRejected'));
     if (gate.kind === 'merge-main') {
       const r = await this.wt!.mergeToMain(`Merge ${INTEGRATION_BRANCH} (oma gate ${gate.id})`);
       if (!r.ok) {
         gate.reason = r.reason;
+        if (r.reasonMsg) gate.reasonMsg = r.reasonMsg;
+        else delete gate.reasonMsg;
         await this.saveGateList();
         this.opts.log?.('harness gate approve refused', { office: this.officeId, gate: id, reason: r.reason });
-        return { error: r.reason, status: 409 };
+        return { error: r.reason, ...(r.reasonMsg ? { errorMsg: r.reasonMsg } : {}), status: 409 };
       }
       this.opts.log?.('harness merged integration to main', { office: this.officeId, gate: id, branch: r.branch, commit: r.commit });
     }
     const note = typeof (body as { note?: unknown } | undefined)?.note === 'string' ? (body as { note: string }).note.trim().slice(0, 500) : '';
     gate.status = 'approved';
     gate.decidedAt = this.now();
+    delete gate.reasonMsg;
     if (note) gate.reason = note;
     else delete gate.reason;
     await this.saveGateList();
@@ -1142,12 +1153,13 @@ export class HarnessRuntime {
   async rejectGate(id: string, body: unknown): Promise<Gate | RuntimeError> {
     const gate = this.gateList.find((g) => g.id === id);
     if (!gate) return { error: 'unknown gate', status: 404 };
-    if (gate.status !== 'pending') return { error: '이미 결정된 게이트입니다', status: 409 };
+    if (gate.status !== 'pending') return omaErr(409, msg('gate.alreadyDecided'));
     const reason = typeof (body as { reason?: unknown } | undefined)?.reason === 'string' ? (body as { reason: string }).reason.trim().slice(0, 1000) : '';
-    if (!reason) return { error: '거절 사유가 필요합니다', status: 400 };
+    if (!reason) return omaErr(400, msg('gate.reasonRequired'));
     gate.status = 'rejected';
     gate.decidedAt = this.now();
     gate.reason = reason;
+    delete gate.reasonMsg;
     await this.saveGateList();
     return { ...gate };
   }

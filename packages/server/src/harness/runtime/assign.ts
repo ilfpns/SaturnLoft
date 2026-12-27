@@ -1,5 +1,6 @@
 import type { AgentState, RoleDef, RoleKind, Task, TaskAttention } from '@oma/shared';
 import type { HerdrPane } from '../../adapters/herdr.ts';
+import { msg, type Msg } from '@oma/shared';
 
 /** 컨텍스트 여유 기준: 이 비율 이상이면 후보에서 뒤로 (다른 후보가 없으면 정리 후 배정) */
 export const CONTEXT_FULL = 0.8;
@@ -57,7 +58,7 @@ export interface AssignInput {
   limitedKinds: ReadonlySet<string>;
 }
 
-export type AssignResult = { ok: true; agent: Candidate; clearFirst: boolean } | { ok: false; attention: TaskAttention; reason: string };
+export type AssignResult = { ok: true; agent: Candidate; clearFirst: boolean } | { ok: false; attention: TaskAttention; reason: Msg };
 
 const pct = (r: number) => `${Math.round(r * 100)}%`;
 
@@ -70,9 +71,9 @@ export function assign({ task, role, candidates: all, busy, limitedKinds }: Assi
   let list = [...all];
   if (task.pin) {
     list = list.filter((c) => c.name === task.pin);
-    if (!list.length) return { ok: false, attention: 'no-agent-for-role', reason: `고정한 담당 없음: herdr ${task.pin}` };
+    if (!list.length) return { ok: false, attention: 'no-agent-for-role', reason: msg('task.pinMissing', { pin: task.pin ?? '' }) };
   }
-  if (!list.length) return { ok: false, attention: 'no-agent-for-role', reason: `역할 담당 없음: herdr <접두사>-${role.name}` };
+  if (!list.length) return { ok: false, attention: 'no-agent-for-role', reason: msg('task.roleMissing', { role: role.name }) };
 
   if (!task.pin) {
     const avoid = task.avoid ?? [];
@@ -80,7 +81,7 @@ export function assign({ task, role, candidates: all, busy, limitedKinds }: Assi
     if (avoid.length) {
       // 다른 담당에게 (재시도 실패 또는 사람이 고름)
       const fresh = list.filter((c) => !avoid.includes(c.name));
-      if (!fresh.length) return { ok: false, attention: 'needs-human', reason: `다른 담당 없음 (피할 담당: ${avoid.join(', ')})` };
+      if (!fresh.length) return { ok: false, attention: 'needs-human', reason: msg('task.noOtherAgent', { avoid: avoid.join(', ') }) };
       list = fresh;
     } else if (failed.length === 1) {
       // 같은 담당에게 1회 재시도 (그 담당이 사라졌으면 아무나)
@@ -92,13 +93,13 @@ export function assign({ task, role, candidates: all, busy, limitedKinds }: Assi
   const free = list.filter((c) => (c.status === 'idle' || c.status === 'done') && !busy.has(c.name));
   if (!free.length) {
     const working = list.find((c) => c.status === 'working' || busy.has(c.name));
-    if (working) return { ok: false, attention: 'agent-busy', reason: `${working.name}: ${busy.has(working.name) ? '다른 하네스 Task 실행 중' : 'working'}` };
+    if (working) return { ok: false, attention: 'agent-busy', reason: msg(busy.has(working.name) ? 'task.agentBusyTask' : 'task.agentBusyWorking', { name: working.name }) };
     const blocked = list.find((c) => c.status === 'blocked');
-    if (blocked) return { ok: false, attention: 'agent-blocked', reason: `${blocked.name}: 승인/질문 대기 중` };
-    return { ok: false, attention: 'no-agent-for-role', reason: `역할 담당이 응답 없음: ${list.map((c) => `${c.name}(${c.status})`).join(', ')}` };
+    if (blocked) return { ok: false, attention: 'agent-blocked', reason: msg('task.agentBlocked', { name: blocked.name }) };
+    return { ok: false, attention: 'no-agent-for-role', reason: msg('task.agentsUnresponsive', { list: list.map((c) => `${c.name}(${c.status})`).join(', ') }) };
   }
   const open = free.filter((c) => !limitedKinds.has(c.kind));
-  if (!open.length) return { ok: false, attention: 'rate-limited', reason: `레이트리밋 쿨다운: ${[...new Set(free.map((c) => c.kind))].join(', ')}` };
+  if (!open.length) return { ok: false, attention: 'rate-limited', reason: msg('task.rateLimited', { kinds: [...new Set(free.map((c) => c.kind))].join(', ') }) };
 
   const roomy = open.filter((c) => (c.context ?? 0) < CONTEXT_FULL);
   const pool = roomy.length ? roomy : open;

@@ -2,6 +2,7 @@ import { LOUNGE_OFFICE, type AgentOffice, type AgentState } from '@oma/shared';
 import { visibleInOffice } from './office/layout.ts';
 import { pickMainAgent } from './control.ts';
 import { WORKING_KINDS } from './views/dashboardModel.ts';
+import { t } from './i18n/index.ts';
 
 export interface OfficeSummary extends AgentOffice {
   /** 오피스에 그려지는 에이전트 (오래된 offline 제외) */
@@ -14,7 +15,9 @@ export interface OfficeSummary extends AgentOffice {
 }
 
 export function officeOf(a: AgentState): AgentOffice {
-  return a.office ?? LOUNGE_OFFICE;
+  const o = a.office ?? LOUNGE_OFFICE;
+  // 공용 라운지 이름은 지금 언어로 (서버는 한국어 이름을 보낸다)
+  return o.id === LOUNGE_OFFICE.id ? { ...o, name: t('office.lounge') } : o;
 }
 
 /** 한 오피스의 에이전트들 (offline 포함 — 그리기 쪽에서 오래된 offline을 거른다) */

@@ -8,6 +8,8 @@ import { ACTION_LABEL, availability, DELEGATE_PRESETS, delegateText, isDirty, pr
 import { touchedBy } from '../repo.ts';
 import { StarIcon } from './StarIcon.tsx';
 import { StatusBadge } from './panel/parts.tsx';
+import { detailText, locale, msgText, t } from '../i18n/index.ts';
+import { tRich } from '../i18n/rich.tsx';
 
 // ─── 상태 (패널 하나당 하나) ─────────────────────────────────
 
@@ -104,8 +106,8 @@ export function useActionCtl(officeId: string): ActionCtl {
     (r: GitActionResult, toast: number, quiet: boolean) => {
       if (r.ok) {
         if (quiet) dismiss(toast);
-        else push({ kind: 'ok', title: `${ACTION_LABEL[r.kind]} 완료`, detail: r.commit ? `${r.summary} · ${r.commit.slice(0, 7)}` : r.summary, ...(r.url ? { url: r.url } : {}) }, toast);
-      } else push({ kind: 'err', title: `${ACTION_LABEL[r.kind]} 실패`, detail: r.error ?? r.summary, output: r.output }, toast);
+        else push({ kind: 'ok', title: t('ra.done', { action: ACTION_LABEL[r.kind] }), detail: r.commit ? `${msgText(r.summaryMsg, r.summary)} · ${r.commit.slice(0, 7)}` : msgText(r.summaryMsg, r.summary), ...(r.url ? { url: r.url } : {}) }, toast);
+      } else push({ kind: 'err', title: t('ra.failed', { action: ACTION_LABEL[r.kind] }), detail: r.error !== undefined ? msgText(r.errorMsg, r.error) : msgText(r.summaryMsg, r.summary), output: r.output }, toast);
       reload();
     },
     [dismiss, push, reload],
@@ -114,13 +116,13 @@ export function useActionCtl(officeId: string): ActionCtl {
   const run = useCallback(
     async (preview: GitActionPreview, confirmText: string | undefined, quiet: boolean): Promise<boolean> => {
       setBusy(preview.kind);
-      const toast = push({ kind: 'running', title: `${ACTION_LABEL[preview.kind]} 실행 중…`, detail: preview.summary });
+      const toast = push({ kind: 'running', title: t('ra.running', { action: ACTION_LABEL[preview.kind] }), detail: msgText(preview.summaryMsg, preview.summary) });
       try {
         const r = await executeAction(officeId, preview.token, confirmText);
         finish(r, toast, quiet);
         return r.ok;
       } catch (e) {
-        fail(`${ACTION_LABEL[preview.kind]} 실패`, e, toast);
+        fail(t('ra.failed', { action: ACTION_LABEL[preview.kind] }), e, toast);
         return false;
       } finally {
         setBusy(null);
@@ -138,7 +140,7 @@ export function useActionCtl(officeId: string): ActionCtl {
       } catch (e) {
         // 대화상자 안에서 고칠 수 있는 오류(이름 등)는 토스트 대신 그 자리에
         if (opts.onPreviewError) opts.onPreviewError(e instanceof Error ? e.message : String(e));
-        else fail(`${ACTION_LABEL[req.kind]}: 할 수 없습니다`, e);
+        else fail(t('ra.cant', { action: ACTION_LABEL[req.kind] }), e);
         return false;
       } finally {
         setBusy(null);
@@ -177,13 +179,13 @@ export function ActionBar({ repo, ctl, onCommit }: { repo: RepoState; ctl: Actio
     </button>
   );
   return (
-    <div className="act-bar" role="toolbar" aria-label="저장소 작업">
-      {btn('fetch', <>⟳ 가져오기</>, () => void ctl.start({ kind: 'fetch' }), 'git fetch --prune — 원격 정보만 가져옵니다 (작업 트리는 그대로)')}
-      {btn('switch', <>⎇ 브랜치</>, () => ctl.setDialog({ type: 'switch' }), '브랜치 전환 · 새 브랜치')}
-      {btn('commit', <>● 커밋{staged > 0 && <span className="act-n">{staged}</span>}</>, onCommit, '스테이징된 파일을 커밋 (확인 창)')}
-      {btn('push', <>↑ 푸시{!!repo.ahead && <span className="act-n">{repo.ahead}</span>}</>, () => void ctl.start({ kind: 'push' }), '원격으로 보내기 (확인 창)')}
-      {btn('pr', <>⇄ PR</>, () => ctl.setDialog({ type: 'pr' }), 'GitHub PR 만들기 (확인 창)')}
-      {btn('delegate', <>✉ 부탁</>, () => ctl.setDialog({ type: 'delegate' }), `직접 실행하지 않고 ${ctl.info?.gitAgent?.name ?? 'git 에이전트'}에게 부탁`)}
+    <div className="act-bar" role="toolbar" aria-label={t('ra.toolbar')}>
+      {btn('fetch', <>⟳ {t('act.fetch')}</>, () => void ctl.start({ kind: 'fetch' }), t('ra.fetchTip'))}
+      {btn('switch', <>⎇ {t('ra.branch')}</>, () => ctl.setDialog({ type: 'switch' }), t('ra.switchTip'))}
+      {btn('commit', <>● {t('act.commit')}{staged > 0 && <span className="act-n">{staged}</span>}</>, onCommit, t('ra.commitTip'))}
+      {btn('push', <>↑ {t('act.push')}{!!repo.ahead && <span className="act-n">{repo.ahead}</span>}</>, () => void ctl.start({ kind: 'push' }), t('ra.pushTip'))}
+      {btn('pr', <>⇄ PR</>, () => ctl.setDialog({ type: 'pr' }), t('ra.prTip'))}
+      {btn('delegate', <>✉ {t('ra.ask')}</>, () => ctl.setDialog({ type: 'delegate' }), t('ra.delegateTip', { name: ctl.info?.gitAgent?.name ?? t('ra.gitAgent') }))}
     </div>
   );
 }
@@ -198,8 +200,8 @@ export function StageBox({ change, ctl }: { change: RepoFileChange; ctl: ActionC
       className="stage-box"
       checked={staged}
       disabled={!!ctl.busy}
-      aria-label={`${change.path} ${staged ? '스테이징 해제' : '스테이징'}`}
-      title={staged ? '스테이징 해제 (git restore --staged)' : '스테이징 (git add)'}
+      aria-label={`${change.path} ${staged ? t('act.unstage') : t('act.stage')}`}
+      title={staged ? t('ra.unstageTip') : t('ra.stageTip')}
       onChange={() => void ctl.start({ kind: staged ? 'unstage' : 'stage', paths: [change.path] }, { quiet: true })}
       onClick={(e) => e.stopPropagation()}
     />
@@ -212,7 +214,7 @@ export function StageAll({ items, ctl }: { items: RepoFileChange[]; ctl: ActionC
   const staged = items[0]!.group === 'staged';
   return (
     <button type="button" className="link-btn" disabled={!!ctl.busy} onClick={() => void ctl.start({ kind: staged ? 'unstage' : 'stage', paths: items.map((c) => c.path) }, { quiet: true })}>
-      {staged ? '모두 해제' : '모두 스테이징'}
+      {staged ? t('ra.unstageAll') : t('ra.stageAll')}
     </button>
   );
 }
@@ -235,34 +237,34 @@ export function CommitComposer({ repo, ctl, agents, inputRef }: { repo: RepoStat
     try {
       const d = await draftCommit(repo.officeId);
       ctl.setMessage(withTrailer(d.message, coAuthor));
-      setNote(d.source === 'llm' ? 'API 키 연결(LLM)로 만든 초안입니다. 고쳐서 쓰세요.' : `파일 목록으로 만든 템플릿입니다${d.note ? ` (LLM 실패: ${d.note})` : ''}.`);
+      setNote(d.source === 'llm' ? t('ra.draftLlm') : d.note ? t('ra.draftTemplateFail', { note: msgText(d.noteMsg, d.note) }) : t('ra.draftTemplate'));
     } catch (e) {
-      setNote(`초안을 만들지 못했습니다: ${(e as Error).message}`);
+      setNote(t('ra.draftFailed', { error: (e as Error).message }));
     } finally {
       setDrafting(false);
     }
   };
 
   return (
-    <section className="composer" aria-label="커밋 작성">
+    <section className="composer" aria-label={t('ra.composer')}>
       <div className="composer-head">
         <h4 className="chg-title">
-          커밋 <span className="muted">스테이징 {staged.length}</span>
+          {t('act.commit')} <span className="muted">{t('ra.stagedN', { n: staged.length })}</span>
         </h4>
-        <button type="button" className="btn ghost sm" onClick={() => void draft()} disabled={drafting || !staged.length} title={staged.length ? '스테이징된 변경으로 메시지 초안 만들기' : '스테이징된 파일이 없습니다'}>
-          {drafting ? '만드는 중…' : '✎ 초안'}
+        <button type="button" className="btn ghost sm" onClick={() => void draft()} disabled={drafting || !staged.length} title={staged.length ? t('ra.draftTip') : t('ra.noStaged')}>
+          {drafting ? t('common.creating') : `✎ ${t('ra.draft')}`}
         </button>
       </div>
       <textarea
         ref={inputRef}
         className="input composer-msg"
         rows={4}
-        placeholder="커밋 메시지 (첫 줄 = 제목)"
+        placeholder={t('ra.msgPh')}
         value={ctl.message}
         onChange={(e) => ctl.setMessage(e.target.value)}
-        aria-label="커밋 메시지"
+        aria-label={t('ra.msgLabel')}
       />
-      {ctl.info?.draftProvider && <p className="note small muted">초안을 만들면 스테이징된 변경(최대 12KB)이 {ctl.info.draftProvider}로 전송됩니다 (.env·키 파일 내용은 빼고 보냅니다).</p>}
+      {ctl.info?.draftProvider && <p className="note small muted">{t('ra.draftPrivacy', { provider: ctl.info.draftProvider })}</p>}
       {note && <p className="note small">{note}</p>}
       <div className="composer-foot">
         <label className="check">
@@ -280,10 +282,10 @@ export function CommitComposer({ repo, ctl, agents, inputRef }: { repo: RepoStat
           type="button"
           className="btn"
           disabled={!av.ok || !ctl.message.trim()}
-          title={!av.ok ? av.reason : !ctl.message.trim() ? '메시지를 쓰세요' : '확인 창에서 파일과 메시지를 확인한 뒤 커밋합니다'}
+          title={!av.ok ? av.reason : !ctl.message.trim() ? t('ra.writeMsg') : t('ra.commitConfirmTip')}
           onClick={() => void ctl.start({ kind: 'commit', message: withTrailer(ctl.message, coAuthor) })}
         >
-          커밋…
+          {t('act.commit')}…
         </button>
       </div>
     </section>
@@ -322,7 +324,7 @@ export function Modal({ title, onClose, children, danger }: { title: string; onC
       >
         <header className="modal-head">
           <h3>{title}</h3>
-          <button className="close" onClick={onClose} aria-label="닫기">
+          <button className="close" onClick={onClose} aria-label={t('common.close')}>
             ×
           </button>
         </header>
@@ -338,42 +340,42 @@ function ConfirmDialog({ preview, ctl }: { preview: GitActionPreview; ctl: Actio
   const close = () => ctl.setDialog(null);
   const need = preview.confirmText;
   const ready = need === undefined || typed === need;
-  const t = preview.target;
-  const title = preview.kind === 'commit' ? '커밋 확인' : preview.kind === 'push' ? '푸시 확인' : preview.kind === 'pr' ? 'PR 만들기 확인' : `${ACTION_LABEL[preview.kind]} 확인`;
-  const action = preview.kind === 'commit' ? '커밋하기' : preview.kind === 'push' ? '푸시하기' : preview.kind === 'pr' ? 'PR 만들기' : '실행';
+  const tg = preview.target;
+  const title = t('ra.confirmTitle', { action: ACTION_LABEL[preview.kind] });
+  const action = preview.kind === 'commit' ? t('ra.doCommit') : preview.kind === 'push' ? t('ra.doPush') : preview.kind === 'pr' ? t('act.pr') : t('ra.run');
   return (
     <Modal title={title} onClose={close} danger={need !== undefined}>
-      <p className="modal-summary">{preview.summary}</p>
-      {preview.kind === 'push' && t && (
+      <p className="modal-summary">{msgText(preview.summaryMsg, preview.summary)}</p>
+      {preview.kind === 'push' && tg && (
         <dl className="modal-kv">
-          <dt>원격</dt>
-          <dd className="mono-sm">{t.remote}</dd>
-          <dt>대상 브랜치</dt>
+          <dt>{t('ra.remote')}</dt>
+          <dd className="mono-sm">{tg.remote}</dd>
+          <dt>{t('ra.targetBranch')}</dt>
           <dd className="mono-sm">
-            {t.branch}
-            {t.setUpstream && <span className="muted small"> (새로 만들고 upstream으로 연결)</span>}
+            {tg.branch}
+            {tg.setUpstream && <span className="muted small"> ({t('ra.setUpstream')})</span>}
           </dd>
         </dl>
       )}
-      {preview.kind === 'commit' && t?.branch && (
+      {preview.kind === 'commit' && tg?.branch && (
         <dl className="modal-kv">
-          <dt>브랜치</dt>
-          <dd className="mono-sm">{t.branch}</dd>
+          <dt>{t('ra.branch')}</dt>
+          <dd className="mono-sm">{tg.branch}</dd>
         </dl>
       )}
-      {preview.kind === 'pr' && t && (
+      {preview.kind === 'pr' && tg && (
         <dl className="modal-kv">
-          <dt>브랜치</dt>
+          <dt>{t('ra.branch')}</dt>
           <dd className="mono-sm">
-            {t.branch} → {t.base}
+            {tg.branch} → {tg.base}
           </dd>
-          <dt>제목</dt>
+          <dt>{t('ra.title')}</dt>
           <dd>{preview.message}</dd>
         </dl>
       )}
       {preview.files && (
         <>
-          <h4 className="modal-sub">커밋할 파일 {preview.files.length}개</h4>
+          <h4 className="modal-sub">{t('ra.filesToCommit', { n: preview.files.length })}</h4>
           <ul className="modal-list">
             {preview.files.map((f) => (
               <li key={f.path}>
@@ -386,13 +388,13 @@ function ConfirmDialog({ preview, ctl }: { preview: GitActionPreview; ctl: Actio
       )}
       {preview.kind === 'commit' && preview.message && (
         <>
-          <h4 className="modal-sub">메시지</h4>
+          <h4 className="modal-sub">{t('ra.message')}</h4>
           <pre className="modal-pre">{preview.message}</pre>
         </>
       )}
       {preview.commits && preview.commits.length > 0 && (
         <>
-          <h4 className="modal-sub">보낼 커밋 {preview.commits.length}개</h4>
+          <h4 className="modal-sub">{t('ra.commitsToPush', { n: preview.commits.length })}</h4>
           <ul className="modal-list">
             {preview.commits.map((c) => (
               <li key={c.sha}>
@@ -405,27 +407,27 @@ function ConfirmDialog({ preview, ctl }: { preview: GitActionPreview; ctl: Actio
       )}
       {preview.kind === 'pr' && preview.body !== undefined && (
         <>
-          <h4 className="modal-sub">본문</h4>
+          <h4 className="modal-sub">{t('ra.body')}</h4>
           <pre className="modal-pre">{preview.body}</pre>
         </>
       )}
       {need !== undefined && (
         <div className="danger-box" role="alert">
-          <b>기본 브랜치({need})에 직접 push합니다.</b> 다른 사람과 CI가 바로 이 커밋을 보게 되고, 되돌리려면 새 커밋이 필요합니다.
+          <b>{t('ra.dangerTitle', { branch: need })}</b> {t('ra.dangerBody')}
           <label className="danger-input">
             <span>
-              확인하려면 브랜치 이름 <code>{need}</code>을(를) 그대로 입력하세요
+              {tRich('ra.typeToConfirm', { branch: need })}
             </span>
-            <input className="input mono-sm" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} aria-label="브랜치 이름 입력" />
+            <input className="input mono-sm" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} aria-label={t('ra.typeBranch')} />
           </label>
         </div>
       )}
-      <p className="modal-cmd mono-sm" title="실행할 명령">
+      <p className="modal-cmd mono-sm" title={t('ra.command')}>
         $ {preview.command}
       </p>
       <footer className="modal-foot">
         <button type="button" className="btn ghost" onClick={close}>
-          취소
+          {t('common.cancel')}
         </button>
         <button type="button" className={`btn primary ${need !== undefined ? 'btn-danger' : ''}`} disabled={!ready} onClick={() => void ctl.confirm(preview, need === undefined ? undefined : typed)}>
           {action}
@@ -452,18 +454,18 @@ function SwitchDialog({ repo, ctl }: { repo: RepoState; ctl: ActionCtl }) {
     await ctl.start({ kind: 'branch', name: branch }, { onPreviewError: setNameError, onPreview: close });
   };
   return (
-    <Modal title="브랜치" onClose={close}>
+    <Modal title={t('ra.branch')} onClose={close}>
       <p className="modal-summary">
-        지금 브랜치: <b className="mono-sm">{repo.branch ?? '분리된 HEAD'}</b>
+        {t('ra.currentBranch')} <b className="mono-sm">{repo.branch ?? t('act.detached')}</b>
       </p>
-      <h4 className="modal-sub">다른 브랜치로 전환</h4>
+      <h4 className="modal-sub">{t('ra.switchOther')}</h4>
       {dirty ? (
-        <p className="note err-text">작업 트리에 변경이 있어 전환할 수 없습니다. 먼저 커밋하거나 stash 하세요.</p>
+        <p className="note err-text">{t('ra.dirtyCantSwitch')}</p>
       ) : !others.length ? (
-        <p className="note">다른 로컬 브랜치가 없습니다.</p>
+        <p className="note">{t('ra.noOtherBranches')}</p>
       ) : (
         <div className="modal-row">
-          <select className="select mono-sm" value={target} onChange={(e) => setTarget(e.target.value)} aria-label="전환할 브랜치">
+          <select className="select mono-sm" value={target} onChange={(e) => setTarget(e.target.value)} aria-label={t('ra.branchToSwitch')}>
             {others.map((b) => (
               <option key={b.name} value={b.name}>
                 {b.name}
@@ -471,11 +473,11 @@ function SwitchDialog({ repo, ctl }: { repo: RepoState; ctl: ActionCtl }) {
             ))}
           </select>
           <button type="button" className="btn" disabled={!target} onClick={() => void go({ kind: 'switch', branch: target })}>
-            전환
+            {t('ra.switch')}
           </button>
         </div>
       )}
-      <h4 className="modal-sub">새 브랜치 만들고 전환</h4>
+      <h4 className="modal-sub">{t('ra.newAndSwitch')}</h4>
       <form
         className="modal-row"
         onSubmit={(e) => {
@@ -491,13 +493,13 @@ function SwitchDialog({ repo, ctl }: { repo: RepoState; ctl: ActionCtl }) {
             setName(e.target.value);
             setNameError(null);
           }}
-          aria-label="새 브랜치 이름"
+          aria-label={t('ra.newBranchName')}
           aria-invalid={nameError ? true : undefined}
           aria-describedby={nameError ? 'branch-name-error' : undefined}
           spellCheck={false}
         />
         <button type="submit" className="btn" disabled={!name.trim() || ctl.busy === 'branch'}>
-          만들기
+          {t('common.create')}
         </button>
       </form>
       {nameError && (
@@ -505,7 +507,7 @@ function SwitchDialog({ repo, ctl }: { repo: RepoState; ctl: ActionCtl }) {
           {nameError}
         </p>
       )}
-      <p className="note small">변경 중인 파일은 새 브랜치로 그대로 따라갑니다. 이름은 서버가 git check-ref-format으로 검사합니다.</p>
+      <p className="note small">{t('ra.newBranchNote')}</p>
     </Modal>
   );
 }
@@ -518,7 +520,7 @@ function PrDialog({ repo, ctl }: { repo: RepoState; ctl: ActionCtl }) {
   const bases = [...new Set([d.base, ...repo.branches.filter((b) => !b.current).map((b) => b.name)])];
   const close = () => ctl.setDialog(null);
   return (
-    <Modal title="PR 만들기" onClose={close}>
+    <Modal title={t('act.pr')} onClose={close}>
       <form
         className="modal-form"
         onSubmit={(e) => {
@@ -528,16 +530,16 @@ function PrDialog({ repo, ctl }: { repo: RepoState; ctl: ActionCtl }) {
         }}
       >
         <label>
-          제목
+          {t('ra.title')}
           <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={256} />
         </label>
         <label>
-          본문
+          {t('ra.body')}
           <textarea className="input" rows={6} value={body} onChange={(e) => setBody(e.target.value)} />
         </label>
-        <p className="note small">본문 끝에 “Oh-my-Agents에서 만듦” 한 줄이 붙습니다.</p>
+        <p className="note small">{t('ra.prFooterNote')}</p>
         <label>
-          대상(base) 브랜치
+          {t('ra.baseBranch')}
           <select className="select mono-sm" value={base} onChange={(e) => setBase(e.target.value)}>
             {bases.map((b) => (
               <option key={b} value={b}>
@@ -551,10 +553,10 @@ function PrDialog({ repo, ctl }: { repo: RepoState; ctl: ActionCtl }) {
         </p>
         <footer className="modal-foot">
           <button type="button" className="btn ghost" onClick={close}>
-            취소
+            {t('common.cancel')}
           </button>
           <button type="submit" className="btn primary" disabled={!title.trim()}>
-            다음: 확인
+            {t('ra.nextConfirm')}
           </button>
         </footer>
       </form>
@@ -569,19 +571,19 @@ function DelegateDialog({ repo, ctl }: { repo: RepoState; ctl: ActionCtl }) {
   const [text, setText] = useState(() => delegateText('commit', repo));
   const close = () => ctl.setDialog(null);
   return (
-    <Modal title="git 에이전트에게 부탁" onClose={close}>
+    <Modal title={t('ra.askGitAgent')} onClose={close}>
       {ga ? (
         <div className="delegate-agent">
           {agent && <StarIcon agent={agent} size={24} />}
           <b>{ga.name}</b>
           {agent ? <StatusBadge status={agent.status} size="sm" /> : <span className="muted small">{ga.status}</span>}
-          {agent?.detail && <span className="muted small trunc">{agent.detail}</span>}
+          {agent?.detail && <span className="muted small trunc">{detailText(agent.detail)}</span>}
         </div>
       ) : (
-        <p className="note err-text">이 오피스에 git 에이전트가 없습니다.</p>
+        <p className="note err-text">{t('ra.noGitAgent')}</p>
       )}
-      <p className="note small">서버가 git을 직접 실행하지 않고 herdr로 이 에이전트에게 메시지를 보냅니다.</p>
-      <div className="dl-seg" role="radiogroup" aria-label="부탁 종류">
+      <p className="note small">{t('ra.delegateNote')}</p>
+      <div className="dl-seg" role="radiogroup" aria-label={t('ra.askKind')}>
         {DELEGATE_PRESETS.map((p) => (
           <button
             key={p.id}
@@ -598,10 +600,10 @@ function DelegateDialog({ repo, ctl }: { repo: RepoState; ctl: ActionCtl }) {
           </button>
         ))}
       </div>
-      <textarea className="input" rows={4} value={text} onChange={(e) => setText(e.target.value)} aria-label="부탁 내용" maxLength={4000} />
+      <textarea className="input" rows={4} value={text} onChange={(e) => setText(e.target.value)} aria-label={t('ra.askText')} maxLength={4000} />
       <footer className="modal-foot">
         <button type="button" className="btn ghost" onClick={close}>
-          취소
+          {t('common.cancel')}
         </button>
         <button
           type="button"
@@ -612,7 +614,7 @@ function DelegateDialog({ repo, ctl }: { repo: RepoState; ctl: ActionCtl }) {
             void ctl.start({ kind: 'delegate', request: text });
           }}
         >
-          보내기
+          {t('ra.send')}
         </button>
       </footer>
     </Modal>
@@ -634,27 +636,27 @@ export function ActionToasts({ ctl }: { ctl: ActionCtl }) {
   if (!ctl.toasts.length) return null;
   return (
     <div className="act-toasts" aria-live="polite">
-      {ctl.toasts.map((t) => (
-        <div key={t.id} className={`act-toast t-${t.kind}`} role={t.kind === 'err' ? 'alert' : 'status'}>
+      {ctl.toasts.map((n) => (
+        <div key={n.id} className={`act-toast t-${n.kind}`} role={n.kind === 'err' ? 'alert' : 'status'}>
           <div className="act-toast-top">
-            <span aria-hidden>{t.kind === 'running' ? '…' : t.kind === 'ok' ? '✓' : '✕'}</span>
-            <b>{t.title}</b>
-            {t.kind !== 'running' && (
-              <button className="close" onClick={() => ctl.dismiss(t.id)} aria-label="알림 닫기">
+            <span aria-hidden>{n.kind === 'running' ? '…' : n.kind === 'ok' ? '✓' : '✕'}</span>
+            <b>{n.title}</b>
+            {n.kind !== 'running' && (
+              <button className="close" onClick={() => ctl.dismiss(n.id)} aria-label={t('ra.closeToast')}>
                 ×
               </button>
             )}
           </div>
-          {t.detail && <div className="small">{t.detail}</div>}
-          {t.url && (
-            <a href={t.url} target="_blank" rel="noreferrer" className="small">
-              {t.url} ↗
+          {n.detail && <div className="small">{n.detail}</div>}
+          {n.url && (
+            <a href={n.url} target="_blank" rel="noreferrer" className="small">
+              {n.url} ↗
             </a>
           )}
-          {t.output && (
+          {n.output && (
             <details>
-              <summary className="small">git 출력 보기</summary>
-              <pre className="act-out">{t.output}</pre>
+              <summary className="small">{t('ra.gitOutput')}</summary>
+              <pre className="act-out">{n.output}</pre>
             </details>
           )}
         </div>
@@ -665,17 +667,17 @@ export function ActionToasts({ ctl }: { ctl: ActionCtl }) {
 
 export function ActionLog({ ctl, now }: { ctl: ActionCtl; now: number }) {
   const log = ctl.info?.log ?? [];
-  if (!log.length) return <p className="note">아직 이 저장소에서 실행한 작업이 없습니다.</p>;
+  if (!log.length) return <p className="note">{t('ra.noLog')}</p>;
   return (
     <ol className="act-log">
       {log.slice(0, 20).map((e, i) => (
         <li key={`${e.ts}-${i}`} className={e.ok ? '' : 'fail'}>
-          <span className={`act-log-st ${e.ok ? 'ok' : 'err'}`} aria-label={e.ok ? '성공' : '실패'}>
+          <span className={`act-log-st ${e.ok ? 'ok' : 'err'}`} aria-label={e.ok ? t('ra.ok') : t('ra.fail')}>
             {e.ok ? '✓' : '✕'}
           </span>
           <span className="act-log-main">
             <span>
-              <b>{ACTION_LABEL[e.action]}</b> {e.summary}
+              <b>{ACTION_LABEL[e.action]}</b> {msgText(e.summaryMsg, e.summary)}
             </span>
             {(e.commit || e.url || e.error) && (
               <span className="muted small">
@@ -685,11 +687,11 @@ export function ActionLog({ ctl, now }: { ctl: ActionCtl; now: number }) {
                     {e.url.replace(/^https:\/\/github\.com\//, '')} ↗
                   </a>
                 )}
-                {e.error && <span className="err-text">{e.error}</span>}
+                {e.error && <span className="err-text">{msgText(e.errorMsg, e.error)}</span>}
               </span>
             )}
           </span>
-          <span className="muted small" title={new Date(e.ts).toLocaleString()}>
+          <span className="muted small" title={new Date(e.ts).toLocaleString(locale())}>
             {relTime(e.ts, now)}
           </span>
         </li>
@@ -702,7 +704,7 @@ export function AutoFetchToggle({ ctl }: { ctl: ActionCtl }) {
   const on = ctl.info?.autoFetch ?? false;
   const [pending, setPending] = useState(false);
   return (
-    <label className="check small" title="켜면 10분마다 git fetch --prune (작업 트리는 바뀌지 않음)">
+    <label className="check small" title={t('ra.autoFetchTip')}>
       <input
         type="checkbox"
         checked={on}
@@ -719,7 +721,7 @@ export function AutoFetchToggle({ ctl }: { ctl: ActionCtl }) {
           }
         }}
       />
-      자동 가져오기 (10분)
+      {t('ra.autoFetch')}
     </label>
   );
 }

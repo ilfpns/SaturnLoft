@@ -3,11 +3,12 @@ import { useStore } from '../store.ts';
 import { githubUrl, workSummary } from '../repo.ts';
 import { relTime } from '../time.ts';
 import { Section } from './panel/parts.tsx';
+import { t } from '../i18n/index.ts';
 
 const FILE_LIMIT = 8;
 
 /** "이 세션의 개발물": 건드린 파일 · 커밋 안 된 파일 · 만든 커밋 · PR (에이전트 패널·관제 패널) */
-export function WorkSection({ agent, now, title = '이 세션의 개발물' }: { agent: AgentState; now: number; title?: string }) {
+export function WorkSection({ agent, now, title = t('work.title') }: { agent: AgentState; now: number; title?: string }) {
   const repo = useStore((s) => (agent.office ? s.repos[agent.office.id] : undefined));
   const setRepoOpen = useStore((s) => s.setRepoOpen);
   const work = agent.work;
@@ -23,23 +24,23 @@ export function WorkSection({ agent, now, title = '이 세션의 개발물' }: {
       className="work-sec"
       aside={
         <button type="button" className="link-btn" onClick={() => setRepoOpen(true, { tab: 'overview' })}>
-          저장소 열기
+          {t('work.openRepo')}
         </button>
       }
     >
       {!work || sum.touched + sum.commits + sum.prs === 0 ? (
-        <p className="note">이 세션이 저장소에서 바꾼 파일이나 만든 커밋이 아직 없습니다.</p>
+        <p className="note">{t('work.empty')}</p>
       ) : (
         <>
           <div className="work-stats">
             <span>
-              <b>{sum.touched}</b> 건드린 파일
+              <b>{sum.touched}</b> {t('work.touched')}
             </span>
             <span className={sum.uncommitted ? 'warn-text' : ''}>
-              <b>{sum.uncommitted}</b> 커밋 안 됨
+              <b>{sum.uncommitted}</b> {t('work.uncommitted')}
             </span>
             <span>
-              <b>{sum.commits}</b> 커밋
+              <b>{sum.commits}</b> {t('work.commits')}
             </span>
             <span>
               <b>{sum.prs}</b> PR
@@ -47,23 +48,23 @@ export function WorkSection({ agent, now, title = '이 세션의 개발물' }: {
           </div>
           {uncommitted.length > 0 && (
             <div>
-              <div className="mini-label">커밋 안 된 파일</div>
+              <div className="mini-label">{t('work.uncommittedFiles')}</div>
               <ul className="work-files">
                 {uncommitted.slice(0, FILE_LIMIT).map((f) => (
                   <li key={f.path}>
-                    <button type="button" className="work-file" onClick={() => setRepoOpen(true, { tab: 'changes', path: f.path })} title={`${f.path} — ${f.count}번 편집`}>
+                    <button type="button" className="work-file" onClick={() => setRepoOpen(true, { tab: 'changes', path: f.path })} title={t('work.edits', { path: f.path, n: f.count })}>
                       <span className="mono-sm trunc">{f.path}</span>
                       <span className="muted small">{relTime(f.lastTs, now)}</span>
                     </button>
                   </li>
                 ))}
               </ul>
-              {uncommitted.length > FILE_LIMIT && <div className="note">외 {uncommitted.length - FILE_LIMIT}개</div>}
+              {uncommitted.length > FILE_LIMIT && <div className="note">{t('common.more', { n: uncommitted.length - FILE_LIMIT })}</div>}
             </div>
           )}
           {commits.length > 0 && (
             <div>
-              <div className="mini-label">만든 커밋</div>
+              <div className="mini-label">{t('work.madeCommits')}</div>
               <ul className="work-files">
                 {commits.slice(0, FILE_LIMIT).map((c) => (
                   <li key={c.sha}>

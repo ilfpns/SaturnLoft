@@ -1,8 +1,13 @@
 import { costToday, HUMAN_ATTENTIONS, isOpenConflict, LOUNGE_OFFICE, type AgentOffice, type Conflict, type AgentState, type HarnessRuntimeState, type Task, type TaskAttention } from '@oma/shared';
 import { contextRatio } from '../control.ts';
 import { statusRank, WORKING_KINDS } from './dashboardModel.ts';
+import { conflictText, detailText, msgText, t } from '../i18n/index.ts';
 
-const officeOf = (a: AgentState): AgentOffice => a.office ?? LOUNGE_OFFICE;
+/** 공용 라운지 이름은 지금 언어로 */
+const officeOf = (a: AgentState): AgentOffice => {
+  const o = a.office ?? LOUNGE_OFFICE;
+  return o.id === LOUNGE_OFFICE.id ? { ...o, name: t('office.lounge') } : o;
+};
 
 /**
  * 실제로 마지막에 뭔가 한 시각: 로그에서 약한(herdr 상태 신호)·메타 이벤트를 뺀 가장 최근 ts.
@@ -34,16 +39,16 @@ export function attentionItems(agents: readonly AgentState[]): AttentionItem[] {
   const waiting = live
     .filter((a) => a.status === 'waiting-user')
     .sort((a, b) => since(a) - since(b))
-    .map((a): AttentionItem => ({ agent: a, kind: 'waiting', text: a.detail ?? '사용자 응답을 기다립니다', since: since(a), office: officeOf(a) }));
+    .map((a): AttentionItem => ({ agent: a, kind: 'waiting', text: detailText(a.detail) ?? t('alert.waitingUser'), since: since(a), office: officeOf(a) }));
   const errors = live
     .filter((a) => a.status === 'error')
     .sort((a, b) => since(a) - since(b))
-    .map((a): AttentionItem => ({ agent: a, kind: 'error', text: a.detail ?? '오류가 났습니다', since: since(a), office: officeOf(a) }));
+    .map((a): AttentionItem => ({ agent: a, kind: 'error', text: detailText(a.detail) ?? t('att.errorHappened'), since: since(a), office: officeOf(a) }));
   const context = live
     .map((a) => ({ a, r: contextRatio(a.usage) }))
     .filter((x): x is { a: AgentState; r: number } => x.r !== undefined && x.r >= CONTEXT_WARN)
     .sort((x, y) => y.r - x.r)
-    .map(({ a, r }): AttentionItem => ({ agent: a, kind: 'context', text: `컨텍스트 ${Math.round(r * 100)}% 사용 — 곧 압축되거나 멈출 수 있습니다`, ratio: r, office: officeOf(a) }));
+    .map(({ a, r }): AttentionItem => ({ agent: a, kind: 'context', text: t('att.contextText', { pct: Math.round(r * 100) }), ratio: r, office: officeOf(a) }));
   return [...waiting, ...errors, ...context];
 }
 
@@ -80,7 +85,7 @@ const LIMIT_NAME: Record<string, string> = { claude: 'Claude', codex: 'Codex' };
 /** 남은 시간 (1분 미만은 초) */
 export function leftKo(ms: number): string {
   const s = Math.max(0, Math.ceil(ms / 1000));
-  return s < 60 ? `${s}초` : `${Math.ceil(s / 60)}분`;
+  return s < 60 ? t('time.sec', { n: s }) : t('time.min', { n: Math.ceil(s / 60) });
 }
 
 /**
@@ -102,13 +107,14 @@ export function harnessAttentionItems(
     if (!keep(officeId)) continue;
     for (const c of list) {
       if (!isOpenConflict(c)) continue;
+      const ct = conflictText(c);
       out.push({
         key: `${officeId}:conflict:${c.id}`,
         kind: 'conflict',
         officeId,
         officeName: officeName(officeId),
-        title: `${c.code ? `${c.code} · ` : ''}${c.what.replace(/`/g, '')}`,
-        text: `${c.with.replace(/`/g, '')} → ${(c.fix[0] ?? '').replace(/`/g, '')}`,
+        title: `${c.code ? `${c.code} · ` : ''}${ct.what.replace(/`/g, '')}`,
+        text: `${ct.with.replace(/`/g, '')} → ${(ct.fix[0] ?? '').replace(/`/g, '')}`,
         since: c.detectedAt,
       });
     }
@@ -116,7 +122,7 @@ export function harnessAttentionItems(
   for (const t of tasks) {
     if (!t.office || !keep(t.office) || !t.attention || t.attention === 'budget-stop' || !HUMAN_ATTENTIONS.includes(t.attention)) continue;
     const kind = t.attention as HarnessAttentionItem['kind'];
-    const item: HarnessAttentionItem = { key: `${t.office}:${t.id}`, kind, officeId: t.office, officeName: officeName(t.office), title: t.title, text: t.reason ?? '', taskId: t.id };
+    const item: HarnessAttentionItem = { key: `${t.office}:${t.id}`, kind, officeId: t.office, officeName: officeName(t.office), title: t.title, text: msgText(t.reasonMsg, t.reason), taskId: t.id };
     const since = kind === 'needs-human' || kind === 'merge-conflict' || kind === 'gate-failed' ? t.endedAt : t.startedAt;
     if (since !== undefined) item.since = since;
     out.push(item);
@@ -128,8 +134,8 @@ export function harnessAttentionItems(
         kind: 'locked',
         officeId: r.officeId,
         officeName: officeName(r.officeId),
-        title: '다른 서버가 이 오피스 하네스를 실행 중',
-        text: `pid ${r.lockedBy.pid} · ${r.lockedBy.host} — 이 서버는 지시를 보내지 않습니다. 그 서버를 끄면 이어서 맡습니다`,
+        title: t('hatt.lockedTitle'),
+        text: t('hatt.lockedText', { pid: r.lockedBy.pid, host: r.lockedBy.host }),
       });
     if (keep(r.officeId) && r.roleErrors?.length)
       out.push({
@@ -137,7 +143,7 @@ export function harnessAttentionItems(
         kind: 'role-error',
         officeId: r.officeId,
         officeName: officeName(r.officeId),
-        title: `역할 설정 오류 ${r.roleErrors.length}개 — 새 배정 중지`,
+        title: t('hatt.roleErrors', { n: r.roleErrors.length }),
         text: r.roleErrors.join(' · '),
       });
     if (keep(r.officeId) && r.limits?.length) {
@@ -149,8 +155,8 @@ export function harnessAttentionItems(
             kind: 'rate-limited',
             officeId: r.officeId,
             officeName: officeName(r.officeId),
-            title: `${LIMIT_NAME[l.kind] ?? l.kind} 레이트리밋 쿨다운`,
-            text: `${l.reason} · 대기 ${waiting}개 (쿨다운이 끝나면 자동으로 다시 배정)`,
+            title: t('hatt.limitTitle', { kind: LIMIT_NAME[l.kind] ?? l.kind }),
+            text: t('hatt.limitText', { reason: msgText(l.reasonMsg, l.reason), n: waiting }),
             until: l.until,
           });
     }
@@ -160,8 +166,8 @@ export function harnessAttentionItems(
         kind: 'gate-pending',
         officeId: r.officeId,
         officeName: officeName(r.officeId),
-        title: `승인 대기 게이트 ${r.gatesPending}`,
-        text: 'oma/integration → main 머지, push, PR은 사람이 승인해야 진행됩니다',
+        title: t('hatt.gatesTitle', { n: r.gatesPending }),
+        text: t('hatt.gatesText'),
       });
     if (!keep(r.officeId) || r.budget?.state !== 'stop') continue;
     const waiting = tasks.filter((t) => t.office === r.officeId && t.status === 'queued').length;
@@ -170,8 +176,8 @@ export function harnessAttentionItems(
       kind: 'budget-stop',
       officeId: r.officeId,
       officeName: officeName(r.officeId),
-      title: '오늘 예산 초과 — 새 배정 중지',
-      text: `$${r.budget.todayUsd.toFixed(2)} / 예산 $${(r.budget.limitUsd ?? 0).toFixed(2)} · 대기 ${waiting}개 (내일 또는 예산을 올리면 재개)`,
+      title: t('hatt.budgetTitle'),
+      text: t('hatt.budgetText', { today: r.budget.todayUsd.toFixed(2), limit: (r.budget.limitUsd ?? 0).toFixed(2), n: waiting }),
     });
   }
   return out.sort((a, b) => HARNESS_ORDER.indexOf(a.kind) - HARNESS_ORDER.indexOf(b.kind) || (a.since ?? 0) - (b.since ?? 0));

@@ -1,5 +1,6 @@
 import { costThisWeek, costToday, type AgentState, type AgentUsage } from '@oma/shared';
 import { sortForDashboard, WORKING_KINDS } from './views/dashboardModel.ts';
+import { detailText, t } from './i18n/index.ts';
 
 const parentOf = (a: AgentState): string | undefined => (typeof a.meta?.parent === 'string' && a.meta.parent ? a.meta.parent : undefined);
 const herdrName = (a: AgentState): string | undefined => {
@@ -94,11 +95,11 @@ export interface Alert {
 /** 주의 목록: 사용자 대기 → 오류 → 컨텍스트 80% 이상 */
 export function alertsFor(agents: readonly AgentState[]): Alert[] {
   const out: Alert[] = [];
-  for (const a of agents) if (a.status === 'waiting-user') out.push({ agentId: a.id, name: a.name, kind: 'waiting', text: a.detail ?? '사용자 응답을 기다립니다' });
-  for (const a of agents) if (a.status === 'error') out.push({ agentId: a.id, name: a.name, kind: 'error', text: a.detail ?? '오류' });
+  for (const a of agents) if (a.status === 'waiting-user') out.push({ agentId: a.id, name: a.name, kind: 'waiting', text: detailText(a.detail) ?? t('alert.waitingUser') });
+  for (const a of agents) if (a.status === 'error') out.push({ agentId: a.id, name: a.name, kind: 'error', text: detailText(a.detail) ?? t('status.errorShort') });
   for (const a of agents) {
     const r = contextRatio(a.usage);
-    if (r !== undefined && r >= 0.8 && a.status !== 'offline') out.push({ agentId: a.id, name: a.name, kind: 'context', text: `컨텍스트 ${Math.round(r * 100)}%` });
+    if (r !== undefined && r >= 0.8 && a.status !== 'offline') out.push({ agentId: a.id, name: a.name, kind: 'context', text: t('alert.context', { pct: Math.round(r * 100) }) });
   }
   return out;
 }

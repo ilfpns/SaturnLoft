@@ -2,6 +2,7 @@ import { open } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { remoteSlugs } from './hookScope.ts';
 import type { DocFile, SettingsFile } from './types.ts';
+import { koText, msg } from '@oma/shared';
 
 /**
  * 충돌 점검에 필요한 파일을 **읽기만** 한다 (사용자 홈·프로젝트 설정·다른 하네스 파일).
@@ -61,7 +62,10 @@ export async function readDocs(root: string, home: string): Promise<DocFile[]> {
   const out: DocFile[] = [];
   for (const [scope, kind, path, rel] of files) {
     const text = await readText(path);
-    if (text !== undefined) out.push({ scope, kind, label: rel ? `프로젝트 ${rel}` : `전역 ${tilde(path, home)}`, text });
+    if (text !== undefined) {
+      const labelMsg = rel ? msg('cf.doc.project', { path: rel }) : msg('cf.doc.global', { path: tilde(path, home) });
+      out.push({ scope, kind, label: koText(labelMsg), labelMsg, text });
+    }
   }
   return out;
 }

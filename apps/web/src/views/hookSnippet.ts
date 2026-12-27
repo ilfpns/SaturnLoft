@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.ts';
 /** Claude Code 훅 연결 스니펫과 웹훅 안내 (순수 함수) */
 
 export const DEFAULT_SERVER = 'http://127.0.0.1:4317';
@@ -50,7 +51,7 @@ export function webhookCurlExample(server = DEFAULT_SERVER): string {
   return [
     `curl -X POST ${server}/api/events \\`,
     `  -H 'content-type: application/json' \\`,
-    `  -d '{"agentId":"my-bot","name":"My Bot","kind":"tool","detail":"검색 중"}'`,
+    `  -d '{"agentId":"my-bot","name":"My Bot","kind":"tool","detail":"${t('hook.curlDetail')}"}'`,
   ].join('\n');
 }
 
@@ -61,21 +62,21 @@ export interface FieldDoc {
   desc: string;
 }
 
-export const AGENT_EVENT_FIELDS: readonly FieldDoc[] = [
-  { name: 'agentId', type: 'string', required: true, desc: '에이전트 고유 id (200자까지). 같은 id는 같은 캐릭터' },
+export const agentEventFields = (): readonly FieldDoc[] => [
+  { name: 'agentId', type: 'string', required: true, desc: t('hook.fAgentId') },
   { name: 'kind', type: 'string', required: true, desc: 'online · offline · idle · thinking · tool · writing · waiting-user · error · done' },
-  { name: 'name', type: 'string', required: false, desc: '표시 이름 (120자까지, 기본값 agentId)' },
-  { name: 'source', type: 'string', required: false, desc: 'claude-code · codex · api · ollama · webhook · mcp (기본값 webhook)' },
-  { name: 'detail', type: 'string', required: false, desc: '지금 하는 일 한 줄' },
-  { name: 'taskId', type: 'string', required: false, desc: '작업 그래프의 Task id' },
-  { name: 'tokens', type: '{in, out}', required: false, desc: '이번 이벤트의 토큰 (서버가 누적)' },
-  { name: 'model', type: 'string', required: false, desc: '모델 id (예: claude-sonnet-4-6). 단가표에 있으면 비용을 추정' },
+  { name: 'name', type: 'string', required: false, desc: t('hook.fName') },
+  { name: 'source', type: 'string', required: false, desc: t('hook.fSource') },
+  { name: 'detail', type: 'string', required: false, desc: t('hook.fDetail') },
+  { name: 'taskId', type: 'string', required: false, desc: t('hook.fTaskId') },
+  { name: 'tokens', type: '{in, out}', required: false, desc: t('hook.fTokens') },
+  { name: 'model', type: 'string', required: false, desc: t('hook.fModel') },
   {
     name: 'usage',
     type: '{input, output, cacheRead?, cacheWrite5m?, cacheWrite1h?}',
     required: false,
-    desc: '이번 요청의 토큰 사용량 (서버가 누적, 오늘·누적 비용 추정). 있으면 tokens는 무시',
+    desc: t('hook.fUsage'),
   },
-  { name: 'ts', type: 'number', required: false, desc: '시각 epoch ms (기본값 지금)' },
-  { name: 'meta', type: 'object', required: false, desc: '자유 형식. meta.parent를 주면 서브에이전트로 표시' },
+  { name: 'ts', type: 'number', required: false, desc: t('hook.fTs') },
+  { name: 'meta', type: 'object', required: false, desc: t('hook.fMeta') },
 ];

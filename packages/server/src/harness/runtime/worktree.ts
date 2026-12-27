@@ -1,5 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { koText, msg, type Msg } from '@oma/shared';
 import { CommandFailed } from '../../git/exec.ts';
 
 /**
@@ -68,8 +69,11 @@ export function parseNumstat(text: string): { path: string; added: number; delet
     });
 }
 
-export type PrepareResult = { ok: true; path: string; branch: string; created: boolean } | { ok: false; dirty: boolean; reason: string };
-export type MergeResult = { ok: true; commit: string } | { ok: false; conflict: true; files: string[]; reason: string } | { ok: false; conflict: false; reason: string };
+export type PrepareResult = { ok: true; path: string; branch: string; created: boolean } | { ok: false; dirty: boolean; reason: string; reasonMsg?: Msg };
+export type MergeResult = { ok: true; commit: string } | { ok: false; conflict: true; files: string[]; reason: string; reasonMsg?: Msg } | { ok: false; conflict: false; reason: string; reasonMsg?: Msg };
+
+/** 실패 사유: 한국어 reason + 메시지 코드 */
+const why = (m: Msg): { reason: string; reasonMsg: Msg } => ({ reason: koText(m), reasonMsg: m });
 
 /**
  * 저장소 하나의 하네스 worktree 관리. git 쓰기는 한 번에 하나 (lock).
@@ -182,12 +186,12 @@ export class Worktrees {
         if (mine) {
           const dirty = await this.status(path);
           if (dirty.length)
-            return { ok: false, dirty: true, reason: `${path}에 커밋 안 된 변경 ${dirty.length}개가 있습니다 (${mine.branch ?? 'detached'}) — 정리하거나 커밋한 뒤 다시 실행하세요` };
+            return { ok: false, dirty: true, ...why(msg('wt.dirty', { path, n: dirty.length, branch: mine.branch ?? 'detached' })) };
         }
         const holder = wts.find((w) => w.branch === branch && w.path !== path);
         if (holder) {
-          if (!holder.path.startsWith(worktreesRoot(this.root))) return { ok: false, dirty: false, reason: `${branch}가 하네스 밖 작업 트리(${holder.path})에 체크아웃되어 있습니다` };
-          if ((await this.status(holder.path)).length) return { ok: false, dirty: true, reason: `${branch}를 쓰던 ${holder.path}에 커밋 안 된 변경이 있습니다` };
+          if (!holder.path.startsWith(worktreesRoot(this.root))) return { ok: false, dirty: false, ...why(msg('wt.branchOutside', { branch, path: holder.path })) };
+          if ((await this.status(holder.path)).length) return { ok: false, dirty: true, ...why(msg('wt.holderDirty', { branch, path: holder.path })) };
           await this.write(['switch', '--detach'], holder.path);
         }
         if (!(await this.branchExists(branch))) await this.write(['branch', branch, INTEGRATION_BRANCH]);
@@ -199,7 +203,7 @@ export class Worktrees {
         }
         return { ok: true, path, branch, created: !mine };
       } catch (e) {
-        return { ok: false, dirty: false, reason: `worktree 준비 실패: ${gitErrorText(e)}` };
+        return { ok: false, dirty: false, ...why(msg('wt.prepareFailed', { error: gitErrorText(e) })) };
       }
     });
   }
@@ -286,9 +290,9 @@ export class Worktrees {
       }
       if (files.length) {
         await this.write(['merge', '--abort'], cwd).catch(() => undefined);
-        return { ok: false, conflict: true, files, reason: `병합 충돌: ${files.join(', ')}` };
+        return { ok: false, conflict: true, files, ...why(msg('wt.mergeConflict', { files: files.join(', ') })) };
       }
-      return { ok: false, conflict: false, reason: `머지 실패: ${gitErrorText(e)}` };
+      return { ok: false, conflict: false, ...why(msg('wt.mergeFailed', { error: gitErrorText(e) })) };
     }
     return { ok: true, commit: (await this.git(['rev-parse', 'HEAD'], cwd)).trim() };
   }
@@ -300,9 +304,9 @@ export class Worktrees {
       try {
         cwd = await this.ensureIntegrationNow();
         const dirty = await this.status(cwd, false);
-        if (dirty.length) return { ok: false, conflict: false, reason: `${cwd}에 커밋 안 된 변경이 있습니다` };
+        if (dirty.length) return { ok: false, conflict: false, ...why(msg('wt.cwdDirty', { path: cwd })) };
       } catch (e) {
-        return { ok: false, conflict: false, reason: `통합 worktree 준비 실패: ${gitErrorText(e)}` };
+        return { ok: false, conflict: false, ...why(msg('wt.integrationPrepareFailed', { error: gitErrorText(e) })) };
       }
       return this.mergeIn(cwd, branch, message);
     });
@@ -318,8 +322,8 @@ export class Worktrees {
       try {
         branch = await this.defaultBranch();
         const cur = await this.currentBranch();
-        if (cur !== branch) return { ok: false, conflict: false, reason: `main 작업 트리가 ${branch}가 아닌 ${cur ?? '(detached)'}에 있음`, branch };
-        if ((await this.status(this.root, false)).length) return { ok: false, conflict: false, reason: 'main 작업 트리에 커밋 안 된 변경이 있음', branch };
+        if (cur !== branch) return { ok: false, conflict: false, ...why(msg('wt.mainWrongBranch', { branch, current: cur ?? '(detached)' })), branch };
+        if ((await this.status(this.root, false)).length) return { ok: false, conflict: false, ...why(msg('wt.mainDirty')), branch };
       } catch (e) {
         return { ok: false, conflict: false, reason: gitErrorText(e) };
       }

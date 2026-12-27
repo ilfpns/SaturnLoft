@@ -3,6 +3,8 @@ import type { HarnessInitResult, HarnessLang, HarnessRoleSet, HarnessStatus, Pre
 import { checkHarnessPrefix, fetchHarness, initHarness } from '../api.ts';
 import { LANG_OPTIONS, ONBOARD_STEPS, parseBudget, permSummary, presetPreview } from '../harness.ts';
 import { Modal } from './RepoActions.tsx';
+import { getLang, t } from '../i18n/index.ts';
+import { tRich } from '../i18n/rich.tsx';
 
 /**
  * 오피스 하네스 (H1): 아직 `.oma/`가 없으면 온보딩 6단계 → 만든 파일 목록, 있으면 읽기 전용 역할 목록.
@@ -26,14 +28,14 @@ export function HarnessDialog({ officeId, onClose }: { officeId: string; onClose
 
   if (error)
     return (
-      <Modal title="하네스" onClose={onClose}>
-        <p className="note err-text">하네스 정보를 불러오지 못했습니다: {error}</p>
+      <Modal title={t('rp.harness')} onClose={onClose}>
+        <p className="note err-text">{t('hx.loadFailed', { error })}</p>
       </Modal>
     );
   if (!status)
     return (
-      <Modal title="하네스" onClose={onClose}>
-        <p className="note">불러오는 중…</p>
+      <Modal title={t('rp.harness')} onClose={onClose}>
+        <p className="note">{t('common.loading')}</p>
       </Modal>
     );
   if (result) return <InitDone result={result} onRoles={() => (setStatus(result.status), setResult(undefined))} onClose={onClose} />;
@@ -45,7 +47,7 @@ export function HarnessDialog({ officeId, onClose }: { officeId: string; onClose
 
 function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; status: HarnessStatus; onDone: (r: HarnessInitResult) => void; onClose: () => void }) {
   const [step, setStep] = useState(0);
-  const [lang, setLang] = useState<HarnessLang>({ user: 'ko', worker: 'en' });
+  const [lang, setLang] = useState<HarnessLang>({ user: getLang(), worker: 'en' });
   const [prefix, setPrefix] = useState(status.suggestedPrefix);
   const [check, setCheck] = useState<PrefixCheck & { for: string }>();
   const [testCommand, setTestCommand] = useState(status.suggestedTestCommand);
@@ -90,8 +92,8 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
   };
 
   return (
-    <Modal title="하네스 시작하기" onClose={onClose}>
-      <ol className="hx-steps" aria-label="온보딩 단계">
+    <Modal title={t('hx.startTitle')} onClose={onClose}>
+      <ol className="hx-steps" aria-label={t('hx.steps')}>
         {ONBOARD_STEPS.map((s, i) => (
           <li key={s} className={i === step ? 'on' : i < step ? 'done' : ''} aria-current={i === step ? 'step' : undefined}>
             <span className="hx-step-n">{i + 1}</span> {s}
@@ -99,14 +101,14 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
         ))}
       </ol>
       <p className="modal-summary small muted">
-        이 저장소에 <code>.oma/</code> 폴더를 만들어 역할·설정·작업 파일을 둡니다. <span className="mono-sm">{status.root}</span>
+        {tRich('hx.intro')} <span className="mono-sm">{status.root}</span>
       </p>
 
       <div className="modal-form hx-body" key={step}>
         {step === 0 && (
           <>
             <label>
-              대화 언어 (사용자와 이야기하는 역할)
+              {t('hx.userLang')}
               <select className="input" value={lang.user} onChange={(e) => setLang({ ...lang, user: e.target.value })}>
                 {LANG_OPTIONS.map((o) => (
                   <option key={o.value} value={o.value}>
@@ -116,7 +118,7 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
               </select>
             </label>
             <label>
-              작업자 언어 (지시·결과 파일)
+              {t('hx.workerLang')}
               <select className="input" value={lang.worker} onChange={(e) => setLang({ ...lang, worker: e.target.value })}>
                 {LANG_OPTIONS.map((o) => (
                   <option key={o.value} value={o.value}>
@@ -125,27 +127,27 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
                 ))}
               </select>
             </label>
-            <p className="note">작업자 언어를 영어로 두면 토큰이 덜 듭니다.</p>
+            <p className="note">{t('hx.workerLangNote')}</p>
           </>
         )}
 
         {step === 1 && (
           <>
             <label>
-              접두사 (herdr 에이전트 이름 = 접두사-역할)
+              {t('hx.prefixLabel')}
               <input className="input mono-sm" value={prefix} onChange={(e) => setPrefix(e.target.value.trim())} maxLength={12} spellCheck={false} autoComplete="off" />
             </label>
-            <p className="note mono-sm">예: {prefix || '…'}-master · {prefix || '…'}-dev · {prefix || '…'}-git</p>
+            <p className="note mono-sm">{t('hx.eg')} {prefix || '…'}-master · {prefix || '…'}-dev · {prefix || '…'}-git</p>
             {check?.for !== prefix ? (
-              <p className="note">확인 중…</p>
+              <p className="note">{t('common.checking')}</p>
             ) : check.ok ? (
-              <p className="note ok-text">✓ 쓸 수 있는 접두사입니다</p>
+              <p className="note ok-text">✓ {t('hx.prefixOk')}</p>
             ) : (
               <div className="note err-text">
-                {check.error ?? `이미 ${check.takenBy}이(가) 쓰고 있습니다.`}{' '}
+                {check.error ?? t('hx.prefixTaken', { by: check.takenBy ?? '' })}{' '}
                 {check.suggestion !== prefix && (
                   <button type="button" className="btn sm" onClick={() => setPrefix(check.suggestion)}>
-                    {check.suggestion} 쓰기
+                    {t('hx.useSuggestion', { s: check.suggestion })}
                   </button>
                 )}
               </div>
@@ -156,46 +158,46 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
         {step === 2 && (
           <>
             <label>
-              테스트 명령 (작업 검증 게이트에서 실행)
-              <input className="input mono-sm" value={testCommand} onChange={(e) => setTestCommand(e.target.value)} placeholder="예: pnpm test" spellCheck={false} autoComplete="off" />
+              {t('hx.testLabel')}
+              <input className="input mono-sm" value={testCommand} onChange={(e) => setTestCommand(e.target.value)} placeholder={t('hx.testPh')} spellCheck={false} autoComplete="off" />
             </label>
-            <p className="note">{status.suggestedTestCommand ? `저장소 파일에서 찾은 값: ${status.suggestedTestCommand}` : '저장소에서 테스트 명령을 찾지 못했습니다.'} 비우면 테스트 게이트를 건너뜁니다.</p>
+            <p className="note">{status.suggestedTestCommand ? t('hx.testFound', { cmd: status.suggestedTestCommand }) : t('hx.testNotFound')} {t('hx.testEmpty')}</p>
           </>
         )}
 
         {step === 3 && (
           <>
             <label>
-              일일 예산 (USD)
-              <input className="input mono-sm" value={budget} onChange={(e) => setBudget(e.target.value)} placeholder="비우면 상한 없음" inputMode="decimal" autoComplete="off" />
+              {t('hx.budgetLabel')}
+              <input className="input mono-sm" value={budget} onChange={(e) => setBudget(e.target.value)} placeholder={t('hx.budgetPh')} inputMode="decimal" autoComplete="off" />
             </label>
             {budgetValue === undefined ? (
-              <p className="note err-text">0보다 큰 숫자를 넣거나 비워 두세요.</p>
+              <p className="note err-text">{t('hx.budgetInvalid')}</p>
             ) : (
-              <p className="note">{budgetValue === null ? '상한 없음 — 사용량은 경고로만 알려 줍니다.' : `하루 $${budgetValue}에 가까워지면 새 작업 배정을 멈춥니다.`}</p>
+              <p className="note">{budgetValue === null ? t('hx.budgetNone') : t('hx.budgetStop', { usd: budgetValue })}</p>
             )}
           </>
         )}
 
         {step === 4 && (
           <>
-            <div className="hx-choice" role="radiogroup" aria-label="시작 역할 세트">
+            <div className="hx-choice" role="radiogroup" aria-label={t('hx.roleSet')}>
               <label className={roleSet === 'preset' ? 'on' : ''}>
-                <input type="radio" name="roleSet" checked={roleSet === 'preset'} onChange={() => setRoleSet('preset')} /> master / dev / git 프리셋
+                <input type="radio" name="roleSet" checked={roleSet === 'preset'} onChange={() => setRoleSet('preset')} /> {t('hx.preset')}
               </label>
               <label className={roleSet === 'empty' ? 'on' : ''}>
-                <input type="radio" name="roleSet" checked={roleSet === 'empty'} onChange={() => setRoleSet('empty')} /> 빈 상태 (역할을 나중에 직접 추가)
+                <input type="radio" name="roleSet" checked={roleSet === 'empty'} onChange={() => setRoleSet('empty')} /> {t('hx.emptySet')}
               </label>
             </div>
             {roleSet === 'preset' && (
               <table className="hx-table">
                 <thead>
                   <tr>
-                    <th>역할</th>
-                    <th>종류</th>
-                    <th>권한</th>
-                    <th>언어</th>
-                    <th>책임</th>
+                    <th>{t('hx.role')}</th>
+                    <th>{t('hx.kind')}</th>
+                    <th>{t('hx.perms')}</th>
+                    <th>{t('hx.stepLang')}</th>
+                    <th>{t('hx.duty')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -203,7 +205,7 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
                     <tr key={r.name}>
                       <td className="mono-sm">
                         {r.name}
-                        {r.orchestrator && <span className="pill ok hx-pill">지휘</span>}
+                        {r.orchestrator && <span className="pill ok hx-pill">{t('hx.orchestrator')}</span>}
                       </td>
                       <td>{r.kind}</td>
                       <td>{permSummary(r)}</td>
@@ -222,56 +224,56 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
             <label className="hx-check">
               <input type="checkbox" checked={addExclude} onChange={(e) => setAddExclude(e.target.checked)} />
               <span>
-                <b>.git/info/exclude</b>에 <code>.oma/</code> 추가 (추천)
+                {tRich('hx.exclude')}
                 <br />
-                <span className="muted small">git이 .oma/를 추적하지 않게 합니다. 공유되는 .gitignore는 바꾸지 않습니다.</span>
+                <span className="muted small">{t('hx.excludeNote')}</span>
               </span>
             </label>
             <label className="hx-check">
               <input type="checkbox" checked={hooksConsent} onChange={(e) => setHooksConsent(e.target.checked)} />
               <span>
-                <b>역할 경계 훅</b> 등록 동의
+                {tRich('hx.hooks')}
                 <br />
-                <span className="muted small">지금은 선택만 저장합니다. 훅은 이후 단계에서 이 저장소의 .claude/settings.local.json에만 등록됩니다.</span>
+                <span className="muted small">{t('hx.hooksNote')}</span>
               </span>
             </label>
-            <h4 className="modal-sub">요약</h4>
+            <h4 className="modal-sub">{t('hx.summary')}</h4>
             <dl className="modal-kv">
-              <dt>언어</dt>
+              <dt>{t('hx.stepLang')}</dt>
               <dd>
-                대화 {lang.user} · 작업자 {lang.worker}
+                {t('hx.langSummary', { user: lang.user, worker: lang.worker })}
               </dd>
-              <dt>접두사</dt>
+              <dt>{t('hx.stepPrefix')}</dt>
               <dd className="mono-sm">{prefix}</dd>
-              <dt>테스트</dt>
-              <dd className="mono-sm">{testCommand || '없음'}</dd>
-              <dt>예산</dt>
-              <dd>{budgetValue == null ? '상한 없음' : `$${budgetValue}/일`}</dd>
-              <dt>역할</dt>
-              <dd>{roleSet === 'preset' ? 'master / dev / git' : '빈 상태'}</dd>
+              <dt>{t('hx.test')}</dt>
+              <dd className="mono-sm">{testCommand || t('hx.gitNone')}</dd>
+              <dt>{t('hx.budget')}</dt>
+              <dd>{budgetValue == null ? t('hx.noLimit') : t('hx.perDay', { usd: budgetValue })}</dd>
+              <dt>{t('hx.role')}</dt>
+              <dd>{roleSet === 'preset' ? 'master / dev / git' : t('hx.empty')}</dd>
             </dl>
           </>
         )}
       </div>
 
-      {error && <p className="note err-text">만들지 못했습니다: {error}</p>}
+      {error && <p className="note err-text">{t('hx.createFailed', { error })}</p>}
       <footer className="modal-foot">
         {step > 0 ? (
           <button type="button" className="btn ghost" onClick={() => setStep(step - 1)} disabled={busy}>
-            이전
+            {t('hx.prev')}
           </button>
         ) : (
           <button type="button" className="btn ghost" onClick={onClose}>
-            취소
+            {t('common.cancel')}
           </button>
         )}
         {last ? (
           <button type="button" className="btn primary" onClick={() => void submit()} disabled={busy || !prefixReady || budgetValue === undefined}>
-            {busy ? '만드는 중…' : '만들기'}
+            {busy ? t('common.creating') : t('common.create')}
           </button>
         ) : (
           <button type="button" className="btn primary" onClick={() => setStep(step + 1)} disabled={!canNext}>
-            다음
+            {t('hx.next')}
           </button>
         )}
       </footer>
@@ -281,8 +283,8 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
 
 function InitDone({ result, onRoles, onClose }: { result: HarnessInitResult; onRoles: () => void; onClose: () => void }) {
   return (
-    <Modal title="하네스 준비 완료" onClose={onClose}>
-      <p className="modal-summary">아래 파일을 만들었습니다.</p>
+    <Modal title={t('hx.ready')} onClose={onClose}>
+      <p className="modal-summary">{t('hx.created')}</p>
       <ul className="modal-list mono-sm">
         {result.created.map((f) => (
           <li key={f}>+ {f}</li>
@@ -290,7 +292,7 @@ function InitDone({ result, onRoles, onClose }: { result: HarnessInitResult; onR
       </ul>
       {result.skipped.length > 0 && (
         <>
-          <h4 className="modal-sub">이미 있어서 그대로 둔 것</h4>
+          <h4 className="modal-sub">{t('hx.skipped')}</h4>
           <ul className="modal-list mono-sm">
             {result.skipped.map((f) => (
               <li key={f}>= {f}</li>
@@ -300,10 +302,10 @@ function InitDone({ result, onRoles, onClose }: { result: HarnessInitResult; onR
       )}
       <footer className="modal-foot">
         <button type="button" className="btn ghost" onClick={onClose}>
-          닫기
+          {t('common.close')}
         </button>
         <button type="button" className="btn primary" onClick={onRoles}>
-          역할 보기
+          {t('hx.viewRoles')}
         </button>
       </footer>
     </Modal>
@@ -329,30 +331,30 @@ function Issues({ issues }: { issues: RoleIssue[] }) {
 function RoleList({ status, onClose }: { status: HarnessStatus; onClose: () => void }) {
   const c = status.config;
   return (
-    <Modal title="하네스 · 역할" onClose={onClose}>
-      {status.configError && <p className="note err-text">config.json을 읽지 못했습니다: {status.configError}</p>}
+    <Modal title={t('hx.rolesTitle')} onClose={onClose}>
+      {status.configError && <p className="note err-text">{t('hx.configError', { error: status.configError })}</p>}
       {c && (
         <div className="repo-chips">
-          <span className="chip mono-sm">접두사 {c.prefix}</span>
-          <span className="chip mono-sm">테스트 {c.testCommand || '없음'}</span>
-          <span className="chip">{c.dailyBudgetUsd == null ? '예산 상한 없음' : `$${c.dailyBudgetUsd}/일`}</span>
+          <span className="chip mono-sm">{t('hx.chipPrefix', { p: c.prefix })}</span>
+          <span className="chip mono-sm">{t('hx.chipTest', { cmd: c.testCommand || t('hx.gitNone') })}</span>
+          <span className="chip">{c.dailyBudgetUsd == null ? t('hx.noBudgetLimit') : t('hx.perDay', { usd: c.dailyBudgetUsd })}</span>
           <span className="chip">
-            언어 {c.lang.user}/{c.lang.worker}
+            {t('hx.chipLang', { user: c.lang.user, worker: c.lang.worker })}
           </span>
-          <span className={`chip ${status.excludeRegistered ? '' : 'chip-warn'}`}>{status.excludeRegistered ? 'exclude 등록됨' : 'exclude 없음'}</span>
+          <span className={`chip ${status.excludeRegistered ? '' : 'chip-warn'}`}>{status.excludeRegistered ? t('hx.excludeOn') : t('hx.excludeOff')}</span>
         </div>
       )}
       <Issues issues={status.officeIssues} />
       {status.roles.length === 0 ? (
-        <p className="note">역할이 없습니다. 역할 추가는 다음 단계에서 지원합니다 (.oma/roles/&lt;이름&gt;.md).</p>
+        <p className="note">{t('hx.noRoles')}</p>
       ) : (
         <table className="hx-table">
           <thead>
             <tr>
-              <th>역할</th>
-              <th>종류</th>
-              <th>권한</th>
-              <th>언어</th>
+              <th>{t('hx.role')}</th>
+              <th>{t('hx.kind')}</th>
+              <th>{t('hx.perms')}</th>
+              <th>{t('hx.stepLang')}</th>
             </tr>
           </thead>
           <tbody>
@@ -361,7 +363,7 @@ function RoleList({ status, onClose }: { status: HarnessStatus; onClose: () => v
                 <td>
                   <div className="mono-sm">
                     {f.role ? `${c?.prefix ?? '?'}-${f.role.name}` : f.file}
-                    {f.role?.orchestrator && <span className="pill ok hx-pill">지휘</span>}
+                    {f.role?.orchestrator && <span className="pill ok hx-pill">{t('hx.orchestrator')}</span>}
                   </div>
                   <Issues issues={f.issues} />
                 </td>
@@ -377,18 +379,18 @@ function RoleList({ status, onClose }: { status: HarnessStatus; onClose: () => v
         </table>
       )}
       <p className="note small">
-        읽기 전용입니다. 역할 파일 위치: <span className="mono-sm">{status.root}/.oma/roles/</span>
+        {t('hx.readOnlyAt')} <span className="mono-sm">{status.root}/.oma/roles/</span>
         {status.lock && (
           <>
             {' '}
-            · 잠금 pid {status.lock.pid}
-            {status.lock.stale ? ' (끝난 프로세스)' : ''}
+            · {t('hx.lockPid', { pid: status.lock.pid })}
+            {status.lock.stale ? ` (${t('hx.staleProc')})` : ''}
           </>
         )}
       </p>
       <footer className="modal-foot">
         <button type="button" className="btn primary" onClick={onClose}>
-          닫기
+          {t('common.close')}
         </button>
       </footer>
     </Modal>

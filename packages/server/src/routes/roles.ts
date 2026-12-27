@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { OfficeRoles, PaneStartPlan, PaneStartResult, RolePreview, SkillStatus } from '@oma/shared';
-import { isOmaError, type OmaError } from '../harness/oma/service.ts';
+import { errBody, isOmaError, type OmaError } from '../harness/oma/service.ts';
 import type { CsrfGuard } from './actions.ts';
 
 /** 하네스 "역할" 탭 (RoleService) + `/oma-agent` 스킬 설치 */
@@ -18,7 +18,7 @@ export interface SkillSource {
   install(body: unknown): Promise<SkillStatus | OmaError>;
 }
 
-const send = <T extends object>(reply: FastifyReply, r: T | OmaError) => (isOmaError(r) ? reply.code(r.status).send({ error: r.error }) : r);
+const send = <T extends object>(reply: FastifyReply, r: T | OmaError) => (isOmaError(r) ? reply.code(r.status).send(errBody(r)) : r);
 
 /**
  * GET    /api/offices/:id/roles                       → 역할 목록 + 연결된 pane

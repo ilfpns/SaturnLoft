@@ -3,7 +3,7 @@ import { isAbsolute, join, normalize, sep } from 'node:path';
 import type { AgentOffice, Gate, HarnessConfig, HarnessLock, HarnessRuntimeState, OfficeTasks, RoleDef, Task, TaskFiles } from '@oma/shared';
 import type { Harness, HarnessContext } from '../types.ts';
 import { configPath } from '../oma/config.ts';
-import { isOmaError, type OmaError } from '../oma/service.ts';
+import { isOmaError, omaError, type OmaError } from '../oma/service.ts';
 import { HerdrDispatcher, type HerdrExec } from './dispatcher.ts';
 import { HarnessRuntime, type ConflictHolds, type HarnessAssignment, type HarnessRuntimeOptions } from './runtime.ts';
 import { TASKS_DIR } from './instruction.ts';
@@ -12,6 +12,7 @@ import type { GitPort } from './worktree.ts';
 import { isRecord } from '../../adapters/summary.ts';
 import { acquireLock, releaseLock, type LockEnv } from '../oma/lock.ts';
 import { redactDeep, redactSecrets } from '../../redact.ts';
+import { msg } from '@oma/shared';
 
 /** OmaService.runtimeInfo */
 export type RuntimeInfoSource = (
@@ -136,9 +137,9 @@ export class HarnessRuntimes {
     // 오피스 하네스는 한 서버만 (D21): 다른 Oh-my-Agents 서버가 살아서 잡고 있으면 띄우지 않는다 (worktree·머지가 겹치지 않게)
     const lock = await acquireLock(info.root, this.opts.lockEnv).catch((e: Error) => ({ ok: false as const, error: e.message }));
     if (!lock.ok) {
-      const why = 'heldBy' in lock ? `다른 Oh-my-Agents 서버(pid ${lock.heldBy.pid}, ${lock.heldBy.host})가 이 오피스 하네스를 실행 중입니다` : `.oma/lock을 잡지 못했습니다: ${lock.error}`;
+      const why = 'heldBy' in lock ? msg('lock.heldBy', { pid: lock.heldBy.pid, host: lock.heldBy.host }) : msg('lock.failed', { error: lock.error });
       if ('heldBy' in lock) this.markLocked(officeId, info.config.prefix, lock.heldBy);
-      return { error: why, status: 409 };
+      return omaError(409, why);
     }
     if (this.locked.delete(officeId)) this.opts.log?.('harness lock acquired', { office: officeId });
     if (lock.reclaimed) this.reclaimedLocks.set(officeId, { at: this.opts.runtime?.now?.() ?? Date.now() });
@@ -228,7 +229,7 @@ export class HarnessRuntimes {
       return { planner: this.opts.planner.id, tasks: redactDeep(await r.plan(goal)) };
     } catch (err) {
       this.opts.log?.('harness.plan failed', { err: String(err), harness: this.opts.planner.id });
-      return { error: `하네스(${this.opts.planner.id})가 계획에 실패했습니다`, status: 500 };
+      return omaError(500, msg('harness.planFailed', { id: this.opts.planner.id }));
     }
   }
 

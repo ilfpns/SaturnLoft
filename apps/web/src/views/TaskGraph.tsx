@@ -15,6 +15,8 @@ import { RolesPanel } from './RolesPanel.tsx';
 import { openConflictCount } from '../harness.ts';
 import { useNow } from '../hooks.ts';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
+import { locale, msgText, t } from '../i18n/index.ts';
+import { tRich } from '../i18n/rich.tsx';
 
 export const TASK_COLORS: Record<TaskStatus, number> = {
   pending: 0x8d8a83,
@@ -43,8 +45,8 @@ function TaskNodeView({ data }: NodeProps<TaskNode>) {
         {task.status === 'running' && task.phase && <span className={`task-phase ${task.phase}`}>{PHASE_LABEL[task.phase]}</span>}
         {task.role && <span className="task-role">{task.role}</span>}
         {(task.attempts ?? 0) > 1 && (
-          <span className="task-attempts" title={task.failedOn?.length ? `실패: ${task.failedOn.join(', ')}` : undefined}>
-            재시도 {(task.attempts ?? 1) - 1}
+          <span className="task-attempts" title={task.failedOn?.length ? t('tg.failedOn', { list: task.failedOn.join(', ') }) : undefined}>
+            {t('tg.retries', { n: (task.attempts ?? 1) - 1 })}
           </span>
         )}
       </div>
@@ -57,13 +59,13 @@ function TaskNodeView({ data }: NodeProps<TaskNode>) {
       {task.branch && (
         <div className="task-branch" title={task.worktree ? `worktree: ${task.worktree}` : undefined}>
           ⎇ {task.branch}
-          {task.mergedAs ? ' · 머지됨' : ''}
+          {task.mergedAs ? ` · ${t('tg.merged')}` : ''}
         </div>
       )}
       {task.attention && (
-        <div className={`task-attention${LOUD_ATTENTIONS.has(task.attention) ? ` loud ${task.attention}` : ''}`} title={task.reason}>
+        <div className={`task-attention${LOUD_ATTENTIONS.has(task.attention) ? ` loud ${task.attention}` : ''}`} title={msgText(task.reasonMsg, task.reason)}>
           ! {ATTENTION_LABEL[task.attention]}
-          {task.attention === 'approval-waiting' && task.screenTail ? ' · 화면 보기' : ''}
+          {task.attention === 'approval-waiting' && task.screenTail ? ` · ${t('tg.viewScreen')}` : ''}
         </div>
       )}
       {task.detail && <div className="task-detail">{task.detail}</div>}
@@ -80,13 +82,13 @@ const KIND_NAME: Record<HarnessLimit['kind'], string> = { claude: 'Claude', code
 /** 하네스 머리: 오늘 예산 (상한 없으면 사용액만) */
 export function BudgetMeter({ budget }: { budget: HarnessBudget }) {
   const ratio = budget.limitUsd ? Math.min(1, budget.todayUsd / budget.limitUsd) : 0;
-  const label = budget.limitUsd === null ? `오늘 ${usd(budget.todayUsd)} · 예산 없음` : `오늘 ${usd(budget.todayUsd)} / ${usd(budget.limitUsd)}`;
+  const label = budget.limitUsd === null ? t('tg.budgetNoLimit', { usd: usd(budget.todayUsd) }) : t('tg.budget', { usd: usd(budget.todayUsd), limit: usd(budget.limitUsd) });
   const tip =
     budget.state === 'stop'
-      ? '오늘 예산을 넘어 새 배정을 멈췄습니다 (실행 중인 Task는 끝까지). 내일 또는 .oma/config.json의 dailyBudgetUsd를 올리면 재개합니다.'
+      ? t('tg.budgetStopTip')
       : budget.state === 'warning'
-        ? '오늘 예산의 80%를 넘었습니다'
-        : '이 오피스 에이전트들의 오늘 추정 비용 (공개 단가 기준)';
+        ? t('tg.budgetWarnTip')
+        : t('tg.budgetTip');
   return (
     <span className={`budget-meter ${budget.state}`} title={tip} aria-label={label}>
       {budget.limitUsd !== null && (
@@ -95,7 +97,7 @@ export function BudgetMeter({ budget }: { budget: HarnessBudget }) {
         </span>
       )}
       {label}
-      {budget.state === 'stop' && ' · 배정 중지'}
+      {budget.state === 'stop' && ` · ${t('tg.assignStopped')}`}
     </span>
   );
 }
@@ -107,8 +109,8 @@ export function LimitChips({ limits, now }: { limits: HarnessLimit[]; now: numbe
   return (
     <>
       {live.map((l) => (
-        <span key={l.kind} className="limit-chip" title={`${l.reason}\n${new Date(l.until).toLocaleTimeString()}까지 새 배정 없음`}>
-          {KIND_NAME[l.kind]} 레이트리밋 · {Math.max(1, Math.ceil((l.until - now) / 60_000))}분
+        <span key={l.kind} className="limit-chip" title={`${msgText(l.reasonMsg, l.reason)}\n${t('tg.noAssignUntil', { time: new Date(l.until).toLocaleTimeString(locale()) })}`}>
+          {t('tg.limitChip', { kind: KIND_NAME[l.kind], min: Math.max(1, Math.ceil((l.until - now) / 60_000)) })}
         </span>
       ))}
     </>
@@ -219,20 +221,20 @@ export function TaskGraph() {
     try {
       if (mode === 'harness' && officeId) {
         const r = await postOfficeGoal(officeId, text);
-        setToast({ text: `하네스(${r.planner})가 작업 ${r.tasks.length}개를 대기열에 넣었습니다`, kind: 'ok' });
+        setToast({ text: t('tg.queued', { planner: r.planner, n: r.tasks.length }), kind: 'ok' });
         setGoal('');
         return;
       }
       const res = await guardedFetch('/api/goals', { method: 'POST', body: { goal: text } });
-      if (res.status === 404) setToast({ text: '하네스가 아직 연결되지 않았습니다', kind: 'warn' });
-      else if (!res.ok) setToast({ text: `보내지 못했습니다 (HTTP ${res.status})`, kind: 'err' });
+      if (res.status === 404) setToast({ text: t('tg.noHarness'), kind: 'warn' });
+      else if (!res.ok) setToast({ text: t('tg.sendFailedHttp', { status: res.status }), kind: 'err' });
       else {
         const json = (await res.json()) as { harness?: string; tasks?: unknown[] };
-        setToast({ text: `하네스(${json.harness ?? '?'})가 작업 ${json.tasks?.length ?? 0}개로 나눴습니다`, kind: 'ok' });
+        setToast({ text: t('tg.split', { harness: json.harness ?? '?', n: json.tasks?.length ?? 0 }), kind: 'ok' });
         setGoal('');
       }
     } catch (e) {
-      setToast({ text: e instanceof ApiError ? `보내지 못했습니다: ${e.message}` : '서버에 연결할 수 없습니다', kind: 'err' });
+      setToast({ text: e instanceof ApiError ? t('tg.sendFailed', { error: e.message }) : t('keys.noServer'), kind: 'err' });
     } finally {
       setSending(false);
     }
@@ -241,9 +243,9 @@ export function TaskGraph() {
   const clearAll = async () => {
     try {
       const res = await guardedFetch('/api/tasks', { method: 'DELETE' });
-      setToast(res.ok ? { text: '작업을 모두 지웠습니다', kind: 'ok' } : { text: `지우지 못했습니다 (HTTP ${res.status})`, kind: 'err' });
+      setToast(res.ok ? { text: t('tg.cleared'), kind: 'ok' } : { text: t('tg.clearFailed', { status: res.status }), kind: 'err' });
     } catch {
-      setToast({ text: '서버에 연결할 수 없습니다', kind: 'err' });
+      setToast({ text: t('keys.noServer'), kind: 'err' });
     }
   };
 
@@ -253,14 +255,14 @@ export function TaskGraph() {
       const r = await setHarnessPaused(officeId, runtime.state === 'running');
       apply({ type: 'harness-runtime', officeId, runtime: r });
     } catch (e) {
-      setToast({ text: `바꾸지 못했습니다: ${(e as Error).message}`, kind: 'err' });
+      setToast({ text: t('tg.toggleFailed', { error: (e as Error).message }), kind: 'err' });
     }
   };
 
   const paused = runtime?.state === 'paused';
   return (
     <section className="view view-graph">
-      <BackBar title="작업 그래프">
+      <BackBar title={t('tab.graph')}>
         <form
           className="goal"
           onSubmit={(e) => {
@@ -270,65 +272,65 @@ export function TaskGraph() {
         >
           <input
             className="input"
-            placeholder={mode === 'harness' ? '목표 입력 → 이 오피스 하네스 대기열로' : '목표 입력 → 하네스에 보내기'}
+            placeholder={mode === 'harness' ? t('tg.goalPhHarness') : t('tg.goalPh')}
             value={goal}
             onChange={(e) => setGoal(e.target.value)}
           />
           <button className="btn" type="submit" disabled={!goal.trim() || sending || mode === 'loading' || mode === 'locked'}>
-            {sending ? '보내는 중…' : '보내기'}
+            {sending ? t('tg.sending') : t('ra.send')}
           </button>
         </form>
         {mode === 'locked' && runtime ? (
-          <span className="rt-state locked" title={`접두사 ${runtime.prefix}`}>
-            다른 서버가 실행 중 · {runtime.prefix}-*
+          <span className="rt-state locked" title={t('hx.chipPrefix', { p: runtime.prefix })}>
+            {t('tg.lockedChip')} · {runtime.prefix}-*
           </span>
         ) : mode === 'harness' && runtime ? (
           <>
-            <span className={`rt-state ${runtime.state}`} title={`접두사 ${runtime.prefix} · 계획 ${runtime.planner}`}>
-              {paused ? '일시정지' : '실행 중'} · {runtime.prefix}-*
+            <span className={`rt-state ${runtime.state}`} title={t('tg.rtTip', { p: runtime.prefix, planner: runtime.planner })}>
+              {paused ? t('tg.paused') : t('src.running')} · {runtime.prefix}-*
             </span>
             {runtime.budget && <BudgetMeter budget={runtime.budget} />}
             <LimitChips limits={runtime.limits ?? []} now={now} />
-            <button className="btn ghost" type="button" onClick={() => setRolesOpen(true)} title="역할 목록·추가·편집, pane 띄우기, /oma-agent 스킬">
-              역할
+            <button className="btn ghost" type="button" onClick={() => setRolesOpen(true)} title={t('tg.rolesTip')}>
+              {t('tg.roles')}
             </button>
             {runtime.worktrees && (
               <button
                 className={`btn ${runtime.gatesPending ? 'gate-btn pending' : 'ghost'}`}
                 type="button"
                 onClick={() => setGatesOpen(true)}
-                title="oma/integration → main 머지, push, PR 승인"
+                title={t('tg.gatesTip')}
               >
-                게이트{runtime.gatesPending ? ` ${runtime.gatesPending}` : ''}
+                {t('tg.gates')}{runtime.gatesPending ? ` ${runtime.gatesPending}` : ''}
               </button>
             )}
             <button
               className={`btn ${openConflicts ? 'gate-btn conflict' : 'ghost'}`}
               type="button"
               onClick={() => setConflictsOpen(true)}
-              title="다른 하네스와의 충돌 (해결 필요 + 자동 처리 기록)"
+              title={t('tg.conflictsTip')}
             >
-              충돌{openConflicts ? ` ${openConflicts}` : ''}
+              {t('tg.conflicts')}{openConflicts ? ` ${openConflicts}` : ''}
             </button>
             <button className="btn ghost" type="button" onClick={() => void togglePause()}>
-              {paused ? '재개' : '일시정지'}
+              {paused ? t('tg.resume') : t('tg.pause')}
             </button>
           </>
         ) : (
           <button className="btn ghost" type="button" onClick={() => setConfirmClear(true)} disabled={tasks.length === 0}>
-            모두 지우기
+            {t('tg.clearAll')}
           </button>
         )}
       </BackBar>
-      {mode === 'harness' && runtime?.herdrMissing && <div className="rt-warn">herdr를 찾을 수 없어 지시를 보낼 수 없습니다. Task는 대기열에 남습니다.</div>}
+      {mode === 'harness' && runtime?.herdrMissing && <div className="rt-warn">{t('tg.herdrMissing')}</div>}
       {mode === 'harness' && runtime?.roleErrors?.length ? (
         <div className="rt-warn" role="alert">
-          역할 설정 오류 {runtime.roleErrors.length}개 — 고칠 때까지 새 배정을 멈춥니다: {runtime.roleErrors.join(' · ')}
+          {t('tg.roleErrors', { n: runtime.roleErrors.length, list: runtime.roleErrors.join(' · ') })}
         </div>
       ) : null}
       {mode === 'locked' && runtime?.lockedBy && (
         <div className="rt-warn" role="status">
-          다른 Oh-my-Agents 서버(pid {runtime.lockedBy.pid}, {runtime.lockedBy.host})가 이 오피스 하네스를 실행 중입니다. 이 서버는 지시를 보내지 않으며, 그 서버를 끄면 이어서 맡습니다.
+          {t('tg.lockedBanner', { pid: runtime.lockedBy.pid, host: runtime.lockedBy.host })}
         </div>
       )}
 
@@ -336,16 +338,16 @@ export function TaskGraph() {
         <div className="graph-area">
           {tasks.length === 0 ? (
             <div className="empty">
-              <h2>아직 작업이 없습니다</h2>
+              <h2>{t('tg.emptyTitle')}</h2>
               {mode === 'locked' ? (
-                <p>이 오피스의 Task는 하네스를 실행 중인 다른 서버 화면에서 볼 수 있습니다.</p>
+                <p>{t('tg.emptyLocked')}</p>
               ) : mode === 'harness' ? (
-                <p>목표를 입력하면 하네스가 Task로 나눠 역할 담당(herdr {runtime?.prefix}-&lt;역할&gt;)에게 보냅니다.</p>
+                <p>{t('tg.emptyHarness', { prefix: runtime?.prefix ?? '' })}</p>
               ) : (
                 <>
-                  <p>하네스가 일을 나누면 여기에 작업 그래프가 그려집니다.</p>
+                  <p>{t('tg.emptyExternal')}</p>
                   <p>
-                    외부 하네스는 <code>PUT /api/tasks</code>로 작업을 보고할 수 있습니다.
+                    {tRich('tg.emptyPut')}
                   </p>
                 </>
               )}
@@ -386,8 +388,8 @@ export function TaskGraph() {
       {gatesOpen && officeId && <GatesPanel officeId={officeId} onClose={() => setGatesOpen(false)} onToast={(text, kind) => setToast({ text, kind })} />}
       {filesFor && officeId && <TaskFilesModal officeId={officeId} taskId={filesFor} onClose={() => setFilesFor(null)} />}
       {confirmClear && (
-        <ConfirmModal title="작업 모두 지우기" confirmLabel="모두 지우기" onClose={() => setConfirmClear(false)} onConfirm={() => void clearAll()}>
-          작업 그래프의 작업 {tasks.length}개를 모두 지웁니다. 되돌릴 수 없습니다.
+        <ConfirmModal title={t('tg.clearTitle')} confirmLabel={t('tg.clearAll')} onClose={() => setConfirmClear(false)} onConfirm={() => void clearAll()}>
+          {t('tg.clearBody', { n: tasks.length })}
         </ConfirmModal>
       )}
       {toast && <div className={`toast ${toast.kind}`}>{toast.text}</div>}

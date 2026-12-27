@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import type { AgentResources, AgentUsage, SystemStatus } from '@oma/shared';
 import { contextRatio, formatUsd, gaugeLevel } from '../control.ts';
 import { compact } from '../views/dashboardModel.ts';
+import { locale, t } from '../i18n/index.ts';
 
-export const COST_TIP = '추정 · 공개 단가 기준 (캐시 쓰기 5분 ×1.25, 1시간 ×2). 실제 청구액과 다를 수 있습니다.';
+export const costTip = (): string => t('cost.tip');
 
 /** 컨텍스트 게이지: 80%↑ 노랑, 90%↑ 빨강 */
 export function ContextGauge({ usage, compactView = false }: { usage: AgentUsage | undefined; compactView?: boolean }) {
@@ -11,7 +12,7 @@ export function ContextGauge({ usage, compactView = false }: { usage: AgentUsage
   if (r === undefined) return <span className="muted">—</span>;
   const pct = Math.round(r * 100);
   const level = gaugeLevel(r);
-  const title = `${usage!.contextTokens!.toLocaleString()} / ${usage!.contextWindow!.toLocaleString()} 토큰`;
+  const title = t('usage.ctxTokens', { used: usage!.contextTokens!.toLocaleString(locale()), max: usage!.contextWindow!.toLocaleString(locale()) });
   return (
     <span className={`gauge ${level} ${compactView ? 'small' : ''}`} title={title}>
       <span className="gauge-bar">
@@ -26,9 +27,9 @@ export function ContextGauge({ usage, compactView = false }: { usage: AgentUsage
 
 export function Cost({ usd }: { usd: number | undefined }) {
   return (
-    <span className="cost" title={COST_TIP}>
+    <span className="cost" title={costTip()}>
       {formatUsd(usd)}
-      {usd !== undefined && <sup className="muted">추정</sup>}
+      {usd !== undefined && <sup className="muted">{t('cost.est')}</sup>}
     </span>
   );
 }
@@ -36,7 +37,7 @@ export function Cost({ usd }: { usd: number | undefined }) {
 export function Resources({ r }: { r: AgentResources | undefined }) {
   if (!r) return <span className="muted">—</span>;
   return (
-    <span className="mono" title={r.pid ? `pid ${r.pid} 프로세스 그룹 합계` : undefined}>
+    <span className="mono" title={r.pid ? t('usage.pidGroup', { pid: r.pid }) : undefined}>
       CPU {r.cpu.toFixed(1)}% · {r.rssMb.toLocaleString()}MB
     </span>
   );
@@ -53,8 +54,8 @@ export function TokenBreakdown({ usage, fallback }: { usage: AgentUsage | undefi
   }
   const w = usage.cacheWrite5m + usage.cacheWrite1h;
   return (
-    <span className="mono" title={`캐시 쓰기 5분 ${usage.cacheWrite5m.toLocaleString()} · 1시간 ${usage.cacheWrite1h.toLocaleString()}`}>
-      입력 {compact(usage.input)} · 캐시읽기 {compact(usage.cacheRead)} · 캐시쓰기 {compact(w)} · 출력 {compact(usage.output)}
+    <span className="mono" title={t('usage.cacheWriteTip', { m5: usage.cacheWrite5m.toLocaleString(locale()), h1: usage.cacheWrite1h.toLocaleString(locale()) })}>
+      {t('usage.breakdown', { input: compact(usage.input), read: compact(usage.cacheRead), write: compact(w), output: compact(usage.output) })}
     </span>
   );
 }

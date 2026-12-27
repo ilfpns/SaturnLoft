@@ -1,8 +1,9 @@
 import { roleToDraft, type RoleDraft, type RoleIssue, type RoleRow } from '@oma/shared';
+import { labels, t } from '../i18n/index.ts';
 
 /** 하네스 "역할" 탭 (순수 함수) */
 
-export const ROLE_BODY_TEMPLATE = '# 책임\n- \n# 하지 말 것\n- \n';
+export const roleBodyTemplate = (): string => t('roles.bodyTemplate');
 
 /** 새 역할 폼 기본값 (쓰기 없는 claude 작업자) */
 export function emptyDraft(lang: string): RoleDraft {
@@ -14,7 +15,7 @@ export function emptyDraft(lang: string): RoleDraft {
     context: { clearAt: 50, keepForFollowUp: true },
     lang,
     result: '- Summary / Files changed / Verification / Risks',
-    body: ROLE_BODY_TEMPLATE,
+    body: roleBodyTemplate(),
   };
 }
 
@@ -36,11 +37,11 @@ export const sortIssues = (list: readonly RoleIssue[]): RoleIssue[] => [...list]
 
 /** 연결된 pane 한 줄 */
 export function paneLine(row: RoleRow): string {
-  if (!row.panes.length) return 'pane 없음';
+  if (!row.panes.length) return t('roles.noPane');
   return row.panes.map((p) => `${p.name} · ${PANE_STATUS[p.status] ?? p.status}${p.paneId ? ` (${p.paneId})` : ''}`).join(', ');
 }
 
-export const PANE_STATUS: Record<string, string> = { idle: '대기', working: '작업 중', blocked: '승인 대기', done: '완료', unknown: '알 수 없음' };
+export const PANE_STATUS: Record<string, string> = labels({ idle: 'pane.idle', working: 'pane.working', blocked: 'pane.blocked', done: 'pane.done', unknown: 'pane.unknown' });
 
 /** pane 띄우기 버튼을 쓸 수 있나 (역할이 읽히고, 떠 있는 pane이 없고, herdr가 있을 때) */
 export const canStart = (row: RoleRow, herdr: boolean): boolean => herdr && !!row.role && row.panes.length === 0;

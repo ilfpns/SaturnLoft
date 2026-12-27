@@ -124,7 +124,7 @@ function logUnknown(type: unknown): void {
   const key = String(type);
   if (unknownSeen.has(key)) return;
   unknownSeen.add(key);
-  console.debug(`[oma] 모르는 서버 메시지 무시: ${key}`);
+  console.debug(`[oma] ignoring unknown server message: ${key}`);
 }
 
 export interface Store extends Data {
