@@ -1,4 +1,4 @@
-import type { HarnessRuntimeState, Task } from './task.ts';
+import type { Gate, HarnessRuntimeState, Task } from './task.ts';
 import type { AgentWork, RepoState } from './git.ts';
 
 export type AgentSource = 'claude-code' | 'codex' | 'api' | 'ollama' | 'webhook' | 'mcp';
@@ -162,4 +162,6 @@ export type ServerMessage =
   /** 오피스 하네스 Task 하나 갱신 (`tasks`는 외부 하네스용 전체 목록) */
   | { type: 'task'; officeId: string; task: Task }
   /** 오피스 하네스 런타임 상태 (running/paused) */
-  | { type: 'harness-runtime'; officeId: string; runtime: HarnessRuntimeState };
+  | { type: 'harness-runtime'; officeId: string; runtime: HarnessRuntimeState }
+  /** 오피스 하네스 게이트 목록 (바뀔 때마다 전체) */
+  | { type: 'gates'; officeId: string; gates: Gate[] };

@@ -140,3 +140,46 @@ describe('office harness runtime API', () => {
     expect((await app!.inject(`/api/offices/${OFFICE}/tasks`)).json().runtime.limits).toHaveLength(1);
   });
 });
+
+describe('gate routes (H4)', () => {
+  it('GET list, create push gate (CSRF), reject needs a reason, approve records', async () => {
+    sh(root, '-c', 'user.email=t@example.com', '-c', 'user.name=T', 'commit', '-q', '--allow-empty', '-m', 'init');
+    await initEmpty();
+    const list = await app!.inject({ method: 'GET', url: `/api/offices/${OFFICE}/gates` });
+    expect(list.statusCode).toBe(200);
+    expect(list.json()).toEqual({ gates: [] });
+    expect((await app!.inject({ method: 'GET', url: `/api/offices/${OFFICE}/tasks` })).json<OfficeTasks>().runtime).toMatchObject({ worktrees: true, gatesPending: 0 });
+
+    const noCsrf = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/gates`, payload: { kind: 'push' } });
+    expect(noCsrf.statusCode).toBe(403);
+    const created = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/gates`, headers: H, payload: { kind: 'push' } });
+    expect(created.statusCode).toBe(200);
+    const gate = created.json<{ id: string; kind: string; status: string }>();
+    expect(gate).toMatchObject({ kind: 'push', status: 'pending' });
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/gates`, headers: H, payload: { kind: 'merge-main' } })).statusCode).toBe(400);
+
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/gates/${gate.id}/reject`, payload: { reason: 'x' } })).statusCode).toBe(403);
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/gates/${gate.id}/reject`, headers: H, payload: {} })).statusCode).toBe(400);
+    const ok = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/gates/${gate.id}/approve`, headers: H, payload: { note: 'pushed' } });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json()).toMatchObject({ status: 'approved', reason: 'pushed' });
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/gates/nope/approve`, headers: H, payload: {} })).statusCode).toBe(404);
+  });
+});
+
+describe('office lock (D21)', () => {
+  it('another live Oh-my-Agents server holds .oma/lock → runtime refuses (409); free again → runs and takes the lock', async () => {
+    const { hostname } = await import('node:os');
+    await mkdir(join(root, '.oma'), { recursive: true });
+    const lock = join(root, '.oma', 'lock');
+    await writeFile(lock, JSON.stringify({ harness: 'oh-my-agents', pid: process.ppid, startedAt: '', host: hostname() }));
+    await initEmpty();
+    const res = await app!.inject({ method: 'GET', url: `/api/offices/${OFFICE}/tasks` });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toContain(`pid ${process.ppid}`);
+    await rm(lock);
+    expect((await app!.inject({ method: 'GET', url: `/api/offices/${OFFICE}/tasks` })).statusCode).toBe(200);
+    const { readFile } = await import('node:fs/promises');
+    expect(JSON.parse(await readFile(lock, 'utf8'))).toMatchObject({ pid: process.pid });
+  });
+});

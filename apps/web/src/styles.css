@@ -685,6 +685,163 @@ table.fields {
 .task-attention.rate-limited {
   background: #5a4a8a;
 }
+.task-attention.merge-conflict,
+.task-attention.gate-failed {
+  background: #9c3a2c;
+}
+/* H4: 쓰기 Task 단계 (작업 → 테스트 → 리뷰 → 머지) */
+.task-phase {
+  font-size: 11px;
+  padding: 0 5px;
+  border: 1px solid #5b8def;
+  color: #a9c2f7;
+}
+.task-phase.test {
+  border-color: #b9a46a;
+  color: #e6d49a;
+}
+.task-phase.review {
+  border-color: #9a7fd8;
+  color: #c9b8f0;
+}
+.task-phase.merge {
+  border-color: #6fd08c;
+  color: #a6e8ba;
+}
+.task-branch {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--muted);
+  font-family: ui-monospace, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-side-git {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  margin: 0;
+  font-size: 12px;
+}
+.task-side-git dt {
+  color: var(--muted);
+}
+.task-side-git dd {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-side .modal-pre {
+  flex-shrink: 0;
+}
+.modal-pre.test-tail {
+  font-size: 11px;
+  max-height: 220px;
+}
+.modal-pre.test-tail.fail {
+  border-color: #7a3328;
+}
+.gate-btn.pending {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.gate-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.gate-card {
+  border: 1px solid var(--p-line);
+  border-left: 4px solid var(--accent);
+  background: var(--p-card);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gate-card.approved {
+  border-left-color: #6fd08c;
+  opacity: 0.8;
+}
+.gate-card.rejected {
+  border-left-color: #6b6862;
+  opacity: 0.7;
+}
+.gate-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.gate-kind {
+  font-weight: 600;
+}
+.gate-status {
+  font-size: 11px;
+  padding: 0 6px;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+}
+.gate-status.approved {
+  border-color: #6fd08c;
+  color: #6fd08c;
+}
+.gate-status.rejected {
+  border-color: #6b6862;
+  color: var(--muted);
+}
+.gate-summary,
+.gate-line {
+  margin: 0;
+  font-size: 13px;
+  color: var(--p-text-2);
+}
+.gate-reason {
+  margin: 0;
+  font-size: 12px;
+  color: var(--p-label);
+}
+.gate-reason.warn {
+  color: #f2efe8;
+  background: #4a2520;
+  border-left: 3px solid #e0533f;
+  padding: 3px 8px;
+}
+.gate-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+.gate-detail summary {
+  cursor: pointer;
+  color: var(--p-text-2);
+}
+.gate-plus,
+.gate-ok {
+  color: #6fd08c;
+}
+.gate-minus,
+.gate-bad {
+  color: #e0533f;
+}
+.gate-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.gate-actions .input {
+  flex: 1;
+  min-width: 160px;
+}
 .graph-wrap {
   flex: 1;
   min-height: 0;
@@ -875,6 +1032,8 @@ table.fields {
 }
 .toast {
   position: absolute;
+  /* 게이트 창(모달) 위에도 보이게 */
+  z-index: 101;
   bottom: 24px;
   left: 50%;
   transform: translateX(-50%);

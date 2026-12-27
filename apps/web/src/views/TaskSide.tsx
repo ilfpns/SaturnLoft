@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Task, TaskAttention, TaskFiles, TaskPatch, TaskStatus } from '@oma/shared';
+import type { Task, TaskAttention, TaskFiles, TaskPatch, TaskPhase, TaskStatus } from '@oma/shared';
 import { fetchHarness, fetchTaskFiles, patchOfficeTask } from '../api.ts';
 import { useStore } from '../store.ts';
 
@@ -24,10 +24,14 @@ export const ATTENTION_LABEL: Record<TaskAttention, string> = {
   'needs-human': '사람이 결정',
   'budget-stop': '예산 중지',
   'rate-limited': '레이트리밋',
+  'merge-conflict': '병합 충돌',
+  'gate-failed': '게이트 불통과',
 };
 
+export const PHASE_LABEL: Record<TaskPhase, string> = { work: '작업', test: '테스트', review: '리뷰', merge: '머지' };
+
 /** 사람이 봐야 하는 알림 (노드·패널에서 강조) */
-export const LOUD_ATTENTIONS: ReadonlySet<TaskAttention> = new Set(['stalled', 'approval-waiting', 'needs-human', 'budget-stop', 'rate-limited']);
+export const LOUD_ATTENTIONS: ReadonlySet<TaskAttention> = new Set(['stalled', 'approval-waiting', 'needs-human', 'budget-stop', 'rate-limited', 'merge-conflict', 'gate-failed']);
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -133,6 +137,7 @@ export function TaskSide({
         <div>
           <div className="mini-label">
             {task.id} · {STATUS_LABEL[task.status]}
+            {task.status === 'running' && task.phase ? ` (${PHASE_LABEL[task.phase]})` : ''}
             {task.assigneeName ? ` · ${task.assigneeName}` : ''}
             {task.attempts ? ` · 시도 ${task.attempts}` : ''}
             {task.failedOn?.length ? ` · 실패 ${task.failedOn.length}` : ''}
@@ -157,6 +162,61 @@ export function TaskSide({
         </>
       )}
       {!task.attention && task.reason && <p className="task-side-note">{task.reason}</p>}
+      {(task.branch || task.worktree) && (
+        <dl className="task-side-git">
+          {task.branch && (
+            <>
+              <dt>브랜치</dt>
+              <dd className="mono-sm">{task.branch}</dd>
+            </>
+          )}
+          {task.worktree && (
+            <>
+              <dt>worktree</dt>
+              <dd className="mono-sm" title={task.worktree}>
+                {task.worktree}
+              </dd>
+            </>
+          )}
+          {task.mergedAs && (
+            <>
+              <dt>통합 머지</dt>
+              <dd className="mono-sm">{task.mergedAs.slice(0, 7)} → oma/integration</dd>
+            </>
+          )}
+          {task.review && (
+            <>
+              <dt>리뷰</dt>
+              <dd>
+                {task.review.blocking === null ? '판정 줄 없음' : task.review.blocking === 0 ? 'Blocking 없음' : `Blocking ${task.review.blocking}`} ({task.review.taskId})
+              </dd>
+            </>
+          )}
+          {task.reviewOf && (
+            <>
+              <dt>리뷰 대상</dt>
+              <dd className="mono-sm">{task.reviewOf}</dd>
+            </>
+          )}
+        </dl>
+      )}
+      {task.conflictFiles?.length ? (
+        <>
+          <div className="mini-label">충돌 파일 — "다시 시도"하면 하네스가 oma/integration을 먼저 머지해 두고, 담당은 충돌 표시만 고칩니다</div>
+          <pre className="modal-pre">{task.conflictFiles.join('\n')}</pre>
+        </>
+      ) : null}
+      {task.test && (
+        <>
+          <div className="mini-label">
+            테스트 {task.test.ok ? '통과' : task.test.timedOut ? '시간 초과' : `실패 (exit ${task.test.code ?? '?'})`}
+          </div>
+          <pre className={`modal-pre test-tail${task.test.ok ? '' : ' fail'}`}>
+            {task.test.command ? `$ ${task.test.command}\n` : ''}
+            {task.test.tail}
+          </pre>
+        </>
+      )}
       {running && <p className="task-side-note">실행 중인 Task는 편집할 수 없습니다.</p>}
 
       <fieldset className="task-form" disabled={running || busy}>

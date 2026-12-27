@@ -13,7 +13,7 @@ import { validateConfig } from '../oma/config.ts';
 import { assign, canRunAlongside, candidates, clearDecision, isRoleAgent, type Candidate } from './assign.ts';
 import { budgetState, officeCostToday } from './budget.ts';
 import { HerdrCallError, HerdrDispatcher, type HerdrExec } from './dispatcher.ts';
-import { detectClaudeLimit, detectCodexLimit, detectLimitText, LIMIT_COOLDOWN_MS, parseReset, RateLimits } from './rateLimit.ts';
+import { detectClaudeLimit, detectCodexLimit, detectLimitText, LIMIT_COOLDOWN_MS, OVERLOADED_COOLDOWN_MS, parseReset, RateLimits } from './rateLimit.ts';
 import { decideRetry, failureNote } from './retry.ts';
 import { HarnessRuntime, SERIAL_REASON, type HarnessRuntimeOptions } from './runtime.ts';
 import { stallState } from './stall.ts';
@@ -187,7 +187,7 @@ describe('rate-limit detectors (D32)', () => {
       until: new Date(2026, 11, 27, 15, 0).getTime(),
       reason: "You've hit your session limit · resets 3pm (Asia/Seoul)",
     });
-    expect(detectClaudeLimit(claudeErr('overloaded', 'API Error: 529 overloaded_error'), now)).toMatchObject({ until: now + LIMIT_COOLDOWN_MS });
+    expect(detectClaudeLimit(claudeErr('overloaded', 'API Error: 529 overloaded_error'), now)).toMatchObject({ until: now + OVERLOADED_COOLDOWN_MS });
     expect(detectClaudeLimit(claudeErr('billing_error', 'usage limit reached'), now)).not.toBeNull();
     expect(detectClaudeLimit(claudeErr('server_error', "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)"), now)).toBeNull();
     expect(detectClaudeLimit(claudeErr('authentication_failed', 'Login expired · Please run /login'), now)).toBeNull();

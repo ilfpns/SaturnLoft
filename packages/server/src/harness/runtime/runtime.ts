@@ -1,6 +1,6 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { HarnessBudget, HarnessConfig, HarnessRuntimeState, OfficeTasks, RoleDef, RoleKind, Task, TaskAttention, TaskPatch } from '@oma/shared';
+import type { Gate, GateDetail, GateKind, HarnessBudget, HarnessConfig, HarnessRuntimeState, OfficeTasks, RoleDef, RoleKind, Task, TaskAttention, TaskPatch } from '@oma/shared';
 import type { HerdrPane } from '../../adapters/herdr.ts';
 import type { Harness, HarnessContext } from '../types.ts';
 import { assign, canRunAlongside, candidates, clearDecision, contextRatio, isRoleAgent, type Candidate } from './assign.ts';
@@ -12,6 +12,8 @@ import { decideRetry, failureNote } from './retry.ts';
 import { lastEventTs, stallState } from './stall.ts';
 import { emptyState, loadState, saveState, type RuntimeState } from './store.ts';
 import { TaskFileWatcher, type ResultFile } from './watcher.ts';
+import { gitErrorText, INTEGRATION_BRANCH, Worktrees, type GitPort } from './worktree.ts';
+import { isReviewRole, loadGates, parseBlocking, pruneGates, runTestCommand, saveGates, TEST_TIMEOUT_MIN, type TestRunner } from './gates.ts';
 
 export type RuntimeError = { error: string; status: number };
 
@@ -42,6 +44,12 @@ export interface HarnessRuntimeOptions {
   onState?: (state: HarnessRuntimeState) => void;
   /** agentId에 하네스 Task를 붙이거나(null이면) 뗀다 */
   onAssign?: (agentId: string, a: HarnessAssignment | null) => void;
+  /** git (쓰기 화이트리스트). 있고 저장소에 커밋이 있으면 쓰기 Task는 담당별 worktree에서 병렬로 (H4) */
+  git?: GitPort;
+  /** 테스트 게이트 실행기 (기본: 셸로 testCommand) */
+  runTest?: TestRunner;
+  /** 게이트 목록이 바뀜 */
+  onGates?: (gates: Gate[]) => void;
   now?: () => number;
   /** 담당이 idle이 된 뒤 결과 파일을 기다리는 시간 */
   noResultMs?: number;
@@ -73,6 +81,8 @@ const ATTENTION_TEXT: Record<TaskAttention, string> = {
   'needs-human': '주의 필요: 사람이 결정',
   'budget-stop': '예산 초과로 배정 중지',
   'rate-limited': '레이트리밋 쿨다운',
+  'merge-conflict': '병합 충돌',
+  'gate-failed': '게이트 불통과',
 };
 
 /** 대기 중인 Task의 배정 알림 (배정이 되거나 상황이 바뀌면 지운다) */
@@ -80,15 +90,28 @@ const WAIT_ATTENTIONS: ReadonlySet<TaskAttention | undefined> = new Set(['no-age
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
-/** 병렬 규칙으로 기다리는 Task의 사유 (worktree 전) */
-export const SERIAL_REASON = '다른 Task 실행 중 — 쓰기 Task와 같은 역할 Task는 하나씩 (worktree 병렬은 H4)';
+/** 병렬 규칙으로 기다리는 Task의 사유 (worktree를 못 쓰는 저장소) */
+export const SERIAL_REASON = '다른 Task 실행 중 — worktree가 없어 쓰기 Task와 같은 역할 Task는 하나씩';
 
-/** deps가 모두 끝났나 (skipped도 끝난 것으로 본다) */
+/** deps가 모두 끝났나 (skipped도 끝난 것으로 본다. 리뷰 Task는 대상이 review 단계면 끝난 것으로) */
 export function depsSatisfied(task: Task, byId: ReadonlyMap<string, Task>): boolean {
   return task.deps.every((d) => {
     const t = byId.get(d);
-    return !t || t.status === 'done' || t.status === 'skipped';
+    return !t || t.status === 'done' || t.status === 'skipped' || (task.reviewOf === d && t.status === 'running' && t.phase === 'review');
   });
+}
+
+/** 담당이 아직 붙잡혀 있는 단계 (리뷰·머지 단계는 담당 없이 진행) */
+const holdsAgent = (t: Task) => t.status === 'running' && (!t.phase || t.phase === 'work' || t.phase === 'test');
+
+/** 게이트 요약 한 줄 */
+export function gateSummary(d: GateDetail): string {
+  const add = d.files.reduce((n, f) => n + f.added, 0);
+  const del = d.files.reduce((n, f) => n + f.deleted, 0);
+  const parts = [`${d.from} → ${d.to}: 커밋 ${d.commits.length}개, 파일 ${d.files.length}개 (+${add} −${del})`];
+  if (d.tests.length) parts.push(`테스트 ${d.tests.filter((t) => t.ok).length}/${d.tests.length} 통과`);
+  if (d.reviews.length) parts.push(`리뷰 Blocking ${d.reviews.reduce((n, r) => n + (r.blocking ?? 0), 0)}`);
+  return parts.join(' · ');
 }
 
 /** 대기열에서 지금 실행할 수 있는 Task들 (원래 순서) */
@@ -159,6 +182,13 @@ export class HarnessRuntime {
   private again = false;
   private saving: Promise<void> = Promise.resolve();
   private started = false;
+  /** worktree 병렬 (git이 있고 저장소에 커밋이 있을 때) */
+  private wt: Worktrees | undefined;
+  private gateList: Gate[] = [];
+  private gateSaving: Promise<void> = Promise.resolve();
+  /** 테스트·머지 단계를 돌리는 Task (메모리) */
+  private readonly pipelines = new Set<string>();
+  private pipelineRuns = new Set<Promise<void>>();
 
   constructor(private readonly opts: HarnessRuntimeOptions) {
     this.officeId = opts.officeId;
@@ -180,6 +210,11 @@ export class HarnessRuntime {
     this.started = true;
     this.state = await loadState(this.root);
     await mkdir(join(this.root, TASKS_DIR), { recursive: true });
+    if (this.opts.git) {
+      const wt = new Worktrees(this.root, this.opts.git);
+      if (await wt.usable()) this.wt = wt;
+    }
+    this.gateList = await loadGates(this.root);
     await this.refresh();
     this.watcher.start();
     // 꺼져 있는 동안 결과가 왔을 수 있다
@@ -197,7 +232,9 @@ export class HarnessRuntime {
     this.timer = undefined;
     await this.watcher.stop();
     await this.ticking;
+    await Promise.all(this.pipelineRuns);
     await this.saving;
+    await this.gateSaving;
   }
 
   runtimeState(): HarnessRuntimeState {
@@ -205,6 +242,10 @@ export class HarnessRuntime {
     if (!this.opts.dispatcher) s.herdrMissing = true;
     s.budget = { ...this.budget };
     s.limits = this.limits.active();
+    if (this.wt) {
+      s.worktrees = true;
+      s.gatesPending = this.gateList.filter((g) => g.status === 'pending').length;
+    }
     return s;
   }
 
@@ -218,6 +259,13 @@ export class HarnessRuntime {
 
   snapshot(): OfficeTasks {
     return { runtime: this.runtimeState(), tasks: this.tasks() };
+  }
+
+  /** 테스트용: 돌고 있는 게이트 단계(테스트·머지)와 tick이 모두 끝날 때까지 */
+  async settle(): Promise<void> {
+    for (let i = 0; i < 50 && (this.pipelineRuns.size || this.ticking); i++) {
+      await Promise.all([...this.pipelineRuns, this.ticking]);
+    }
   }
 
   /** 테스트·라우트용: 결과 파일을 지금 확인 */
@@ -395,6 +443,12 @@ export class HarnessRuntime {
     const running = this.state.tasks.filter((t) => t.status === 'running');
     for (const t of running) await this.watch(t, panes);
     for (const id of this.watches.keys()) if (!running.some((t) => t.id === id)) this.watches.delete(id);
+    if (this.wt) {
+      for (const t of running) {
+        if (t.phase === 'test' || t.phase === 'merge') this.startPipeline(t);
+        else if (t.phase === 'review') await this.driveReview(t);
+      }
+    }
     if (panes) await this.clearPending(panes);
     if (this.state.paused) return;
     await this.dispatchReady(panes);
@@ -452,7 +506,7 @@ export class HarnessRuntime {
     const roles = await this.opts.roles();
     const roleNames = roles.map((r) => r.name);
     const roleOf = (name: string | undefined) => roles.find((r) => r.name === name);
-    const running = this.state.tasks.filter((t) => t.status === 'running');
+    const running = this.state.tasks.filter(holdsAgent);
     const busy = new Set(running.flatMap((t) => (t.assigneeName ? [t.assigneeName] : [])));
     const runningRoles = running.map((t) => roleOf(t.role));
     const limitedKinds = new Set(this.limits.active().map((l) => l.kind as string));
@@ -463,7 +517,8 @@ export class HarnessRuntime {
         changed = this.flag(task, 'no-agent-for-role', task.role ? `역할 파일 없음: ${task.role}` : '역할이 정해지지 않음') || changed;
         continue;
       }
-      if (!canRunAlongside(role, runningRoles)) {
+      // worktree가 있으면 담당마다 하나씩 병렬 (D12). 없으면 예전 규칙 (쓰기·같은 역할은 하나씩)
+      if (!this.wt && !canRunAlongside(role, runningRoles)) {
         // 다른 Task가 끝나길 기다린다 (예산·리밋 알림은 지금 상황이 아니면 지운다)
         changed = this.unflag(task, 'budget-stop') || this.unflag(task, 'rate-limited') || changed;
         if (!task.attention && !task.reason) changed = this.update(task, { reason: SERIAL_REASON }) || changed;
@@ -517,6 +572,34 @@ export class HarnessRuntime {
     const d = this.opts.dispatcher!;
     const name = agent.name;
     if (clearFirst || this.pendingClear.has(name)) await this.clear(agent);
+    let workdir = this.root;
+    let reviewRange: string | undefined;
+    const writes = !!this.wt && role.permissions.write && !task.reviewOf;
+    if (writes) {
+      const p = await this.wt!.prepare(name, task.id);
+      if (!p.ok) {
+        this.update(task, { status: 'failed', attention: 'needs-human', reason: p.reason, endedAt: this.now() });
+        this.opts.log?.('harness worktree prepare failed', { office: this.officeId, task: task.id, agent: name, reason: p.reason });
+        await this.persist();
+        return false;
+      }
+      workdir = p.path;
+      this.update(task, { worktree: p.path, branch: p.branch });
+      if (task.conflictFiles?.length) {
+        // 병합 충돌 뒤 사람이 다시 보냄 → 통합 브랜치를 먼저 머지해 두고 충돌 표시만 고치게 한다
+        const m = await this.wt!.mergeIntegrationInto(p.path);
+        const note = !m.ok
+          ? `Merging ${INTEGRATION_BRANCH} into ${p.branch} failed (${m.reason}). Make the change on top of the current ${INTEGRATION_BRANCH} content.`
+          : m.conflicts.length
+            ? `The harness started merging ${INTEGRATION_BRANCH} into ${p.branch}. Resolve the conflict markers in: ${m.conflicts.join(', ')}. Do not commit or abort the merge — the harness commits it after you finish.`
+            : `The harness merged ${INTEGRATION_BRANCH} into ${p.branch} cleanly. Check that the goal still holds on top of it.`;
+        this.update(task, { lastFailure: `${task.lastFailure ? `${task.lastFailure}\n\n` : ''}${note}` });
+        this.opts.log?.('harness conflict re-run prepared', { office: this.officeId, task: task.id, conflicts: m.ok ? m.conflicts : undefined, reason: m.ok ? undefined : m.reason });
+      }
+    } else if (task.reviewOf) {
+      const parent = this.state.tasks.find((t) => t.id === task.reviewOf);
+      if (parent?.branch) reviewRange = `${INTEGRATION_BRANCH}...${parent.branch}`;
+    }
     const tasksDir = join(this.root, TASKS_DIR);
     const n = Math.max(this.state.counters[name] ?? 0, await maxInstructionN(tasksDir, name)) + 1;
     this.state.counters[name] = n;
@@ -525,7 +608,7 @@ export class HarnessRuntime {
     await mkdir(tasksDir, { recursive: true });
     await writeFile(
       join(this.root, instructionPath),
-      renderInstruction({ task, role, agentName: name, workdir: this.root, resultPath, previousFailure: task.lastFailure }),
+      renderInstruction({ task, role, agentName: name, workdir, resultPath, previousFailure: task.lastFailure, root: this.root, ...(reviewRange ? { reviewRange } : {}) }),
       { flag: 'wx' },
     );
     const sent = await d.prompt(name, promptText(instructionPath));
@@ -537,8 +620,8 @@ export class HarnessRuntime {
     this.watches.set(task.id, { workingSince: this.now() });
     this.update(
       task,
-      { status: 'running', assignee: agent.agentId, assigneeName: name, attempts: (task.attempts ?? 0) + 1, instructionPath, resultPath, startedAt: this.now() },
-      ['attention', 'reason', 'summary', 'fallbackOutput', 'endedAt', 'lastFailure', 'screenTail'],
+      { status: 'running', assignee: agent.agentId, assigneeName: name, attempts: (task.attempts ?? 0) + 1, instructionPath, resultPath, startedAt: this.now(), ...(writes ? { phase: 'work' as const } : {}) },
+      ['attention', 'reason', 'summary', 'fallbackOutput', 'endedAt', 'lastFailure', 'screenTail', 'test', 'review', 'conflictFiles', 'mergedAs', 'reviewTask', ...(writes ? [] : (['phase'] as const))],
     );
     this.opts.onAssign?.(agent.agentId, { officeId: this.officeId, taskId: task.id, title: task.title });
     this.opts.log?.('harness dispatched', { office: this.officeId, task: task.id, agent: name, instruction: instructionPath, attempts: task.attempts });
@@ -565,6 +648,7 @@ export class HarnessRuntime {
     const d = this.opts.dispatcher;
     const name = task.assigneeName;
     if (!d || !name || !d.owns(name) || !panes || this.finishing.has(task.id)) return; // herdr가 잠깐 응답 없음 → 다음 tick
+    if (task.phase && task.phase !== 'work') return; // 담당 일은 끝남 (테스트·리뷰·머지는 서버가)
     const w = this.watches.get(task.id) ?? {};
     this.watches.set(task.id, w);
     const pane = panes.find((p) => p.name === name);
@@ -650,6 +734,13 @@ export class HarnessRuntime {
     const role = roles.find((r) => r.name === task.role);
     if (!panes && this.opts.dispatcher) panes = await this.opts.dispatcher.list().catch(() => undefined);
 
+    if (outcome === 'done' && task.phase === 'work' && this.wt && task.worktree && task.branch) {
+      // 쓰기 Task: 담당 일은 끝 → 테스트 게이트 (D17). 상태는 running, 단계만 바뀐다
+      this.update(task, { phase: 'test', ...extra }, ['attention', 'screenTail', ...(extra.reason ? [] : (['reason'] as const))]);
+      if (role && name) this.contextPolicy(task, role, name, panes);
+      this.startPipeline(task);
+      return;
+    }
     if (outcome === 'done') {
       const remove: (keyof Task)[] = ['attention', 'failedOn', 'avoid', 'lastFailure', 'screenTail'];
       if (!extra.reason) remove.push('reason');
@@ -670,8 +761,9 @@ export class HarnessRuntime {
     }
     const patch: Partial<Task> = { ...extra, status: 'queued', failedOn, lastFailure: failureNote(name!, reason, output), reason: `재시도 대기 (${decision.action === 'retry-same' ? '같은 담당' : '다른 담당'}): ${reason}` };
     delete patch.attention;
+    delete patch.phase;
     if (decision.action === 'retry-other') patch.avoid = decision.avoid;
-    this.update(task, patch, ['attention', 'endedAt', 'screenTail', ...(decision.action === 'retry-same' ? (['avoid'] as const) : [])]);
+    this.update(task, patch, ['attention', 'endedAt', 'screenTail', 'phase', ...(decision.action === 'retry-same' ? (['avoid'] as const) : [])]);
     this.opts.log?.('harness retry', { office: this.officeId, task: task.id, action: decision.action, failedOn });
   }
 
@@ -692,6 +784,11 @@ export class HarnessRuntime {
     const extra: Partial<Task> = { summary: r.summary };
     if (task.role && r.role !== task.role) extra.reason = `결과 파일 마지막 줄의 역할(${r.role})이 Task 역할(${task.role})과 다름`;
     else if (r.outcome === 'failed') extra.reason = `${r.role} failed`;
+    if (task.reviewOf && r.outcome === 'done' && !extra.reason) {
+      // D31: 판정 줄은 결과 파일 전체에서 찾는다
+      const text = await readFile(join(this.root, r.path), 'utf8').catch(() => r.summary);
+      extra.review = { blocking: parseBlocking(text), taskId: task.reviewOf };
+    }
     try {
       await this.finish(task, r.outcome, extra);
     } finally {
@@ -700,6 +797,284 @@ export class HarnessRuntime {
     this.opts.log?.('harness result', { office: this.officeId, task: task.id, outcome: r.outcome });
     await this.persist();
     void this.tick();
+  }
+
+  // ─── 게이트 (H4: 테스트 → 리뷰 → oma/integration 머지 → 사람 승인) ─────────
+
+  /** 테스트·머지 단계를 백그라운드로 (Task마다 하나) */
+  private startPipeline(task: Task): void {
+    if (!this.wt || this.pipelines.has(task.id) || !this.started) return;
+    this.pipelines.add(task.id);
+    const run = this.pipeline(task)
+      .catch((err: unknown) => {
+        this.opts.log?.('harness gate pipeline failed', { office: this.officeId, task: task.id, err: String(err) });
+        if (task.status === 'running') this.update(task, { status: 'failed', attention: 'gate-failed', reason: `게이트 처리 오류: ${String(err).slice(0, 200)}`, endedAt: this.now() });
+      })
+      .finally(() => {
+        this.pipelines.delete(task.id);
+        this.pipelineRuns.delete(run);
+        void this.persist();
+        void this.tick();
+      });
+    this.pipelineRuns.add(run);
+  }
+
+  private async pipeline(task: Task): Promise<void> {
+    const wt = this.wt!;
+    const branch = task.branch;
+    if (!branch || !task.worktree) {
+      this.update(task, { status: 'failed', attention: 'gate-failed', reason: 'worktree/브랜치 정보가 없음', endedAt: this.now() });
+      return;
+    }
+    if (task.phase === 'test') {
+      try {
+        const committed = await wt.commitAll(task.worktree, `oma: ${task.title}`);
+        if (committed) this.opts.log?.('harness committed leftover changes', { office: this.officeId, task: task.id, branch });
+      } catch (e) {
+        this.update(task, { status: 'failed', attention: 'gate-failed', reason: `커밋 실패: ${gitErrorText(e)}`, endedAt: this.now() });
+        return;
+      }
+      if ((await wt.ahead(INTEGRATION_BRANCH, branch)) === 0) {
+        this.update(task, { status: 'done', endedAt: this.now(), reason: `변경 없음 — ${branch}에 ${INTEGRATION_BRANCH}보다 앞선 커밋이 없어 머지하지 않음` }, ['phase', 'attention']);
+        return;
+      }
+      const cfg = this.config;
+      const timeoutMs = (cfg?.testTimeoutMin ?? TEST_TIMEOUT_MIN) * 60_000;
+      const result = await (this.opts.runTest ?? runTestCommand)(cfg?.testCommand ?? '', task.worktree, timeoutMs);
+      if (task.status !== 'running' || task.phase !== 'test') return; // 사이에 사람이 바꿈
+      this.update(task, { test: result });
+      this.opts.log?.('harness test gate', { office: this.officeId, task: task.id, ok: result.ok, code: result.code, ms: result.ms });
+      if (!result.ok) {
+        // 실패 사유(출력 끝)를 붙여 재시도 체인으로 (D16)
+        const why = result.timedOut ? '테스트 시간 초과' : `테스트 실패 (exit ${result.code ?? '?'})`;
+        await this.finish(task, 'failed', { reason: why, fallbackOutput: result.tail });
+        return;
+      }
+      // 리뷰 전에 통합 브랜치와 충돌하는지 본다 (리뷰가 충돌을 Blocking으로 돌려보내 재시도만 쓰지 않게)
+      const pre = await wt.conflicts(INTEGRATION_BRANCH, branch);
+      if (pre?.length) {
+        this.markConflict(task, branch, pre);
+        return;
+      }
+      const roles = await this.opts.roles();
+      const reviewer = roles.find((r) => isReviewRole(r.name) && !r.orchestrator);
+      if (reviewer) {
+        this.createReview(task, reviewer);
+        return;
+      }
+      this.update(task, { phase: 'merge' });
+      await this.persist();
+    }
+    if (task.phase === 'merge') await this.merge(task, branch);
+  }
+
+  /** 리뷰 Task `review-<id>`를 대기열에 (대상은 review 단계에서 기다린다) */
+  private createReview(task: Task, reviewer: RoleDef): Task {
+    const ids = new Set(this.state.tasks.map((t) => t.id));
+    let id = `review-${task.id}`;
+    for (let n = 2; ids.has(id); n++) id = `review-${task.id}-${n}`;
+    const review: Task = {
+      id,
+      title: `리뷰: ${task.title}`,
+      deps: [task.id],
+      office: this.officeId,
+      status: 'queued',
+      attempts: 0,
+      createdAt: this.now(),
+      role: reviewer.name,
+      reviewOf: task.id,
+      goal: `Review the change of task ${task.id} ("${task.title}") on branch ${task.branch}. Report problems; do not edit code.`,
+      doneCriteria: 'The result has exactly one verdict line: `Blocking: none` or `Blocking: <n>`.',
+    };
+    if (task.branch) review.branch = task.branch;
+    if (task.feature) review.feature = task.feature;
+    this.state.tasks.push(review);
+    this.opts.onTask?.({ ...review });
+    this.update(task, { phase: 'review', reviewTask: id });
+    this.opts.log?.('harness review queued', { office: this.officeId, task: task.id, review: id, role: reviewer.name });
+    return review;
+  }
+
+  /** review 단계: 리뷰 Task 결과에 따라 머지·재작업·사람 (D31) */
+  private async driveReview(task: Task): Promise<void> {
+    const rt = task.reviewTask ? this.state.tasks.find((t) => t.id === task.reviewTask) : undefined;
+    if (!rt) {
+      const roles = await this.opts.roles();
+      const reviewer = roles.find((r) => isReviewRole(r.name) && !r.orchestrator);
+      if (reviewer) this.createReview(task, reviewer);
+      else this.update(task, { phase: 'merge' }); // 리뷰 역할이 없어짐
+      await this.persist();
+      return;
+    }
+    if (rt.status === 'skipped') {
+      // 사람이 리뷰를 건너뜀 → 머지
+      this.update(task, { phase: 'merge' });
+    } else if (rt.status === 'done') {
+      const blocking = rt.review?.blocking ?? null;
+      this.update(task, { review: { blocking, taskId: rt.id } });
+      // 리뷰하는 동안 다른 Task가 통합됐을 수 있다 → 충돌이면 판정보다 먼저 사람에게 (재작업으로는 못 푼다)
+      const conflicts = task.branch ? await this.wt!.conflicts(INTEGRATION_BRANCH, task.branch) : undefined;
+      if (conflicts?.length) this.markConflict(task, task.branch!, conflicts);
+      else if (blocking === 0) this.update(task, { phase: 'merge' });
+      else if (blocking === null) {
+        this.update(task, { status: 'failed', attention: 'gate-failed', reason: `리뷰 결과에 \`Blocking: none\` 줄이 없음 (${rt.id}) — 사람이 판단`, endedAt: this.now() });
+      } else {
+        // 막는 문제가 있음 → 리뷰 내용을 붙여 작업자에게 다시 (재시도 체인)
+        await this.finish(task, 'failed', { reason: `리뷰 Blocking ${blocking} (${rt.id})`, ...(rt.summary ? { fallbackOutput: rt.summary } : {}) });
+      }
+    } else if (rt.status === 'failed' && rt.attention === 'needs-human') {
+      this.update(task, { status: 'failed', attention: 'gate-failed', reason: `리뷰 Task ${rt.id}가 실패함 — 사람이 판단`, endedAt: this.now() });
+    } else return;
+    await this.persist();
+    if (task.status === 'running' && task.phase === 'merge') this.startPipeline(task);
+  }
+
+  private async merge(task: Task, branch: string): Promise<void> {
+    const r = await this.wt!.mergeToIntegration(branch, `oma: merge ${branch} — ${task.title}`);
+    if (r.ok) {
+      this.update(task, { status: 'done', mergedAs: r.commit, endedAt: this.now() }, ['phase', 'attention', 'reason', 'failedOn', 'avoid', 'lastFailure']);
+      this.opts.log?.('harness merged to integration', { office: this.officeId, task: task.id, branch, commit: r.commit });
+      await this.persist();
+      await this.refreshMainGate(task.id);
+      return;
+    }
+    if (r.conflict) {
+      this.markConflict(task, branch, r.files);
+      return;
+    }
+    this.update(task, { status: 'failed', attention: 'gate-failed', reason: r.reason, endedAt: this.now() });
+  }
+
+  /** 병합 충돌 → 사람 (U8). 다시 보내면 통합 브랜치를 먼저 머지해 둔다 (dispatch) */
+  private markConflict(task: Task, branch: string, files: string[]): void {
+    this.update(
+      task,
+      {
+        status: 'failed',
+        attention: 'merge-conflict',
+        reason: `${INTEGRATION_BRANCH}와 병합 충돌 (머지하지 않음): ${files.join(', ')} — 해결 방법을 정해 "다시 시도"하거나 건너뛰세요`,
+        conflictFiles: files,
+        endedAt: this.now(),
+        lastFailure: `Merging ${branch} into ${INTEGRATION_BRANCH} conflicted in: ${files.join(', ')}.`,
+      },
+      ['phase'],
+    );
+    this.opts.log?.('harness merge conflict', { office: this.officeId, task: task.id, files });
+  }
+
+  /** 통합 브랜치에 새 머지가 있으면 merge-main 게이트를 만들거나 (대기 중이면) 갱신 */
+  private async refreshMainGate(taskId?: string): Promise<void> {
+    const wt = this.wt;
+    if (!wt) return;
+    let detail: GateDetail;
+    try {
+      const to = await wt.defaultBranch();
+      if ((await wt.ahead(to, INTEGRATION_BRANCH)) === 0) return;
+      detail = { from: INTEGRATION_BRANCH, to, commits: await wt.commits(to, INTEGRATION_BRANCH), files: await wt.files(to, INTEGRATION_BRANCH), tests: [], reviews: [] };
+    } catch (e) {
+      this.opts.log?.('harness gate summary failed', { office: this.officeId, err: gitErrorText(e) });
+      return;
+    }
+    let gate = this.gateList.find((g) => g.kind === 'merge-main' && g.status === 'pending');
+    const taskIds = [...new Set([...(gate?.taskIds ?? []), ...(taskId ? [taskId] : [])])];
+    for (const id of taskIds) {
+      const t = this.state.tasks.find((x) => x.id === id);
+      if (t?.test) detail.tests.push({ taskId: id, ok: t.test.ok, command: t.test.command, tail: t.test.tail });
+      if (t?.review) detail.reviews.push({ taskId: t.review.taskId, blocking: t.review.blocking });
+    }
+    if (gate) Object.assign(gate, { taskIds, detail, summary: gateSummary(detail) });
+    else {
+      gate = { id: this.gateId('merge-main'), office: this.officeId, kind: 'merge-main', taskIds, summary: gateSummary(detail), status: 'pending', createdAt: this.now(), detail };
+      this.gateList.push(gate);
+      this.opts.log?.('harness gate created', { office: this.officeId, gate: gate.id, kind: gate.kind });
+    }
+    await this.saveGateList();
+  }
+
+  private gateId(kind: GateKind): string {
+    const ids = new Set(this.gateList.map((g) => g.id));
+    let n = this.gateList.length + 1;
+    while (ids.has(`${kind}-${n}`)) n++;
+    return `${kind}-${n}`;
+  }
+
+  private saveGateList(): Promise<void> {
+    this.gateList = pruneGates(this.gateList);
+    const snap = this.gateList.map((g) => ({ ...g }));
+    this.gateSaving = this.gateSaving.then(() => saveGates(this.root, snap)).catch((err: unknown) => this.opts.log?.('harness gates save failed', { err: String(err) }));
+    this.opts.onGates?.(this.gates());
+    this.opts.onState?.(this.runtimeState());
+    return this.gateSaving;
+  }
+
+  gates(): Gate[] {
+    return this.gateList.map((g) => ({ ...g }));
+  }
+
+  /** push·PR 게이트 만들기 (게이트 탭 버튼). 같은 종류가 대기 중이면 그것 */
+  async createGate(kind: unknown): Promise<Gate | RuntimeError> {
+    if (!this.wt) return { error: 'worktree를 쓸 수 없는 저장소라 게이트가 없습니다', status: 409 };
+    if (kind !== 'push' && kind !== 'pr') return { error: "kind must be 'push' | 'pr'", status: 400 };
+    const have = this.gateList.find((g) => g.kind === kind && g.status === 'pending');
+    if (have) return { ...have };
+    let to = 'main';
+    try {
+      to = await this.wt.defaultBranch();
+    } catch {
+      // 기본값
+    }
+    const gate: Gate = {
+      id: this.gateId(kind),
+      office: this.officeId,
+      kind,
+      taskIds: [],
+      summary: kind === 'push' ? `${to}를 원격에 올리기 (승인하면 저장소 패널의 push 확인 창으로)` : `${to}로 PR 만들기 (승인하면 저장소 패널의 PR 확인 창으로)`,
+      status: 'pending',
+      createdAt: this.now(),
+    };
+    this.gateList.push(gate);
+    await this.saveGateList();
+    return { ...gate };
+  }
+
+  /**
+   * 승인. merge-main: main worktree가 기본 브랜치이고 깨끗할 때만 `oma/integration`을 머지한다 (아니면 사유를 남기고 대기 유지, 409).
+   * push·pr: 실제 push/PR은 저장소 안전 조작(미리보기→토큰→확인)으로 이미 했고, 여기서는 기록만 (body.note).
+   */
+  async approveGate(id: string, body: unknown): Promise<Gate | RuntimeError> {
+    const gate = this.gateList.find((g) => g.id === id);
+    if (!gate) return { error: 'unknown gate', status: 404 };
+    if (gate.status !== 'pending') return { error: `이미 ${gate.status === 'approved' ? '승인' : '거절'}된 게이트입니다`, status: 409 };
+    if (gate.kind === 'merge-main') {
+      const r = await this.wt!.mergeToMain(`Merge ${INTEGRATION_BRANCH} (oma gate ${gate.id})`);
+      if (!r.ok) {
+        gate.reason = r.reason;
+        await this.saveGateList();
+        this.opts.log?.('harness gate approve refused', { office: this.officeId, gate: id, reason: r.reason });
+        return { error: r.reason, status: 409 };
+      }
+      this.opts.log?.('harness merged integration to main', { office: this.officeId, gate: id, branch: r.branch, commit: r.commit });
+    }
+    const note = typeof (body as { note?: unknown } | undefined)?.note === 'string' ? (body as { note: string }).note.trim().slice(0, 500) : '';
+    gate.status = 'approved';
+    gate.decidedAt = this.now();
+    if (note) gate.reason = note;
+    else delete gate.reason;
+    await this.saveGateList();
+    return { ...gate };
+  }
+
+  async rejectGate(id: string, body: unknown): Promise<Gate | RuntimeError> {
+    const gate = this.gateList.find((g) => g.id === id);
+    if (!gate) return { error: 'unknown gate', status: 404 };
+    if (gate.status !== 'pending') return { error: '이미 결정된 게이트입니다', status: 409 };
+    const reason = typeof (body as { reason?: unknown } | undefined)?.reason === 'string' ? (body as { reason: string }).reason.trim().slice(0, 1000) : '';
+    if (!reason) return { error: '거절 사유가 필요합니다', status: 400 };
+    gate.status = 'rejected';
+    gate.decidedAt = this.now();
+    gate.reason = reason;
+    await this.saveGateList();
+    return { ...gate };
   }
 
   private persist(): Promise<void> {

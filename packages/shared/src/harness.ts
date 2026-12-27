@@ -55,6 +55,8 @@ export interface HarnessConfig {
   prefix: string;
   /** 오피스 테스트 명령 (빈 문자열 = 없음) */
   testCommand: string;
+  /** 테스트 게이트 제한 시간 (분). 없으면 10 */
+  testTimeoutMin?: number;
   /** 일일 예산 (USD). null = 상한 없음 */
   dailyBudgetUsd: number | null;
   /** 멈춤 감지 (분). 없으면 기본값 { workingSilentMin: 10, blockedMin: 3 } */

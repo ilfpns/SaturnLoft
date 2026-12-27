@@ -12,6 +12,8 @@ import { isRecord } from '../../adapters/summary.ts';
  */
 
 export const LIMIT_COOLDOWN_MS = 15 * 60_000;
+/** `overloaded`(서버 과부하, 계정 한도 아님)는 짧게 */
+export const OVERLOADED_COOLDOWN_MS = 2 * 60_000;
 
 /** 감지 결과 (종류는 부르는 쪽이 붙인다) */
 export interface LimitSignal {
@@ -22,6 +24,10 @@ export interface LimitSignal {
 const CLAUDE_CODES = new Set(['rate_limit', 'overloaded', 'billing_error']);
 const LIMIT_TEXT_RE =
   /(you['’]ve (?:hit|reached) your[^\n]{0,60}limit|usage limit reached|claude ai usage limit reached|out of usage credits|rate[ _-]?limit(?:ed|_error)?\b|(?:status|error|http)[ :]*429\b|\b429 too many|overloaded(?:_error)?\b|too many requests)/i;
+
+/** 과부하가 아닌 한도 문구 (LIMIT_TEXT_RE에서 overloaded만 뺀 것) */
+const ACCOUNT_LIMIT_RE =
+  /(you['’]ve (?:hit|reached) your[^\n]{0,60}limit|usage limit reached|out of usage credits|rate[ _-]?limit(?:ed|_error)?\b|(?:status|error|http)[ :]*429\b|\b429 too many|too many requests)/i;
 
 const MIN = 60_000;
 
@@ -52,6 +58,11 @@ export function parseReset(text: string, now: number): number | undefined {
   return undefined;
 }
 
+/** 리셋 시각을 모를 때: 과부하 문구만 있으면 2분, 아니면 15분 */
+function fallbackCooldown(text: string): number {
+  return /overloaded/i.test(text) && !ACCOUNT_LIMIT_RE.test(text) ? OVERLOADED_COOLDOWN_MS : LIMIT_COOLDOWN_MS;
+}
+
 const firstLine = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 160);
 
 /** 문구 → 신호 (레이트리밋 문구가 없으면 null) */
@@ -60,7 +71,7 @@ export function detectLimitText(text: string, now: number): LimitSignal | null {
   if (!m) return null;
   // 신호 문구가 있는 줄을 사유로
   const line = text.split('\n').find((l) => LIMIT_TEXT_RE.test(l)) ?? m[0];
-  return { until: parseReset(text, now) ?? now + LIMIT_COOLDOWN_MS, reason: firstLine(line) };
+  return { until: parseReset(text, now) ?? now + fallbackCooldown(text), reason: firstLine(line) };
 }
 
 function claudeText(obj: Record<string, unknown>): string {
@@ -77,7 +88,7 @@ export function detectClaudeLimit(obj: unknown, now: number): LimitSignal | null
   if (!isRecord(obj) || obj.isApiErrorMessage !== true) return null;
   const text = claudeText(obj);
   const code = typeof obj.error === 'string' ? obj.error : '';
-  if (CLAUDE_CODES.has(code)) return { until: parseReset(text, now) ?? now + LIMIT_COOLDOWN_MS, reason: firstLine(text) || `API ${code}` };
+  if (CLAUDE_CODES.has(code)) return { until: parseReset(text, now) ?? now + (code === 'overloaded' ? OVERLOADED_COOLDOWN_MS : LIMIT_COOLDOWN_MS), reason: firstLine(text) || `API ${code}` };
   return detectLimitText(text, now);
 }
 
