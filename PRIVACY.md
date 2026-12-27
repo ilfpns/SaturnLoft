@@ -1,6 +1,6 @@
 # Privacy
 
-SaturnHub runs entirely on your machine. It has **no telemetry, no analytics, no crash reporting, and no account**. This page lists everything it reads, everything it stores, and every case where it talks to the network.
+SaturnLoft runs entirely on your machine. It has **no telemetry, no analytics, no crash reporting, and no account**. This page lists everything it reads, everything it stores, and every case where it talks to the network.
 
 > 🇰🇷 요약: 앱은 내 컴퓨터에서만 돌아가고, 통계·추적을 보내지 않습니다. 아래 "네트워크" 항목의 경우에만, 그리고 대부분 사용자가 직접 켠 기능에서만 외부와 통신합니다.
 
