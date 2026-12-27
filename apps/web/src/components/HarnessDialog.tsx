@@ -5,9 +5,10 @@ import { LANG_OPTIONS, ONBOARD_STEPS, parseBudget, permSummary, presetPreview } 
 import { Modal } from './RepoActions.tsx';
 import { getLang, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
+import { HerdrRequirement, useHerdrCheck } from './HerdrStatus.tsx';
 
 /**
- * 오피스 하네스 (H1): 아직 `.oma/`가 없으면 온보딩 6단계 → 만든 파일 목록, 있으면 읽기 전용 역할 목록.
+ * 오피스 하네스 (H1): 아직 `.oma/`가 없으면 온보딩 7단계 (0 소개·herdr 확인 + 6단계) → 만든 파일 목록, 있으면 읽기 전용 역할 목록.
  * 역할 편집·pane 띄우기는 이후 단계(H6)에서.
  */
 export function HarnessDialog({ officeId, onClose }: { officeId: string; onClose: () => void }) {
@@ -57,6 +58,8 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
   const [hooksConsent, setHooksConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const herdr = useHerdrCheck();
+  const herdrMissing = herdr.check?.installed === false;
 
   // 접두사 중복 검사 (입력이 멈추면)
   useEffect(() => {
@@ -75,7 +78,7 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
 
   const budgetValue = parseBudget(budget);
   const prefixReady = check?.for === prefix && check.ok;
-  const canNext = step === 1 ? prefixReady : step === 3 ? budgetValue !== undefined : true;
+  const canNext = step === 2 ? prefixReady : step === 4 ? budgetValue !== undefined : true;
   const last = step === ONBOARD_STEPS.length - 1;
 
   const submit = async () => {
@@ -96,7 +99,7 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
       <ol className="hx-steps" aria-label={t('hx.steps')}>
         {ONBOARD_STEPS.map((s, i) => (
           <li key={s} className={i === step ? 'on' : i < step ? 'done' : ''} aria-current={i === step ? 'step' : undefined}>
-            <span className="hx-step-n">{i + 1}</span> {s}
+            <span className="hx-step-n">{i}</span> {s}
           </li>
         ))}
       </ol>
@@ -106,6 +109,14 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
 
       <div className="modal-form hx-body" key={step}>
         {step === 0 && (
+          <>
+            <h3 className="hx-about-title">{t('hx.aboutTitle')}</h3>
+            <p className="hx-about-body">{tRich('hx.aboutBody')}</p>
+            <HerdrRequirement check={herdr.check} busy={herdr.busy} onRecheck={() => void herdr.recheck()} />
+          </>
+        )}
+
+        {step === 1 && (
           <>
             <label>
               {t('hx.userLang')}
@@ -131,12 +142,13 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
           </>
         )}
 
-        {step === 1 && (
+        {step === 2 && (
           <>
             <label>
               {t('hx.prefixLabel')}
               <input className="input mono-sm" value={prefix} onChange={(e) => setPrefix(e.target.value.trim())} maxLength={12} spellCheck={false} autoComplete="off" />
             </label>
+            <p className="note">{t('hx.prefixHelp')}</p>
             <p className="note mono-sm">{t('hx.eg')} {prefix || '…'}-master · {prefix || '…'}-dev · {prefix || '…'}-git</p>
             {check?.for !== prefix ? (
               <p className="note">{t('common.checking')}</p>
@@ -155,7 +167,7 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
           </>
         )}
 
-        {step === 2 && (
+        {step === 3 && (
           <>
             <label>
               {t('hx.testLabel')}
@@ -165,7 +177,7 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
           </>
         )}
 
-        {step === 3 && (
+        {step === 4 && (
           <>
             <label>
               {t('hx.budgetLabel')}
@@ -179,7 +191,7 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
           </>
         )}
 
-        {step === 4 && (
+        {step === 5 && (
           <>
             <div className="hx-choice" role="radiogroup" aria-label={t('hx.roleSet')}>
               <label className={roleSet === 'preset' ? 'on' : ''}>
@@ -219,7 +231,7 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
           </>
         )}
 
-        {step === 5 && (
+        {step === 6 && (
           <>
             <label className="hx-check">
               <input type="checkbox" checked={addExclude} onChange={(e) => setAddExclude(e.target.checked)} />
@@ -271,6 +283,13 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
           <button type="button" className="btn primary" onClick={() => void submit()} disabled={busy || !prefixReady || budgetValue === undefined}>
             {busy ? t('common.creating') : t('common.create')}
           </button>
+        ) : step === 0 && herdrMissing ? (
+          <span className="hx-anyway">
+            <button type="button" className="btn" onClick={() => setStep(1)}>
+              {t('hx.setupAnyway')}
+            </button>
+            <span className="hx-anyway-note">{t('hx.setupAnywayNote')}</span>
+          </span>
         ) : (
           <button type="button" className="btn primary" onClick={() => setStep(step + 1)} disabled={!canNext}>
             {t('hx.next')}

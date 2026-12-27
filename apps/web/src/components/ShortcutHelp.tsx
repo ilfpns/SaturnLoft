@@ -1,5 +1,6 @@
 import { useStore } from '../store.ts';
 import { t } from '../i18n/index.ts';
+import { useEscLayer } from '../escape.ts';
 
 /** [키 (공백으로 나눈 연속 키), 설명] */
 export const shortcuts = (): [string[], string][] => [
@@ -17,6 +18,7 @@ export const shortcuts = (): [string[], string][] => [
 export function ShortcutHelp() {
   const open = useStore((s) => s.helpOpen);
   const setOpen = useStore((s) => s.setHelpOpen);
+  useEscLayer(() => setOpen(false), { active: open });
   if (!open) return null;
   return (
     <div className="help-backdrop" onClick={() => setOpen(false)}>

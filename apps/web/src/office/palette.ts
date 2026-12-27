@@ -23,7 +23,7 @@ export const STATUS_LABELS: Record<AgentKind, string> = labels({
   writing: 'st.writing',
   'waiting-user': 'st.waiting',
   error: 'status.errorShort',
-  done: 'pane.done',
+  done: 'st.done',
 });
 
 export function cssColor(c: number): string {

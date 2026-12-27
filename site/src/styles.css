@@ -14,10 +14,12 @@
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, var(--cjk), sans-serif;
   --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --max: 1200px; --pad: clamp(20px, 4vw, 40px);
+  /* motion (design: landing/motion-direction.md) — hover 160 ms · entrance 600 ms · reveal 700 ms · loops ≥ 6 s */
+  --ease-out: cubic-bezier(.22,1,.36,1); --ease-io: cubic-bezier(.65,0,.35,1);
 }
 * { box-sizing: border-box; }
 html { color-scheme: dark; scroll-behavior: smooth; }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before { animation: none !important; transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation: none !important; transition: none !important; } }
 html, body { overflow-x: clip; }
 body { margin: 0; color: var(--text); font: 16px/1.65 var(--sans);
   background:
@@ -88,12 +90,32 @@ html[lang="ko"] h1, html[lang="zh-Hans"] h1, html[lang="ja"] h1 { letter-spacing
 .install { display: flex; max-width: 440px; margin: 0 auto; border: 1px solid var(--line2); border-radius: 12px; background: rgba(15,18,32,.85); overflow: hidden; box-shadow: 0 0 0 4px rgba(111,207,106,.04); }
 .install code { flex: 1; min-width: 0; padding: 15px 18px; font: 500 15px var(--mono); text-align: left; white-space: nowrap; overflow-x: auto; }
 .install code::before { content: "$ "; color: var(--dim); }
-.install button { border: 0; background: var(--accent); color: var(--accent-ink); font: 700 14px var(--display); padding: 0 22px; cursor: pointer; min-width: 92px; }
+.install button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; background: var(--accent); color: var(--accent-ink); font: 700 14px var(--display); padding: 0 20px; cursor: pointer; min-width: 92px; }
+/* copy success: copy icon → check (stroke draw), box border flashes green once */
+.install { position: relative; }
+.install::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--accent); border-radius: inherit; opacity: 0; pointer-events: none; }
+.install.flash::after { animation: flash 900ms var(--ease-out); }
+.ci { width: 16px; height: 16px; flex: none; }
+.ci-copy { transition: opacity 120ms; }
+.ci-check { stroke-dasharray: 15; stroke-dashoffset: 15; opacity: 0; transition: stroke-dashoffset 240ms var(--ease-out), opacity 1ms; }
+.done .ci-copy { opacity: 0; } .done .ci-check { stroke-dashoffset: 0; opacity: 1; }
+@keyframes flash { 0%, 30% { opacity: 1; } 100% { opacity: 0; } }
 .install button:hover { filter: brightness(1.08); }
 .note { margin: 12px 0 0; font: 12px var(--mono); color: var(--dim); }
 .cta-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 22px; }
-.btn { display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 10px; border: 1px solid var(--line2); background: rgba(15,18,32,.6); color: var(--text); text-decoration: none; font: 600 14px var(--display); }
-.btn:hover { border-color: #3a4370; }
+.btn { position: relative; display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 10px; border: 1px solid var(--line2); background: rgba(15,18,32,.6); color: var(--text); text-decoration: none; font: 600 14px var(--display);
+  transition: border-color 160ms var(--ease-out), transform 160ms var(--ease-out); }
+.btn:hover, .btn:focus-visible { border-color: #4a5480; }
+/* primary (green): lift 1px + glow (the glow is a pseudo-element so only its opacity animates) */
+.btn.primary::after { content: ""; position: absolute; inset: -1px; border-radius: inherit; box-shadow: 0 6px 24px rgba(111,207,106,.28); opacity: 0; transition: opacity 160ms var(--ease-out); pointer-events: none; }
+.btn.primary:not([aria-disabled="true"]):is(:hover, :focus-visible) { transform: translateY(-1px); }
+.btn.primary:not([aria-disabled="true"]):is(:hover, :focus-visible)::after { opacity: 1; }
+.btn.primary:active { transform: none; }
+/* "buy me a coffee": 16px pixel cup (original); steam rises in whole-pixel steps on hover/focus only */
+.coffee-cup { width: 16px; height: 16px; flex: none; overflow: visible; }
+.coffee-cup .steam { fill: #c8a8ff; opacity: 0; }
+.coffee-cup-host:is(:hover, :focus-visible) .steam { animation: steam 1.2s steps(4, end) infinite; }
+@keyframes steam { from { opacity: .6; transform: translateY(0); } to { opacity: 0; transform: translateY(-4px); } }
 .btn.ghost, .btn[aria-disabled="true"] { color: var(--dim); cursor: default; }
 .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .btn.primary[aria-disabled="true"] { background: rgba(111,207,106,.18); color: #b8e8b4; border-color: rgba(111,207,106,.35); }
@@ -104,8 +126,11 @@ html[lang="ko"] h1, html[lang="zh-Hans"] h1, html[lang="ja"] h1 { letter-spacing
 /* live canvas (saturn.js) replaces the PNG once it starts; reduced motion / no JS keeps the PNG */
 .art.live { display: none; } .art.live.on { display: block; } .art.off { visibility: hidden; }
 .art { position: absolute; left: 50%; top: -11%; width: 118%; max-width: none; transform: translateX(-50%); pointer-events: none; }
+/* parallax wrapper (motion.js sets `translate` on it; the canvas pixels are never moved). Same box as the stage, so .art % stay put */
+.sky { position: absolute; inset: 0; pointer-events: none; }
 .dock { position: relative; width: min(1100px, 84%); margin: 0 auto; padding: 6px; border-radius: 16px;
   background: linear-gradient(180deg, rgba(123,134,255,.38), rgba(111,207,106,.14)); box-shadow: 0 30px 120px rgba(123,134,255,.3), 0 0 0 1px rgba(255,255,255,.06) inset; }
+.dock::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 90px 10px rgba(123,134,255,.4); opacity: 0; pointer-events: none; }
 .dock img, .dock video { display: block; width: 100%; height: auto; border-radius: 11px; image-rendering: pixelated; }
 /* a future hero video is hidden under reduced motion; the poster PNG stays */
 .poster-fallback { display: none; }
@@ -118,6 +143,36 @@ html[lang="ko"] h1, html[lang="zh-Hans"] h1, html[lang="ja"] h1 { letter-spacing
   .dock { width: 100%; }
   .install { max-width: none; }
 }
+
+/* hero entrance (CSS only, so no-JS still ends fully visible): lines → sub → install → buttons, 80 ms steps; then the stage.
+   The office uses `transform`, the parallax uses `translate`, so the two add up. */
+@media (prefers-reduced-motion: no-preference) {
+  .hero h1 > .br, .hero .lead, .hero > .install, .hero .note, .hero .cta-row { animation: rise 600ms var(--ease-out) both; }
+  .hero h1 > .br:nth-of-type(1) { animation-delay: 120ms; } .hero h1 > .br:nth-of-type(2) { animation-delay: 200ms; }
+  .hero .lead { animation-delay: 280ms; } .hero > .install { animation-delay: 360ms; } .hero .note { animation-delay: 400ms; } .hero .cta-row { animation-delay: 440ms; }
+  @media (max-width: 719px) { .hero h1 { animation: rise 600ms var(--ease-out) 120ms both; } .hero h1 > .br { animation: none; } } /* inline lines can't rise */
+  .stage { animation: fade 900ms var(--ease-out) 520ms both; }
+  .dock { --rise: 20px; animation: rise 900ms var(--ease-out) 520ms both; }
+  .dock::after { animation: glow 1800ms var(--ease-io) 700ms both; }
+}
+/* entrances start at .01, not 0: fully transparent elements aren't LCP candidates, so a 0 start would push LCP past the stagger */
+@keyframes rise { from { opacity: .01; transform: translateY(var(--rise, 12px)); } to { opacity: 1; transform: none; } }
+@keyframes fade { from { opacity: .01; } }
+@keyframes glow { 40% { opacity: 1; } 100% { opacity: 0; } }
+
+/* scroll reveals (motion.js adds .reveal only to things below the fold, then .in once they show up) */
+.reveal { opacity: 0; transform: translateY(16px); transition: opacity 700ms var(--ease-out) var(--rd, 0ms), transform 700ms var(--ease-out) var(--rd, 0ms); }
+.reveal.in { opacity: 1; transform: none; }
+
+/* ambient star layer (motion.js): twinkle .35 ↔ .9; shooting star = 2×2 head + 120px tail, stepped like the pixel art */
+.stars { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.stars i { position: absolute; width: 1px; height: 1px; background: #c8cff0; opacity: .35; animation: twinkle var(--tw, 6s) var(--ease-io) var(--td, 0s) infinite alternate; }
+.stars i.b { width: 2px; height: 2px; }
+@keyframes twinkle { to { opacity: .9; } }
+.shoot { position: absolute; width: 120px; height: 1px; opacity: 0; transform-origin: 0 50%; background: linear-gradient(90deg, #eef0f6, rgba(123,134,255,.45) 35%, rgba(123,134,255,0)); }
+.shoot::before { content: ""; position: absolute; left: -1px; top: -1px; width: 2px; height: 2px; background: #eef0f6; }
+.shoot.go { animation: shoot 700ms steps(20, end) both; }
+@keyframes shoot { 0% { opacity: 0; transform: rotate(-20deg) translateX(0); } 15%, 70% { opacity: 1; } 100% { opacity: 0; transform: rotate(-20deg) translateX(calc(var(--dist, 200px) * -1)); } }
 
 /* works with */
 .works { max-width: var(--max); margin: clamp(56px, 8vw, 96px) auto 0; padding: 0 var(--pad); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 28px; }
@@ -140,8 +195,13 @@ html[lang="ko"] h2, html[lang="zh-Hans"] h2, html[lang="ja"] h2 { letter-spacing
 .copy h3 { font: 600 clamp(22px, 2.4vw, 30px)/1.15 var(--display); letter-spacing: -0.02em; margin: 6px 0 12px; }
 .copy p { color: var(--muted); margin: 0; max-width: 34em; }
 .label { display: inline-flex !important; align-items: center; gap: 10px; font: 500 12px var(--mono) !important; letter-spacing: .2em; color: var(--dim) !important; }
-.crop { margin: 0; padding: 5px; border-radius: 16px; background: linear-gradient(160deg, rgba(123,134,255,.3), rgba(31,36,56,.6) 55%, rgba(111,207,106,.16)); box-shadow: 0 24px 80px rgba(0,0,0,.45); }
-.crop img { display: block; width: 100%; border-radius: 12px; }
+.crop { position: relative; overflow: hidden; margin: 0; padding: 5px; border-radius: 16px; background: linear-gradient(160deg, rgba(123,134,255,.3), rgba(31,36,56,.6) 55%, rgba(111,207,106,.16)); box-shadow: 0 24px 80px rgba(0,0,0,.45); }
+.crop img { position: relative; display: block; width: 100%; border-radius: 12px; transition: transform 160ms var(--ease-out); }
+/* hover: a light sweeps along the frame (it shows only in the padding ring around the opaque image); the image lifts 2 whole px. No tilt/scale on pixel art */
+.crop::before { content: ""; position: absolute; top: -20%; bottom: -20%; left: 0; width: 30%; background: linear-gradient(90deg, rgba(200,207,255,0), rgba(200,207,255,.6), rgba(200,207,255,0)); opacity: 0; transform: translateX(-120%) skewX(-18deg); pointer-events: none; }
+.feature:hover .crop::before { animation: sweep 1.2s var(--ease-io) both; }
+.feature:hover .crop img { transform: translateY(-2px); }
+@keyframes sweep { 0% { opacity: 0; transform: translateX(-120%) skewX(-18deg); } 15%, 85% { opacity: 1; } 100% { opacity: 0; transform: translateX(440%) skewX(-18deg); } }
 
 /* privacy */
 .privacy { text-align: center; }
@@ -171,3 +231,7 @@ html[lang="ko"] h2, html[lang="zh-Hans"] h2, html[lang="ja"] h2 { letter-spacing
 /* footer */
 .foot { max-width: var(--max); margin: 0 auto; padding: 28px var(--pad) 48px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: center; justify-content: space-between; color: var(--muted); font-size: 14px; }
 .foot a { color: var(--muted); } .foot a:hover { color: var(--text); }
+/* footer links: underline draws left → right */
+.foot-links a { text-decoration: none; background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat; transition: background-size 220ms var(--ease-out), color 160ms; }
+.foot-links a:is(:hover, :focus-visible) { background-size: 100% 1px; }
+.foot-links a.coffee-link { display: inline-flex; align-items: center; gap: 6px; vertical-align: bottom; background: none; }

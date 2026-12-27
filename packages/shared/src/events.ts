@@ -119,6 +119,14 @@ export interface ServerInfo {
   ee?: boolean;
 }
 
+/** GET /api/herdr — live herdr check (harness wizard step 0, graph banner "Check again") */
+export interface HerdrCheck {
+  /** herdr binary found now (HERDR_BIN_PATH or PATH, looked up on every request) */
+  installed: boolean;
+  /** this server was started with herdr, so the harness can send instructions (false + installed = restart needed) */
+  connected: boolean;
+}
+
 /** 어댑터가 만들어 내는 통합 이벤트. 캐릭터와 대시보드는 이것만 본다. */
 export interface AgentEvent {
   agentId: string;

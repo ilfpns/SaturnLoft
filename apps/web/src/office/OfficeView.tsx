@@ -139,7 +139,7 @@ export function OfficeView({ active }: { active: boolean }) {
             onClick={() => activate(t)}
             onFocus={() => {
               sceneRef.current?.highlight(t.key);
-              sceneRef.current?.reveal(t.y, t.y + t.h);
+              sceneRef.current?.reveal(t.y, t.y + t.h, t.x, t.x + t.w);
             }}
             onBlur={() => sceneRef.current?.highlight(null)}
           />

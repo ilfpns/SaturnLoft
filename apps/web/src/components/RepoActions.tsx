@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { createPortal } from 'react-dom';
 import type { AgentState, GitActionKind, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, RepoFileChange, RepoState } from '@oma/shared';
 import { useStore } from '../store.ts';
+import { useEscLayer } from '../escape.ts';
 import { relTime } from '../time.ts';
 import { ApiError, draftCommit, executeAction, fetchActionInfo, previewAction, setAutoFetch } from '../api.ts';
 import { ACTION_LABEL, availability, DELEGATE_PRESETS, delegateText, isDirty, prDefaults, stagedCount, withTrailer, type DelegatePreset } from '../repoActions.ts';
@@ -296,6 +297,8 @@ export function CommitComposer({ repo, ctl, agents, inputRef }: { repo: RepoStat
 
 export function Modal({ title, onClose, children, danger }: { title: string; onClose: () => void; children: ReactNode; danger?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
+  // Esc는 포커스가 어디 있든 맨 위 대화 상자만 닫는다
+  useEscLayer(onClose);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
     box.current?.querySelector<HTMLElement>('input, textarea, select, button.primary')?.focus();
@@ -314,13 +317,6 @@ export function Modal({ title, onClose, children, danger }: { title: string; onC
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            e.stopPropagation();
-            e.nativeEvent.stopImmediatePropagation();
-            onClose();
-          }
-        }}
       >
         <header className="modal-head">
           <h3>{title}</h3>

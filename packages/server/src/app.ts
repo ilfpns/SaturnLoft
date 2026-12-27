@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
 import type { WebSocket } from 'ws';
 import { freemem, homedir, loadavg, totalmem } from 'node:os';
-import { SNAPSHOT_LOG_LIMIT, type AgentOffice, type AgentState, type RepoState, type ServerInfo, type ServerMessage, type SourceStatus, type SystemStatus } from '@oma/shared';
+import { SNAPSHOT_LOG_LIMIT, type AgentOffice, type AgentState, type HerdrCheck, type RepoState, type ServerInfo, type ServerMessage, type SourceStatus, type SystemStatus } from '@oma/shared';
 import { Bus } from './bus.ts';
 import { registerWebhookRoutes } from './adapters/webhook.ts';
 import { ApiKeyAdapter, LlmClient } from './adapters/apiKey.ts';
@@ -32,12 +32,15 @@ import { defaultActionLog } from './git/actions.ts';
 import { registerStatic } from './static.ts';
 import type { LicenseService } from './license/service.ts';
 import { registerLicenseRoutes } from './routes/license.ts';
+import { findHerdrBin } from './adapters/herdr.ts';
 
 export interface AppOptions {
   bus?: Bus;
   logger?: boolean | { level: string };
   /** 트랜스크립트 어댑터 등의 상태 (GET /api/sources) */
   sources?: () => SourceStatus[];
+  /** GET /api/sources 전에 아직 못 찾은 어댑터를 다시 감지한다 (연결 화면의 새로고침) */
+  redetectSources?: () => Promise<void>;
   /** API 키 저장소 (기본 OMA_CONFIG 또는 ~/.oh-my-agents/config.json — 요청이 올 때만 읽는다) */
   connections?: ConnectionStore;
   /** 레지스트리와 같은 인스턴스를 쓰려면 넘긴다 */
@@ -65,6 +68,8 @@ export interface AppOptions {
   skillOptions?: Partial<SkillOptions>;
   /** 오피스 하네스 런타임이 부를 herdr CLI (경로 또는 테스트용 함수). 없으면 지시를 보내지 않는다 */
   herdr?: string | HerdrExec;
+  /** GET /api/herdr: is herdr installed right now (default: findHerdrBin, re-run on each request; tests inject) */
+  herdrInstalled?: () => boolean;
   /** 런타임 옵션 덮어쓰기 (테스트: 타이머·시계) */
   runtimeOptions?: Pick<HarnessRuntimesOptions, 'runtime' | 'scanMs'>;
   /** 하네스 worktree·통합 머지·게이트용 git (기본: 쓰기 화이트리스트 GitRunner). false = worktree 없이 직렬 */
@@ -124,6 +129,9 @@ export async function buildApp(
 
   app.get('/api/health', async () => ({ ok: true }));
   app.get('/api/info', async () => info);
+  // Live herdr check (re-runs detection, so "Check again" picks up a fresh install). connected = instructions can be sent
+  const herdrInstalled = opts.herdrInstalled ?? (() => findHerdrBin() !== undefined);
+  app.get('/api/herdr', async (): Promise<HerdrCheck> => ({ installed: herdrInstalled() || !!opts.herdr, connected: !!opts.herdr }));
   app.get('/api/agents', async () => bus.snapshot());
   app.get<{ Params: { id: string }; Querystring: { since?: string } }>('/api/agents/:id/log', async (req, reply) => {
     const raw = req.query.since;
@@ -133,7 +141,10 @@ export async function buildApp(
     if (!log) return reply.code(404).send({ error: 'unknown agent' });
     return { log };
   });
-  app.get('/api/sources', async () => [...(opts.sources?.() ?? []), WEBHOOK_SOURCE]);
+  app.get('/api/sources', async () => {
+    await opts.redetectSources?.();
+    return [...(opts.sources?.() ?? []), WEBHOOK_SOURCE];
+  });
   app.get('/api/system', async (): Promise<SystemStatus> =>
     opts.system?.() ?? {
       aiProcs: { count: 0, cpu: 0, rssMb: 0 },

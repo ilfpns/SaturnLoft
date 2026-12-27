@@ -2,8 +2,10 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useStore, type View } from '../store.ts';
 import { buildOffices, otherOfficeAlerts } from '../offices.ts';
 import { useNow } from '../hooks.ts';
-import { Brand, ConnStatus } from './Brand.tsx';
+import { ConnStatus } from './Brand.tsx';
+import { AboutMenu } from './About.tsx';
 import { selfName, setLang, t, useLang } from '../i18n/index.ts';
+import { useEscLayer } from '../escape.ts';
 
 const TABS: { view: View; label: () => string }[] = [
   { view: 'lobby', label: () => t('tab.lobby') },
@@ -81,6 +83,8 @@ export function TopBar() {
     setOpen(false);
     if (refocus) button.current?.focus();
   };
+  // 열린 메뉴도 Esc 겹: 아래 서랍·대화 상자보다 먼저 닫힌다
+  useEscLayer(() => closeMenu(true), { active: open });
   const pick = (i: number) => {
     const o = offices[i];
     if (o) enterOffice(o.id);
@@ -108,7 +112,7 @@ export function TopBar() {
   return (
     <header className="topbar">
       <div className="brand">
-        <Brand />
+        <AboutMenu />
         <div className="office-switch" ref={menu}>
           <button
             ref={button}

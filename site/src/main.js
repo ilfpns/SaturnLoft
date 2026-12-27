@@ -8,7 +8,7 @@ const KO = {
   'feat.sub': '지금 쓰는 도구 그대로. 계정도 클라우드도 필요 없어요.',
   'f1.t': '오피스 보기', 'f1.d': '세션마다 별 요정이 책상에 앉아요. 입력이 필요하거나 오류가 난 에이전트를 한눈에 보고, 클릭하면 지금 하는 일과 토큰·비용을 볼 수 있어요.',
   'f2.t': 'git 모니터링', 'f2.d': '저장소마다 정거장 하나. 브랜치, 커밋하지 않은 변경 사항, CI 상태, 세션이 수정한 파일과 커밋까지 한눈에 봐요. fetch·브랜치 전환·커밋·푸시·PR 같은 작업은 항상 내 확인을 받은 뒤에 실행해요.',
-  'f3.t': '하네스로 나눠 맡기기', 'f3.d': '목표를 주면 리더 에이전트가 다른 에이전트들에게 일을 나눠 주고, 위험한 단계는 내가 승인해요. 일을 넘겨주는 모습이 오피스 안에서 그대로 보여요.',
+  'f3.t': '하네스로 나눠 맡기기', 'f3.d': '목표를 주면 리더 에이전트가 herdr에서 실행 중인 에이전트들에게 일을 나눠 주고, 위험한 단계는 내가 승인해요. 일을 넘겨주는 모습이 오피스 안에서 그대로 보여요.',
   'f4.t': '다른 하네스와 함께', 'f4.d': '이미 다른 하네스나 터미널 멀티플렉서를 쓰고 있나요? {{NAME}}는 그 흐름을 가로채지 않고 함께 동작해요. 서로 부딪히면 원인과 해결 방법을 알려 줘요.', 'priv.sub': '{{NAME}}는 로컬 웹앱이에요. 코드, 프롬프트, 대화 기록은 내 컴퓨터에 머물러요.',
   'priv.1': '이미 있는 에이전트 로그(Claude Code, Codex)는 <b>읽기만</b> 해요.', 'priv.2': '<b>API 키는 로컬에만</b>, 나만 읽을 수 있는 설정 파일에 저장해요.', 'priv.3': '기본적으로 <b>통계를 보내지 않아요</b>. 이 웹사이트에도 추적기나 쿠키가 없어요.', 'priv.4': 'AGPL-3.0 <b>오픈소스</b> — 무엇을 하는지 직접 확인할 수 있어요.',
   'team.title': '팀 플랜 얼리버드', 'team.sub': '공유 오피스, 팀 비용·예산, 비개발자 승인, 충돌 진단이 곧 나와요.|지금 자리를 예약하세요. 결제는 나중에 해요.',
@@ -26,6 +26,10 @@ const KO = {
   "priv.title": "아무것도 내 컴퓨터|밖으로 나가지 않아요.",
   "team.eyebrow": "팀 · 준비 중",
   "final.title": "<span class=\"dim\">시작은</span> 한 줄이면 돼요.",
+  // dev2-11: coffee button, reshot feature image
+  'coffee.short': '개발자에게 커피 사주기', 'coffee.long': '개발자에게 커피 사주기',
+  'hero.alt': '{{NAME}} 정거장 오피스: 책상에서 타이핑하는 별 요정 에이전트들, 입력을 기다리며 ?를 띄운 에이전트, 빨간 ! 오류가 난 에이전트, 수족관 위 관제 콘솔에서 쉬는 에이전트들, 왼쪽의 에어록.',
+  'f4.alt': '휴게 공간: 쉬는 에이전트들이 운영 보드 아래, 수족관 위의 관제 콘솔에 모여 있어요.',
 };
 const ZH = {
   'skip': '跳到正文',
@@ -34,7 +38,7 @@ const ZH = {
   'feat.sub': '沿用你现有的工具。无需账号，无需云端。',
   'f1.t': '查看办公室', 'f1.d': '每个会话都是坐在工位上的星之精灵。一眼看出谁需要输入、谁出错了——点击即可查看它在做什么、token 用量和费用。',
   'f2.t': '监控 git', 'f2.d': '每个仓库就是一座空间站。分支、未提交的改动、CI，以及每个会话改过的文件和提交——还有执行前一定会先征求你确认的安全操作（fetch、切换分支、commit、push、创建 PR）。',
-  'f3.t': '用 harness 分派任务', 'f3.d': '给出目标，由主智能体拆分任务交给其他智能体，高风险步骤由你批准。交接过程就在地板上发生。',
+  'f3.t': '用 harness 分派任务', 'f3.d': '给出目标，由主智能体拆分任务交给在 herdr 中运行的其他智能体，高风险步骤由你批准。交接过程就在地板上发生。',
   'f4.t': '与其他工具共存', 'f4.d': '已经在用别的 harness 或终端复用器？{{NAME}} 与它并行工作，不会接管。智能体之间发生冲突时，它会指出冲突并告诉你如何解决。', 'priv.sub': '{{NAME}} 是本地 Web 应用。你的代码、提示词和对话记录都留在你的电脑上。',
   'priv.1': '对你已有的智能体日志（Claude Code、Codex）<b>只读</b>访问。', 'priv.2': '<b>API 密钥只存本地</b>，保存在只有你能读取的配置文件中。', 'priv.3': '默认<b>不收集任何统计</b>。本网站也没有追踪器或 Cookie。', 'priv.4': '基于 AGPL-3.0 <b>开源</b>——它做了什么，你都能看到。',
   'team.title': '团队：抢先体验价', 'team.sub': '共享办公室、团队费用与预算、非开发者审批、冲突诊断即将推出。|现在预约名额——无需付款。',
@@ -52,6 +56,9 @@ const ZH = {
   "priv.title": "任何数据都不会|离开你的电脑。",
   "team.eyebrow": "团队 · 即将推出",
   "final.title": "<span class=\"dim\">只需</span>一行命令即可开始。",
+  'coffee.short': '请我喝杯咖啡', 'coffee.long': '请开发者喝杯咖啡',
+  'hero.alt': '{{NAME}} 空间站办公室：星之精灵智能体在工位上打字，一个举着 ? 等待输入，一个显示红色 ! 错误，空闲的在水族箱上方的控制台旁休息，左侧是气闸。',
+  'f4.alt': '休息区：空闲的智能体停靠在运营看板下方、水族箱上方的控制台旁。',
 };
 const JA = {
   'skip': '本文へスキップ',
@@ -60,7 +67,7 @@ const JA = {
   'feat.sub': 'いまのツールのまま。アカウントもクラウドも不要です。',
   'f1.t': 'オフィスを見る', 'f1.d': 'セッションごとに星の精がデスクに座ります。入力待ちやエラーがひと目でわかり、クリックすれば作業内容・トークン・コストを確認できます。',
   'f2.t': 'git をモニタリング', 'f2.d': 'リポジトリごとにひとつのステーション。ブランチ、未コミットの変更、CI、各セッションが触ったファイルとコミットまで。fetch・ブランチ切り替え・コミット・プッシュ・PR 作成などの操作は、必ずあなたの確認を取ってから実行します。',
-  'f3.t': 'ハーネスで任せる', 'f3.d': 'ゴールを渡すと、リードエージェントがタスクに分けて他のエージェントに割り振り、危険な手順はあなたが承認します。引き継ぎの様子がフロアで見えます。',
+  'f3.t': 'ハーネスで任せる', 'f3.d': 'ゴールを渡すと、リードエージェントがタスクに分けて herdr で動く他のエージェントに割り振り、危険な手順はあなたが承認します。引き継ぎの様子がフロアで見えます。',
   'f4.t': '他のツールと共存', 'f4.d': 'すでに別のハーネスやマルチプレクサを使っていますか？{{NAME}} は乗っ取らずに一緒に動きます。エージェント同士がぶつかったときは、競合とその解決方法を示します。', 'priv.sub': '{{NAME}} はローカルの Web アプリです。コード、プロンプト、会話履歴はあなたのコンピューターに残ります。',
   'priv.1': '既存のエージェントログ（Claude Code、Codex）は<b>読み取りのみ</b>。', 'priv.2': '<b>API キーはローカルのみ</b>、あなただけが読める設定ファイルに保存。', 'priv.3': 'デフォルトで<b>テレメトリなし</b>。このサイトにもトラッカーや Cookie はありません。', 'priv.4': 'AGPL-3.0 の<b>オープンソース</b> — 何をしているか確かめられます。',
   'team.title': 'チーム：早期割引に登録', 'team.sub': '共有オフィス、チームのコストと予算、非開発者の承認、競合の診断がまもなく登場します。|いま予約しましょう — 支払いは不要です。',
@@ -78,6 +85,9 @@ const JA = {
   "priv.title": "何もあなたのマシンの|外に出ません。",
   "team.eyebrow": "チーム · 近日公開",
   "final.title": "<span class=\"dim\">はじめるのは</span>コマンド 1 行。",
+  'coffee.short': 'コーヒーをおごる', 'coffee.long': '開発者にコーヒーをおごる',
+  'hero.alt': '{{NAME}} のステーションオフィス：デスクでタイピングする星の精のエージェント、入力待ちで ? を掲げるエージェント、赤い ! のエラーが出たエージェント、アクアリウムの上のコントロールコンソールで休むエージェントたち、左側のエアロック。',
+  'f4.alt': '休憩エリア：待機中のエージェントが、運用ボードの下、アクアリウムの上にあるコントロールコンソールに集まっています。',
 };
 // EN is the HTML itself; keys that only appear after a state change are added here.
 const EN = { 'team.cta': 'Reserve early-bird pricing', 'team.soon': 'Reserve early-bird pricing — coming soon' };
@@ -92,6 +102,7 @@ const reserve = document.getElementById('reserve');
 let lang = 'en';
 
 document.querySelectorAll('[data-i18n]').forEach((el) => { if (!(el.dataset.i18n in EN)) EN[el.dataset.i18n] = el.innerHTML; });
+document.querySelectorAll('[data-i18n-alt]').forEach((el) => { EN[el.dataset.i18nAlt] = el.alt; });
 // '|' marks a phrase break: each part becomes <span class="br"> (block on wide screens, inline on narrow ones; see styles.css)
 const JOIN = { en: ' ', ko: ' ', zh: '', ja: '' };
 const t = (key) => { const v = DICT[lang][key] ?? EN[key]; return typeof v === 'string' && v.includes('|') ? v.split('|').map((p) => `<span class="br">${p}</span>`).join(JOIN[lang]) : v; };
@@ -110,14 +121,19 @@ function setLang(l) {
   lang = DICT[l] ? l : 'en';
   root.lang = HTML_LANG[lang];
   sel.value = lang;
-  document.querySelectorAll('[data-i18n]').forEach((el) => { el.innerHTML = t(el.dataset.i18n); });
+  // unchanged text keeps its nodes, so the hero entrance animation doesn't restart
+  document.querySelectorAll('[data-i18n]').forEach((el) => { const v = t(el.dataset.i18n); if (el.innerHTML !== v) el.innerHTML = v; });
+  document.querySelectorAll('[data-i18n-alt]').forEach((el) => { el.alt = t(el.dataset.i18nAlt); });
   try { localStorage.setItem('lang', lang); } catch { /* storage blocked: choice lasts this visit only */ }
 }
 sel.addEventListener('change', () => setLang(sel.value));
 
-// copy: Clipboard API when allowed; otherwise select the text (and try the legacy copy command) — never throws
+// copy: Clipboard API when allowed; otherwise select the text (and try the legacy copy command) — never throws.
+// Success: icon morphs to a check, label says "Copied" for 1.6 s, the box border flashes once.
 function wireCopy(btn, code) {
   if (!btn || !code) return;
+  const label = btn.querySelector('span');
+  const box = btn.parentElement;
   let timer = 0;
   btn.addEventListener('click', async () => {
     let ok = false;
@@ -128,8 +144,10 @@ function wireCopy(btn, code) {
       try { ok = document.execCommand('copy'); } catch { ok = false; }
     }
     if (!ok) return; // text stays selected for a manual copy
-    btn.textContent = COPIED[lang];
-    clearTimeout(timer); timer = setTimeout(() => { btn.innerHTML = t('hero.copy'); }, 1500);
+    label.textContent = COPIED[lang];
+    btn.classList.add('done');
+    box.classList.remove('flash'); void box.offsetWidth; box.classList.add('flash'); // restart the flash
+    clearTimeout(timer); timer = setTimeout(() => { label.innerHTML = t('hero.copy'); btn.classList.remove('done'); }, 1600);
   });
 }
 wireCopy(document.getElementById('copy'), document.getElementById('cmd'));
