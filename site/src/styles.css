@@ -253,7 +253,7 @@ html[lang="ko"] h2, html[lang="zh-Hans"] h2, html[lang="ja"] h2 { letter-spacing
 .team-coffee { margin: 16px 0 0; font-size: 14px; }
 .team-coffee a { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); text-decoration: none; background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat; transition: background-size 220ms var(--ease-out), color 160ms; }
 .team-coffee a:is(:hover, :focus-visible) { color: var(--text); background-size: 100% 1px; }
-.price .num { display: inline-block; min-width: .62em; font-variant-numeric: tabular-nums; } /* the count-up doesn't shift the line */
+.price .num { display: inline-block; min-width: .62em; font-variant-numeric: tabular-nums; } /* static figure; the fixed width keeps the price line spacing as designed */
 .team-lead { margin: 0 0 14px; max-width: 34em; color: var(--text); font-size: clamp(17px, 1.6vw, 20px); line-height: 1.5; }
 
 /* final cta */

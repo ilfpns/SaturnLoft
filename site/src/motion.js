@@ -1,5 +1,5 @@
 // {{NAME}} landing motion (design: landing/motion-direction.md, dev2-12): scroll reveals, hero parallax, twinkling stars, a rare
-// shooting star, office video loops (hero + two feature rows) and the team price count-up.
+// shooting star and office video loops (hero + two feature rows).
 // Transform/opacity only. Off under prefers-reduced-motion (videos also off with Save-Data: the first-frame PNGs stay). Content never waits for this file: the hero entrance is pure CSS and
 // the reveal classes are added here, so without JS everything is simply visible.
 'use strict';
@@ -121,19 +121,5 @@
     const start = () => document.querySelectorAll('[data-loop]').forEach((h) => vio.observe(h));
     if (document.readyState === 'complete') start(); else addEventListener('load', start, { once: true });
     mobile.addEventListener('change', () => seen.forEach((st, host) => { const n = mount(host); if (n.on) play(n); }));
-  }
-
-  // team price: $0 → $6 in whole steps over 600 ms, once, when it scrolls into view (only if it starts below the fold)
-  const num = document.querySelector('.price .num');
-  if (num && 'IntersectionObserver' in window && num.getBoundingClientRect().top >= innerHeight) {
-    const to = Number(num.textContent);
-    num.textContent = '0';
-    const pio = new IntersectionObserver((es) => {
-      if (!es[0].isIntersecting) return;
-      pio.disconnect();
-      let i = 0;
-      const id = setInterval(() => { num.textContent = String(++i); if (i >= to) clearInterval(id); }, 600 / to);
-    }, { rootMargin: '0px 0px -10% 0px' });
-    pio.observe(num);
   }
 })();
