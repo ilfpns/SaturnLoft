@@ -23,6 +23,21 @@
   /* 호박색은 "대기" 상태 전용 — 버튼에 쓰지 않는다 */
   --accent: #f2c14e;
   --pixel: 'Silkscreen', system-ui, sans-serif;
+  /* 유리 표면 (brief-9): 패널·헤더·토스트 = --glass, 모달 = --glass-strong, 유리 안 카드 = --glass-card.
+     투명도 줄이기·backdrop-filter 미지원에서는 아래 '글래스' 절에서 불투명 값으로 바뀐다 */
+  --glass: rgb(16 20 34 / 58%);
+  --glass-strong: rgb(14 18 30 / 72%);
+  --glass-bar: rgb(10 12 22 / 72%);
+  --glass-blur: blur(22px) saturate(150%);
+  --glass-edge: rgb(255 255 255 / 12%);
+  --glass-hi: rgb(255 255 255 / 22%);
+  --glass-card: rgb(255 255 255 / 4.5%);
+  --glass-card-edge: rgb(255 255 255 / 7%);
+  --glass-shadow: inset 0 1px 0 var(--glass-hi), 0 30px 80px rgb(0 0 0 / 45%);
+  --radius-panel: 20px;
+  --radius-modal: 22px;
+  /* 떠 있는 오른쪽 패널과 화면 가장자리 사이 (좁은 화면에서는 0 — 화면에 붙는다) */
+  --panel-gap: 12px;
   color-scheme: dark;
 }
 
@@ -2609,7 +2624,7 @@ table.agents2 {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border: 1px solid;
+  border: 1px solid var(--c, currentColor);
   padding: 2px 10px 2px 2px;
   font-size: 13px;
   font-weight: 600;
@@ -4791,4 +4806,398 @@ table.branches {
   align-items: center;
   justify-content: center;
   text-align: center;
+}
+
+/* ─── 글래스 (brief-9) ────────────────────────────────────
+   떠 있는 표면(오른쪽 패널·모달·토스트·헤더·팝오버)만 유리. 유리는 최대 2단(유리 → 안쪽 카드)이고 카드에는 blur를 쓰지 않는다.
+   정거장 캔버스·픽셀 아트·명패에는 쓰지 않는다. 대체(불투명)는 맨 아래 두 블록. */
+
+/* 정거장 배치 영역: 오른쪽 패널(+가장자리 틈)을 뺀 폭. 캔버스는 전체 폭에 그린다 (OfficeView·OfficeScene fitBox) */
+.office-fit {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  /* 패널이 닫혀 있으면(--panel-inset 0) 틈도 0 */
+  right: calc(var(--panel-inset, 0px) + min(var(--panel-inset, 0px), var(--panel-gap)));
+  visibility: hidden;
+  pointer-events: none;
+}
+.office-a11y {
+  right: calc(var(--panel-inset, 0px) + min(var(--panel-inset, 0px), var(--panel-gap)));
+}
+
+/* 헤더: 블러는 ::before에 — 헤더 자체가 backdrop root가 되면 그 안의 팝오버(About·오피스 메뉴)가 뒤를 흐리지 못한다 */
+.topbar {
+  position: relative;
+  z-index: 60;
+  background: transparent;
+  border-bottom-color: rgb(255 255 255 / 6%);
+}
+.topbar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--glass-bar);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+.tab {
+  border-bottom: 0;
+  border-radius: 9px;
+  padding: 5px 12px;
+}
+.tab.active {
+  background: rgb(255 255 255 / 8%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
+}
+.tab:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.office-btn {
+  border-radius: 9px;
+  background: var(--glass-card);
+  border-color: var(--glass-card-edge);
+}
+.office-btn:hover {
+  border-color: rgb(255 255 255 / 22%);
+}
+
+/* 팝오버: About·오피스 메뉴·좁은 화면 메뉴·단축키 도움말 */
+.about-pop,
+.office-menu,
+.nav-menu-panel,
+.help {
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-edge);
+  border-radius: 14px;
+  box-shadow: var(--glass-shadow);
+}
+.help {
+  background: var(--glass-strong);
+  padding: 18px 22px;
+}
+.help-backdrop {
+  background: rgb(4 6 12 / 28%);
+}
+.office-menu li,
+.nav-menu-item {
+  border-radius: 9px;
+}
+.office-menu li:hover,
+.office-menu li.active,
+.nav-menu-item:hover,
+.nav-menu-item.active {
+  background: rgb(255 255 255 / 7%);
+}
+.about-btn {
+  border-radius: 9px;
+}
+.about-btn:hover,
+.about-btn[aria-expanded='true'] {
+  border-color: var(--glass-card-edge);
+  background: var(--glass-card);
+}
+.about-coffee {
+  border-radius: 10px;
+  border-color: var(--glass-card-edge);
+  background: var(--glass-card);
+}
+
+/* 오른쪽 패널: 가장자리에서 떼어 떠 있게 (위·오른쪽·아래 12px, 반경 20) */
+.side {
+  top: var(--panel-gap);
+  right: var(--panel-gap);
+  bottom: var(--panel-gap);
+  max-width: calc(100% - 2 * var(--panel-gap));
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--glass-shadow);
+}
+.side.resizable {
+  --p-card: var(--glass-card);
+  --p-line: var(--glass-card-edge);
+}
+/* 핸들 때문에 aside는 overflow: visible — 스크롤 영역이 둥근 모서리를 따라 잘리게 */
+.side .panel-scroll {
+  border-radius: inherit;
+}
+.side .panel-body {
+  padding: 20px 20px 16px;
+}
+.side .ph {
+  border-bottom-color: var(--glass-card-edge);
+}
+.side .close {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 8%);
+  border-color: var(--glass-card-edge);
+  color: var(--muted);
+  font-size: 16px;
+}
+.side .close:hover {
+  color: var(--text);
+  border-color: rgb(255 255 255 / 22%);
+}
+.side .resize-handle {
+  top: var(--radius-panel);
+  bottom: var(--radius-panel);
+}
+.side .psec {
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+.side .psec-title::before {
+  background: var(--led, #4a5272);
+}
+/* 대기·오류 알림 줄: 상태색 13% 바탕 + 35% 테두리, 상태 단어는 상태색 굵게 (색 + 단어) */
+.side .palert {
+  --c: var(--accent);
+  background: color-mix(in srgb, var(--c) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c) 35%, transparent);
+  border-radius: 12px;
+  padding: 9px 12px;
+  color: var(--text);
+}
+.side .palert.error {
+  --c: #ef7a68;
+}
+.side .palert.context {
+  --c: #d4a24a;
+}
+.side .palert b {
+  color: var(--c);
+  margin-right: 4px;
+}
+button.palert:hover {
+  background: color-mix(in srgb, var(--c, var(--accent)) 20%, transparent);
+}
+/* 상태 배지: 알약 (상태색 18% / 테두리 45%) + 앞 타일 */
+.side .sbadge,
+.modal .sbadge {
+  border-radius: 999px;
+  border-color: color-mix(in srgb, var(--c) 45%, transparent);
+  background: color-mix(in srgb, var(--c) 18%, transparent);
+  padding: 2px 11px 2px 4px;
+  gap: 7px;
+}
+.side .sbadge.sm,
+.modal .sbadge.sm {
+  padding: 1px 8px 1px 3px;
+  gap: 5px;
+}
+.side .sbadge-glyph,
+.modal .sbadge-glyph {
+  border-radius: 4px;
+  width: 16px;
+  height: 16px;
+  font-size: 11px;
+}
+.side .sbadge.sm .sbadge-glyph,
+.modal .sbadge.sm .sbadge-glyph {
+  width: 13px;
+  height: 13px;
+  font-size: 9px;
+}
+/* 팀 표: 행 구분선만, 바탕 없음 (붙는 머리줄은 겹친 글자가 비치지 않게 거의 불투명) */
+.side .team2 th {
+  background: rgb(24 28 42 / 94%);
+}
+.side .team2 tbody tr:not(.tm-more):hover {
+  background: rgb(255 255 255 / 5%);
+}
+.side .team2 tr.is-main {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.side .tcard-btn {
+  background: var(--glass-card);
+  border-radius: 12px;
+}
+.side .tcard-btn:hover:not(:disabled) {
+  background: rgb(255 255 255 / 7%);
+}
+.side .tcard.is-main .tcard-btn {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.side .act-toast {
+  background: rgb(24 28 42 / 94%);
+  border-color: var(--glass-card-edge);
+  border-radius: 12px;
+}
+.side .composer {
+  border-radius: 12px;
+}
+
+/* 모달: 옅은 덮개(블러 없음) + 진한 유리 */
+.modal-back {
+  background: rgb(4 6 12 / 28%);
+}
+.modal {
+  --p-card: var(--glass-card);
+  --p-line: var(--glass-card-edge);
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-modal);
+  box-shadow: var(--glass-shadow);
+  padding: 22px 24px 20px;
+  gap: 12px;
+}
+.modal-danger {
+  border-color: rgb(224 83 63 / 55%);
+}
+/* 코드 블록은 유리가 아니라 움푹한 칸 그대로 (가독성) */
+.modal .modal-pre {
+  border-radius: 10px;
+}
+.hx-steps li {
+  border-radius: 999px;
+  padding: 3px 10px;
+  background: var(--glass-card);
+  border-color: var(--glass-card-edge);
+}
+.hx-path {
+  border-radius: 8px;
+}
+.hx-steps li.on {
+  color: var(--text);
+  background: rgb(156 184 159 / 22%);
+  border-color: rgb(156 184 159 / 50%);
+}
+
+/* 토스트: 유리 + 앞 8px 상태 네모 (상태는 네모 색 + 글자, 테두리는 하나로) */
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 16px 11px 12px;
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-edge);
+  border-radius: 14px;
+  box-shadow: var(--glass-shadow);
+  color: var(--text);
+}
+.toast::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--muted);
+}
+.toast.ok,
+.toast.warn,
+.toast.err {
+  border-color: var(--glass-edge);
+  color: var(--text);
+}
+.toast.ok::before {
+  background: var(--primary);
+}
+.toast.warn::before {
+  background: var(--accent);
+}
+.toast.err::before {
+  background: var(--danger);
+}
+.version-banner {
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border-radius: 14px;
+  box-shadow: var(--glass-shadow);
+}
+
+/* 유리 위 버튼: 보조 = 옅은 흰 막 + 위 하이라이트, 주 = --primary 그대로 + 위 하이라이트만 */
+:is(.side, .modal, .help, .about-pop, .toast) .btn:not(.primary):not(.btn-danger) {
+  background: rgb(255 255 255 / 6%);
+  border-color: rgb(255 255 255 / 14%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
+}
+:is(.side, .modal, .help, .about-pop, .toast) .btn:not(.primary):not(.btn-danger):hover:not(:disabled) {
+  background: rgb(255 255 255 / 11%);
+  border-color: rgb(255 255 255 / 24%);
+}
+:is(.side, .modal, .help, .about-pop, .toast) .btn {
+  border-radius: 10px;
+}
+:is(.side, .modal, .help, .about-pop, .toast) .btn.primary {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%);
+}
+:is(.side, .modal) :is(.input, .select) {
+  border-radius: 10px;
+}
+
+/* 대시보드·연결·작업 그래프 카드: 유리가 비칠 것이 없는 불투명 화면 — 바탕은 그대로, 반경·테두리·하이라이트만 맞춘다 */
+.card,
+.kpi2,
+.office-card {
+  border-radius: 14px;
+  border-color: rgb(255 255 255 / 7%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 5%);
+}
+.office-card:hover {
+  border-color: rgb(255 255 255 / 22%);
+}
+.office-card.current {
+  border-color: var(--primary);
+}
+.office-card.attention {
+  box-shadow: inset 0 0 0 1px #8a6d24, inset 0 1px 0 rgb(255 255 255 / 5%);
+}
+
+/* 좁은 화면: 패널은 화면에 붙는다 (유리는 유지) */
+@media (max-width: 899px) {
+  :root {
+    --panel-gap: 0px;
+  }
+  .side {
+    inset: 0 0 0 auto;
+    max-width: 90%;
+    border-radius: 0;
+    border-width: 0 0 0 1px;
+  }
+  .side .resize-handle {
+    top: 0;
+    bottom: 0;
+  }
+}
+
+/* 대체: 투명도 줄이기 / backdrop-filter 미지원 → 불투명 (블러 없음) */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass: #10141f;
+    --glass-strong: #10141f;
+    --glass-bar: #0d1019;
+    --glass-blur: none;
+  }
+  .modal-back,
+  .help-backdrop {
+    background: rgb(4 6 12 / 62%);
+  }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --glass: #10141f;
+    --glass-strong: #10141f;
+    --glass-bar: #0d1019;
+    --glass-blur: none;
+  }
+  .modal-back,
+  .help-backdrop {
+    background: rgb(4 6 12 / 62%);
+  }
 }
