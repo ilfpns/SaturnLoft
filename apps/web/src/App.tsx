@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useStore, type View } from './store.ts';
 import { TopBar } from './components/TopBar.tsx';
 import { SidePanel } from './components/SidePanel.tsx';
@@ -13,11 +13,16 @@ import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { t } from './i18n/index.ts';
 import { DisconnectedBanner, EmptyState } from './components/EmptyState.tsx';
 import { useDisconnected, useStationEmpty } from './hooks.ts';
-// 오피스 외 뷰는 열 때 불러온다 (작업 그래프의 xyflow 등으로 첫 화면이 무거워지지 않게)
-const Dashboard = lazy(() => import('./views/Dashboard.tsx').then((m) => ({ default: m.Dashboard })));
-const TaskGraph = lazy(() => import('./views/TaskGraph.tsx').then((m) => ({ default: m.TaskGraph })));
-const Connections = lazy(() => import('./views/Connections.tsx').then((m) => ({ default: m.Connections })));
-const Lobby = lazy(() => import('./views/Lobby.tsx').then((m) => ({ default: m.Lobby })));
+import { retryableLazy, RouteBoundary } from './routes.tsx';
+// 오피스 외 뷰는 열 때 불러온다 (작업 그래프의 xyflow 등으로 첫 화면이 무거워지지 않게).
+// 첫 연결 뒤 한가할 때 미리 받아 둔다: 조각도 같은 서버가 주므로, 끊긴 뒤 처음 여는 뷰가 오류 화면이 되지 않게
+const routes = {
+  dashboard: retryableLazy(() => import('./views/Dashboard.tsx').then((m) => ({ default: m.Dashboard }))),
+  graph: retryableLazy(() => import('./views/TaskGraph.tsx').then((m) => ({ default: m.TaskGraph }))),
+  connections: retryableLazy(() => import('./views/Connections.tsx').then((m) => ({ default: m.Connections }))),
+  lobby: retryableLazy(() => import('./views/Lobby.tsx').then((m) => ({ default: m.Lobby }))),
+};
+const PRELOAD_DELAY_MS = 1500;
 
 const isTyping = (t: EventTarget | null) => {
   const el = t as HTMLElement | null;
@@ -85,7 +90,27 @@ function AppMain() {
   // 메인 에이전트는 오피스마다 따로
   const mainId = useStore((s) => pickMainAgent(s.officeId ? agentsInOffice(s.agents, s.officeId) : s.agents, s.mainPinned));
   const disconnected = useDisconnected();
+  const connected = useStore((s) => s.connected);
   const empty = useStationEmpty();
+  // 실패한 뷰 조각을 새로 만들 때마다 올려 다시 그린다
+  const [, setRouteEpoch] = useState(0);
+  const retryRoutes = () => {
+    let changed = false;
+    for (const r of Object.values(routes)) changed = r.reset() || changed;
+    if (changed) setRouteEpoch((n) => n + 1);
+  };
+
+  // 처음 연결되면 나머지 뷰 조각을 미리 받아 둔다
+  useEffect(() => {
+    if (!connected) return;
+    const timer = setTimeout(() => {
+      for (const r of Object.values(routes)) {
+        r.reset();
+        void r.preload();
+      }
+    }, PRELOAD_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [connected]);
 
   // 해시 ↔ 스토어 (새로고침해도 같은 화면, 뒤로 가기 동작)
   useEffect(() => {
@@ -197,6 +222,10 @@ function AppMain() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const Lobby = routes.lobby.get();
+  const Dashboard = routes.dashboard.get();
+  const TaskGraph = routes.graph.get();
+  const Connections = routes.connections.get();
   return (
     <div className="app">
       <TopBar />
@@ -204,12 +233,14 @@ function AppMain() {
       <main className="main">
         {/* 오피스는 다른 뷰로 가도 내리지 않는다 (Pixi 재초기화 방지) */}
         <OfficeView active={view === 'office'} />
-        <Suspense fallback={<div className="view" />}>
-          {view === 'lobby' && <Lobby />}
-          {view === 'dashboard' && <Dashboard />}
-          {view === 'graph' && <TaskGraph />}
-          {view === 'connections' && <Connections />}
-        </Suspense>
+        <RouteBoundary connected={connected} onRetry={retryRoutes} resetKey={view}>
+          <Suspense fallback={<div className="view" />}>
+            {view === 'lobby' && <Lobby />}
+            {view === 'dashboard' && <Dashboard />}
+            {view === 'graph' && <TaskGraph />}
+            {view === 'connections' && <Connections />}
+          </Suspense>
+        </RouteBoundary>
         {view === 'office' &&
           selected &&
           (selected === mainId ? <ControlPanel agentId={selected} officeId={officeId} /> : <SidePanel agentId={selected} />)}

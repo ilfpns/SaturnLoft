@@ -61,6 +61,7 @@ const { app, runtimes, conflicts } = await buildApp({
   bus,
   logger: webDir ? { level: 'warn' } : true,
   sources: () => registry.list(),
+  redetectSources: () => registry.redetect(),
   connections,
   apiKey,
   harness,

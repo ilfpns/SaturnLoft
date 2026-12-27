@@ -3,7 +3,7 @@ import { formatMsg, interpolate, type Conflict, type ConflictAction, type Msg } 
 import { en, enSrv } from './en.ts';
 import { ko, koSrv } from './ko.ts';
 
-/** Tiny in-house i18n: t(key, params), `{name}` interpolation, no plurals. */
+/** Tiny in-house i18n: t(key, params), `{name}` interpolation, ICU-style `{n, plural, one {# file} other {# files}}`. */
 
 export type Lang = 'en' | 'ko';
 export type Key = keyof typeof en;
@@ -66,7 +66,60 @@ export function useLang(): Lang {
 
 /** UI 문자열 */
 export function t(key: Key, params?: Params): string {
-  return interpolate(UI[lang][key] ?? en[key] ?? key, params);
+  return interpolate(plural(UI[lang][key] ?? en[key] ?? key, params, locale()), params);
+}
+
+const pluralRules = new Map<string, Intl.PluralRules>();
+
+/**
+ * `{n, plural, =0 {none} one {# file} other {# files}}` → 수에 맞는 형태 (Intl.PluralRules). `#`은 그 수.
+ * 고를 형태가 없으면 other. 수가 아닌 값(이미 줄여 쓴 "1.2k" 등)은 other. 한국어 문구는 이 문법을 쓰지 않는다.
+ */
+export function plural(tpl: string, params: Params | undefined, loc: string): string {
+  if (!params || !tpl.includes(', plural,')) return tpl;
+  let out = '';
+  let i = 0;
+  const head = /\{(\w+), plural,/g;
+  for (let m = head.exec(tpl); m; m = head.exec(tpl)) {
+    const parsed = parseOptions(tpl, m.index + m[0].length);
+    if (!parsed) continue;
+    const name = m[1]!;
+    out += tpl.slice(i, m.index);
+    i = parsed.end;
+    head.lastIndex = parsed.end;
+    if (!(name in params)) {
+      out += tpl.slice(m.index, parsed.end);
+      continue;
+    }
+    const raw = params[name]!;
+    const n = typeof raw === 'number' ? raw : /^-?\d+(\.\d+)?$/.test(raw) ? Number(raw) : NaN;
+    let rules = pluralRules.get(loc);
+    if (!rules) pluralRules.set(loc, (rules = new Intl.PluralRules(loc)));
+    const form = Number.isNaN(n) ? undefined : (parsed.options.get(`=${n}`) ?? parsed.options.get(rules.select(n)));
+    out += (form ?? parsed.options.get('other') ?? '').replaceAll('#', String(raw));
+  }
+  return out + tpl.slice(i);
+}
+
+/** `one {…} other {…}}` 를 읽는다 (선택지 안의 `{name}` 중괄호는 짝을 맞춰 건너뛴다). end = 닫는 `}` 다음 */
+function parseOptions(tpl: string, from: number): { options: Map<string, string>; end: number } | null {
+  const options = new Map<string, string>();
+  let i = from;
+  for (;;) {
+    while (tpl[i] === ' ') i++;
+    if (tpl[i] === '}') return options.size ? { options, end: i + 1 } : null;
+    const sel = /^(=\d+|\w+)\s*\{/.exec(tpl.slice(i));
+    if (!sel) return null;
+    i += sel[0].length;
+    const start = i;
+    let depth = 1;
+    for (; i < tpl.length && depth > 0; i++) {
+      if (tpl[i] === '{') depth++;
+      else if (tpl[i] === '}') depth--;
+    }
+    if (depth !== 0) return null;
+    options.set(sel[1]!, tpl.slice(start, i - 1));
+  }
 }
 
 /** 서버 메시지 코드 → 지금 언어. Msg가 없으면 예전 문자열(한국어) 그대로 */

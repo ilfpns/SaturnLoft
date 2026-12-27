@@ -4,6 +4,7 @@ import { githubUrl, workSummary } from '../repo.ts';
 import { relTime } from '../time.ts';
 import { Section } from './panel/parts.tsx';
 import { t } from '../i18n/index.ts';
+import { tRich } from '../i18n/rich.tsx';
 
 const FILE_LIMIT = 8;
 
@@ -34,16 +35,16 @@ export function WorkSection({ agent, now, title = t('work.title') }: { agent: Ag
         <>
           <div className="work-stats">
             <span>
-              <b>{sum.touched}</b> {t('work.touched')}
+              {tRich('work.touched', { n: sum.touched })}
             </span>
             <span className={sum.uncommitted ? 'warn-text' : ''}>
               <b>{sum.uncommitted}</b> {t('work.uncommitted')}
             </span>
             <span>
-              <b>{sum.commits}</b> {t('work.commits')}
+              {tRich('work.commits', { n: sum.commits })}
             </span>
             <span>
-              <b>{sum.prs}</b> PR
+              {tRich('work.prs', { n: sum.prs })}
             </span>
           </div>
           {uncommitted.length > 0 && (

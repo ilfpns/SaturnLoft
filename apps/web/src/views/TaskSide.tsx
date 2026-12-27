@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Task, TaskAttention, TaskFiles, TaskPatch, TaskPhase, TaskStatus } from '@oma/shared';
 import { fetchHarness, fetchTaskFiles, patchOfficeTask } from '../api.ts';
 import { useStore } from '../store.ts';
+import { useEscLayer } from '../escape.ts';
 import { labels, msgText, t } from '../i18n/index.ts';
 
 export const STATUS_LABEL: Record<TaskStatus, string> = labels({
@@ -102,6 +103,8 @@ export function TaskSide({
   // 끝난 Task는 편집하지 않는다 (서버도 409) — "다시 시도"로 대기열에 넣은 뒤 고친다
   const finished = task.status === 'done' || task.status === 'skipped';
 
+  // Esc는 서랍만 닫는다 (그래프는 그대로). 입력칸에서는 먼저 입력칸만 벗어난다
+  useEscLayer(onClose, { blurInputsFirst: true });
   // 다른 Task를 고르거나 서버에서 바뀌면 폼을 다시 채운다
   useEffect(() => setForm(formOf(task)), [task]);
   useEffect(() => {
@@ -335,13 +338,11 @@ export function TaskFilesModal({ officeId, taskId, onClose }: { officeId: string
     fetchTaskFiles(officeId, taskId)
       .then((f) => alive && setFiles(f))
       .catch((e: Error) => alive && setError(e.message));
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
     return () => {
       alive = false;
-      window.removeEventListener('keydown', onKey);
     };
-  }, [officeId, taskId, onClose]);
+  }, [officeId, taskId]);
+  useEscLayer(onClose);
 
   return (
     <div className="modal-back" onClick={onClose}>

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { SRV_KO } from '@oma/shared';
 import { en, enSrv } from './en.ts';
 import { ko, koSrv } from './ko.ts';
-import { detectLang, getLang, msgText, setLang, t } from './index.ts';
+import { detectLang, getLang, msgText, plural, setLang, t } from './index.ts';
 import { relTime } from '../time.ts';
 
 const SRC = join(__dirname, '..');
@@ -51,7 +51,7 @@ describe('i18n catalogs', () => {
   });
 
   it('placeholders match between languages', () => {
-    const ph = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+    const ph = (s: string) => [...new Set([...s.matchAll(/\{(\w+)(?:\}|, plural,)/g)].map((m) => m[1]))].sort();
     for (const k of Object.keys(en) as (keyof typeof en)[]) expect(ph(ko[k]), k).toEqual(ph(en[k]));
     for (const k of Object.keys(SRV_KO) as (keyof typeof SRV_KO)[]) expect(ph(enSrv[k]), k).toEqual(ph(SRV_KO[k]));
   });
@@ -95,6 +95,58 @@ describe('t / msgText / detectLang', () => {
       expect(msgText({ code: 'task.retrySame', params: { reason: { code: 'task.testTimeout' } } })).toBe('재시도 대기 (같은 담당): 테스트 시간 초과');
     } finally {
       setLang(before, false);
+    }
+  });
+});
+
+describe('plural (EN count strings)', () => {
+  it('picks one/other with Intl.PluralRules and replaces #', () => {
+    const tpl = '{n, plural, one {# file} other {# files}} touched';
+    expect(plural(tpl, { n: 1 }, 'en-US')).toBe('1 file touched');
+    expect(plural(tpl, { n: 0 }, 'en-US')).toBe('0 files touched');
+    expect(plural(tpl, { n: 2 }, 'en-US')).toBe('2 files touched');
+  });
+  it('supports exact =N, several blocks, nested {param} and non-numeric values', () => {
+    expect(plural('{n, plural, =0 {none} one {# x} other {# xs}}', { n: 0 }, 'en-US')).toBe('none');
+    expect(plural('{a, plural, one {# a} other {# as}}, {b, plural, one {# b} other {# bs}}', { a: 1, b: 3 }, 'en-US')).toBe('1 a, 3 bs');
+    expect(plural('{n, plural, one {# in {where}} other {# in {where}s}}', { n: 1 }, 'en-US')).toBe('1 in {where}');
+    expect(plural('{t, plural, one {# token} other {# tokens}}', { t: '1.2k' }, 'en-US')).toBe('1.2k tokens');
+    expect(plural('{t, plural, one {# token} other {# tokens}}', { t: '1' }, 'en-US')).toBe('1 token');
+  });
+  it('leaves the template alone without params or the selector param', () => {
+    const tpl = '{n, plural, one {# a} other {# b}}';
+    expect(plural(tpl, undefined, 'en-US')).toBe(tpl);
+    expect(plural(tpl, { m: 1 }, 'en-US')).toBe(tpl);
+    expect(plural('plain {n}', { n: 1 }, 'en-US')).toBe('plain {n}');
+  });
+
+  it('EN catalog strings read naturally for 1 and many; KO unchanged', () => {
+    const before = getLang();
+    try {
+      setLang('en', false);
+      expect(t('usage.sessionValue', { d: '1m', n: 1 })).toBe('1m, 1 request');
+      expect(t('usage.sessionValue', { d: '1m', n: 3 })).toBe('1m, 3 requests');
+      expect(t('work.touched', { n: 1 })).toBe('<b>1</b> file touched');
+      expect(t('work.commits', { n: 2 })).toBe('<b>2</b> commits');
+      expect(t('table.workTip', { touched: 1, uncommitted: 0, commits: 1, prs: 0 })).toBe('1 file touched, 0 uncommitted, 1 commit, 0 PRs');
+      expect(t('lanes.quiet', { n: 1 })).toBe('1 quiet agent hidden.');
+      expect(t('rp.expand', { n: 1 })).toBe('Expand 1 unchanged line');
+      expect(t('cp.building', { agents: 1, working: 0, tokens: '1', today: '$0', total: '$0' })).toContain('1 agent, 0 working, 1 token,');
+      setLang('ko', false);
+      expect(t('usage.sessionValue', { d: '1m', n: 1 })).toBe('1m, 요청 1회');
+      expect(t('work.touched', { n: 1 })).toBe('<b>1</b> 건드린 파일');
+    } finally {
+      setLang(before, false);
+    }
+  });
+
+  it('every plural block in the EN catalog has an other form', () => {
+    for (const [k, v] of Object.entries(en)) {
+      const names = [...v.matchAll(/\{(\w+), plural,/g)].map((m) => m[1]!);
+      if (!names.length) continue;
+      const out = plural(v, Object.fromEntries(names.map((n) => [n, 2.5])), 'en-US');
+      expect(out.includes(', plural,'), k).toBe(false);
+      expect(out.includes('2.5'), k).toBe(true);
     }
   });
 });

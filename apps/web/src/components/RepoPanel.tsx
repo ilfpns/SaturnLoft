@@ -157,7 +157,7 @@ function Overview({ repo, now, ctl }: { repo: RepoState; now: number; ctl: Actio
             [
               t('rp.changes'),
               <span>
-                <b>{sum?.changes ?? 0}</b>{t('rp.changeCounts', { staged: count('staged'), unstaged: count('unstaged'), untracked: count('untracked') })}
+                {tRich('rp.changeCounts', { changes: sum?.changes ?? 0, staged: count('staged'), unstaged: count('unstaged'), untracked: count('untracked') })}
                 {count('conflict') > 0 && <b className="err-text"> · {t('rp.conflictsN', { n: count('conflict') })}</b>}
               </span>,
             ],

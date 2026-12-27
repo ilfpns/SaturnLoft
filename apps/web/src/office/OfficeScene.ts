@@ -52,6 +52,7 @@ import {
 import { boardBranch } from '../repo.ts';
 import { easeInOut, makeMove, moveState, reverseMove, type Move, type Pt } from './walk.ts';
 import { labels, t } from '../i18n/index.ts';
+import { clampPan, DRAG_THRESHOLD, revealDelta, wheelDelta } from './pan.ts';
 
 const NAME_MAX = 14;
 
@@ -262,16 +263,49 @@ export class OfficeScene {
   private lastRecheck = 0;
   private relayouts = 0;
   private poses = new Map<string, StarPose | 'outside' | 'arriving' | 'leaving'>();
-  /** 정거장이 화면보다 길 때 휠로 내린 양 (CSS px) */
+  /** 정거장이 화면보다 클 때 옮긴 양 (CSS px): 세로는 긴 정거장, 가로는 좁은 화면(1024 등) */
+  private scrollX = 0;
   private scrollY = 0;
+  private maxScrollX = 0;
   private maxScroll = 0;
   private readonly onWheel = (e: WheelEvent) => {
-    if (this.maxScroll <= 0) return;
+    const max = { x: this.maxScrollX, y: this.maxScroll };
+    if (max.x <= 0 && max.y <= 0) return;
     e.preventDefault();
-    this.scrollY = Math.max(0, Math.min(this.maxScroll, this.scrollY + e.deltaY));
-    this.room.position.set(this.fit.x, this.fit.y - this.scrollY);
-    this.placeText();
+    const d = wheelDelta(e, max);
+    this.panTo(this.scrollX + d.x, this.scrollY + d.y);
   };
+  /** 끌어서 옮기기: 누른 자리와 그때의 이동량. 문턱을 넘게 움직였으면 이번 누름의 클릭(tap)은 무시한다 */
+  private drag: { id: number; x: number; y: number; sx: number; sy: number } | undefined;
+  private dragged = false;
+  private readonly onPointerDown = (e: PointerEvent) => {
+    this.dragged = false;
+    if (e.button !== 0 || (this.maxScrollX <= 0 && this.maxScroll <= 0)) return;
+    this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: this.scrollX, sy: this.scrollY };
+  };
+  private readonly onPointerMove = (e: PointerEvent) => {
+    const d = this.drag;
+    if (!d || e.pointerId !== d.id) return;
+    const dx = e.clientX - d.x;
+    const dy = e.clientY - d.y;
+    if (!this.dragged && Math.hypot(dx, dy) <= DRAG_THRESHOLD) return;
+    if (!this.dragged) {
+      this.dragged = true;
+      this.host.classList.add('panning');
+    }
+    this.panTo(d.sx - dx, d.sy - dy);
+  };
+  private readonly onPointerUp = (e: PointerEvent) => {
+    if (!this.drag || e.pointerId !== this.drag.id) return;
+    this.drag = undefined;
+    this.host.classList.remove('panning');
+  };
+  /** 끌기 직후의 클릭은 버린다 (에이전트·오브젝트를 누른 채 끌어도 패널이 열리지 않게) */
+  private tap<A extends unknown[]>(fn: (...a: A) => void): (...a: A) => void {
+    return (...a) => {
+      if (!this.dragged) fn(...a);
+    };
+  }
   private destroyed = false;
   private observer: ResizeObserver | undefined;
 
@@ -305,6 +339,10 @@ export class OfficeScene {
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(this.host);
     this.host.addEventListener('wheel', this.onWheel, { passive: false });
+    this.host.addEventListener('pointerdown', this.onPointerDown);
+    window.addEventListener('pointermove', this.onPointerMove);
+    window.addEventListener('pointerup', this.onPointerUp);
+    window.addEventListener('pointercancel', this.onPointerUp);
     if (typeof window.matchMedia === 'function') {
       this.motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
       this.motionQuery.addEventListener('change', this.onMotion);
@@ -314,10 +352,10 @@ export class OfficeScene {
   }
 
   /** 디버그·스크린샷용: 정거장 크기와 배율 */
-  roomInfo(): { scale: number; cols: number; rows: number; modules: number; restCap: number; shelves: number; width: number; height: number; offsetX: number; offsetY: number; relayouts: number } | null {
+  roomInfo(): { scale: number; cols: number; rows: number; modules: number; restCap: number; shelves: number; width: number; height: number; offsetX: number; offsetY: number; relayouts: number; pan: { x: number; y: number; maxX: number; maxY: number } } | null {
     const st = this.station;
     if (!st) return null;
-    return { scale: this.fit.scale, cols: st.cols, rows: st.rows, modules: st.consoles.length, restCap: st.restCap, shelves: st.shelves.length, width: st.width, height: st.height, offsetX: this.fit.x, offsetY: this.fit.y, relayouts: this.relayouts };
+    return { scale: this.fit.scale, cols: st.cols, rows: st.rows, modules: st.consoles.length, restCap: st.restCap, shelves: st.shelves.length, width: st.width, height: st.height, offsetX: this.fit.x, offsetY: this.fit.y, relayouts: this.relayouts, pan: { x: this.scrollX, y: this.scrollY, maxX: this.maxScrollX, maxY: this.maxScroll } };
   }
 
   /** 디버그·스크린샷용: 콘솔 자리를 받은 에이전트 → 자리 번호 */
@@ -353,6 +391,10 @@ export class OfficeScene {
     this.destroyed = true;
     this.observer?.disconnect();
     this.host.removeEventListener('wheel', this.onWheel);
+    this.host.removeEventListener('pointerdown', this.onPointerDown);
+    window.removeEventListener('pointermove', this.onPointerMove);
+    window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('pointercancel', this.onPointerUp);
     this.motionQuery?.removeEventListener('change', this.onMotion);
     this.app?.destroy({ removeView: true }, { children: true });
     this.app = undefined;
@@ -506,7 +548,7 @@ export class OfficeScene {
     this.text.addChild(this.spotText);
     this.drawStatic(st);
 
-    const onSelect = (id: string) => this.cb.onSelect(id);
+    const onSelect = this.tap((id: string) => this.cb.onSelect(id));
     ordered.forEach((o, i) => this.deskOf.set(o.id, i));
     offlineIds.forEach((id, i) => this.outsideOf.set(id, i));
     for (const slot of st.desks) {
@@ -563,7 +605,7 @@ export class OfficeScene {
   private addLeaver(st: Station, id: string, agent: AgentState, from: Pt | undefined, was: { walking: boolean; walkDoneAt?: number | undefined; sparkAt?: number | undefined; fadeAt?: number | undefined } | undefined, now: number): void {
     const d = this.deskOf.get(id);
     if (d === undefined) return;
-    const view = new StarView(id, agent.source, false, (x) => this.cb.onSelect(x));
+    const view = new StarView(id, agent.source, false, this.tap((x: string) => this.cb.onSelect(x)));
     this.starLayer.addChild(view.root);
     const seat = st.desks[d]!.seat;
     const pos = from ? { ...from } : { ...seat };
@@ -668,7 +710,7 @@ export class OfficeScene {
         glow.visible = false;
         text.visible = false;
       });
-      c.on('pointertap', () => (view === 'repo' ? this.cb.onRepo?.() : this.cb.onView(view)));
+      c.on('pointertap', this.tap(() => (view === 'repo' ? this.cb.onRepo?.() : this.cb.onView(view))));
       layer.addChild(c);
       this.hotspots.push({ rect, label: text, view, glow });
       return c;
@@ -761,9 +803,11 @@ export class OfficeScene {
     const scale = this.fit.scale;
     this.fit = { scale, x: stationOffset(w, st.width, scale), y: stationOffset(h, this.contentH, scale) };
     this.maxScroll = Math.max(0, this.contentH * scale - h);
+    this.maxScrollX = Math.max(0, st.width * scale - w);
     this.scrollY = Math.min(this.scrollY, this.maxScroll);
+    this.scrollX = Math.min(this.scrollX, this.maxScrollX);
     this.room.scale.set(scale);
-    this.room.position.set(this.fit.x, this.fit.y - this.scrollY);
+    this.room.position.set(this.fit.x - this.scrollX, this.fit.y - this.scrollY);
     this.backdrop?.fit(w, h, scale);
     this.placeText();
     // renderer.resize()는 캔버스를 비운다. 다음 프레임의 ticker를 기다리면 빈 캔버스가 한 번 화면에 나가 깜빡이므로
@@ -772,7 +816,7 @@ export class OfficeScene {
   }
 
   private toScreen(x: number, y: number): { x: number; y: number } {
-    return { x: this.fit.x + x * this.fit.scale, y: this.fit.y - this.scrollY + y * this.fit.scale };
+    return { x: this.fit.x - this.scrollX + x * this.fit.scale, y: this.fit.y - this.scrollY + y * this.fit.scale };
   }
 
   private placeText(): void {
@@ -842,17 +886,20 @@ export class OfficeScene {
     }
   }
 
-  /** 포커스 간 버튼이 화면 밖이면 정거장을 스크롤해서 보이게 한다 (화면 CSS px) */
-  reveal(top: number, bottom: number): void {
-    if (this.maxScroll <= 0) return;
-    const h = this.host.clientHeight;
-    let next = this.scrollY;
-    if (top < 0) next += top - 8;
-    else if (bottom > h) next += bottom - h + 8;
-    next = Math.max(0, Math.min(this.maxScroll, next));
-    if (next === this.scrollY) return;
-    this.scrollY = next;
-    this.room.position.set(this.fit.x, this.fit.y - this.scrollY);
+  /** 포커스 간 버튼이 화면 밖이면 정거장을 옮겨서 보이게 한다 (화면 CSS px) */
+  reveal(top: number, bottom: number, left = 0, right = 0): void {
+    const dy = this.maxScroll > 0 ? revealDelta(top, bottom, this.host.clientHeight) : 0;
+    const dx = this.maxScrollX > 0 ? revealDelta(left, right, this.host.clientWidth) : 0;
+    if (dx || dy) this.panTo(this.scrollX + dx, this.scrollY + dy);
+  }
+
+  /** 이동량을 정하고(범위 안으로) 방과 글자 레이어를 옮긴다 */
+  private panTo(x: number, y: number): void {
+    const next = clampPan({ x, y }, { x: this.maxScrollX, y: this.maxScroll });
+    if (next.x === this.scrollX && next.y === this.scrollY) return;
+    this.scrollX = next.x;
+    this.scrollY = next.y;
+    this.room.position.set(this.fit.x - this.scrollX, this.fit.y - this.scrollY);
     this.placeText();
   }
 

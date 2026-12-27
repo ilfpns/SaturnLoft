@@ -187,6 +187,11 @@ body,
   display: block;
   image-rendering: pixelated;
 }
+/* 좁은 화면에서 정거장을 끌어 옮기는 중 */
+.office.panning,
+.office.panning canvas {
+  cursor: grabbing !important;
+}
 
 .placeholder {
   position: absolute;
@@ -4470,4 +4475,11 @@ table.branches {
   align-items: center;
   gap: 10px;
   width: auto;
+}
+
+/* ─── 뷰 조각을 못 받았을 때 (끊긴 동안 처음 여는 뷰) ─── */
+.route-offline {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
 }

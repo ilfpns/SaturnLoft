@@ -36,6 +36,8 @@ export interface AppOptions {
   logger?: boolean | { level: string };
   /** 트랜스크립트 어댑터 등의 상태 (GET /api/sources) */
   sources?: () => SourceStatus[];
+  /** GET /api/sources 전에 아직 못 찾은 어댑터를 다시 감지한다 (연결 화면의 새로고침) */
+  redetectSources?: () => Promise<void>;
   /** API 키 저장소 (기본 OMA_CONFIG 또는 ~/.oh-my-agents/config.json — 요청이 올 때만 읽는다) */
   connections?: ConnectionStore;
   /** 레지스트리와 같은 인스턴스를 쓰려면 넘긴다 */
@@ -128,7 +130,10 @@ export async function buildApp(
     if (!log) return reply.code(404).send({ error: 'unknown agent' });
     return { log };
   });
-  app.get('/api/sources', async () => [...(opts.sources?.() ?? []), WEBHOOK_SOURCE]);
+  app.get('/api/sources', async () => {
+    await opts.redetectSources?.();
+    return [...(opts.sources?.() ?? []), WEBHOOK_SOURCE];
+  });
   app.get('/api/system', async (): Promise<SystemStatus> =>
     opts.system?.() ?? {
       aiProcs: { count: 0, cpu: 0, rssMb: 0 },
