@@ -68,28 +68,28 @@ function expectMessage(f: Finding | Conflict): void {
   if (f.severity === 'unresolvable') expect(f.fix.some((x) => /해결|위험 수용/.test(x))).toBe(true);
 }
 
-// Spear 같은 다른 하네스: `code/git/docs` herdr 이름 + 역할 가드 PreToolUse 훅
-const SPEAR_GUARD = `#!/bin/bash
+// Lance 같은 다른 하네스: `build/ship/notes` herdr 이름 + 역할 가드 PreToolUse 훅
+const LANCE_GUARD = `#!/bin/bash
 name="$HERDR_AGENT_NAME"
 case "$name" in
-  code|git|docs) ;;
-  *) echo "only spear agents" >&2; exit 2 ;;
+  build|ship|notes) ;;
+  *) echo "only lance agents" >&2; exit 2 ;;
 esac
 exit 0
 `;
-const spearSettings = (cmd = '$CLAUDE_PROJECT_DIR/.spear/guard.sh') => ({
+const lanceSettings = (cmd = '$CLAUDE_PROJECT_DIR/.otherharness/guard.sh') => ({
   hooks: {
     PreToolUse: [{ matcher: 'Bash|Edit|Write', hooks: [{ type: 'command', command: cmd }] }],
-    Stop: [{ hooks: [{ type: 'command', command: 'herdr agent prompt code "next task"' }] }],
+    Stop: [{ hooks: [{ type: 'command', command: 'herdr agent prompt build "next task"' }] }],
   },
 });
 
 describe('namespace', () => {
-  const panes = [{ name: 'oma-dev', cwd: '/other/spear', agent: 'claude' }];
+  const panes = [{ name: 'oma-dev', cwd: '/work/other-repo', agent: 'claude' }];
   it('auto-changes an unpinned prefix used by another repo', () => {
     const [f] = detectNamespace(world({ panes }));
     expect(f).toMatchObject({ item: 'namespace', severity: 'auto-resolved', effect: { kind: 'change-prefix', to: 'oma2' } });
-    expect(f!.with).toContain('/other/spear');
+    expect(f!.with).toContain('/work/other-repo');
     expectMessage(f!);
   });
   it('U7 when the user pinned the prefix', () => {
@@ -115,9 +115,9 @@ describe('hooks', () => {
     expect(matcherHits('Bash', 'Edit')).toBe(false);
     expect(matcherHits('Edit.*', 'Edit')).toBe(true);
   });
-  it('U1 for a blocking guard hook on tools our roles need (Spear-like)', () => {
-    const cmd = '$CLAUDE_PROJECT_DIR/.spear/guard.sh';
-    const w = world({ settings: [{ scope: 'project', label: '.claude/settings.json', json: spearSettings(cmd) }], scripts: { [cmd]: SPEAR_GUARD } });
+  it('U1 for a blocking guard hook on tools our roles need (Lance-like)', () => {
+    const cmd = '$CLAUDE_PROJECT_DIR/.otherharness/guard.sh';
+    const w = world({ settings: [{ scope: 'project', label: '.claude/settings.json', json: lanceSettings(cmd) }], scripts: { [cmd]: LANCE_GUARD } });
     const fs = detectHooks(w);
     const u1 = fs.find((f) => f.code === 'U1')!;
     expect(u1.what).toContain('.claude/settings.json');
@@ -129,10 +129,10 @@ describe('hooks', () => {
   });
   it('no U1 when the hook already exempts our prefix or cannot block', () => {
     const cmd = './guard.sh';
-    const exempt = SPEAR_GUARD.replace('code|git|docs)', 'code|git|docs|oma-*)');
-    const w = world({ settings: [{ scope: 'global', label: '~/.claude/settings.json', json: spearSettings(cmd) }], scripts: { [cmd]: exempt } });
+    const exempt = LANCE_GUARD.replace('build|ship|notes)', 'build|ship|notes|oma-*)');
+    const w = world({ settings: [{ scope: 'global', label: '~/.claude/settings.json', json: lanceSettings(cmd) }], scripts: { [cmd]: exempt } });
     expect(detectHooks(w).filter((f) => f.code === 'U1')).toEqual([]);
-    const logOnly = world({ settings: [{ scope: 'global', label: '~/.claude/settings.json', json: spearSettings('echo hi >> /tmp/log') }] });
+    const logOnly = world({ settings: [{ scope: 'global', label: '~/.claude/settings.json', json: lanceSettings('echo hi >> /tmp/log') }] });
     const fs = detectHooks(logOnly);
     expect(fs.filter((f) => f.code === 'U1')).toEqual([]);
     expect(fs[0]).toMatchObject({ severity: 'auto-resolved', item: 'hooks' });
@@ -146,7 +146,7 @@ describe('hooks', () => {
   });
 });
 
-// 다른 저장소만 지키는 가드 (orion-repo-guard 같은 꼴)
+// 다른 저장소만 지키는 가드 (other-repo-guard 같은 꼴)
 const OTHER_REPO_GUARD = `#!/bin/bash
 input=$(cat)
 tool=$(jq -r '.tool_name // empty' <<<"$input")
@@ -298,7 +298,7 @@ describe('shared', () => {
 describe('trigger', () => {
   const pane = { name: 'oma-dev', cwd: '/work/app', agent: 'claude', agentId: 'cc:1' };
   it('lists foreign dispatch hooks (Stop → herdr agent prompt)', () => {
-    const fs = detectTrigger(world({ settings: [{ scope: 'project', label: '.claude/settings.json', json: spearSettings() }] }));
+    const fs = detectTrigger(world({ settings: [{ scope: 'project', label: '.claude/settings.json', json: lanceSettings() }] }));
     expect(fs).toHaveLength(1);
     expect(fs[0]).toMatchObject({ item: 'trigger', severity: 'auto-resolved' });
     expect(fs[0]!.what).toContain('Stop');
@@ -358,12 +358,12 @@ describe('cost', () => {
   it('U5 with numbers when others used most of today and we are limited', () => {
     const agents = [
       agent('a', {}, { office: { id: 'o1', name: 'app', path: '/work/app' }, usage: usage(2) }),
-      agent('b', {}, { office: { id: 'o2', name: 'Spear', path: '/work/spear' }, usage: usage(6) }),
+      agent('b', {}, { office: { id: 'o2', name: 'Lance', path: '/work/other-repo' }, usage: usage(6) }),
     ];
     const [f] = detectCost(world({ agents, limits: [limit] }));
     expect(f).toMatchObject({ code: 'U5', item: 'cost' });
     expect(f!.what).toContain('75%');
-    expect(f!.what).toContain('Spear');
+    expect(f!.what).toContain('Lance');
     expect(f!.what).toContain('$6.00');
     expectMessage(f!);
   });
@@ -408,7 +408,7 @@ describe('store', () => {
 
 describe('world', () => {
   it('script paths', () => {
-    expect(scriptPaths('bash $CLAUDE_PROJECT_DIR/.spear/guard.sh --x', '/r', '/h')).toEqual(['/r/.spear/guard.sh']);
+    expect(scriptPaths('bash $CLAUDE_PROJECT_DIR/.otherharness/guard.sh --x', '/r', '/h')).toEqual(['/r/.otherharness/guard.sh']);
     expect(scriptPaths('"~/bin/g.py"', '/r', '/h')).toEqual(['/h/bin/g.py']);
     expect(scriptPaths('node hooks/a.js', '/r', '/h')).toEqual(['/r/hooks/a.js']);
     expect(scriptPaths('echo hi', '/r', '/h')).toEqual([]);
@@ -444,21 +444,21 @@ async function snapshot(root: string, skip: (rel: string) => boolean = () => fal
 async function fixture() {
   const home = join(dir, 'home');
   const repo = join(dir, 'app');
-  const spear = join(dir, 'spear');
+  const lance = join(dir, 'lance');
   await mkdir(join(home, '.claude'), { recursive: true });
   await mkdir(join(repo, '.claude'), { recursive: true });
   await mkdir(join(repo, '.oma', 'roles'), { recursive: true });
-  await mkdir(join(spear, '.spear'), { recursive: true });
-  await writeFile(join(spear, '.spear', 'guard.sh'), SPEAR_GUARD);
-  // 전역 훅: Spear 가드 (다른 저장소의 스크립트), project local: Bash 차단, Stop 훅 디스패치
-  await writeFile(join(home, '.claude', 'settings.json'), JSON.stringify(spearSettings(join(spear, '.spear', 'guard.sh'))));
+  await mkdir(join(lance, '.otherharness'), { recursive: true });
+  await writeFile(join(lance, '.otherharness', 'guard.sh'), LANCE_GUARD);
+  // 전역 훅: Lance 가드 (다른 저장소의 스크립트), project local: Bash 차단, Stop 훅 디스패치
+  await writeFile(join(home, '.claude', 'settings.json'), JSON.stringify(lanceSettings(join(lance, '.otherharness', 'guard.sh'))));
   await writeFile(join(repo, '.claude', 'settings.local.json'), JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo blocked >&2; exit 2' }] }] } }));
   await writeFile(join(home, '.claude', 'CLAUDE.md'), '# global\n- Always respond in Korean.\n');
   await writeFile(join(repo, 'CLAUDE.md'), '# project\n- Every session must commit directly.\n');
   const config: HarnessConfig = { prefix: 'oma', testCommand: '', dailyBudgetUsd: null, lang: { user: 'ko', worker: 'en' }, hooksConsent: false, createdAt: '', version: 1 };
   await writeConfig(repo, config);
   for (const r of roles()) await writeFile(join(repo, '.oma', 'roles', `${r.name}.md`), serializeRole(r));
-  return { home, repo, spear, config };
+  return { home, repo, lance, config };
 }
 
 function scanner(f: Awaited<ReturnType<typeof fixture>>, over: Partial<ConstructorParameters<typeof ConflictScanner>[0]> = {}) {
@@ -482,7 +482,7 @@ function scanner(f: Awaited<ReturnType<typeof fixture>>, over: Partial<Construct
       };
     },
     offices: () => [{ id: 'o1', name: 'app', path: f.repo }],
-    panes: () => [{ name: 'oma-x', cwd: f.spear, agent: 'claude', agentId: 'cc:spear' }],
+    panes: () => [{ name: 'oma-x', cwd: f.lance, agent: 'claude', agentId: 'cc:lance' }],
     agents: () => [],
     runtimes: { running: () => undefined, reclaimedLock: () => undefined, restart: async (id) => void restarts.push(id) },
     home: f.home,
@@ -498,7 +498,7 @@ describe('ConflictScanner (fixture repos)', () => {
   it('detects hooks/instructions/namespace, persists, and only writes .oma/', async () => {
     const f = await fixture();
     const homeBefore = await snapshot(f.home);
-    const spearBefore = await snapshot(f.spear);
+    const lanceBefore = await snapshot(f.lance);
     const repoBefore = await snapshot(f.repo, (rel) => rel.startsWith('.oma'));
     const { s, emitted, restarts } = scanner(f);
     const list = await s.scan('o1');
@@ -507,7 +507,7 @@ describe('ConflictScanner (fixture repos)', () => {
     const codes = open.map((c) => c.code).sort();
     expect(codes).toContain('U1');
     expect(codes).toContain('U2');
-    // 두 U1: 전역 Spear 가드(다른 저장소 스크립트를 읽음) + project local Bash 차단
+    // 두 U1: 전역 Lance 가드(다른 저장소 스크립트를 읽음) + project local Bash 차단
     expect(open.filter((c) => c.code === 'U1').map((c) => c.what)).toEqual([expect.stringContaining('settings.json'), expect.stringContaining('.claude/settings.local.json')]);
     for (const c of list) expectMessage(c);
     // 고정하지 않은 접두사 → 자동으로 oma2
@@ -520,7 +520,7 @@ describe('ConflictScanner (fixture repos)', () => {
     expect(saved.conflicts.length).toBe(list.length);
     // 읽기 전용: 홈·다른 하네스·저장소(.oma 밖)는 그대로
     expect(await snapshot(f.home)).toEqual(homeBefore);
-    expect(await snapshot(f.spear)).toEqual(spearBefore);
+    expect(await snapshot(f.lance)).toEqual(lanceBefore);
     expect(await snapshot(f.repo, (rel) => rel.startsWith('.oma'))).toEqual(repoBefore);
   });
 
@@ -584,7 +584,7 @@ describe('readSettings / readScripts', () => {
     const f = await fixture();
     const settings = await readSettings(f.repo, f.home);
     expect(settings.map((x) => x.label)).toEqual(['~/.claude/settings.json', '.claude/settings.local.json']);
-    const cmd = join(f.spear, '.spear', 'guard.sh');
+    const cmd = join(f.lance, '.otherharness', 'guard.sh');
     expect((await readScripts([cmd], f.repo, f.home))[cmd]).toContain('exit 2');
   });
 });

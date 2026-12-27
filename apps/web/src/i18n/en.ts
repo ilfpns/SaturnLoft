@@ -44,6 +44,8 @@ export const en = {
   'topbar.errors': 'Errors {n}',
   'topbar.lobbyAll': 'Lobby (all offices)',
   'topbar.goOffice': 'Go to {name}',
+  'topbar.moreAlerts': 'Other offices need attention (+{n}) — open the lobby',
+  'topbar.menu': 'Menu',
   'lang.self': 'English',
   'time.justNow': 'just now',
   'time.ago': '{d} ago',

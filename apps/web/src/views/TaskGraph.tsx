@@ -290,7 +290,7 @@ export function TaskGraph() {
               value={goal}
               onChange={(e) => setGoal(e.target.value)}
             />
-            <button className="btn" type="submit" disabled={!goal.trim() || sending || mode === 'loading' || mode === 'locked'}>
+            <button className="btn primary" type="submit" disabled={!goal.trim() || sending || mode === 'loading' || mode === 'locked'}>
               {sending ? t('tg.sending') : t('ra.send')}
             </button>
           </form>

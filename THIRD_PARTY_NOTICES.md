@@ -9,9 +9,11 @@ SaturnLoft (formerly Oh-my-Agents) is licensed under AGPL-3.0-only (see `LICENSE
 | Silkscreen font (regular, woff2 subsets) | @fontsource/silkscreen 6.0.0 | SIL Open Font License 1.1 | https://github.com/googlefonts/silkscreen | `apps/web/src/assets/fonts/` (license text: `OFL.txt` in the same folder) |
 | Space Grotesk font (variable 300–700, Latin subset, woff2) — landing site | 2.000 | SIL Open Font License 1.1 | https://github.com/floriankarsten/space-grotesk | `site/src/fonts/SpaceGrotesk-var.woff2` (license text: `site/src/fonts/OFL-SpaceGrotesk.txt`) |
 | JetBrains Mono font (variable 400–700, Latin subset, woff2) — landing site | 2.211 | SIL Open Font License 1.1 | https://github.com/JetBrains/JetBrainsMono | `site/src/fonts/JetBrainsMono-var.woff2` (license text: `site/src/fonts/OFL-JetBrainsMono.txt`) |
+| Pretendard font (variable, weight axis limited to 400–700, subset to the Hangul used on the Korean landing page, woff2), shipped renamed as "OMA Sans KR" — landing site | 1.3.9 | SIL Open Font License 1.1 | https://github.com/orioncactus/pretendard | `site/src/fonts/OMASansKR-var.woff2` (license text: `site/src/fonts/OFL-Pretendard.txt`; rebuild script: `site/tools/subset-ko-font.py`) |
 
 Copyright 2001 The Silkscreen Project Authors. The font files are unmodified.
-Copyright 2020 The Space Grotesk Project Authors. Copyright 2020 The JetBrains Mono Project Authors. The landing-site font files are Latin subsets of the originals; the font names are unchanged, as the OFL permits (no Reserved Font Names are declared).
+Copyright 2020 The Space Grotesk Project Authors. Copyright 2020 The JetBrains Mono Project Authors. The landing-site Space Grotesk and JetBrains Mono files are Latin subsets of the originals; their font names are unchanged, as the OFL permits (no Reserved Font Names are declared).
+Copyright (c) 2021, Kil Hyung-jin, with Reserved Font Name Pretendard. The landing-site Hangul file is a modified (subset, weight-limited) version of Pretendard, so per OFL 1.1 §3 it does not use the Reserved Font Name and is named "OMA Sans KR".
 
 ## Runtime npm dependencies
 

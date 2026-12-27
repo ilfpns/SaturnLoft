@@ -66,7 +66,7 @@ describe('CodexAdapter (fixture dir)', () => {
     root = await mkdtemp(join(tmpdir(), 'oma-codex-'));
     const day = join(root, '2026', '12', '24');
     await mkdir(day, { recursive: true });
-    const uuid = '01a2a5ce-589e-71e0-84c7-7f60717623d6';
+    const uuid = '00000000-0000-7000-8000-00000000c0de';
     const file = join(day, `rollout-2026-12-24T11-08-13-${uuid}.jsonl`);
     const jl = (...objs: unknown[]) => objs.map((o) => JSON.stringify(o)).join('\n') + '\n';
     await writeFile(

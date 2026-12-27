@@ -129,7 +129,7 @@ export function ApiKeys() {
           <span>{t('team.model')}</span>
           <input className="input" placeholder={MODEL_HINT[form.provider]} value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} />
         </label>
-        <button className="btn" type="submit" disabled={!canSubmit || busy}>
+        <button className="btn primary" type="submit" disabled={!canSubmit || busy}>
           {busy ? t('common.checking') : t('keys.save')}
         </button>
       </form>
@@ -166,7 +166,7 @@ export function ApiKeys() {
                   )}
                 </td>
                 <td className="num">
-                  <button className="btn ghost small-btn" type="button" onClick={() => setDeleting(c)}>
+                  <button className="btn ghost small-btn btn-danger" type="button" onClick={() => setDeleting(c)}>
                     {t('common.delete')}
                   </button>
                 </td>

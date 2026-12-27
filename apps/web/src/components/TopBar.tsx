@@ -45,7 +45,18 @@ export function TopBar() {
   const menu = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLUListElement>(null);
+  const navMenu = useRef<HTMLDetailsElement>(null);
   const count = offices.length + 1;
+
+  // 메뉴 바깥을 누르면 햄버거 메뉴를 닫는다
+  useEffect(() => {
+    const close = (e: MouseEvent) => {
+      const el = navMenu.current;
+      if (el?.open && !el.contains(e.target as Node)) el.removeAttribute('open');
+    };
+    window.addEventListener('mousedown', close);
+    return () => window.removeEventListener('mousedown', close);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -150,13 +161,19 @@ export function TopBar() {
             </ul>
           )}
         </div>
-        {alerts.slice(0, 3).map((o) => (
+        {/* 탭을 밀어내지 않게 칩은 하나만 + 나머지는 "+N" (좁으면 칩이 말줄임으로 줄어든다) */}
+        {alerts.slice(0, 1).map((o) => (
           <button key={o.id} className="office-alert" onClick={() => enterOffice(o.id)} title={t('topbar.goOffice', { name: o.name })}>
             {o.name} · {o.waiting > 0 ? t('topbar.waiting', { n: o.waiting }) : ''}
             {o.waiting > 0 && o.errors > 0 ? ' · ' : ''}
             {o.errors > 0 ? t('topbar.errors', { n: o.errors }) : ''}
           </button>
         ))}
+        {alerts.length > 1 && (
+          <button className="office-alert office-alert-more" onClick={() => setView('lobby')} title={t('topbar.moreAlerts', { n: alerts.length - 1 })} aria-label={t('topbar.moreAlerts', { n: alerts.length - 1 })}>
+            +{alerts.length - 1}
+          </button>
+        )}
       </div>
       <div className="topbar-right">
         <nav className="tabs">
@@ -166,6 +183,27 @@ export function TopBar() {
             </button>
           ))}
         </nav>
+        {/* <900px: 탭 대신 메뉴 버튼 (랜딩과 같은 햄버거 <details>) */}
+        <details className="nav-menu" ref={navMenu}>
+          <summary aria-label={t('topbar.menu')} title={t('topbar.menu')}>
+            <span className="bars" aria-hidden="true" />
+          </summary>
+          <div className="nav-menu-panel">
+            {TABS.map((t) => (
+              <button
+                key={t.view}
+                className={`nav-menu-item ${view === t.view ? 'active' : ''}`}
+                aria-current={view === t.view ? 'page' : undefined}
+                onClick={() => {
+                  setView(t.view);
+                  navMenu.current?.removeAttribute('open');
+                }}
+              >
+                {t.label()}
+              </button>
+            ))}
+          </div>
+        </details>
         {/* 연결 상태는 로고와 떼어 탭 영역 오른쪽 끝에 둔다 */}
         <LangToggle />
         <ConnStatus connected={connected} />
