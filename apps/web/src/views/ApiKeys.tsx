@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { PROVIDERS, type ConnectionInfo, type Provider } from '@oma/shared';
+import { type AgentState, type ConnectionInfo, type Provider } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { guardedFetch } from '../api.ts';
-import { cssColor, STATUS_COLORS, STATUS_LABELS } from '../office/palette.ts';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
+import { Modal } from '../components/RepoActions.tsx';
+import { AgentPill, Label, More, Seg } from '../components/ui.tsx';
 import { detailText, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 
@@ -23,18 +24,23 @@ const MODEL_HINT: Record<Provider, string> = {
   gemini: 'gemini-2.0-flash',
 };
 
+const KEY_HINT: Record<Provider, string> = {
+  anthropic: 'sk-ant-…',
+  openai: 'sk-…',
+  'openai-compatible': 'sk-…',
+  gemini: 'AIza…',
+};
+
+/** 서비스 고르기: Anthropic / OpenAI / 기타(OpenAI 호환 · Gemini) */
+type Service = 'anthropic' | 'openai' | 'other';
+const OTHER: readonly Provider[] = ['openai-compatible', 'gemini'];
+const serviceOf = (p: Provider): Service => (p === 'anthropic' || p === 'openai' ? p : 'other');
+
 const EMPTY = { provider: 'anthropic' as Provider, name: '', apiKey: '', baseUrl: '', model: '' };
 
-/** API 키 등록 폼 + 목록 (키는 서버로 한 번 보내고 다시 받아오지 않는다 — 목록엔 마스킹만) */
-export function ApiKeys() {
-  const agents = useStore((s) => s.agents);
+/** 등록된 키 목록 (마스킹만) — 키는 서버로 한 번 보내고 다시 받아오지 않는다 */
+export function useApiKeys(): { list: ConnectionInfo[]; load: () => Promise<void> } {
   const [list, setList] = useState<ConnectionInfo[]>([]);
-  const [form, setForm] = useState(EMPTY);
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
-  /** 삭제 확인 중인 키 */
-  const [deleting, setDeleting] = useState<ConnectionInfo | null>(null);
-
   const load = useCallback(async () => {
     try {
       const res = await fetch('/api/connections');
@@ -43,150 +49,166 @@ export function ApiKeys() {
       // 연결 화면 위쪽에 서버 오류가 이미 보인다
     }
   }, []);
-
   useEffect(() => {
     void load();
   }, [load]);
+  return { list, load };
+}
+
+/**
+ * API 키 추가 창 (brief-10 §3-13): 서비스 → 이름 → 키 → (모델·Base URL) → 저장 위치 안내 → 취소 / 저장.
+ * 저장 로직은 그대로 (POST /api/connections → 연결 확인 결과를 알려 준다)
+ */
+export function ApiKeyDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (msg: { text: string; ok: boolean }) => void }) {
+  const [form, setForm] = useState(EMPTY);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const service = serviceOf(form.provider);
+  const needsBase = form.provider === 'openai-compatible';
+  /** 모델 기본값 (OpenAI 호환은 서버마다 달라 직접 입력) */
+  const defaultModel = needsBase ? '' : MODEL_HINT[form.provider];
 
   const submit = async () => {
     setBusy(true);
-    setMsg(null);
+    setError(null);
     try {
-      const body: Record<string, string> = { provider: form.provider, name: form.name, apiKey: form.apiKey, model: form.model };
+      const body: Record<string, string> = { provider: form.provider, name: form.name, apiKey: form.apiKey, model: form.model.trim() || defaultModel };
       if (form.provider === 'openai-compatible' || form.baseUrl.trim()) body.baseUrl = form.baseUrl;
       const res = await guardedFetch('/api/connections', { method: 'POST', body });
       const json = (await res.json()) as { error?: string; ping?: { ok: boolean; message: string } };
       if (!res.ok) {
-        setMsg({ text: json.error ?? `HTTP ${res.status}`, ok: false });
+        setError(json.error ?? `HTTP ${res.status}`);
         return;
       }
-      setForm({ ...EMPTY, provider: form.provider });
-      setMsg({ text: json.ping?.ok ? t('keys.savedOk') : t('keys.savedFail', { message: detailText(json.ping?.message) ?? '?' }), ok: !!json.ping?.ok });
-      await load();
+      onSaved({ text: json.ping?.ok ? t('keys.savedOk') : t('keys.savedFail', { message: detailText(json.ping?.message) ?? '?' }), ok: !!json.ping?.ok });
+      onClose();
     } catch {
-      setMsg({ text: t('keys.noServer'), ok: false });
+      setError(t('keys.noServer'));
     } finally {
       setBusy(false);
     }
   };
 
-  const remove = async (id: string) => {
-    await guardedFetch(`/api/connections/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => undefined);
-    await load();
-  };
-
-  const needsBase = form.provider === 'openai-compatible';
-  const canSubmit = form.name.trim() && form.apiKey.trim() && form.model.trim() && (!needsBase || form.baseUrl.trim());
+  const canSubmit = form.name.trim() && form.apiKey.trim() && (form.model.trim() || defaultModel) && (!needsBase || form.baseUrl.trim());
+  const modelField = (
+    <label className="ez-field">
+      <Label>{t('team.model')}</Label>
+      <input className="input" placeholder={MODEL_HINT[form.provider]} value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} />
+    </label>
+  );
+  const baseField = (
+    <label className="ez-field">
+      <Label>Base URL</Label>
+      <input className="input" placeholder={needsBase ? 'http://localhost:8000/v1' : ''} value={form.baseUrl} onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} />
+    </label>
+  );
 
   return (
-    <div className="conn-section">
-      <div className="section-head">
-        <h2>{t('keys.apiKey')}</h2>
-      </div>
-      <p className="muted small">
-        {tRich('keys.note')}
-      </p>
-
+    <Modal title={t('ez.keyAdd')} onClose={onClose}>
       <form
-        className="key-form"
+        className="ez-form"
         onSubmit={(e) => {
           e.preventDefault();
           if (canSubmit && !busy) void submit();
         }}
       >
-        <label>
-          <span>{t('keys.provider')}</span>
-          <select className="select" value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value as Provider })}>
-            {PROVIDERS.map((p) => (
-              <option key={p} value={p}>
-                {PROVIDER_LABELS[p]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span>{t('team.name')}</span>
+        <div>
+          <Label>{t('keys.provider')}</Label>
+          <Seg<Service>
+            full
+            label={t('keys.provider')}
+            value={service}
+            onChange={(s) => setForm({ ...form, provider: s === 'other' ? OTHER[0]! : s })}
+            items={[
+              { value: 'anthropic', label: 'Anthropic' },
+              { value: 'openai', label: 'OpenAI' },
+              { value: 'other', label: t('ez.keyOther') },
+            ]}
+          />
+          {service === 'other' && (
+            <select className="select ez-mt" value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value as Provider })} aria-label={t('keys.provider')}>
+              {OTHER.map((p) => (
+                <option key={p} value={p}>
+                  {PROVIDER_LABELS[p]}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+        <label className="ez-field">
+          <Label>
+            {t('team.name')} <span className="lbl-note">({t('ez.keyNameNote')})</span>
+          </Label>
           <input className="input" placeholder={t('keys.namePh')} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
         </label>
-        <label>
-          <span>{t('keys.apiKey')}</span>
-          <input
-            className="input"
-            type="password"
-            autoComplete="off"
-            placeholder="sk-…"
-            value={form.apiKey}
-            onChange={(e) => setForm({ ...form, apiKey: e.target.value })}
-          />
+        <label className="ez-field">
+          <Label>{t('keys.key')}</Label>
+          <input className="input" type="password" autoComplete="off" placeholder={KEY_HINT[form.provider]} value={form.apiKey} onChange={(e) => setForm({ ...form, apiKey: e.target.value })} />
         </label>
-        {needsBase && (
-          <label>
-            <span>Base URL</span>
-            <input className="input" placeholder="http://localhost:8000/v1" value={form.baseUrl} onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} />
-          </label>
+        {/* 서비스 · 이름 · 키 3칸. 모델은 기본값이 있어 고급으로 접는다 (OpenAI 호환은 모델·주소가 필수라 그대로) */}
+        {needsBase ? (
+          <>
+            {modelField}
+            {baseField}
+          </>
+        ) : (
+          <More screen="apikey-advanced" title={t('ez.keyAdvanced')}>
+            <div className="ez-form">
+              {modelField}
+              {baseField}
+            </div>
+          </More>
         )}
-        <label>
-          <span>{t('team.model')}</span>
-          <input className="input" placeholder={MODEL_HINT[form.provider]} value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} />
-        </label>
-        <button className="btn primary" type="submit" disabled={!canSubmit || busy}>
-          {busy ? t('common.checking') : t('keys.save')}
-        </button>
+        <p className="ez-sub">🔒 {tRich('ez.keyWhere')}</p>
+        {error && <p className="note err-text">{error}</p>}
+        <footer className="modal-foot">
+          <button type="button" className="btn quiet" onClick={onClose}>
+            {t('common.cancel')}
+          </button>
+          <button className="btn primary" type="submit" disabled={!canSubmit || busy}>
+            {busy ? t('common.checking') : t('keys.save')}
+          </button>
+        </footer>
       </form>
-      {msg && <p className={msg.ok ? 'ok-text' : 'error-text'}>{msg.text}</p>}
+    </Modal>
+  );
+}
 
-      <table className="fields keys">
-        <thead>
-          <tr>
-            <th>{t('team.name')}</th>
-            <th>{t('keys.provider')}</th>
-            <th>{t('team.model')}</th>
-            <th>{t('keys.key')}</th>
-            <th>{t('team.status')}</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          {list.map((c) => {
-            const a = agents[`api:${c.id}`];
-            return (
-              <tr key={c.id}>
-                <td>{c.name}</td>
-                <td className="muted">{PROVIDER_LABELS[c.provider]}</td>
-                <td className="mono">{c.model}</td>
-                <td className="mono muted">{c.apiKeyMasked}</td>
-                <td>
-                  {a ? (
-                    <>
-                      <span className="dot" style={{ background: cssColor(STATUS_COLORS[a.status]) }} />
-                      {a.status === 'error' ? t('keys.error', { detail: detailText(a.detail) ?? '?' }) : STATUS_LABELS[a.status]}
-                    </>
-                  ) : (
-                    <span className="muted">{t('keys.unchecked')}</span>
-                  )}
-                </td>
-                <td className="num">
-                  <button className="btn ghost small-btn btn-danger" type="button" onClick={() => setDeleting(c)}>
-                    {t('common.delete')}
-                  </button>
-                </td>
-              </tr>
-            );
-          })}
-          {list.length === 0 && (
-            <tr>
-              <td colSpan={6} className="muted">
-                {t('keys.none')}
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
+/** 등록된 API 키: 이름 · 서비스 · 모델 · 마스킹된 키 · 상태 · 삭제 (확인 창) */
+export function ApiKeyList({ list, agents, onChanged }: { list: ConnectionInfo[]; agents: Record<string, AgentState>; onChanged: () => void }) {
+  const [deleting, setDeleting] = useState<ConnectionInfo | null>(null);
+  const remove = async (id: string) => {
+    await guardedFetch(`/api/connections/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => undefined);
+    onChanged();
+  };
+  if (list.length === 0) return <p className="ez-sub">{t('keys.none')}</p>;
+  return (
+    <>
+      <ul className="ez-keys">
+        {list.map((c) => {
+          const a = agents[`api:${c.id}`];
+          return (
+            <li key={c.id} className="ez-row">
+              <div className="ez-grow">
+                <b>{c.name}</b>{' '}
+                <span className="ez-dim">
+                  {PROVIDER_LABELS[c.provider]} · <span className="mono-sm">{c.model}</span> · <span className="mono-sm">{c.apiKeyMasked}</span>
+                </span>
+                {a?.status === 'error' && <div className="ez-sub err-text">{t('keys.error', { detail: detailText(a.detail) ?? '?' })}</div>}
+              </div>
+              {a ? <AgentPill status={a.status} className="sm" /> : <span className="ez-dim">{t('keys.unchecked')}</span>}
+              <button className="btn sm btn-danger" type="button" onClick={() => setDeleting(c)}>
+                {t('common.delete')}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
       {deleting && (
-        <ConfirmModal title={t('keys.deleteTitle')} confirmLabel={t('common.delete')} onClose={() => setDeleting(null)} onConfirm={() => void remove(deleting.id)}>
+        <ConfirmModal title={t('keys.deleteTitle')} confirmLabel={t('common.delete')} note={t('ez.undoKeyDelete')} onClose={() => setDeleting(null)} onConfirm={() => void remove(deleting.id)}>
           <b>{deleting.name}</b> ({deleting.apiKeyMasked}) {t('keys.deleteBody')}
         </ConfirmModal>
       )}
-    </div>
+    </>
   );
 }

@@ -92,9 +92,16 @@ describe('clampPanelWidth', () => {
     expect(clampPanelWidth(NaN, 1440)).toBe(PANEL_MIN);
     // 아주 좁은 화면: 320보다 좁으면 화면 폭까지
     expect(clampPanelWidth(400, 300)).toBe(300);
-    expect(defaultPanelWidth('side', 1440)).toBe(340);
-    expect(defaultPanelWidth('control', 1440)).toBe(760);
-    expect(defaultPanelWidth('control', 1000)).toBe(550);
+    expect(defaultPanelWidth('side', 1440)).toBe(400);
+    expect(defaultPanelWidth('control', 1440)).toBe(400);
+    expect(defaultPanelWidth('control', 1280)).toBe(400);
+    expect(defaultPanelWidth('control', 1000)).toBe(340);
+    expect(defaultPanelWidth('side', 1024)).toBe(340);
+    // 에이전트·관제 패널은 560까지, 저장소 패널은 화면 75%까지
+    expect(clampPanelWidth(5000, 1440, 'control')).toBe(560);
+    expect(clampPanelWidth(5000, 1440, 'side')).toBe(560);
+    expect(clampPanelWidth(5000, 1440, 'repo')).toBe(1080);
+    expect(clampPanelWidth(400, 300, 'side')).toBe(300);
     expect(defaultPanelWidth('repo', 1440)).toBe(440);
   });
 });

@@ -24,6 +24,17 @@ export function fetchServerInfo(): Promise<ServerInfo> {
   return infoCache;
 }
 
+/** GET /api/diagnostics (plain text, already anonymized by the server) + the browser line. Nothing is uploaded */
+export async function fetchDiagnostics(browser: string): Promise<string> {
+  const res = await fetch('/api/diagnostics');
+  if (!res.ok) throw new ApiError(`HTTP ${res.status}`, res.status);
+  const lines = (await res.text()).split('\n');
+  // right after the OS line (before adapters/errors)
+  const at = lines.findIndex((l) => l.startsWith('OS: '));
+  lines.splice(at < 0 ? lines.length : at + 1, 0, `Browser: ${browser || 'unknown'}`);
+  return lines.join('\n');
+}
+
 /** GET /api/herdr — live check (the server looks for herdr again on every call) */
 export function fetchHerdr(): Promise<HerdrCheck> {
   return getJson('/api/herdr');

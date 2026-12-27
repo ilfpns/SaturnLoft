@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { roleToDraft, TRUST_PENDING_MESSAGE, type Conflict, type RoleDef, type RoleDraft, type RoleFileInfo } from '@oma/shared';
+import { formatMsg, koText, roleToDraft, TRUST_PENDING_MESSAGE, type Conflict, type RoleDef, type RoleDraft, type RoleFileInfo } from '@oma/shared';
 import { HerdrCallError, type HerdrExec } from '../runtime/dispatcher.ts';
 import { agentStartArgv, PaneStarter, showCommand } from './paneStart.ts';
 import { presetRoles } from './presets.ts';
@@ -138,8 +138,12 @@ describe('PaneStarter (fake herdr)', () => {
     expect(plan.commands[1]).toContain('--pane <새 pane>');
     expect(plan.permissionMode).toBe('auto');
     expect(plan.blockers).toEqual([]);
+    // 언어마다: 새 pane 자리표시자만 바뀌고 나머지 명령은 그대로
+    const en = (code: string) => ({ 'ph.newPane': '<new pane>' } as Record<string, string>)[code];
+    expect(plan.commandsMsg!.map((m) => formatMsg(m, en))).toEqual([plan.commands[0], plan.commands[1]!.replace('<새 pane>', '<new pane>')]);
+    expect(plan.commandsMsg!.map(koText)).toEqual(plan.commands);
     const r = await s.start(t);
-    expect(r).toEqual({ agent: 'app-dev', paneId: 'w1:p20', state: 'ready', message: expect.any(String) });
+    expect(r).toEqual({ agent: 'app-dev', paneId: 'w1:p20', state: 'ready', message: expect.any(String), messageMsg: { code: 'pane.started', params: { agent: 'app-dev', pane: 'w1:p20' } } });
     expect(h.calls.find((c) => c[1] === 'start')).toEqual(agentStartArgv('app', dev, 'w1:p20'));
   });
   it('office tab exists → split its last pane (right for 1 pane, down for more)', async () => {
@@ -156,7 +160,7 @@ describe('PaneStarter (fake herdr)', () => {
     for (const code of ['agent_not_ready', 'agent_blocked']) {
       const h = fakeHerdr({ startError: code });
       const r = await new PaneStarter({ exec: h.exec }).start(t);
-      expect(r).toEqual({ agent: 'app-dev', paneId: 'w1:p20', state: 'trust-pending', message: TRUST_PENDING_MESSAGE });
+      expect(r).toEqual({ agent: 'app-dev', paneId: 'w1:p20', state: 'trust-pending', message: TRUST_PENDING_MESSAGE, messageMsg: { code: 'pane.trustPending' } });
       expect(h.calls.some((c) => c.includes('send-keys') || c.includes('send-text') || c.includes('run'))).toBe(false);
       expect(h.calls.filter((c) => c[1] === 'start')).toHaveLength(1); // 다시 시도하지도 않는다
     }

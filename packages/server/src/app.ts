@@ -33,6 +33,7 @@ import { registerStatic } from './static.ts';
 import type { LicenseService } from './license/service.ts';
 import { registerLicenseRoutes } from './routes/license.ts';
 import { findHerdrBin } from './adapters/herdr.ts';
+import { anonymize, buildDiagnostics, ErrorCodeLog, osFamily } from './diagnostics.ts';
 
 export interface AppOptions {
   bus?: Bus;
@@ -119,6 +120,8 @@ export async function buildApp(
     version: opts.info?.version ?? serverVersion(),
     actionsLogPath: home && logPath.startsWith(`${home}/`) ? `~${logPath.slice(home.length)}` : logPath,
     ...(opts.license ? { ee: true } : {}),
+    node: opts.info?.node ?? process.version,
+    os: opts.info?.os ?? osFamily(),
   };
   // One origin set for the gate and the action routes. When the server serves the web build itself (CLI),
   // its own address (actual port, incl. the port-fallback case) is an allowed origin too.
@@ -126,6 +129,23 @@ export async function buildApp(
   // DNS rebinding / cross-origin pages / cross-origin WS: before every route (incl. /ws and the static files)
   registerLocalGate(app, origins);
   await app.register(websocket);
+
+  // Recent API errors for "Copy diagnostics": status + route pattern + message code only (no raw URL, no message text)
+  const errors = new ErrorCodeLog();
+  app.addHook('onSend', async (req, reply, payload) => {
+    if (reply.statusCode < 400 || !req.url.startsWith('/api/')) return payload;
+    let code = '';
+    if (typeof payload === 'string') {
+      try {
+        const c = (JSON.parse(payload) as { errorMsg?: { code?: unknown } }).errorMsg?.code;
+        if (typeof c === 'string') code = ` ${c}`;
+      } catch {
+        // not JSON
+      }
+    }
+    errors.push(`${new Date().toISOString()} ${reply.statusCode} ${req.method} ${req.routeOptions.url ?? '(no route)'}${code}`);
+    return payload;
+  });
 
   app.get('/api/health', async () => ({ ok: true }));
   app.get('/api/info', async () => info);
@@ -255,6 +275,23 @@ export async function buildApp(
   });
   const skillOpts: SkillOptions = { home: opts.skillOptions?.home ?? home, ...(opts.skillOptions?.source ? { source: opts.skillOptions.source } : {}) };
   registerRoleRoutes(app, roleService, { status: () => skillStatus(skillOpts), install: (body) => installSkill(skillOpts, body) }, guard);
+
+  // "Copy diagnostics" (B38): plain text, same-origin only (local gate). Nothing is uploaded — the user copies it
+  app.get('/api/diagnostics', async (_req, reply) => {
+    const agents = bus.snapshot().agents;
+    const text = buildDiagnostics({
+      version: info.version,
+      node: info.node,
+      sources: [...(opts.sources?.() ?? []), WEBHOOK_SOURCE],
+      agents,
+      harness: harness.id,
+      runtimes: runtimes.snapshot().runtimes.length,
+      errors: errors.list(),
+    });
+    const repos = [...offices().map((o) => ({ name: o.name, path: o.path })), ...(opts.repos?.list() ?? []).map((r) => ({ name: r.name, path: r.path }))];
+    reply.type('text/plain; charset=utf-8').header('cache-control', 'no-store');
+    return anonymize(text, { home, repos });
+  });
 
   app.get('/ws', { websocket: true }, (socket) => {
     clients.add(socket);

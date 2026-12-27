@@ -1,6 +1,7 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import type { AgentEvent, AgentKind, AgentResources, AgentState, AgentUsage } from '@oma/shared';
 import { cssColor, STATUS_COLORS, STATUS_LABELS } from '../../office/palette.ts';
+import { AgentPill } from '../ui.tsx';
 import { costToday } from '@oma/shared';
 import { contextRatio, formatUsd, gaugeLevel } from '../../control.ts';
 import { compact } from '../../views/dashboardModel.ts';
@@ -10,29 +11,9 @@ import { costTip } from '../Usage.tsx';
 import { harnessTaskTitle } from '../../meta.ts';
 import { detailText, locale, t } from '../../i18n/index.ts';
 
-/** 색만으로 구분하지 않도록 상태마다 기호도 붙인다 */
-const STATUS_GLYPH: Record<AgentKind, string> = {
-  online: '●',
-  offline: '○',
-  idle: '–',
-  thinking: '…',
-  tool: '⚙',
-  writing: '✎',
-  'waiting-user': '?',
-  error: '!',
-  done: '✓',
-};
-
+/** 상태 배지 = 쉬운 화면 상태 알약 (색 + 글리프 + 단어, brief-10 §3-1). sm = 표·목록용 낮은 알약 */
 export function StatusBadge({ status, size = 'md' }: { status: AgentKind; size?: 'sm' | 'md' }) {
-  const c = cssColor(STATUS_COLORS[status]);
-  return (
-    <span className={`sbadge ${size} s-${status}`} style={{ '--c': c } as CSSProperties}>
-      <span className="sbadge-glyph" style={{ background: c }} aria-hidden>
-        {STATUS_GLYPH[status]}
-      </span>
-      {STATUS_LABELS[status]}
-    </span>
-  );
+  return <AgentPill status={status} className={size === 'sm' ? 'sm' : ''} />;
 }
 
 /** 긴 id·경로: 말줄임 + 복사 버튼 */

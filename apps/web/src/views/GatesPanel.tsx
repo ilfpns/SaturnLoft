@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Gate, GateKind } from '@oma/shared';
+import type { Gate, GateDetail, GateKind, RepoState } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { relTime } from '../time.ts';
 import { approveGate, createGate, fetchGates, rejectGate } from '../api.ts';
 import { ActionDialogs, ActionToasts, Modal, useActionCtl } from '../components/RepoActions.tsx';
+import { More, Notice, StatusDot, StatusPill } from '../components/ui.tsx';
 import { labels, msgText, t } from '../i18n/index.ts';
 
 export const GATE_KIND_LABEL: Record<GateKind, string> = labels({ 'merge-main': 'gate.mergeMain', push: 'gate.push', pr: 'act.pr' });
@@ -19,100 +20,180 @@ export function sortGates(gates: readonly Gate[]): Gate[] {
 /** push·PR 게이트 승인 = 저장소 안전 조작(미리보기 → 확인 창 → 실행)이 성공한 뒤 기록 */
 type Running = { gateId: string; kind: 'push' | 'pr'; since: number };
 
+/** push·PR 게이트 요약 (쉬운 말) — 서버 문구 대신. where = "GitHub(origin)" / "원격(origin)" */
+export function gateWhere(repo: RepoState | undefined): string {
+  const remote = repo?.upstream?.split('/')[0] || 'origin';
+  return repo?.remote.provider === 'github' ? `GitHub(${remote})` : t('ez.gateRemote', { remote });
+}
+function gateSummary(gate: Gate, repo: RepoState | undefined): string {
+  const to = (gate.summaryMsg?.params?.to as string | undefined) ?? repo?.defaultBranch ?? 'main';
+  if (gate.kind === 'push') return t('ez.gateSumPush', { to, where: gateWhere(repo) });
+  if (gate.kind === 'pr') return t('ez.gateSumPr', { to, where: gateWhere(repo) });
+  return msgText(gate.summaryMsg, gate.summary);
+}
+
+/** 이후 단계 More에 남길 요청 종류 — 이미 대기 중인 카드와 겹치지 않게 */
+export function gateAskKinds(pending: readonly Gate[]): ('push' | 'pr')[] {
+  return (['push', 'pr'] as const).filter((k) => !pending.some((g) => g.kind === k));
+}
+
+/** 검사 알약: 테스트(전부 통과 / 실패 있음) · 리뷰(막는 것 없음 / 있음 / 판정 없음) */
+function GateChecks({ d }: { d: GateDetail }) {
+  const testsOk = d.tests.every((x) => x.ok);
+  const blocking = d.reviews.reduce((n, r) => n + (r.blocking ?? 0), 0);
+  const noVerdict = d.reviews.some((r) => r.blocking === null);
+  const add = d.files.reduce((n, f) => n + f.added, 0);
+  const del = d.files.reduce((n, f) => n + f.deleted, 0);
+  return (
+    <div className="ez-row ez-wrap">
+      {d.tests.length > 0 && (testsOk ? <StatusPill tone="done">{t('ez.testsPassed', { n: d.tests.length })}</StatusPill> : <StatusPill tone="err">{t('ez.testsFailed', { n: d.tests.filter((x) => !x.ok).length })}</StatusPill>)}
+      {d.reviews.length > 0 &&
+        (blocking > 0 ? (
+          <StatusPill tone="err">{t('ez.reviewBlocking', { n: blocking })}</StatusPill>
+        ) : noVerdict ? (
+          <StatusPill tone="rest">{t('ez.reviewNoVerdict')}</StatusPill>
+        ) : (
+          <StatusPill tone="done">{t('ez.reviewPassed')}</StatusPill>
+        ))}
+      {d.files.length > 0 && (
+        <span className="ez-chip">
+          {t('ez.filesChip', { n: d.files.length })} <span className="gate-plus">+{add}</span> <span className="gate-minus">−{del}</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** 바뀐 내용 (커밋 · 파일 · 테스트 출력 · 리뷰) — "바뀐 내용 보기"로 펼친다 */
+function GateChanges({ d }: { d: GateDetail }) {
+  return (
+    <div className="gate-detail">
+      {d.commits.length > 0 && (
+        <details open>
+          <summary>{t('gate.commits', { n: d.commits.length })}</summary>
+          <ul className="modal-list">
+            {d.commits.map((c) => (
+              <li key={c.short}>
+                <span className="mono-sm muted">{c.short}</span>
+                <span className="trunc">{c.subject}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {d.files.length > 0 && (
+        <details open>
+          <summary>{t('gate.files', { n: d.files.length })}</summary>
+          <ul className="modal-list">
+            {d.files.map((f) => (
+              <li key={f.path}>
+                <span className="mono-sm trunc">{f.path}</span>
+                <span className="gate-plus">+{f.added}</span>
+                <span className="gate-minus">−{f.deleted}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {d.tests.map((tr) => (
+        <details key={`t-${tr.taskId}`}>
+          <summary>
+            {t('hx.test')} <span className={tr.ok ? 'gate-ok' : 'gate-bad'}>{tr.ok ? t('gate.pass') : t('ra.fail')}</span> · {tr.taskId}
+          </summary>
+          <pre className="modal-pre test-tail">
+            {tr.command ? `$ ${tr.command}\n` : ''}
+            {tr.tail}
+          </pre>
+        </details>
+      ))}
+      {d.reviews.length > 0 && (
+        <p className="gate-line">
+          {t('gate.reviews')}{' '}
+          {d.reviews.map((r) => (
+            <span key={r.taskId} className={r.blocking === 0 ? 'gate-ok' : 'gate-bad'}>
+              {r.taskId} {r.blocking === null ? t('gate.noVerdict') : r.blocking === 0 ? t('gate.noBlocking') : `Blocking ${r.blocking}`}{' '}
+            </span>
+          ))}
+        </p>
+      )}
+      {d.tests.length === 0 && d.reviews.length === 0 && <p className="gate-line muted">{t('gate.noTests')}</p>}
+    </div>
+  );
+}
+
+/**
+ * 승인 카드 (brief-10 §3-8): 질문 제목 + 언제 → 쉬운 요약 → 검사 알약 + 파일 칩 → 승인 · 바뀐 내용 보기 · 거절 → 브랜치(작게).
+ * lead = 화면의 첫 대기 카드만 초록 주 버튼 (화면당 하나)
+ */
 function GateCard({
   gate,
+  repo,
   now,
   busy,
+  lead,
   onApprove,
   onReject,
 }: {
   gate: Gate;
+  repo: RepoState | undefined;
   now: number;
   busy: boolean;
+  lead: boolean;
   onApprove: (g: Gate) => void;
   onReject: (g: Gate, reason: string) => void;
 }) {
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
+  const [changes, setChanges] = useState(false);
   const d = gate.detail;
-  const add = d?.files.reduce((n, f) => n + f.added, 0) ?? 0;
-  const del = d?.files.reduce((n, f) => n + f.deleted, 0) ?? 0;
   const pending = gate.status === 'pending';
+  const hasChanges = !!d && (d.commits.length + d.files.length + d.tests.length + d.reviews.length > 0 || gate.kind === 'merge-main');
+  // push·PR (detail 없음): 올릴 커밋이 있으면 저장소 패널의 커밋 탭으로
+  const repoChanges = !d && pending && gate.kind !== 'merge-main' && (repo?.ahead ?? 0) > 0;
+  const openRepo = () => {
+    const s = useStore.getState();
+    s.setView('office');
+    s.setRepoOpen(true, { tab: 'commits' });
+  };
   return (
-    <li className={`gate-card ${gate.status}`}>
-      <div className="gate-head">
-        <span className="gate-kind">{pending ? GATE_QUESTION[gate.kind] : GATE_KIND_LABEL[gate.kind]}</span>
-        <span className={`gate-status ${gate.status}`}>{STATUS_TEXT[gate.status]}</span>
-        <span className="muted small">{relTime(gate.decidedAt ?? gate.createdAt, now)}</span>
-        <span className="muted small mono-sm">{gate.id}</span>
+    <li className={`gate-card ez-gate ${gate.status}`}>
+      <div className="ez-row">
+        <StatusDot tone={pending ? 'wait' : gate.status === 'approved' ? 'done' : 'err'} glyph={pending ? '?' : gate.status === 'approved' ? '✓' : '✕'} />
+        <b className="ez-grow ez-gate-q">{GATE_QUESTION[gate.kind]}</b>
+        <span className="ez-dim">
+          {pending ? '' : `${STATUS_TEXT[gate.status]} · `}
+          {relTime(gate.decidedAt ?? gate.createdAt, now)}
+        </span>
       </div>
-      <p className="gate-summary">{msgText(gate.summaryMsg, gate.summary)}</p>
+      <p className="ez-gate-sum muted">{gateSummary(gate, repo)}</p>
+      {pending && gate.kind !== 'merge-main' && <p className="ez-dim">{t('ez.gateConfirmNext')}</p>}
       {gate.reason && <p className={`gate-reason${pending ? ' warn' : ''}`}>{pending ? t('gate.couldntApprove', { reason: msgText(gate.reasonMsg, gate.reason) }) : t('gate.reason', { reason: msgText(gate.reasonMsg, gate.reason) })}</p>}
-      {d && (
-        <div className="gate-detail">
-          {d.commits.length > 0 && (
-            <details open={pending}>
-              <summary>
-                {t('gate.commits', { n: d.commits.length })} <span className="mono-sm">{d.from} → {d.to}</span>
-              </summary>
-              <ul className="modal-list">
-                {d.commits.map((c) => (
-                  <li key={c.short}>
-                    <span className="mono-sm muted">{c.short}</span>
-                    <span className="trunc">{c.subject}</span>
-                  </li>
-                ))}
-              </ul>
-            </details>
+      {d && <GateChecks d={d} />}
+      {pending && !rejecting && (
+        <div className="ez-row ez-wrap">
+          <button className={`btn ${lead ? 'primary' : ''}`} type="button" disabled={busy} onClick={() => onApprove(gate)}>
+            {gate.kind === 'merge-main' ? t('ez.approveMerge') : gate.kind === 'push' ? t('ez.approvePush') : t('ez.approvePr')}
+          </button>
+          {d && hasChanges && (
+            <button className="btn" type="button" aria-expanded={changes} onClick={() => setChanges((v) => !v)}>
+              {changes ? t('ez.hideChanges') : t('ez.seeChanges')}
+            </button>
           )}
-          {d.files.length > 0 && (
-            <details open={pending}>
-              <summary>
-                {t('gate.files', { n: d.files.length })}{' '}
-                <span className="gate-plus">+{add}</span> <span className="gate-minus">−{del}</span>
-              </summary>
-              <ul className="modal-list">
-                {d.files.map((f) => (
-                  <li key={f.path}>
-                    <span className="mono-sm trunc">{f.path}</span>
-                    <span className="gate-plus">+{f.added}</span>
-                    <span className="gate-minus">−{f.deleted}</span>
-                  </li>
-                ))}
-              </ul>
-            </details>
+          {repoChanges && (
+            <button className="btn" type="button" onClick={openRepo}>
+              {t('ez.seeChanges')}
+            </button>
           )}
-          {d.tests.map((tr) => (
-            <details key={`t-${tr.taskId}`}>
-              <summary>
-                {t('hx.test')} <span className={tr.ok ? 'gate-ok' : 'gate-bad'}>{tr.ok ? t('gate.pass') : t('ra.fail')}</span> · {tr.taskId}
-              </summary>
-              <pre className="modal-pre test-tail">
-                {tr.command ? `$ ${tr.command}\n` : ''}
-                {tr.tail}
-              </pre>
-            </details>
-          ))}
-          {d.reviews.length > 0 && (
-            <p className="gate-line">
-              {t('gate.reviews')}{' '}
-              {d.reviews.map((r) => (
-                <span key={r.taskId} className={r.blocking === 0 ? 'gate-ok' : 'gate-bad'}>
-                  {r.taskId} {r.blocking === null ? t('gate.noVerdict') : r.blocking === 0 ? t('gate.noBlocking') : `Blocking ${r.blocking}`}{' '}
-                </span>
-              ))}
-            </p>
-          )}
-          {d.tests.length === 0 && d.reviews.length === 0 && gate.kind === 'merge-main' && <p className="gate-line muted">{t('gate.noTests')}</p>}
+          <span className="ez-grow" />
+          <button className="btn btn-danger" type="button" disabled={busy} onClick={() => setRejecting(true)}>
+            {t('gate.reject')}
+          </button>
         </div>
       )}
-      {pending && !rejecting && (
-        <div className="gate-actions">
-          <button className="btn primary sm" type="button" disabled={busy} onClick={() => onApprove(gate)}>
-            {gate.kind === 'merge-main' ? t('gate.approveMerge', { to: d?.to ?? 'main' }) : gate.kind === 'push' ? t('gate.approvePush') : t('gate.approvePr')}
-          </button>
-          <button className="btn ghost sm" type="button" disabled={busy} onClick={() => setRejecting(true)}>
-            {t('gate.reject')}
+      {!pending && d && hasChanges && (
+        <div className="ez-row">
+          <button className="btn sm" type="button" aria-expanded={changes} onClick={() => setChanges((v) => !v)}>
+            {changes ? t('ez.hideChanges') : t('ez.seeChanges')}
           </button>
         </div>
       )}
@@ -125,13 +206,19 @@ function GateCard({
           }}
         >
           <input className="input" autoFocus placeholder={t('gate.rejectPh')} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} aria-label={t('gate.rejectReason')} />
-          <button className="btn sm" type="submit" disabled={busy || !reason.trim()}>
+          <button className="btn sm btn-danger" type="submit" disabled={busy || !reason.trim()}>
             {t('gate.doReject')}
           </button>
           <button className="btn ghost sm" type="button" onClick={() => setRejecting(false)}>
             {t('common.cancel')}
           </button>
         </form>
+      )}
+      {changes && d && <GateChanges d={d} />}
+      {d && (
+        <div className="ez-dim mono-sm">
+          {d.from} → {d.to}
+        </div>
       )}
     </li>
   );
@@ -159,7 +246,10 @@ export function GatesPanel({ officeId, onClose, onToast }: { officeId: string; o
   }, [officeId, apply]);
 
   const list = useMemo(() => sortGates(gates ?? []), [gates]);
-  const visible = list.filter((g, i) => g.status === 'pending' || i < 12);
+  const pending = list.filter((g) => g.status === 'pending');
+  const decided = list.filter((g) => g.status !== 'pending').slice(0, 12);
+  const pendingN = pending.length;
+  const askKinds = gateAskKinds(pending);
 
   // push·PR: 저장소 조작 기록에 성공이 남으면 게이트를 승인으로 기록
   useEffect(() => {
@@ -217,32 +307,55 @@ export function GatesPanel({ officeId, onClose, onToast }: { officeId: string; o
 
   return (
     <>
-      <Modal title={t('gate.title')} onClose={onClose}>
-        <p className="modal-summary small">{t('gate.intro')}</p>
-        <div className="gate-actions">
-          <button className="btn sm" type="button" onClick={() => void create('push')}>
-            {t('gate.push')}
-          </button>
-          <button className="btn sm" type="button" onClick={() => void create('pr')}>
-            {t('act.pr')}
-          </button>
-          {running && (
-            <span className="muted small">
-              {t('gate.runningHint', { kind: GATE_KIND_LABEL[running.kind] })}{' '}
-              <button className="btn ghost sm" type="button" onClick={() => setRunning(null)}>
+      <Modal title={pendingN > 0 ? t('ez.gatesTitle', { n: pendingN }) : t('gate.title')} onClose={onClose}>
+        <p className="modal-summary muted">{t('ez.gatesIntro')}</p>
+        {running && (
+          <Notice
+            tone="work"
+            title={t('gate.runningHint', { kind: GATE_KIND_LABEL[running.kind] })}
+            action={
+              <button className="btn sm" type="button" onClick={() => setRunning(null)}>
                 {t('gate.stop')}
               </button>
-            </span>
-          )}
-        </div>
+            }
+          />
+        )}
         {error && <p className="note err-text">{t('gate.loadFailed', { error })}</p>}
         {!error && !gates && <p className="modal-summary">{t('common.reading')}</p>}
-        {gates && list.length === 0 && <p className="modal-summary">{t('gate.none')}</p>}
-        <ul className="gate-list">
-          {visible.map((g) => (
-            <GateCard key={g.id} gate={g} now={now} busy={busy || !!running} onApprove={(x) => void approve(x)} onReject={(x, r) => void reject(x, r)} />
-          ))}
-        </ul>
+        {gates && pendingN === 0 && (
+          <div className="ez-empty">
+            <StatusPill tone="done">{t('ez.gatesNone')}</StatusPill>
+            <p className="ez-sub">{t('ez.gatesNoneSub')}</p>
+          </div>
+        )}
+        {pending.length > 0 && (
+          <ul className="gate-list">
+            {pending.map((g, i) => (
+              <GateCard key={g.id} gate={g} repo={repo} now={now} lead={i === 0} busy={busy || !!running} onApprove={(x) => void approve(x)} onReject={(x, r) => void reject(x, r)} />
+            ))}
+          </ul>
+        )}
+        {decided.length > 0 && (
+          <More screen="gates-history" title={t('ez.gatesHistory', { n: decided.length })}>
+            <ul className="gate-list">
+              {decided.map((g) => (
+                <GateCard key={g.id} gate={g} repo={repo} now={now} lead={false} busy={busy || !!running} onApprove={(x) => void approve(x)} onReject={(x, r) => void reject(x, r)} />
+              ))}
+            </ul>
+          </More>
+        )}
+        {askKinds.length > 0 && (
+          <More screen="gates-ask" title={t('ez.gatesAsk', { kinds: askKinds.map((k) => GATE_KIND_LABEL[k]).join(', ') })}>
+            <p className="ez-sub">{t('gate.intro')}</p>
+            <div className="ez-row ez-wrap">
+              {askKinds.map((k) => (
+                <button key={k} className="btn sm" type="button" onClick={() => void create(k)}>
+                  {GATE_KIND_LABEL[k]}
+                </button>
+              ))}
+            </div>
+          </More>
+        )}
       </Modal>
       {repo && <ActionDialogs repo={repo} ctl={ctl} />}
       <ActionToasts ctl={ctl} />

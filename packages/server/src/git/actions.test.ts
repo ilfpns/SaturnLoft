@@ -3,7 +3,7 @@ import { mkdtemp, readFile, realpath, rm, writeFile, mkdir } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { PR_FOOTER, type AgentState, type GitActionPreview, type GitActionResult, type GitActionsInfo, type RepoState } from '@oma/shared';
+import { formatMsg, PR_FOOTER, type AgentState, type GitActionPreview, type GitActionResult, type GitActionsInfo, type RepoState } from '@oma/shared';
 import { GitRunner, rawExec, type RawExec } from './exec.ts';
 import { RepoWatcher } from './repoWatcher.ts';
 import { branchNameProblem, findGitAgent, GitActions, isActionError, parseRequest, splitUpstream, templateMessage, type ActionError, type ActionRepos } from './actions.ts';
@@ -100,6 +100,9 @@ describe('GitActions on a fixture repo', () => {
 
     const p = await preview(a, { kind: 'commit', message: 'feat: two\n' });
     expect(p).toMatchObject({ kind: 'commit', needsConfirm: true, message: 'feat: two', files: [{ path: 'a.txt', status: 'M' }], target: { branch: 'main' } });
+    // 명령의 자리표시자는 코드로 (EN UI에 한국어가 새지 않게)
+    expect(p.command).toBe('git commit -m <메시지>');
+    expect(formatMsg(p.commandMsg!, (c) => (c === 'ph.message' ? '<message>' : undefined))).toBe('git commit -m <message>');
     const r = await a.execute(OFFICE, { token: p.token });
     expect(r).toMatchObject({ ok: true, kind: 'commit' });
     const head = sh(root, 'rev-parse', 'HEAD').trim();

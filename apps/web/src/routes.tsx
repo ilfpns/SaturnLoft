@@ -1,5 +1,6 @@
 import { Component, lazy, type ComponentType, type LazyExoticComponent, type ReactNode } from 'react';
 import { t } from './i18n/index.ts';
+import { ReportBugLink } from './components/ReportBug.tsx';
 
 /**
  * 나중에 불러오는 뷰 하나. React.lazy는 한 번 실패한 import를 계속 실패로 기억하므로,
@@ -90,6 +91,11 @@ export class RouteBoundary extends Component<BoundaryProps, { error: Error | nul
               {t('common.reload')}
             </button>
           </div>
+        )}
+        {this.props.connected && (
+          <p className="error-report muted">
+            {t('bug.errorHint')} <ReportBugLink />
+          </p>
         )}
       </div>
     );

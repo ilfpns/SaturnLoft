@@ -88,8 +88,8 @@ export const SRV_KO = {
   'gate.summary': '{from} → {to}: 커밋 {commits}개, 파일 {files}개 (+{add} −{del})',
   'gate.summaryTests': '테스트 {ok}/{total} 통과',
   'gate.summaryReviews': '리뷰 Blocking {n}',
-  'gate.pushSummary': '{to}를 원격에 올리기 (승인하면 저장소 패널의 push 확인 창으로)',
-  'gate.prSummary': '{to}로 PR 만들기 (승인하면 저장소 패널의 PR 확인 창으로)',
+  'gate.pushSummary': '{to} 브랜치를 원격에 올리기 (승인하면 저장소 패널의 push 확인 창으로)',
+  'gate.prSummary': '{to} 브랜치로 PR 만들기 (승인하면 저장소 패널의 PR 확인 창으로)',
   'gate.noWorktree': 'worktree를 쓸 수 없는 저장소라 게이트가 없습니다',
   'gate.alreadyApproved': '이미 승인된 게이트입니다',
   'gate.alreadyRejected': '이미 거절된 게이트입니다',
@@ -287,10 +287,53 @@ export const SRV_KO = {
   'git.llmEmpty': 'LLM 응답이 비어 있습니다',
   'git.autoFetch': '자동 fetch',
 
+  // ─── GitHub (gh) ───
+  'gh.notInstalled': 'gh CLI가 설치되어 있지 않습니다',
+  'gh.notLoggedIn': 'gh에 로그인되어 있지 않습니다 (gh auth login)',
+  'gh.rateLimited': 'GitHub API 사용 한도에 걸렸습니다 — 잠시 뒤 다시 시도합니다',
+  'gh.repoNotFound': 'GitHub에서 저장소를 찾을 수 없습니다 (권한 확인)',
+  'gh.slow': 'GitHub 응답이 늦습니다 — 잠시 뒤 다시 시도합니다',
+  'gh.failed': 'gh 호출 실패: {error}',
+  'gh.loading': 'GitHub 정보를 불러오는 중',
+
+  // ─── command preview placeholders ───
+  'cmd.ph': '{before}{ph}{after}',
+  'ph.message': '<메시지>',
+  'ph.files': '<{n}개>',
+  'ph.newPane': '<새 pane>',
+
+  // ─── harness setup / roles / pane start ───
+  'oma.noRepoFolder': '이 오피스는 저장소 폴더가 없습니다 (라운지·이름만 있는 오피스)',
+  'oma.notRepoRoot': '이 오피스 폴더는 git 저장소 최상위가 아닙니다',
+  'oma.committed': '이 저장소는 .oma/를 git에 커밋해 두었습니다. 저장소가 보낸 지시를 에이전트에게 자동으로 보내지 않도록 하네스 런타임을 시작하지 않습니다 (.oma/를 추적에서 빼면 다시 시작됩니다: git rm -r --cached .oma).',
+  'oma.alreadyInit': '이미 초기화된 오피스입니다 (.oma/config.json)',
+  'oma.prefixTaken': "접두사 '{prefix}'를 이미 {takenBy}이(가) 쓰고 있습니다 (추천: {suggestion})",
+  'oma.notInit': '하네스가 초기화되지 않은 오피스입니다 (.oma/config.json 없음)',
+  'role.missing': "역할 '{name}'이(가) 없습니다",
+  'role.missingOrBroken': "역할 '{name}'이(가) 없거나 파일에 오류가 있습니다",
+  'role.fileExists': '역할 파일 {file}이(가) 이미 있습니다',
+  'role.cantSave': '저장할 수 없습니다',
+  'role.noHerdr': 'herdr를 찾을 수 없어 pane을 띄울 수 없습니다',
+  'role.herdrReadFailed': 'herdr를 읽지 못했습니다: {error}',
+  'role.herdrCallFailed': 'herdr 호출이 실패했습니다: {error}',
+  'pane.alreadyRunning': 'herdr 에이전트 `{agent}`가 이미 떠 있습니다',
+  'pane.resolveFirst': '충돌을 먼저 해결하세요: {list}',
+  'pane.blocker': '{what} ↔ {with}',
+  'pane.blockerCode': '{code} {what} ↔ {with}',
+  'pane.createFailed': 'pane을 만들지 못했습니다: {error}',
+  'pane.noPaneId': 'herdr가 새 pane id를 돌려주지 않았습니다',
+  'pane.started': '{agent}를 띄웠습니다 (pane {pane})',
+  'pane.trustPending': '승인 대기 — 새 패널에서 폴더 신뢰를 직접 승인하세요',
+  'pane.startFailed': '에이전트를 시작하지 못했습니다 (pane {pane}): {error}',
+  'skill.confirmRequired': '확인 창에서 동의한 뒤에만 설치합니다 (confirm: true)',
+  'skill.conflict': '같은 이름의 스킬이 이미 있습니다 ({path}) — 덮어쓰지 않습니다. 그 폴더를 옮기거나 지운 뒤 다시 설치하세요',
+  'skill.conflictShort': '같은 이름의 스킬이 이미 있습니다 ({path}) — 덮어쓰지 않습니다',
+
   // ─── generic ───
   'raw': '{s}',
   'join.dot': '{a} · {b}',
   'join.colon': '{a}: {b}',
+  'join.slash': '{a} / {b}',
 } as const satisfies Record<string, string>;
 
 export type SrvCode = keyof typeof SRV_KO;

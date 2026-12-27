@@ -139,10 +139,10 @@ describe('HTTP routes', () => {
     expect(bus.snapshot().agents.find((x) => x.id === 'bot2')?.usage).toMatchObject({ model: 'claude-sonnet-4-6', input: 0 });
   });
 
-  it('GET /api/info reports port, version and the actions log path; snapshot carries the version', async () => {
-    const built = await buildApp({ info: { port: 4999, version: '1.2.3+abc1234', actionsLogPath: '/tmp/x/git-actions.log' } });
+  it('GET /api/info reports port, version, the actions log path, Node and OS family; snapshot carries the version', async () => {
+    const built = await buildApp({ info: { port: 4999, version: '1.2.3+abc1234', actionsLogPath: '/tmp/x/git-actions.log', node: 'v22.0.0', os: 'macOS' } });
     app = built.app;
-    expect((await app.inject('/api/info')).json()).toEqual({ port: 4999, version: '1.2.3+abc1234', actionsLogPath: '/tmp/x/git-actions.log' });
+    expect((await app.inject('/api/info')).json()).toEqual({ port: 4999, version: '1.2.3+abc1234', actionsLogPath: '/tmp/x/git-actions.log', node: 'v22.0.0', os: 'macOS' });
     await app.ready();
     const msgs: ServerMessage[] = [];
     const ws = await app.injectWS('/ws', { headers: { host: '127.0.0.1:4317' } }, { onInit: (s) => s.on('message', (d: Buffer) => msgs.push(JSON.parse(d.toString()) as ServerMessage)) });

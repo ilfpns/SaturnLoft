@@ -1,5 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { BAR_MAX, barLength, boardGeom, BOARD_ROWS, fishAt, fishCount, RestZoneView, shelfPlants } from './rest.ts';
+import {
+  BAR_MAX,
+  barLength,
+  benchLength,
+  boardGeom,
+  BOARD_ROWS,
+  CELL_PITCH,
+  EQUIP_KINDS,
+  equipKind,
+  equipLayout,
+  equipRows,
+  equipWave,
+  fishAt,
+  fishCount,
+  fuelCellCount,
+  LOCKER_PITCH,
+  lockerCount,
+  RestZoneView,
+  TANK_PITCH,
+  tankCount,
+  warnAlpha,
+} from './rest.ts';
 
 describe('ops board bars (brief-3 v3.3 §3-1: length ∝ agents in that status, max 40)', () => {
   it('seven rows, one per status', () => {
@@ -52,19 +73,63 @@ describe('aquarium fish', () => {
   });
 });
 
-describe('hydroponics shelf plants', () => {
-  it('2–3 plants per box, deterministic, box heights vary by at most ±2 steps', () => {
-    for (const r of [{ x: 100, y: 300, w: 174, h: 68 }, { x: 278, y: 300, w: 174, h: 40 }, { x: 100, y: 380, w: 174, h: 68 }]) {
-      const a = shelfPlants(r);
-      expect(a).toEqual(shelfPlants(r));
-      const per = [0, 1, 2].map((b) => a.filter((p) => p.box === b));
-      for (const ps of per) {
-        expect(ps.length).toBeGreaterThanOrEqual(2);
-        expect(ps.length).toBeLessThanOrEqual(3);
-        for (const p of ps) expect(p.h).toBeGreaterThanOrEqual(6);
+describe('station equipment under the rest zone (brief-11 A)', () => {
+  it('rotates lockers → cargo + fuel → tanks → bench by row index % 4, never the same kind twice in a row', () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map(equipKind)).toEqual(['lockers', 'cargo', 'tanks', 'bench', 'lockers', 'cargo', 'tanks', 'bench']);
+    for (let i = 1; i < 12; i++) expect(equipKind(i)).not.toBe(equipKind(i - 1));
+    expect(EQUIP_KINDS).not.toContain('shelf');
+  });
+
+  it('merges module slots of the same row into one, top to bottom', () => {
+    const rows = equipRows([
+      { x: 280, y: 400, w: 174, h: 68 },
+      { x: 102, y: 400, w: 174, h: 68 },
+      { x: 102, y: 300, w: 174, h: 68 },
+      { x: 280, y: 300, w: 174, h: 68 },
+    ]);
+    expect(rows).toEqual([
+      { x: 102, y: 300, w: 352, h: 68 },
+      { x: 102, y: 400, w: 352, h: 68 },
+    ]);
+  });
+
+  it('repeat counts follow the width (no stretching)', () => {
+    expect([174, 352, 530].map(lockerCount)).toEqual([5, 12, 19]);
+    expect([174, 352, 530].map(tankCount)).toEqual([2, 6, 9]);
+    expect([174, 352, 530].map(fuelCellCount)).toEqual([5, 18, 32]);
+    expect([174, 352].map(benchLength)).toEqual([96, 194]);
+    // mock width 180: 6 lockers, 3 tanks, 5 fuel cells
+    expect([lockerCount(180), tankCount(180), fuelCellCount(180)]).toEqual([6, 3, 5]);
+  });
+
+  it('every layout is centred with side margins ≥ 6 and fixed pitches', () => {
+    for (const w of [174, 352, 530])
+      for (let row = 0; row < 4; row++) {
+        const r = { x: 100, y: 300, w, h: 68 };
+        const L = equipLayout(r, row);
+        expect(L).toEqual(equipLayout(r, row));
+        const left = L.left - r.x;
+        const right = r.x + r.w - L.right;
+        expect(left).toBeGreaterThanOrEqual(6);
+        expect(right).toBeGreaterThanOrEqual(6);
+        expect(Math.abs(left - right)).toBeLessThanOrEqual(1);
+        const pitch = { lockers: LOCKER_PITCH, cargo: CELL_PITCH, tanks: TANK_PITCH }[L.kind as 'lockers'];
+        if (pitch) for (let i = 1; i < L.xs.length; i++) expect(L.xs[i]! - L.xs[i - 1]!).toBe(pitch);
+        if (L.kind === 'bench') expect(L.xs).toHaveLength(2);
       }
-      const hs = a.map((p) => p.h);
-      expect(Math.max(...hs) - Math.min(...hs)).toBeLessThanOrEqual(6 * 3 + 2);
+  });
+
+  it('motion: lights pulse 1 ↔ 0.55, liquid and gauges move ±1 px; all still under reduced motion', () => {
+    const as = Array.from({ length: 50 }, (_, i) => warnAlpha(i * 0.05, false));
+    expect(Math.max(...as)).toBeLessThanOrEqual(1);
+    expect(Math.min(...as)).toBeGreaterThanOrEqual(0.55);
+    expect(warnAlpha(0, false)).toBeCloseTo(1);
+    expect(warnAlpha(1.2, false)).toBeCloseTo(0.55);
+    const ws = new Set(Array.from({ length: 80 }, (_, i) => equipWave(3, i * 0.1, 4, false)));
+    expect(ws).toEqual(new Set([-1, 0, 1]));
+    for (const t of [0, 1.3, 7.7]) {
+      expect(warnAlpha(t, true)).toBe(1);
+      expect(equipWave(2, t, 6, true)).toBe(0);
     }
   });
 });

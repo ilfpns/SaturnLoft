@@ -1,3 +1,4 @@
+import { SRV_KO, type Msg } from './messages.ts';
 import type { RoleDef, RoleFileInfo, RoleGitPerm, RoleIssue, RoleKind } from './harness.ts';
 
 /** 하네스 "역할" 탭 (plan-2 §2.3, §9.1): 역할 폼·pane 띄우기·`/oma-agent` 스킬 설치 */
@@ -62,10 +63,13 @@ export interface PaneStartPlan {
   tab: { label: string; exists: boolean; tabId?: string };
   /** 사람이 읽는 명령 줄들 (그대로 실행) */
   commands: string[];
+  /** commands in the active language (the new-pane placeholder is translated) */
+  commandsMsg?: Msg[];
   cwd: string;
   permissionMode?: 'auto' | 'default';
   /** 시작을 막는 열린 충돌 (이름 공간·권한) — 있으면 시작 거절 */
   blockers: string[];
+  blockersMsg?: Msg[];
 }
 
 /** POST /api/offices/:id/roles/:name/start */
@@ -78,6 +82,7 @@ export interface PaneStartResult {
    */
   state: 'ready' | 'trust-pending';
   message: string;
+  messageMsg?: Msg;
 }
 
 /** GET /api/skills/oma-agent — `~/.claude/skills/oma-agent/` */
@@ -92,7 +97,7 @@ export interface SkillStatus {
 }
 
 export const OMA_AGENT_SKILL = 'oma-agent';
-export const TRUST_PENDING_MESSAGE = '승인 대기 — 새 패널에서 폴더 신뢰를 직접 승인하세요';
+export const TRUST_PENDING_MESSAGE: string = SRV_KO['pane.trustPending'];
 
 /** 역할 → 폼 입력 */
 export function roleToDraft(r: RoleDef): RoleDraft {

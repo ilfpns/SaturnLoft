@@ -39,8 +39,8 @@ describe('glass surfaces (brief-9)', () => {
     expect(css).not.toMatch(/\.psec\s*\{[^}]*backdrop-filter/);
   });
 
-  it('status badge exposes its colour as --c (pill tint on glass)', () => {
+  it('status badge exposes its colour as --c (pill tint on glass; brief-10 status tone)', () => {
     const html = renderToStaticMarkup(createElement(StatusBadge, { status: 'error' }));
-    expect(html).toMatch(/style="--c:#[0-9a-f]{6}"/i);
+    expect(html).toContain('style="--c:var(--st-err)"');
   });
 });

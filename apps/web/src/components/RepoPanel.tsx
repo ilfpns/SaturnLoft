@@ -161,7 +161,7 @@ function Overview({ repo, agents, onChanges }: { repo: RepoState; agents: Record
           {r.provider !== 'github' ? (
             <div>{t('rp2.notGithub')}</div>
           ) : !r.available ? (
-            <div>{ghReasonText(r.reason)}</div>
+            <div>{ghReasonText(r.reason, r.reasonMsg)}</div>
           ) : pr ? (
             <PrRow pr={pr} />
           ) : (
@@ -171,7 +171,7 @@ function Overview({ repo, agents, onChanges }: { repo: RepoState; agents: Record
             </div>
           )}
         </div>
-        {r.provider === 'github' && !r.available && ghMissing(r.reason) ? (
+        {r.provider === 'github' && !r.available && ghMissing(r.reason, r.reasonMsg) ? (
           <a className="btn sm ghost" href={GH_INSTALL_URL} target="_blank" rel="noopener noreferrer">
             {t('rp2.ghInstall')} ↗
           </a>
@@ -554,8 +554,8 @@ function Github({ repo, now }: { repo: RepoState; now: number }) {
   if (!r.available)
     return (
       <Section title={t('rp.ghNotConnected')}>
-        <p className="note">{ghReasonText(r.reason)}</p>
-        {ghMissing(r.reason) ? (
+        <p className="note">{ghReasonText(r.reason, r.reasonMsg)}</p>
+        {ghMissing(r.reason, r.reasonMsg) ? (
           <p className="note">
             {t('rp2.ghInstallNote')}{' '}
             <a href={GH_INSTALL_URL} target="_blank" rel="noopener noreferrer">
@@ -655,7 +655,7 @@ export function RepoPanel({ officeId }: { officeId: string }) {
       <header className="ph">
         <div className="ph-top">
           <div className="ph-title">
-            <div className="ph-kicker">{t('rp.kicker')}</div>
+            <div className="ez-kicker">{t('rp.kicker')}</div>
             <h2 className="ph-name">{repo?.name ?? t('table.repo')}</h2>
           </div>
           <div className="ph-btns">

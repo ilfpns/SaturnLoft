@@ -1,7 +1,7 @@
 /** 저장소 하나의 상태를 모은다 (읽기 전용 git/gh 호출만, GitRunner 경유) */
 import { lstat, open, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import type { ChangeGroup, GithubPr, RepoBranch, RepoCommit, RepoCommitDetail, RepoCommitFile, RepoDiff, RepoRemote, RepoState, RepoWorktree } from '@oma/shared';
+import { koText, type ChangeGroup, type GithubPr, type RepoBranch, type RepoCommit, type RepoCommitDetail, type RepoCommitFile, type RepoDiff, type RepoRemote, type RepoState, type RepoWorktree } from '@oma/shared';
 import type { GitRunner } from './exec.ts';
 import {
   attachNumstat,
@@ -224,7 +224,8 @@ export async function collectGithub(git: GitRunner, root: string, slug: string, 
     if (currentPr) remote.currentPr = currentPr;
     return remote;
   } catch (err) {
-    return { provider: 'github', available: false, reason: ghFailureReason(err as { code?: unknown; stderr?: string; message?: string }), repo: slug, url: `https://github.com/${slug}` };
+    const reasonMsg = ghFailureReason(err as { code?: unknown; stderr?: string; message?: string });
+    return { provider: 'github', available: false, reason: koText(reasonMsg), reasonMsg, repo: slug, url: `https://github.com/${slug}` };
   }
 }
 

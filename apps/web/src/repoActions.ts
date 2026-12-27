@@ -59,7 +59,7 @@ export function availability(repo: RepoState, info: GitActionsInfo | null, busy:
 
   const r = repo.remote;
   if (r.provider !== 'github') out.pr = no(t('act.noGithub'));
-  else if (!r.available) out.pr = no(t('act.githubUnavailable', { reason: ghReasonText(r.reason ?? '') }));
+  else if (!r.available) out.pr = no(t('act.githubUnavailable', { reason: ghReasonText(r.reason ?? '', r.reasonMsg) }));
   else if (repo.detached || !repo.branch) out.pr = no(t('act.detached'));
   else if (repo.branch === (repo.defaultBranch ?? r.defaultBranch)) out.pr = no(t('act.prOnDefault'));
   else if (!repo.upstream || repo.ahead) out.pr = no(t('act.pushFirst'));
