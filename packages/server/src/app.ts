@@ -29,10 +29,11 @@ import type { ScanPane } from './harness/conflicts/types.ts';
 import type { GitPort } from './harness/runtime/worktree.ts';
 import { serverVersion } from './version.ts';
 import { defaultActionLog } from './git/actions.ts';
+import { registerStatic } from './static.ts';
 
 export interface AppOptions {
   bus?: Bus;
-  logger?: boolean;
+  logger?: boolean | { level: string };
   /** 트랜스크립트 어댑터 등의 상태 (GET /api/sources) */
   sources?: () => SourceStatus[];
   /** API 키 저장소 (기본 OMA_CONFIG 또는 ~/.oh-my-agents/config.json — 요청이 올 때만 읽는다) */
@@ -68,6 +69,8 @@ export interface AppOptions {
   runtimeGit?: GitPort | false;
   /** GET /api/info·snapshot.version 덮어쓰기 (기본: OMA_PORT 또는 4317, serverVersion(), defaultActionLog()) */
   info?: Partial<ServerInfo>;
+  /** 빌드된 웹 앱 폴더를 같은 포트에서 내보낸다 (CLI 전용). 이때 이 서버 주소(info.port)도 허용 Origin이 된다 */
+  webDir?: string;
 }
 
 const NO_ACTIONS: ActionSource = {
@@ -99,12 +102,6 @@ export async function buildApp(
 ): Promise<{ app: FastifyInstance; bus: Bus; llm: LlmClient; harness: Harness; runtimes: HarnessRuntimes; conflicts: ConflictScanner }> {
   const bus = opts.bus ?? new Bus();
   const app = Fastify({ logger: opts.logger ?? false });
-  const origins = opts.actionRoutes?.origins ?? allowedOrigins();
-  // DNS rebinding / cross-origin pages / cross-origin WS: before every route (incl. /ws)
-  registerLocalGate(app, origins);
-  await app.register(websocket);
-
-  app.get('/api/health', async () => ({ ok: true }));
   // 홈 경로는 ~로 줄여 보여 준다
   const home = homedir();
   const logPath = opts.info?.actionsLogPath ?? defaultActionLog();
@@ -113,6 +110,14 @@ export async function buildApp(
     version: opts.info?.version ?? serverVersion(),
     actionsLogPath: home && logPath.startsWith(`${home}/`) ? `~${logPath.slice(home.length)}` : logPath,
   };
+  // One origin set for the gate and the action routes. When the server serves the web build itself (CLI),
+  // its own address (actual port, incl. the port-fallback case) is an allowed origin too.
+  const origins = opts.actionRoutes?.origins ?? allowedOrigins(process.env, opts.webDir ? info.port : undefined);
+  // DNS rebinding / cross-origin pages / cross-origin WS: before every route (incl. /ws and the static files)
+  registerLocalGate(app, origins);
+  await app.register(websocket);
+
+  app.get('/api/health', async () => ({ ok: true }));
   app.get('/api/info', async () => info);
   app.get('/api/agents', async () => bus.snapshot());
   app.get<{ Params: { id: string }; Querystring: { since?: string } }>('/api/agents/:id/log', async (req, reply) => {
@@ -241,6 +246,8 @@ export async function buildApp(
     const rt = runtimes.snapshot();
     send(socket, { type: 'snapshot', agents: snap.agents.map(wireAgent), tasks: [...snap.tasks, ...rt.tasks], repos: opts.repos?.list() ?? [], runtimes: rt.runtimes, conflicts: scanner.snapshot(), version: info.version });
   });
+  // 웹 빌드 (CLI만): 모든 라우트 다음 — 와일드카드라 /api·/ws보다 뒤에 둔다 (게이트는 전역 onRequest라 이것도 막는다)
+  if (opts.webDir) registerStatic(app, opts.webDir);
 
   const offs = [
     bus.on('agent', (agent) => broadcast({ type: 'agent', agent: wireAgent(agent) })),

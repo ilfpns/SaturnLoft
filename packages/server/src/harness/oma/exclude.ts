@@ -33,6 +33,6 @@ export async function ensureExcluded(commonDir: string): Promise<boolean> {
   }
   if (hasLine(text)) return false;
   const sep = text === '' || text.endsWith('\n') ? '' : '\n';
-  await appendFile(path, `${sep}# Oh-my-Agents harness\n${EXCLUDE_LINE}\n`);
+  await appendFile(path, `${sep}# SaturnLoft harness\n${EXCLUDE_LINE}\n`);
   return true;
 }

@@ -1,0 +1,16 @@
+# Global git config for the server test suite (vitest.config.ts → GIT_CONFIG_GLOBAL).
+# Tests create throwaway repos and commit in them; this keeps them independent of the
+# developer's / CI runner's ~/.gitconfig (signing, hooks, default branch, identity).
+[user]
+	name = Fixture
+	email = fixture@example.com
+[init]
+	defaultBranch = main
+[commit]
+	gpgsign = false
+[tag]
+	gpgsign = false
+[core]
+	autocrlf = false
+[advice]
+	detachedHead = false
