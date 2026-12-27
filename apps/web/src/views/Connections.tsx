@@ -6,6 +6,7 @@ import { CopyButton } from '../components/CopyButton.tsx';
 import { agentEventFields, claudeHookSnippet, serverOrigin, webhookCurlExample } from './hookSnippet.ts';
 import { useServerInfo } from '../hooks.ts';
 import { ApiKeys } from './ApiKeys.tsx';
+import { License } from './License.tsx';
 import { t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 
@@ -64,7 +65,8 @@ export function Connections() {
     const src = AGENT_SOURCE_OF[id] ?? id;
     return Object.values(agents).filter((a) => a.source === src && a.status !== 'offline').length;
   };
-  const server = serverOrigin(useServerInfo()?.port);
+  const serverInfo = useServerInfo();
+  const server = serverOrigin(serverInfo?.port);
   const snippet = claudeHookSnippet(server);
   const curl = webhookCurlExample(server);
 
@@ -159,6 +161,8 @@ export function Connections() {
       </div>
 
       <ApiKeys />
+      {/* 팀 기능(ee)이 켜졌을 때만 */}
+      {serverInfo?.ee && <License />}
     </section>
   );
 }

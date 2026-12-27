@@ -115,6 +115,8 @@ export interface ServerInfo {
   version: string;
   /** 저장소 안전 조작 기록 파일 (OMA_GIT_ACTIONS_LOG, 기본 ~/.oh-my-agents/git-actions.log) */
   actionsLogPath: string;
+  /** Team features (ee/) are on: OMA_EE=1 or config `ee.enabled` (default off) */
+  ee?: boolean;
 }
 
 /** 어댑터가 만들어 내는 통합 이벤트. 캐릭터와 대시보드는 이것만 본다. */
