@@ -124,3 +124,52 @@ describe('harness 3-step wizard', () => {
     setLang('en', false);
   });
 });
+
+describe('gh missing hint (qa-7 P2-4)', () => {
+  it('recognises the server ENOENT reason and shows install text in the UI language', async () => {
+    const { ghMissing, ghReasonText } = await import('./repo.ts');
+    const reason = 'gh CLI가 설치되어 있지 않습니다';
+    expect(ghMissing(reason)).toBe(true);
+    expect(ghMissing('gh에 로그인되어 있지 않습니다 (gh auth login)')).toBe(false);
+    expect(ghMissing(undefined)).toBe(false);
+    setLang('en', false);
+    expect(ghReasonText(reason)).toBe("The GitHub CLI (gh) isn't installed");
+    expect(ghReasonText('rate limit')).toBe('rate limit');
+  });
+});
+
+describe('render: board, attention strip, menu', () => {
+  it('board shows 4 columns with counts and gate approve/review buttons', async () => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { TaskBoard } = await import('./views/TaskBoard.tsx');
+    setLang('en', false);
+    const gate: Gate = { id: 'g', office: 'o1', kind: 'merge-main', taskIds: [], summary: '', status: 'pending', createdAt: 1 };
+    const html = renderToStaticMarkup(
+      createElement(TaskBoard, { tasks: [task({ id: 'a', status: 'queued' }), task({ id: 'b', status: 'failed', branch: 'oma/b', attention: 'gate-failed' })], gates: [gate], agents: {}, onApprove: () => undefined, onReview: () => undefined }),
+    );
+    expect(html.match(/class="tb-col /g)).toHaveLength(4);
+    expect(html).toContain('To do · 1');
+    expect(html).toContain('In progress · 1');
+    expect(html).toContain('Needs my approval · 1');
+    expect(html).toContain('Merge into main?');
+    expect(html).toContain('Check (tests) failed');
+    expect(html.match(/btn sm primary/g)).toHaveLength(1);
+  });
+  it('attention strip renders nothing when there is nothing to check', async () => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { AttentionStrip } = await import('./views/dashboard/AttentionStrip.tsx');
+    expect(renderToStaticMarkup(createElement(AttentionStrip, { items: [], now: 0, onOpen: () => undefined }))).toBe('');
+  });
+  it('menu button is collapsed by default and labelled', async () => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { MenuButton } = await import('./components/Menu.tsx');
+    const html = renderToStaticMarkup(createElement(MenuButton, { ariaLabel: 'More Git actions', label: '···', items: [{ id: 'f', label: 'Fetch', onSelect: () => undefined }] }));
+    expect(html).toContain('aria-haspopup="menu"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('aria-label="More Git actions"');
+    expect(html).not.toContain('role="menu"');
+  });
+});

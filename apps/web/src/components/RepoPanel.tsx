@@ -5,22 +5,21 @@ import { useNow, useServerInfo } from '../hooks.ts';
 import { relTime } from '../time.ts';
 import { agentsInOffice } from '../offices.ts';
 import { fetchCommit, fetchDiff } from '../api.ts';
-import { CI_LABEL, commitAuthors, commitGraph, foldDiff, GROUP_LABEL, groupChanges, parseDiff, repoSummary, touchedBy, type CiState, type DiffLine, type GraphRow } from '../repo.ts';
+import { CI_LABEL, commitAuthors, GH_INSTALL_URL, ghMissing, ghReasonText, commitGraph, foldDiff, GROUP_LABEL, groupChanges, parseDiff, repoSummary, touchedBy, type CiState, type DiffLine, type GraphRow } from '../repo.ts';
 import { ResizablePanel } from './ResizablePanel.tsx';
 import { StarIcon } from './StarIcon.tsx';
 import { CopyText, KV, Section } from './panel/parts.tsx';
 import { HarnessDialog } from './HarnessDialog.tsx';
-import { ActionBar, ActionDialogs, ActionLog, ActionToasts, AutoFetchToggle, CommitComposer, StageAll, StageBox, useActionCtl, type ActionCtl } from './RepoActions.tsx';
+import { ActionDialogs, ActionLog, ActionToasts, AutoFetchToggle, CommitComposer, StageAll, StageBox, useActionCtl, type ActionCtl } from './RepoActions.tsx';
+import { availability, hasRemote, recommendedAction, type RecommendedAction } from '../repoActions.ts';
+import { More, Seg } from './ui.tsx';
+import { MenuButton, type MenuItem } from './Menu.tsx';
 import { labels, locale, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 
-const TABS: { id: RepoTab; label: () => string }[] = [
-  { id: 'overview', label: () => t('rp.overview') },
-  { id: 'changes', label: () => t('rp.changes') },
-  { id: 'commits', label: () => t('rp.commits') },
-  { id: 'branches', label: () => t('rp.branches') },
-  { id: 'github', label: () => 'GitHub' },
-];
+/** 탭 3개 (brief-10 §3-14): 요약 · 바뀐 파일 · 기록. 브랜치·GitHub 목록은 "자세히" 안으로 */
+type Tab = 'overview' | 'changes' | 'commits';
+const tabOf = (t: RepoTab): Tab => (t === 'changes' || t === 'commits' ? t : 'overview');
 
 const STATUS_NAME: Record<string, string> = labels({ M: 'rp.stM', A: 'rp.stA', D: 'rp.stD', R: 'rp.stR', C: 'rp.stC', T: 'rp.stT', U: 'rp.stU', '?': 'rp.stNew' });
 
@@ -124,18 +123,80 @@ function FileDiff({ officeId, change }: { officeId: string; change: RepoFileChan
   return <DiffView text={state.diff.diff} truncated={state.diff.truncated} binary={state.diff.binary} />;
 }
 
-function Overview({ repo, now, ctl }: { repo: RepoState; now: number; ctl: ActionCtl }) {
+/** 요약 탭: 바뀐 파일 위 3줄 + PR · CI 한 줄 */
+function Overview({ repo, agents, onChanges }: { repo: RepoState; agents: Record<string, AgentState>; onChanges: () => void }) {
   const sum = repoSummary(repo);
   const r = repo.remote;
   const pr = r.provider === 'github' && r.available ? r.currentPr : undefined;
+  const who = useMemo(() => touchedBy(Object.values(agents)), [agents]);
+  const top = useMemo(() => groupChanges(repo.changes).flatMap((g) => g.items).slice(0, 3), [repo.changes]);
+  const ghUrl = r.provider === 'github' ? (pr?.url ?? r.url) : undefined;
+  return (
+    <>
+      <div className="ez-card rp-top">
+        {top.length === 0 ? (
+          <p className="ez-dim">{t('rp2.clean')}</p>
+        ) : (
+          <>
+            {top.map((c) => (
+              <div key={`${c.group}:${c.path}`} className="ez-row rp-file">
+                <span className="chip rp-kind">{STATUS_NAME[c.status] ?? c.status}</span>
+                <span className="ez-grow ez-ell mono-sm" title={c.path}>
+                  {c.path}
+                </span>
+                <span className="ez-dim small ez-ell">{(who.get(c.path) ?? []).map((id) => agents[id]?.name).filter(Boolean).join(', ')}</span>
+              </div>
+            ))}
+            {(sum?.changes ?? 0) > top.length && (
+              <button type="button" className="link-btn" onClick={onChanges}>
+                {t('rp2.allChanges', { n: sum?.changes ?? 0 })}
+              </button>
+            )}
+          </>
+        )}
+      </div>
+      <div className="ez-card ez-row">
+        <div className="ez-grow">
+          <div className="ez-dim small">{t('rp.prCi')}</div>
+          {r.provider !== 'github' ? (
+            <div>{t('rp.localOnly')}</div>
+          ) : !r.available ? (
+            <div>{ghReasonText(r.reason)}</div>
+          ) : pr ? (
+            <PrRow pr={pr} />
+          ) : (
+            <div className="row-gap">
+              {t('rp.noPr')}
+              <CiBadge state={sum?.ci ?? 'none'} />
+            </div>
+          )}
+        </div>
+        {r.provider === 'github' && !r.available && ghMissing(r.reason) ? (
+          <a className="btn sm ghost" href={GH_INSTALL_URL} target="_blank" rel="noopener noreferrer">
+            {t('rp2.ghInstall')} ↗
+          </a>
+        ) : ghUrl && !pr && (
+          <a className="btn sm ghost" href={ghUrl} target="_blank" rel="noreferrer">
+            GitHub ↗
+          </a>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** "자세히": 경로 · 스태시 · 워크트리 · 최근 행동 기록 (+ 브랜치 · GitHub 목록) */
+function RepoMore({ repo, now, ctl }: { repo: RepoState; now: number; ctl: ActionCtl }) {
+  const sum = repoSummary(repo);
   const count = (g: string) => repo.changes.filter((c) => c.group === g).length;
   // 실제 기록 파일 (OMA_GIT_ACTIONS_LOG로 바꿀 수 있다)
   const logPath = useServerInfo()?.actionsLogPath ?? '~/.oh-my-agents/git-actions.log';
   return (
-    <>
+    <More screen="repo" title={t('rp2.more')} end>
       <Section title={t('rp.now')}>
         <KV
           items={[
+            [t('rp.repoPath'), <CopyText text={repo.path} label={t('rp.repoPath')} />],
             [t('ra.branch'), repo.detached ? <span>{t('act.detached')} {repo.head?.slice(0, 7)}</span> : <b className="mono-sm">{repo.branch ?? '—'}</b>],
             [
               'upstream',
@@ -166,24 +227,71 @@ function Overview({ repo, now, ctl }: { repo: RepoState; now: number; ctl: Actio
           ]}
         />
       </Section>
-      <Section title={t('rp.prCi')}>
-        {r.provider !== 'github' ? (
-          <p className="note">{t('rp.localOnly')}</p>
-        ) : !r.available ? (
-          <p className="note">{r.reason}</p>
-        ) : pr ? (
-          <PrRow pr={pr} />
-        ) : (
-          <div className="row-gap">
-            <span className="muted">{t('rp.noPr')}</span>
-            <CiBadge state={sum?.ci ?? 'none'} />
-          </div>
-        )}
-      </Section>
+      <Branches repo={repo} now={now} />
+      <Github repo={repo} now={now} />
       <Section title={t('rp.recentActions')} aside={<span className="muted small mono-sm">{logPath}</span>}>
         <ActionLog ctl={ctl} now={now} />
       </Section>
-    </>
+    </More>
+  );
+}
+
+/** 한 문장 요약: "main 브랜치 · 바뀐 파일 3개" + "마지막 커밋 12분 전 · 원격보다 커밋 2개 앞서 있어요" */
+export function repoHeadline(repo: RepoState, now: number): { title: string; sub: string } {
+  const sum = repoSummary(repo)!;
+  const title = repo.detached
+    ? t('rp2.headDetached', { sha: repo.head?.slice(0, 7) ?? '' }) + (sum.changes ? ` · ${t('rp2.changed', { n: sum.changes })}` : '')
+    : `${t('rp2.headBranch', { branch: sum.branch })} · ${sum.changes ? t('rp2.changed', { n: sum.changes }) : t('rp2.noChanges')}`;
+  const parts: string[] = [];
+  const last = repo.commits[0];
+  if (last) parts.push(t('rp2.lastCommit', { t: relTime(last.ts, now) }));
+  if (!hasRemote(repo)) parts.push(t('rp2.noRemote'));
+  else if (!repo.upstream) parts.push(t('rp2.notPushed'));
+  else if (sum.ahead && sum.behind) parts.push(t('rp2.both', { ahead: sum.ahead, behind: sum.behind }));
+  else if (sum.ahead) parts.push(t('rp2.ahead', { n: sum.ahead }));
+  else if (sum.behind) parts.push(t('rp2.behind', { n: sum.behind }));
+  else parts.push(t('rp2.synced'));
+  return { title, sub: parts.join(' · ') };
+}
+
+const REC_LABEL: Record<RecommendedAction, string> = labels({ commit: 'rp2.recCommit', push: 'rp2.recPush', fetch: 'rp2.recFetch' });
+
+/** 추천 행동 1개 (primary) + ··· 메뉴 (나머지). 실행은 모두 기존 미리보기 → 확인 창을 거친다 */
+function RepoActionsRow({ repo, ctl, onCommit }: { repo: RepoState; ctl: ActionCtl; onCommit: () => void }) {
+  const av = availability(repo, ctl.info, ctl.busy);
+  const rec = recommendedAction(repo);
+  const run = (a: RecommendedAction | 'switch' | 'pr' | 'delegate') => {
+    if (a === 'commit') onCommit();
+    else if (a === 'push' || a === 'fetch') void ctl.start({ kind: a });
+    else ctl.setDialog({ type: a });
+  };
+  const item = (id: 'fetch' | 'switch' | 'commit' | 'push' | 'pr' | 'delegate', label: string, tip: string): MenuItem => {
+    // 커밋은 바뀐 파일 탭(작성기)을 연다 — 스테이징은 거기서
+    const a = id === 'commit' ? (ctl.busy || ctl.info?.busy ? av.commit : { ok: true }) : av[id];
+    return { id, label, onSelect: () => run(id), disabled: !a.ok, title: a.ok ? tip : a.reason };
+  };
+  const recAv = rec === 'commit' ? { ok: !(ctl.busy || ctl.info?.busy) } : rec ? av[rec] : undefined;
+  return (
+    <div className="rp-actions">
+      {rec && (
+        <button type="button" className="btn primary ez-grow" disabled={!recAv?.ok} title={recAv?.ok ? undefined : av[rec].reason} onClick={() => run(rec)}>
+          {REC_LABEL[rec]}
+        </button>
+      )}
+      <MenuButton
+        ariaLabel={t('rp2.menu')}
+        label={rec ? '···' : <>{t('rp2.actions')} ···</>}
+        className={rec ? 'btn rp-more-btn' : 'btn ez-grow'}
+        items={[
+          item('fetch', t('act.fetch'), t('ra.fetchTip')),
+          item('switch', t('rp2.switch'), t('ra.switchTip')),
+          item('commit', t('act.commit'), t('ra.commitTip')),
+          item('push', t('rp2.push'), t('ra.pushTip')),
+          item('pr', t('act.pr'), t('ra.prTip')),
+          item('delegate', t('rp2.askAi'), t('ra.delegateTip', { name: ctl.info?.gitAgent?.name ?? t('ra.gitAgent') })),
+        ]}
+      />
+    </div>
   );
 }
 
@@ -446,10 +554,17 @@ function Github({ repo, now }: { repo: RepoState; now: number }) {
   if (!r.available)
     return (
       <Section title={t('rp.ghNotConnected')}>
-        <p className="note">{r.reason}</p>
-        <p className="note">
-          {tRich('rp.ghLogin')}
-        </p>
+        <p className="note">{ghReasonText(r.reason)}</p>
+        {ghMissing(r.reason) ? (
+          <p className="note">
+            {t('rp2.ghInstallNote')}{' '}
+            <a href={GH_INSTALL_URL} target="_blank" rel="noopener noreferrer">
+              {t('rp2.ghInstall')} ↗
+            </a>
+          </p>
+        ) : (
+          <p className="note">{tRich('rp.ghLogin')}</p>
+        )}
       </Section>
     );
   return (
@@ -511,7 +626,7 @@ export function RepoPanel({ officeId }: { officeId: string }) {
   const focus = useStore((s) => s.repoFocus);
   const setRepoOpen = useStore((s) => s.setRepoOpen);
   const agents = useMemo(() => agentsInOffice(allAgents, officeId), [allAgents, officeId]);
-  const [tab, setTab] = useState<RepoTab>(focus?.tab ?? 'overview');
+  const [tab, setTab] = useState<Tab>(tabOf(focus?.tab ?? 'overview'));
   const now = useNow();
   const ctl = useActionCtl(officeId);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -522,7 +637,7 @@ export function RepoPanel({ officeId }: { officeId: string }) {
   };
 
   useEffect(() => {
-    if (focus) setTab(focus.tab);
+    if (focus) setTab(tabOf(focus.tab));
   }, [focus]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -533,7 +648,7 @@ export function RepoPanel({ officeId }: { officeId: string }) {
   }, [setRepoOpen]);
 
   const sum = repoSummary(repo);
-  const r = repo?.remote;
+  const head = repo?.ok ? repoHeadline(repo, now) : undefined;
   return (
     <ResizablePanel kind="repo" className="side repo-panel" label={t('rp.label')}>
       {harnessOpen && <HarnessDialog officeId={officeId} onClose={() => setHarnessOpen(false)} />}
@@ -554,24 +669,6 @@ export function RepoPanel({ officeId }: { officeId: string }) {
             </button>
           </div>
         </div>
-        {repo && sum && (
-          <div className="repo-chips">
-            <span className="chip mono-sm">⎇ {sum.branch}</span>
-            {repo.upstream && (
-              <span className="chip" title={t('rp.vsUpstream', { upstream: repo.upstream })}>
-                ↑{sum.ahead} ↓{sum.behind}
-              </span>
-            )}
-            <span className={`chip ${sum.changes ? 'chip-warn' : ''}`}>{t('table.changes', { n: sum.changes })}</span>
-            <CiBadge state={sum.ci} />
-            <span className="chip">{r?.provider === 'github' ? 'GitHub' : t('rp.local')}</span>
-          </div>
-        )}
-        {repo && (
-          <div className="ph-meta">
-            <CopyText text={repo.path} label={t('rp.repoPath')} />
-          </div>
-        )}
       </header>
 
       {!repo ? (
@@ -580,22 +677,29 @@ export function RepoPanel({ officeId }: { officeId: string }) {
         <p className="note err-text">{t('rp.readFailed', { error: repo.error ?? '' })}</p>
       ) : (
         <>
-          <ActionBar repo={repo} ctl={ctl} onCommit={openComposer} />
-          <div className="ptabs" role="tablist" aria-label={t('rp.views')}>
-            {TABS.map((tb) => (
-              <button key={tb.id} type="button" role="tab" aria-selected={tab === tb.id} className={`ptab ${tab === tb.id ? 'active' : ''}`} onClick={() => setTab(tb.id)}>
-                {tb.label()}
-                {tb.id === 'changes' && sum && sum.changes > 0 && <span className="ptab-n">{sum.changes}</span>}
-                {tb.id === 'github' && sum?.ci === 'failed' && <span className="ptab-n err">!</span>}
-              </button>
-            ))}
-          </div>
-          <div className="ptab-body" role="tabpanel">
-            {tab === 'overview' && <Overview repo={repo} now={now} ctl={ctl} />}
+          {head && (
+            <div className="ez-card rp-sum">
+              <div className="rp-sum-title">{head.title}</div>
+              <div className="ez-sub">{head.sub}</div>
+            </div>
+          )}
+          <RepoActionsRow repo={repo} ctl={ctl} onCommit={openComposer} />
+          <Seg<Tab>
+            label={t('rp.views')}
+            value={tab}
+            onChange={setTab}
+            className="rp-tabs"
+            items={[
+              { value: 'overview', label: t('rp2.tabSummary') },
+              { value: 'changes', label: t('rp2.tabChanges'), ...(sum && sum.changes > 0 ? { count: sum.changes } : {}) },
+              { value: 'commits', label: t('rp2.tabHistory') },
+            ]}
+          />
+          <div className="ptab-body rp-body">
+            {tab === 'overview' && <Overview repo={repo} agents={agents} onChanges={() => setTab('changes')} />}
             {tab === 'changes' && <Changes key={focus?.path ?? ''} repo={repo} agents={agents} focusPath={focus?.path} ctl={ctl} composerRef={composerRef} />}
             {tab === 'commits' && <Commits key={focus?.sha ?? ''} repo={repo} agents={agents} now={now} focusSha={focus?.sha} />}
-            {tab === 'branches' && <Branches repo={repo} now={now} />}
-            {tab === 'github' && <Github repo={repo} now={now} />}
+            <RepoMore repo={repo} now={now} ctl={ctl} />
           </div>
           <ActionDialogs repo={repo} ctl={ctl} />
         </>

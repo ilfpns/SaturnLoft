@@ -5,11 +5,16 @@ import { useStore } from '../store.ts';
 import { useEscLayer } from '../escape.ts';
 import { labels, msgText, t } from '../i18n/index.ts';
 import { herdrAttentionKey, useLastHerdrCheck } from '../components/HerdrStatus.tsx';
+import { Label, More, Notice, StatusDot, type Tone } from '../components/ui.tsx';
+import { StarIcon } from '../components/StarIcon.tsx';
+import { officeOf } from '../offices.ts';
+import { relTime } from '../time.ts';
+import { taskTimeline, type StepId, type StepState } from './taskBoard.ts';
 
 export const STATUS_LABEL: Record<TaskStatus, string> = labels({
   pending: 'ts.pending',
   queued: 'ts.queued',
-  running: 'src.running',
+  running: 'tb.running',
   done: 'ts.doneStatus',
   failed: 'ra.fail',
   skipped: 'ts.skipped',
@@ -39,6 +44,34 @@ export function attentionLabel(a: TaskAttention, herdr: HerdrCheck | undefined):
 }
 
 export const PHASE_LABEL: Record<TaskPhase, string> = labels({ work: 'tp.work', test: 'hx.test', review: 'tp.review', merge: 'tp.merge' });
+
+const STEP_LABEL: Record<StepId, string> = labels({ assigned: 'tb.stAssigned', work: 'tb.stWork', test: 'tb.stTest', review: 'tb.stReview', merge: 'tb.stMerge' });
+export const STEP_FAILED: Record<StepId, string> = labels({ assigned: 'tb.stAssignedFail', work: 'tb.stWorkFail', test: 'tb.stTestFail', review: 'tb.stReviewFail', merge: 'tb.stMergeFail' });
+const STEP_STATE: Record<StepState, string> = labels({ done: 'tb.stateDone', failed: 'tb.stateFailed', current: 'tb.stateCurrent', todo: 'tb.stateTodo' });
+const STEP_TONE: Record<StepState, Tone> = { done: 'done', failed: 'err', current: 'work', todo: 'rest' };
+const STEP_GLYPH: Record<StepState, string> = { done: '✓', failed: '!', current: '▸', todo: '·' };
+const hhmm = (ts: number) => {
+  const d = new Date(ts);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+
+/** 진행 단계 타임라인 (brief-10 §3-7): 맡김 → 작업 완료 → 검사 → 리뷰 → 합치기 */
+export function TaskTimeline({ task }: { task: Task }) {
+  return (
+    <ol className="tl-steps">
+      {taskTimeline(task).map((st) => (
+        <li key={st.id} className={`tl-step ${st.state}`} aria-current={st.state === 'current' ? 'step' : undefined}>
+          <StatusDot tone={STEP_TONE[st.state]} glyph={STEP_GLYPH[st.state]} />
+          <span className="tl-step-name">
+            {st.state === 'failed' ? STEP_FAILED[st.id] : STEP_LABEL[st.id]}
+            <span className="sr-only"> — {STEP_STATE[st.state]}</span>
+          </span>
+          {st.ts !== undefined && <span className="tl-step-ts">{hhmm(st.ts)}</span>}
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 /** 사람이 봐야 하는 알림 (노드·패널에서 강조) */
 export const LOUD_ATTENTIONS: ReadonlySet<TaskAttention> = new Set(['stalled', 'approval-waiting', 'needs-human', 'budget-stop', 'rate-limited', 'merge-conflict', 'gate-failed', 'role-error']);
@@ -93,6 +126,8 @@ export function TaskSide({
   onToast: (text: string, kind: 'ok' | 'warn' | 'err') => void;
 }) {
   const apply = useStore((s) => s.apply);
+  const enterOffice = useStore((s) => s.enterOffice);
+  const select = useStore((s) => s.select);
   const herdr = useLastHerdrCheck();
   const prefix = useStore((s) => s.runtimes[officeId]?.prefix);
   const agents = useStore((s) => s.agents);
@@ -146,17 +181,26 @@ export function TaskSide({
   const dirty = Object.keys(diff(task, form)).length > 0;
   const others = tasks.filter((t) => t.id !== task.id);
 
+  const assignee = task.assignee ? agents[task.assignee] : undefined;
+  const assigneeName = task.assigneeName ?? assignee?.name ?? task.assignee;
+  const showAssignee = () => {
+    if (!assignee) return;
+    enterOffice(officeOf(assignee).id);
+    select(assignee.id);
+  };
+  const reason = task.reason ? msgText(task.reasonMsg, task.reason) : undefined;
+  const failed = task.status === 'failed';
+  // 검사·리뷰·합치기에서 실패했으면 그 단계 이름 (알림 이름보다 쉽다)
+  const failedStep = failed ? taskTimeline(task).find((st) => st.state === 'failed') : undefined;
+  const failedStepLabel = failedStep && failedStep.id !== 'work' && failedStep.id !== 'assigned' ? STEP_FAILED[failedStep.id] : undefined;
+  const when = task.endedAt ?? task.startedAt;
+  const noticeSub = [task.test && !task.test.ok && task.test.command ? task.test.command : undefined, when !== undefined ? relTime(when, Date.now()) : undefined].filter(Boolean).join(' · ');
+
   return (
     <aside className="task-side" aria-label={t('ts.label')}>
       <header className="task-side-head">
         <div>
-          <div className="mini-label">
-            {task.id} · {STATUS_LABEL[task.status]}
-            {task.status === 'running' && task.phase ? ` (${PHASE_LABEL[task.phase]})` : ''}
-            {task.assigneeName ? ` · ${task.assigneeName}` : ''}
-            {task.attempts ? ` · ${t('ts.attempts', { n: task.attempts })}` : ''}
-            {task.failedOn?.length ? ` · ${t('ts.failures', { n: task.failedOn.length })}` : ''}
-          </div>
+          <div className="ez-dim small">{t('tab.graph')}</div>
           <h3 title={task.title}>{task.title}</h3>
         </div>
         <button className="close" onClick={onClose} aria-label={t('common.close')} title={t('common.close')}>
@@ -164,174 +208,224 @@ export function TaskSide({
         </button>
       </header>
 
-      {task.attention && (
-        <p className={`task-side-attn${LOUD_ATTENTIONS.has(task.attention) ? ` loud ${task.attention}` : ''}`}>
-          ! {attentionLabel(task.attention, herdr)}
-          {task.reason ? ` — ${msgText(task.reasonMsg, task.reason)}` : ''}
-        </p>
-      )}
-      {task.screenTail && (
-        <>
-          <div className="mini-label">{t('ts.screen')}</div>
-          <pre className="modal-pre screen-tail">{task.screenTail}</pre>
-        </>
-      )}
-      {!task.attention && task.reason && <p className="task-side-note">{msgText(task.reasonMsg, task.reason)}</p>}
-      {(task.branch || task.worktree) && (
-        <dl className="task-side-git">
-          {task.branch && (
+      {failed ? (
+        <Notice
+          tone="err"
+          title={
             <>
-              <dt>{t('ra.branch')}</dt>
-              <dd className="mono-sm">{task.branch}</dd>
+              <b>{t('tb.failedTitle')}</b>
+              {failedStepLabel ? ` — ${failedStepLabel}` : task.attention ? ` — ${attentionLabel(task.attention, herdr)}` : reason ? ` — ${reason}` : ''}
             </>
-          )}
-          {task.worktree && (
-            <>
-              <dt>worktree</dt>
-              <dd className="mono-sm" title={task.worktree}>
-                {task.worktree}
-              </dd>
-            </>
-          )}
-          {task.mergedAs && (
-            <>
-              <dt>{t('ts.integration')}</dt>
-              <dd className="mono-sm">{task.mergedAs.slice(0, 7)} → oma/integration</dd>
-            </>
-          )}
-          {task.review && (
-            <>
-              <dt>{t('tp.review')}</dt>
-              <dd>
-                {task.review.blocking === null ? t('ts.noVerdictLine') : task.review.blocking === 0 ? t('gate.noBlocking') : `Blocking ${task.review.blocking}`} ({task.review.taskId})
-              </dd>
-            </>
-          )}
-          {task.reviewOf && (
-            <>
-              <dt>{t('ts.reviewOf')}</dt>
-              <dd className="mono-sm">{task.reviewOf}</dd>
-            </>
-          )}
-        </dl>
-      )}
-      {task.conflictFiles?.length ? (
-        <>
-          <div className="mini-label">{t('ts.conflictFiles')}</div>
-          <pre className="modal-pre">{task.conflictFiles.join('\n')}</pre>
-        </>
+          }
+          sub={(task.attention || failedStepLabel) && reason ? `${reason}${noticeSub ? ` · ${noticeSub}` : ''}` : noticeSub}
+        />
+      ) : task.attention ? (
+        <Notice tone={LOUD_ATTENTIONS.has(task.attention) ? 'wait' : 'rest'} title={attentionLabel(task.attention, herdr)} sub={reason} />
       ) : null}
-      {task.test && (
-        <>
-          <div className="mini-label">
-            {t('hx.test')} {task.test.ok ? t('gate.pass') : task.test.timedOut ? t('ts.timedOut') : t('ts.failedExit', { code: task.test.code ?? '?' })}
-          </div>
-          <pre className={`modal-pre test-tail${task.test.ok ? '' : ' fail'}`}>
-            {task.test.command ? `$ ${task.test.command}\n` : ''}
-            {task.test.tail}
-          </pre>
-        </>
-      )}
-      {running && <p className="task-side-note">{t('ts.runningNoEdit')}</p>}
-      {finished && <p className="task-side-note">{task.status === 'done' ? t('ts.doneNoEdit') : t('ts.skippedNoEdit')}</p>}
 
-      <fieldset className="task-form" disabled={running || finished || busy}>
-        <label>
-          {t('ra.title')}
-          <input className="input" value={form.title} onChange={(e) => set('title', e.target.value)} />
-        </label>
-        <label>
-          {t('ts.goal')}
-          <textarea className="input" rows={2} value={form.goal} onChange={(e) => set('goal', e.target.value)} />
-        </label>
-        <label>
-          {t('ts.scope')}
-          <textarea className="input" rows={2} value={form.scope} onChange={(e) => set('scope', e.target.value)} />
-        </label>
-        <label>
-          {t('ts.done')}
-          <textarea className="input" rows={2} value={form.doneCriteria} onChange={(e) => set('doneCriteria', e.target.value)} />
-        </label>
-        <label>
-          {t('ts.feature')} <span className="muted small">({t('ts.featureNote')})</span>
-          <input className="input" value={form.feature} placeholder={t('ts.featurePh')} onChange={(e) => set('feature', e.target.value)} />
-        </label>
-        <label>
-          {t('hx.role')}
-          <select className="input" value={form.role} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value, pin: '' }))}>
-            {!form.role && <option value="">({t('hx.gitNone')})</option>}
-            {[...new Set([...roles, ...(form.role ? [form.role] : [])])].map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          {t('ts.pin')}
-          <select className="input" value={form.pin} onChange={(e) => set('pin', e.target.value)} disabled={!prefix || !form.role}>
-            <option value="">({t('ts.autoAssign')})</option>
-            {pinOptions(prefix, form.role, [...herdrNames, ...(form.pin ? [form.pin] : [])]).map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </label>
-        {others.length > 0 && (
-          <div className="task-deps">
-            <span>{t('ts.deps')}</span>
-            {others.map((o) => (
-              <label key={o.id} className="check">
-                <input
-                  type="checkbox"
-                  checked={form.deps.includes(o.id)}
-                  onChange={(e) => set('deps', e.target.checked ? [...form.deps, o.id] : form.deps.filter((d) => d !== o.id))}
-                />
-                <span title={o.id}>{o.title}</span>
-              </label>
-            ))}
-          </div>
-        )}
-        <div className="task-actions">
-          <button className="btn primary sm" type="button" disabled={!dirty} onClick={() => void save()}>
-            {t('ts.save')}
-          </button>
-          {(task.status === 'failed' || task.status === 'skipped' || task.status === 'pending' || task.status === 'done') && (
-            <button className="btn sm" type="button" title={t('ts.retryTip')} onClick={() => void save({ status: 'queued' })}>
+      {(failed || assignee) && (
+        <div className="ts-btns">
+          {failed && (
+            <button className="btn primary ez-grow" type="button" title={t('ts.retryTip')} disabled={busy} onClick={() => void save({ status: 'queued' })}>
               {t('common.retry')}
             </button>
           )}
-          {(task.status === 'failed' || task.status === 'queued') && (task.assigneeName || task.failedOn?.length) && (
-            <button className="btn sm" type="button" title={t('ts.otherTip')} onClick={() => void save({ status: 'queued', otherAgent: true })}>
-              {t('ts.other')}
-            </button>
-          )}
-          {(task.status === 'queued' || task.status === 'failed' || task.status === 'pending') && (
-            <button className="btn ghost sm" type="button" onClick={() => void save({ status: 'skipped' })}>
-              {t('ts.skip')}
+          {assignee && (
+            <button className="btn" type="button" onClick={showAssignee}>
+              {t('tb.showAssignee')}
             </button>
           )}
         </div>
-      </fieldset>
+      )}
 
-      {(task.instructionPath || task.resultPath) && (
-        <button className="btn ghost sm" type="button" onClick={onFiles}>
-          {t('ts.viewFiles')}
-        </button>
+      {assigneeName && (
+        <div className="ez-card">
+          <Label>{t('tb.assignee')}</Label>
+          <div className="ez-row">
+            <span className="ts-star">{task.assignee ? <StarIcon agent={{ id: task.assignee, source: assignee?.source ?? 'webhook', name: assigneeName, status: assignee?.status ?? 'offline' }} size={18} /> : '☆'}</span>
+            <div>
+              <b>{assigneeName}</b>
+              {(assignee || task.role) && <div className="ez-sub">{assignee ? assignee.source : task.role}</div>}
+            </div>
+          </div>
+        </div>
       )}
-      {task.summary && (
-        <>
-          <div className="mini-label">{t('ts.summary')}</div>
-          <pre className="modal-pre">{task.summary}</pre>
-        </>
-      )}
-      {task.fallbackOutput && (
-        <>
-          <div className="mini-label">{t('ts.paneOutput')}</div>
-          <pre className="modal-pre">{task.fallbackOutput}</pre>
-        </>
-      )}
+
+      <div className="ez-card">
+        <Label>{t('tb.steps')}</Label>
+        <TaskTimeline task={task} />
+      </div>
+
+      <More screen="task" title={t('tb.more')} end>
+        <div className="mini-label">
+          {task.id} · {STATUS_LABEL[task.status]}
+          {task.status === 'running' && task.phase ? ` (${PHASE_LABEL[task.phase]})` : ''}
+          {task.attempts ? ` · ${t('ts.attempts', { n: task.attempts })}` : ''}
+          {task.failedOn?.length ? ` · ${t('ts.failures', { n: task.failedOn.length })}` : ''}
+        </div>
+        {task.screenTail && (
+          <>
+            <div className="mini-label">{t('ts.screen')}</div>
+            <pre className="modal-pre screen-tail">{task.screenTail}</pre>
+          </>
+        )}
+        {!task.attention && task.reason && <p className="task-side-note">{msgText(task.reasonMsg, task.reason)}</p>}
+        {(task.branch || task.worktree) && (
+          <dl className="task-side-git">
+            {task.branch && (
+              <>
+                <dt>{t('ra.branch')}</dt>
+                <dd className="mono-sm">{task.branch}</dd>
+              </>
+            )}
+            {task.worktree && (
+              <>
+                <dt>worktree</dt>
+                <dd className="mono-sm" title={task.worktree}>
+                  {task.worktree}
+                </dd>
+              </>
+            )}
+            {task.mergedAs && (
+              <>
+                <dt>{t('ts.integration')}</dt>
+                <dd className="mono-sm">{task.mergedAs.slice(0, 7)} → oma/integration</dd>
+              </>
+            )}
+            {task.review && (
+              <>
+                <dt>{t('tp.review')}</dt>
+                <dd>
+                  {task.review.blocking === null ? t('ts.noVerdictLine') : task.review.blocking === 0 ? t('gate.noBlocking') : `Blocking ${task.review.blocking}`} ({task.review.taskId})
+                </dd>
+              </>
+            )}
+            {task.reviewOf && (
+              <>
+                <dt>{t('ts.reviewOf')}</dt>
+                <dd className="mono-sm">{task.reviewOf}</dd>
+              </>
+            )}
+          </dl>
+        )}
+        {task.conflictFiles?.length ? (
+          <>
+            <div className="mini-label">{t('ts.conflictFiles')}</div>
+            <pre className="modal-pre">{task.conflictFiles.join('\n')}</pre>
+          </>
+        ) : null}
+        {task.test && (
+          <>
+            <div className="mini-label">
+              {t('hx.test')} {task.test.ok ? t('gate.pass') : task.test.timedOut ? t('ts.timedOut') : t('ts.failedExit', { code: task.test.code ?? '?' })}
+            </div>
+            <pre className={`modal-pre test-tail${task.test.ok ? '' : ' fail'}`}>
+              {task.test.command ? `$ ${task.test.command}\n` : ''}
+              {task.test.tail}
+            </pre>
+          </>
+        )}
+        {running && <p className="task-side-note">{t('ts.runningNoEdit')}</p>}
+        {finished && <p className="task-side-note">{task.status === 'done' ? t('ts.doneNoEdit') : t('ts.skippedNoEdit')}</p>}
+
+        <fieldset className="task-form" disabled={running || finished || busy}>
+          <label>
+            {t('ra.title')}
+            <input className="input" value={form.title} onChange={(e) => set('title', e.target.value)} />
+          </label>
+          <label>
+            {t('ts.goal')}
+            <textarea className="input" rows={2} value={form.goal} onChange={(e) => set('goal', e.target.value)} />
+          </label>
+          <label>
+            {t('ts.scope')}
+            <textarea className="input" rows={2} value={form.scope} onChange={(e) => set('scope', e.target.value)} />
+          </label>
+          <label>
+            {t('ts.done')}
+            <textarea className="input" rows={2} value={form.doneCriteria} onChange={(e) => set('doneCriteria', e.target.value)} />
+          </label>
+          <label>
+            {t('ts.feature')} <span className="muted small">({t('ts.featureNote')})</span>
+            <input className="input" value={form.feature} placeholder={t('ts.featurePh')} onChange={(e) => set('feature', e.target.value)} />
+          </label>
+          <label>
+            {t('hx.role')}
+            <select className="input" value={form.role} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value, pin: '' }))}>
+              {!form.role && <option value="">({t('hx.gitNone')})</option>}
+              {[...new Set([...roles, ...(form.role ? [form.role] : [])])].map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {t('ts.pin')}
+            <select className="input" value={form.pin} onChange={(e) => set('pin', e.target.value)} disabled={!prefix || !form.role}>
+              <option value="">({t('ts.autoAssign')})</option>
+              {pinOptions(prefix, form.role, [...herdrNames, ...(form.pin ? [form.pin] : [])]).map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </label>
+          {others.length > 0 && (
+            <div className="task-deps">
+              <span>{t('ts.deps')}</span>
+              {others.map((o) => (
+                <label key={o.id} className="check">
+                  <input
+                    type="checkbox"
+                    checked={form.deps.includes(o.id)}
+                    onChange={(e) => set('deps', e.target.checked ? [...form.deps, o.id] : form.deps.filter((d) => d !== o.id))}
+                  />
+                  <span title={o.id}>{o.title}</span>
+                </label>
+              ))}
+            </div>
+          )}
+          <div className="task-actions">
+            <button className="btn primary sm" type="button" disabled={!dirty} onClick={() => void save()}>
+              {t('ts.save')}
+            </button>
+            {(task.status === 'failed' || task.status === 'skipped' || task.status === 'pending' || task.status === 'done') && (
+              <button className="btn sm" type="button" title={t('ts.retryTip')} onClick={() => void save({ status: 'queued' })}>
+                {t('common.retry')}
+              </button>
+            )}
+            {(task.status === 'failed' || task.status === 'queued') && (task.assigneeName || task.failedOn?.length) && (
+              <button className="btn sm" type="button" title={t('ts.otherTip')} onClick={() => void save({ status: 'queued', otherAgent: true })}>
+                {t('ts.other')}
+              </button>
+            )}
+            {(task.status === 'queued' || task.status === 'failed' || task.status === 'pending') && (
+              <button className="btn ghost sm" type="button" onClick={() => void save({ status: 'skipped' })}>
+                {t('ts.skip')}
+              </button>
+            )}
+          </div>
+        </fieldset>
+
+        {(task.instructionPath || task.resultPath) && (
+          <button className="btn ghost sm" type="button" onClick={onFiles}>
+            {t('ts.viewFiles')}
+          </button>
+        )}
+        {task.summary && (
+          <>
+            <div className="mini-label">{t('ts.summary')}</div>
+            <pre className="modal-pre">{task.summary}</pre>
+          </>
+        )}
+        {task.fallbackOutput && (
+          <>
+            <div className="mini-label">{t('ts.paneOutput')}</div>
+            <pre className="modal-pre">{task.fallbackOutput}</pre>
+          </>
+        )}
+      </More>
     </aside>
   );
 }

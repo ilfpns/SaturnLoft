@@ -19,9 +19,9 @@ const ALL_COLUMNS: Col[] = [
   { id: 'name', key: 'name', label: () => t('team.name'), className: 'col-name' },
   { id: 'doing', key: null, label: () => t('table.doing'), className: 'col-doing' },
   { id: 'model', key: null, label: () => t('dash.colModel'), className: 'col-model' },
-  { id: 'context', key: 'context', label: () => t('team.context') },
-  { id: 'tokens', key: 'tokens', label: () => t('team.tokens'), className: 'num' },
-  { id: 'cost', key: 'cost', label: () => t('team.costToday'), className: 'num' },
+  { id: 'context', key: 'context', label: () => t('team.context'), className: 'col-ctx' },
+  { id: 'tokens', key: 'tokens', label: () => t('team.tokens'), className: 'num col-tok' },
+  { id: 'cost', key: 'cost', label: () => t('team.costToday'), className: 'num col-cost' },
   { id: 'repo', key: null, label: () => t('table.repo'), className: 'col-repo' },
   { id: 'activity', key: 'activity', label: () => t('side.lastActivity'), className: 'num col-activity' },
 ];

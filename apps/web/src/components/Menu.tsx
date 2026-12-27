@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useEscLayer } from '../escape.ts';
 
 /**
@@ -88,6 +88,7 @@ export function MenuButton({
   items: MenuItem[];
 }) {
   const p = usePopover();
+  const uid = useId();
   const list = useRef<HTMLDivElement>(null);
   const focusable = () => [...(list.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [])];
   useEffect(() => {
@@ -130,20 +131,28 @@ export function MenuButton({
       {p.open && (
         <div className={`pop-panel pop-menu align-${align}`} role="menu" aria-label={ariaLabel} ref={list} onKeyDown={onKey}>
           {items.map((it) => (
-            <button
-              key={it.id}
-              type="button"
-              role="menuitem"
-              className={`pop-item${it.separated ? ' sep' : ''}`}
-              disabled={it.disabled}
-              title={it.title}
-              onClick={() => {
-                p.close();
-                it.onSelect();
-              }}
-            >
-              {it.label}
-            </button>
+            // 이름 = 보이는 글자, 설명(툴팁)·못 누르는 이유는 aria-describedby로 (qa-7 P2-3). 설명은 버튼 밖에 둬야 이름에 섞이지 않는다
+            <Fragment key={it.id}>
+              <button
+                type="button"
+                role="menuitem"
+                className={`pop-item${it.separated ? ' sep' : ''}`}
+                disabled={it.disabled}
+                title={it.title}
+                aria-describedby={it.title ? `${uid}-${it.id}` : undefined}
+                onClick={() => {
+                  p.close();
+                  it.onSelect();
+                }}
+              >
+                {it.label}
+              </button>
+              {it.title && (
+                <span id={`${uid}-${it.id}`} hidden>
+                  {it.title}
+                </span>
+              )}
+            </Fragment>
           ))}
         </div>
       )}

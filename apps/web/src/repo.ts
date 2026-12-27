@@ -198,3 +198,15 @@ export function boardBranch(name: string, max: number): string {
   const up = name.toUpperCase().replace(/[^A-Z0-9/_.\-@]/g, '?');
   return up.length > max ? `${up.slice(0, max - 1)}~` : up;
 }
+
+/** gh가 없어서 GitHub를 못 읽음 (서버 ghFailureReason의 ENOENT 문구 "…설치…", qa-7 P2-4) — 로그인 대신 설치를 안내한다 */
+export function ghMissing(reason: string | undefined): boolean {
+  return !!reason && /\uC124\uCE58|not installed|ENOENT/i.test(reason) && /gh/i.test(reason);
+}
+
+/** gh 사용 불가 이유 (설치 안 됨은 지금 언어로) */
+export function ghReasonText(reason: string): string {
+  return ghMissing(reason) ? t('rp2.ghMissing') : reason;
+}
+
+export const GH_INSTALL_URL = 'https://cli.github.com/';
