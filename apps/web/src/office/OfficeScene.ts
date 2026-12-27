@@ -1,6 +1,6 @@
 // CSP: the static build forbids eval; Pixi's polyfilled shader/uniform sync then avoids new Function (must load before Application)
 import 'pixi.js/unsafe-eval';
-import { Application, Container, Graphics, Rectangle, Text, TextureStyle, type Sprite, type TextStyleOptions } from 'pixi.js';
+import { Application, Container, Graphics, Rectangle, Text, TextureStyle, type TextStyleOptions } from 'pixi.js';
 import type { AgentState } from '@oma/shared';
 import type { View } from '../store.ts';
 import { DeskView } from './Character.ts';
@@ -15,6 +15,7 @@ import {
   DESK_GEOM,
   placeKey,
   placePoint,
+  restModulesFor,
   routeBetween,
   stationFit,
   stationOffset,
@@ -24,7 +25,7 @@ import {
 import { fadeAlpha, isResting, isWorking, poseFor, poseFrame, SLEEP_AFTER_MS, starColor, STAR_WHITE, type StarPose } from './star.ts';
 import { OfflineView, StarView } from './StarView.ts';
 import { glowSprite, SpaceBackdrop } from './space.ts';
-import { ViewportView } from './viewport.ts';
+import { BOARD_ROWS, HISTORY_LEN, RestZoneView } from './rest.ts';
 import {
   drawAirlock,
   drawAirlockDoor,
@@ -148,12 +149,8 @@ interface Motion {
   key: string;
   pos: Pt;
   dir: 1 | -1;
-  /** 관측창 위에서 잠든 궤도(안쪽)인가 */
-  sleeping: boolean;
   move?: { m: Move; from: string } | undefined;
   fade?: { from: Pt; to: Pt; at: number } | undefined;
-  /** 관측창 궤도로 부드럽게 옮겨 가는 중 (도착·궤도 바꿈) */
-  glide?: { from: Pt; at: number } | undefined;
 }
 
 /** 에어록으로 들어오는 새 에이전트 (brief-3 §3-3) */
@@ -190,8 +187,10 @@ const QUEUE_MS = 800;
 const DOOR_MS = 1500;
 /** 도착 뒤 문이 닫히기까지 */
 const CLOSE_AFTER_MS = 1500;
-/** 관측창 궤도로 옮겨 가는 시간 */
-const GLIDE_MS = 1200;
+/** 쉬는 인원이 줄어도 이만큼 지나야 휴식 모듈을 줄인다 (늘릴 때는 바로) */
+const MODULE_HOLD_MS = 10_000;
+/** 운영 보드 스파크라인 기록 간격 */
+const HISTORY_MS = 1000;
 /** 처음 그리거나 오피스를 바꾼 직후 이 시간 동안 보이는 에이전트는 "새로 들어옴"이 아니다 */
 const SEED_MS = 2500;
 
@@ -205,7 +204,6 @@ export class OfficeScene {
   private readonly room = new Container();
   private readonly text = new Container();
   private staticLayer = new Container();
-  private spillLayer = new Container();
   private chairLayer = new Container();
   private starLayer = new Container();
   private deskLayer = new Container();
@@ -223,8 +221,10 @@ export class OfficeScene {
   private rest = new Map<string, number>();
   private restKey = '';
   private motion = new Map<string, Motion>();
-  private spills = new Map<string, Sprite>();
-  private viewports: ViewportView[] = [];
+  private restView: RestZoneView | undefined;
+  /** 운영 보드 스파크라인: 최근 1분 활동량 (1초마다) */
+  private history: number[] = [];
+  private lastSample = 0;
   private labels = new Map<string, Label>();
   private hotspots: Hotspot[] = [];
   private emptyText: Text | undefined;
@@ -256,7 +256,9 @@ export class OfficeScene {
   private since = new Map<string, { status: string; at: number }>();
   private fit = { scale: 2, x: 0, y: 0 };
   private cols = 0;
-  private vps = 0;
+  /** 지금 휴식(관제) 모듈 수와, 원하는 수가 그보다 적어지기 시작한 시각 */
+  private mods = 1;
+  private modsLowSince: number | undefined;
   private contentH = 0;
   private lastRecheck = 0;
   private relayouts = 0;
@@ -313,10 +315,21 @@ export class OfficeScene {
   }
 
   /** 디버그·스크린샷용: 정거장 크기와 배율 */
-  roomInfo(): { scale: number; cols: number; rows: number; viewports: number; restCap: number; width: number; height: number; offsetX: number; offsetY: number; relayouts: number } | null {
+  roomInfo(): { scale: number; cols: number; rows: number; modules: number; restCap: number; shelves: number; width: number; height: number; offsetX: number; offsetY: number; relayouts: number } | null {
     const st = this.station;
     if (!st) return null;
-    return { scale: this.fit.scale, cols: st.cols, rows: st.rows, viewports: st.viewports.length, restCap: st.restCap, width: st.width, height: st.height, offsetX: this.fit.x, offsetY: this.fit.y, relayouts: this.relayouts };
+    return { scale: this.fit.scale, cols: st.cols, rows: st.rows, modules: st.consoles.length, restCap: st.restCap, shelves: st.shelves.length, width: st.width, height: st.height, offsetX: this.fit.x, offsetY: this.fit.y, relayouts: this.relayouts };
+  }
+
+  /** 디버그·스크린샷용: 콘솔 자리를 받은 에이전트 → 자리 번호 */
+  restSeats(): Record<string, number> {
+    return Object.fromEntries(this.rest);
+  }
+
+  /** 디버그·스크린샷용: 운영 보드 막대 (BOARD_ROWS 순서의 인원과 길이) */
+  boardBars(): { rows: readonly string[]; counts: number[]; lengths: number[] } {
+    const counts = this.statusCounts();
+    return { rows: BOARD_ROWS, counts, lengths: RestZoneView.bars(counts) };
   }
 
   /** 스토어가 바뀔 때마다 호출. 레이아웃 키가 바뀌었을 때만 다시 만든다. */
@@ -435,14 +448,15 @@ export class OfficeScene {
   private rebuild(force: boolean): boolean {
     const mainId = this.input.mainId && this.input.agents[this.input.mainId]?.status !== 'offline' ? this.input.mainId : undefined;
     const ordered = this.ordered(mainId);
-    const prev = this.cols > 0 ? { scale: this.fit.scale, cols: this.cols, viewports: this.vps } : undefined;
-    const fit = stationFit(this.host.clientWidth, this.host.clientHeight, ordered.length, prev);
+    const prev = this.cols > 0 ? { scale: this.fit.scale, cols: this.cols } : undefined;
+    const mods = this.restModules(ordered, force);
+    const fit = stationFit(this.host.clientWidth, this.host.clientHeight, ordered.length, prev, mods);
     const seed = this.input.officeId ?? '';
-    const key = `${layoutKey(ordered, fit.cols, fit.rows, mainId)}|${fit.viewports}|${seed}`;
+    const key = `${layoutKey(ordered, fit.cols, fit.rows, mainId)}|${fit.modules}|${seed}`;
     const scaleChanged = fit.scale !== this.fit.scale;
     this.fit.scale = fit.scale;
     this.cols = fit.cols;
-    this.vps = fit.viewports;
+    this.mods = fit.modules;
     if (!force && key === this.key) {
       if (scaleChanged) this.applyFit();
       return scaleChanged;
@@ -451,14 +465,15 @@ export class OfficeScene {
     this.relayouts++;
     const now = performance.now();
     const { arrived, left } = this.diffLive(ordered, now);
-    const geomKey = `${fit.cols}x${fit.rows}x${fit.viewports}`;
+    // 모듈은 오른쪽으로만 붙으니 열·줄이 같으면 책상·기존 콘솔 자리는 그대로다 (걷던 별은 이어 간다)
+    const geomKey = `${fit.cols}x${fit.rows}`;
     const sameGeom = geomKey === this.geomKey;
     this.geomKey = geomKey;
     const prevMotion = sameGeom ? new Map(this.motion) : new Map<string, Motion>();
     const prevLeavers = new Map([...this.leavers].map(([id, l]) => [id, { pos: l.pos, walking: !!l.move, walkDoneAt: l.walkDoneAt, sparkAt: l.sparkAt, fadeAt: l.fadeAt }]));
 
     const offlineIds = ordered.filter((o) => o.offline).map((o) => o.id);
-    const st = computeStation(fit.cols, fit.rows, fit.viewports, offlineIds.length);
+    const st = computeStation(fit.cols, fit.rows, fit.modules, offlineIds.length);
     this.station = st;
     this.contentH = contentHeight(st, offlineIds.length);
 
@@ -475,8 +490,7 @@ export class OfficeScene {
     this.outsideOf.clear();
     this.motion.clear();
     this.poses.clear();
-    this.spills.clear();
-    this.viewports = [];
+    this.restView = undefined;
     this.drawn = { leds: '', lamps: '', board: '', git: '', door: '', spark: '' };
     this.room.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.text.removeChildren().forEach((c) => c.destroy({ children: true }));
@@ -484,15 +498,13 @@ export class OfficeScene {
     this.emptyText = undefined;
     this.emptyPlate = undefined;
     this.staticLayer = new Container();
-    this.spillLayer = new Container();
-    this.spillLayer.eventMode = 'none';
     this.chairLayer = new Container();
     this.starLayer = new Container();
     this.deskLayer = new Container();
     this.glowLayer = new Container();
     this.glowLayer.eventMode = 'none';
     this.spotText = new Container();
-    this.room.addChild(this.staticLayer, this.spillLayer, this.chairLayer, this.starLayer, this.deskLayer, this.glowLayer);
+    this.room.addChild(this.staticLayer, this.chairLayer, this.starLayer, this.deskLayer, this.glowLayer);
     this.text.addChild(this.spotText);
     this.drawStatic(st);
 
@@ -532,7 +544,7 @@ export class OfficeScene {
         this.starLayer.addChild(v.root);
         this.stars.set(o.id, v);
         const pm = prevMotion.get(o.id);
-        if (pm) this.motion.set(o.id, { ...pm, move: pm.move && { ...pm.move }, glide: pm.glide && { ...pm.glide } });
+        if (pm) this.motion.set(o.id, { ...pm, move: pm.move && { ...pm.move } });
         else if (!sameGeom) {
           // 모양이 바뀌어 걷던 길을 이어 갈 수 없으면, 들어오던 별은 그냥 자리에 둔다
           const a = this.arrivals.get(o.id);
@@ -595,7 +607,29 @@ export class OfficeScene {
     }
   }
 
-  /** 정거장 고정 그림: 헐·벽·창·바닥·갤리·관측창·핫스팟 */
+  /**
+   * 휴식 모듈 수 = clamp(1, 3, ceil(쉬는 인원 / 2)) (brief-3 v3.3 §3-3). 늘릴 때는 바로, 줄일 때는 MODULE_HOLD_MS 동안
+   * 계속 적을 때만 (잠깐 일하러 간 별 때문에 정거장 폭이 흔들리지 않게). 처음 그림·오피스를 바꾼 직후(seed)면 바로.
+   */
+  private restModules(ordered: readonly (LayoutAgent & { agent: AgentState })[], force: boolean): number {
+    let resting = 0;
+    for (const o of ordered) if (!o.offline && isResting(o.agent.status)) resting++;
+    const want = restModulesFor(resting);
+    const now = performance.now();
+    const seeding = now < this.seedUntil || (this.input.officeId ?? null) !== this.seededOffice;
+    if (force || seeding || want >= this.mods) {
+      this.modsLowSince = undefined;
+      return want;
+    }
+    this.modsLowSince ??= now;
+    if (now - this.modsLowSince >= MODULE_HOLD_MS) {
+      this.modsLowSince = undefined;
+      return want;
+    }
+    return this.mods;
+  }
+
+  /** 정거장 고정 그림: 헐·벽·창·바닥·갤리·관제 모듈·핫스팟 */
   private drawStatic(st: Station): void {
     const layer = this.staticLayer;
     this.hotspots = [];
@@ -608,11 +642,8 @@ export class OfficeScene {
     drawNeon(g, st.neon);
     g.eventMode = 'none';
     layer.addChild(g);
-    for (const vp of st.viewports) {
-      const v = new ViewportView(vp);
-      this.viewports.push(v);
-      layer.addChild(v.root);
-    }
+    this.restView = new RestZoneView(st);
+    layer.addChild(this.restView.root);
 
     // 빛: 천장 조명 띠 · 네온 · 랙 · 에어록 (맨 위, 아주 옅게)
     const w = st.inner.w;
@@ -622,6 +653,7 @@ export class OfficeScene {
     this.glowLayer.addChild(glowSprite(r.x + r.w / 2, r.y + 34, 20, 0x6fd08c, 0.06));
     const a = st.hotspots.airlock;
     this.glowLayer.addChild(glowSprite(a.x + a.w / 2, a.y + 22, 16, 0x9fb0e8, 0.07));
+    for (const gl of this.restView.glows()) this.glowLayer.addChild(glowSprite(gl.x, gl.y, gl.r, gl.color, gl.k));
 
     const spot = (rect: Rect, label: string, view: SpotTarget, draw: (g: Graphics, r: Rect) => void) => {
       const sg = new Graphics();
@@ -848,8 +880,8 @@ export class OfficeScene {
   }
 
   /**
-   * 쉬는 에이전트의 관측창 자리 (쉬는 집합·자리 수가 바뀔 때만 다시 나눈다). idle은 바깥 궤도, sleep은 안쪽 궤도에 먼저 앉고
-   * 이미 앉은 자리는 그대로 둔다. 휴식 구역이 다 찼을 때만 책상에서 쉰다.
+   * 쉬는 에이전트의 콘솔 자리 (쉬는 집합·자리 수가 바뀔 때만 다시 나눈다). idle이 먼저, sleep이 그다음에 앉고
+   * 이미 앉은 자리는 그대로 둔다 (잠들어도 같은 자리). 자리가 모자라면 남는 에이전트는 자기 책상에서 쉰다.
    */
   private updateRest(st: Station, wall: number): void {
     const idle: string[] = [];
@@ -874,7 +906,6 @@ export class OfficeScene {
     const fromPlace = m.place;
     m.place = target;
     m.key = key;
-    m.glide = undefined;
     if (this.reduced) {
       m.move = undefined;
       m.fade = { from: { ...m.pos }, to, at: now };
@@ -903,7 +934,6 @@ export class OfficeScene {
     }
     const reduced = this.reduced;
     const tSec = now / 1000;
-    const tOrbit = reduced ? 0 : tSec;
     this.updateRest(st, wall);
     for (const [id, desk] of this.desks) {
       const a = this.input.agents[id];
@@ -925,7 +955,7 @@ export class OfficeScene {
       const sleeping = isResting(a.status) && restMs >= SLEEP_AFTER_MS;
       const slot = this.rest.get(id);
       const target: Place = slot !== undefined ? { kind: 'rest', slot } : { kind: 'desk', desk: this.deskOf.get(id)! };
-      const targetPt = placePoint(st, target, tOrbit);
+      const targetPt = placePoint(st, target);
       const arr = this.arrivals.get(id);
       let m = this.motion.get(id);
       let alpha = 1;
@@ -933,7 +963,7 @@ export class OfficeScene {
         // 처음 보는 별은 제자리에 둔다. 에어록으로 들어오는 별은 문 안에서 시작
         const atDoor = !!arr && !reduced;
         const place: Place = atDoor ? { kind: 'door' } : target;
-        m = { place, key: placeKey(place), pos: atDoor ? { ...st.doorPoint } : targetPt, dir: 1, sleeping };
+        m = { place, key: placeKey(place), pos: atDoor ? { ...st.doorPoint } : targetPt, dir: 1 };
         this.motion.set(id, m);
       }
       if (arr && reduced) {
@@ -956,13 +986,10 @@ export class OfficeScene {
         view.root.alpha = alpha;
         view.root.visible = alpha > 0;
         this.poses.set(id, 'arriving');
-        this.setSpill(id, null, false);
         continue;
       }
       view.root.visible = true;
       if (placeKey(target) !== m.key) this.retarget(st, m, target, targetPt, now);
-      if (m.place.kind === 'rest' && m.sleeping !== sleeping && !m.move) m.glide = { from: { ...m.pos }, at: now };
-      m.sleeping = sleeping;
       if (m.move) {
         if (reduced) {
           m.fade = { from: { ...m.pos }, to: targetPt, at: now };
@@ -973,7 +1000,6 @@ export class OfficeScene {
           if (ms.dx) m.dir = ms.dx;
           if (ms.done) {
             m.move = undefined;
-            if (m.place.kind === 'rest') m.glide = { from: { ...m.pos }, at: now };
             if (arr) arr.doneAt ??= now;
           }
         }
@@ -984,46 +1010,53 @@ export class OfficeScene {
         m.pos = f.atTarget ? targetPt : m.fade.from;
         if (now - m.fade.at >= 150) m.fade = undefined;
       } else if (!m.move) {
-        if (m.glide) {
-          const k = (now - m.glide.at) / GLIDE_MS;
-          const e = easeInOut(k);
-          m.pos = { x: Math.round(m.glide.from.x + (targetPt.x - m.glide.from.x) * e), y: Math.round(m.glide.from.y + (targetPt.y - m.glide.from.y) * e) };
-          if (k >= 1) m.glide = undefined;
-        } else m.pos = targetPt;
+        m.pos = targetPt;
         if (arr && arr.doneAt === undefined && arr.walkAt !== undefined) arr.doneAt = now;
       }
       if (arr?.doneAt !== undefined && now - arr.doneAt >= CLOSE_AFTER_MS) this.arrivals.delete(id);
-      const onRest = m.place.kind === 'rest' && !m.move;
-      const pose: StarPose = m.move ? 'walk' : onRest ? (sleeping ? 'sleep' : 'dock') : poseFor(a.status, restMs);
+      // 쉬는 별은 콘솔 자리든(자리가 모자라 남은) 자기 책상이든 idle = dock, sleep = 어둡게 + z (brief-3 v3.3 §3-2)
+      const pose: StarPose = m.move ? 'walk' : isResting(a.status) ? (sleeping ? 'sleep' : 'dock') : poseFor(a.status, restMs);
       this.poses.set(id, pose);
       view.update(poseFrame(view.base, pose, a.status, tSec, view.seed, reduced, m.dir), starColor(a.status), isWorking(a.status));
       view.root.position.set(m.pos.x, m.pos.y);
       // 잠든 별은 어둡게 (brief-3 v3.2)
       view.root.alpha = alpha * (pose === 'sleep' ? 0.7 : 1);
-      this.setSpill(id, onRest ? m.pos : null, sleeping);
     }
     this.tickLeavers(now, tSec);
     this.tickDoor(st, now, dt, tSec);
-    for (const v of this.viewports) v.drift(tSec, reduced);
+    this.tickRest(now, tSec, reduced);
     this.tickAmbient(now, reduced);
   }
 
-  /** 관측창 유리에 비치는 별빛 (idle 0.12, sleep 0.05). p = null이면 끈다 */
-  private setSpill(id: string, p: Pt | null, sleeping: boolean): void {
-    let s = this.spills.get(id);
-    if (!p) {
-      if (s) s.visible = false;
-      return;
+  /** 이 오피스의 상태별 인원 (BOARD_ROWS 순서, idle 줄 = 쉬는 인원 전부) */
+  private statusCounts(): number[] {
+    const counts = BOARD_ROWS.map(() => 0);
+    for (const id of this.deskOf.keys()) {
+      const a = this.input.agents[id];
+      if (!a || a.status === 'offline') continue;
+      const k = a.status === 'online' ? 'idle' : a.status;
+      const i = BOARD_ROWS.indexOf(k);
+      if (i >= 0) counts[i]!++;
     }
-    if (!s) {
-      s = glowSprite(0, 0, 12, STATION.dockLight, 0.12);
-      s.height = 8;
-      this.spillLayer.addChild(s);
-      this.spills.set(id, s);
+    return counts;
+  }
+
+  /** 관제 모듈: 운영 보드(상태별 인원 + 최근 1분 활동량), 어항 */
+  private tickRest(now: number, tSec: number, reduced: boolean): void {
+    if (!this.restView) return;
+    const counts = this.statusCounts();
+    if (now - this.lastSample >= HISTORY_MS || this.history.length === 0) {
+      this.lastSample = now;
+      const total = counts.reduce((p, q) => p + q, 0);
+      const working = counts[0]! + counts[1]! + counts[2]!;
+      const v = total > 0 ? working / total : 0;
+      // reduced-motion: 그래프가 흐르지 않게, 값이 바뀔 때만 기록한다
+      if (!reduced || this.history[this.history.length - 1] !== v) {
+        this.history.push(v);
+        if (this.history.length > HISTORY_LEN) this.history.shift();
+      }
     }
-    s.visible = true;
-    s.position.set(p.x, p.y + 18);
-    s.alpha = sleeping ? 0.05 : 0.12;
+    this.restView.update(tSec, reduced, { counts, history: this.history });
   }
 
   /** 나가는 별: 문까지 걷고 → 문이 열리면 빛 고리가 줄어들며 사라지고 → 창밖 별자리가 된다 */
