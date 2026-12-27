@@ -3,6 +3,7 @@ import { readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { dayKey, emptyDay, trimDaily, type AgentEvent, type AgentKind, type AgentUsage, type DailyUsage } from '@oma/shared';
+import { detectCodexLimit } from '../harness/runtime/rateLimit.ts';
 import type { Adapter } from './types.ts';
 import { isRecord, plainLine } from './summary.ts';
 import { DEFAULT_MAX_AGE_MS, emitFresh, lineTs, num, parseJsonLine } from './transcript.ts';
@@ -45,8 +46,10 @@ export function parseCodexLine(obj: unknown, now: number = Date.now()): Parsed |
   if (obj.type === 'event_msg') {
     if (p.type === 'token_count') {
       const tokens = codexTokens(p);
-      return tokens ? { ts, tokens } : null;
+      // 한도 정보만 있는 줄도 내보낸다 (레이트리밋 감지)
+      return tokens ? { ts, tokens } : isRecord(p.rate_limits) ? { ts } : null;
     }
+    if (p.type === 'error' && typeof p.message === 'string') return { kind: 'error', ts, detail: plainLine(p.message, DETAIL_MAX) };
     const kind = typeof p.type === 'string' ? EVENT_KINDS[p.type] : undefined;
     if (!kind) return null;
     if (p.type === 'task_complete' && typeof p.last_agent_message === 'string' && p.last_agent_message.trim()) {
@@ -284,6 +287,8 @@ export class CodexAdapter implements Adapter {
       } else {
         e.meta = { transcript: file };
       }
+      const limit = detectCodexLimit(obj, parsed.ts ?? this.now());
+      if (limit) e.meta.rateLimit = limit;
       out.push(e);
     }
     const fresh = emitFresh(out, replay && !this.forced.has(file), this.now() - this.maxAgeMs, emit);

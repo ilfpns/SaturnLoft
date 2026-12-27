@@ -9,7 +9,7 @@ import { compact, presentSources, WORKING_KINDS } from './dashboardModel.ts';
 import { formatUsd, teamTotals } from '../control.ts';
 import { officeOf } from '../offices.ts';
 import { COST_TIP, useSystem } from '../components/Usage.tsx';
-import { attentionItems, matchesQuery } from './dashModel.ts';
+import { attentionItems, harnessAttentionItems, matchesQuery } from './dashModel.ts';
 import { AttentionStrip } from './dashboard/AttentionStrip.tsx';
 import { AgentTable } from './dashboard/AgentTable.tsx';
 import { Swimlanes } from './dashboard/Swimlanes.tsx';
@@ -34,6 +34,9 @@ export function Dashboard() {
   const setView = useStore((s) => s.setView);
   const select = useStore((s) => s.select);
   const enterOffice = useStore((s) => s.enterOffice);
+  const openTask = useStore((s) => s.openTask);
+  const tasks = useStore((s) => s.tasks);
+  const runtimes = useStore((s) => s.runtimes);
   const now = useNow(5000);
   const sys = useSystem();
   const [query, setQuery] = useState('');
@@ -55,6 +58,11 @@ export function Dashboard() {
   );
   const rows = useMemo(() => scoped.filter((a) => matchesQuery(a, query)), [scoped, query]);
   const attention = useMemo(() => attentionItems(scoped), [scoped]);
+  const harnessAttention = useMemo(() => {
+    const names = new Map(offices);
+    // 출처 필터는 에이전트에만 — 하네스 알림은 오피스 필터만 따른다
+    return harnessAttentionItems(tasks, runtimes, (id) => names.get(id) ?? id, officeFilter ? new Set([officeFilter]) : undefined);
+  }, [tasks, runtimes, offices, officeFilter]);
   const scopedById = useMemo(() => Object.fromEntries(scoped.map((a) => [a.id, a])), [scoped]);
 
   const live = scoped.filter((a) => a.status !== 'offline');
@@ -116,15 +124,15 @@ export function Dashboard() {
         </div>
       ) : (
         <>
-          <AttentionStrip items={attention} now={now} onOpen={openInOffice} />
+          <AttentionStrip items={attention} harness={harnessAttention} now={now} onOpen={openInOffice} onOpenTask={openTask} />
 
           <div className="kpis2">
             <Kpi label={scopeName ? `${scopeName} 에이전트` : '에이전트'} value={`${working} 일하는 중`} sub={`살아 있음 ${live.length} / 전체 ${scoped.length}`} />
             <Kpi
               label="주의 필요"
-              value={String(attention.length)}
-              sub={`대기 ${waiting}, 오류 ${errors}, 컨텍스트 위험 ${ctxRisk}`}
-              {...(waiting + errors > 0 ? { tone: 'warn' as const } : {})}
+              value={String(attention.length + harnessAttention.length)}
+              sub={`대기 ${waiting}, 오류 ${errors}, 컨텍스트 위험 ${ctxRisk}${harnessAttention.length ? `, 하네스 ${harnessAttention.length}` : ''}`}
+              {...(waiting + errors + harnessAttention.length > 0 ? { tone: 'warn' as const } : {})}
             />
             <Kpi label="토큰" value={compact(tokensIn + tokensOut)} sub={`입력 ${compact(tokensIn)}, 출력 ${compact(tokensOut)}`} title="세션 전체 누적 (캐시 읽기·쓰기 포함)" />
             <Kpi

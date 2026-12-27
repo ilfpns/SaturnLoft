@@ -15,7 +15,7 @@ const agent = (id: string, status: AgentState['status'] = 'idle'): AgentState =>
   tokens: { in: 0, out: 0 },
   log: [],
 });
-const empty: Data = { agents: {}, tasks: [], events: [], firstSeen: [], repos: {}, runtimes: {} };
+const empty: Data = { agents: {}, tasks: [], events: [], firstSeen: [], repos: {}, runtimes: {}, gates: {} };
 const apply = (d: Data, ...msgs: Parameters<typeof reduceMessage>[1][]) => msgs.reduce<Data>((s, m) => ({ ...s, ...reduceMessage(s, m) }), d);
 
 describe('reduceMessage', () => {

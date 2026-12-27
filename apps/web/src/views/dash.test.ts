@@ -67,6 +67,16 @@ describe('attention strip cap (B12)', () => {
     const few = renderToStaticMarkup(createElement(AttentionStrip, { items: items.slice(0, 3), now: NOW, onOpen: () => undefined }));
     expect(few).not.toContain('더 보기');
   });
+
+  it('caps harness + agent cards together, harness first', () => {
+    const items = attentionItems(Array.from({ length: 5 }, (_, i) => A(`w${i}`, { status: 'waiting-user', statusSince: NOW - i * M })));
+    const harness = Array.from({ length: 3 }, (_, i) => ({ key: `h${i}`, kind: 'needs-human' as const, officeId: 'o-oma', officeName: 'Oh-my-Agents', title: `t${i}`, text: '' }));
+    const html = renderToStaticMarkup(createElement(AttentionStrip, { items, harness, now: NOW, onOpen: () => undefined }));
+    expect(html.match(/class="att-card/g)).toHaveLength(ATTENTION_CAP);
+    expect(html.match(/class="att-card harness/g)).toHaveLength(3);
+    expect(html).toContain(`+${8 - ATTENTION_CAP} 더 보기`);
+    expect(html).toContain('<span class="att-count">8</span>');
+  });
 });
 
 describe('table grouping / sorting / search', () => {

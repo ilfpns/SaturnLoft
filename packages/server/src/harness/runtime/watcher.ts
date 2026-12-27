@@ -34,7 +34,8 @@ export const isResultName = (name: string) => /-result\.md$/.test(name);
 export interface TaskFileWatcherOptions {
   /** 저장소 최상위 */
   root: string;
-  onResult: (r: ResultFile) => void;
+  /** 처리(Promise)가 끝날 때까지 check()가 기다린다 */
+  onResult: (r: ResultFile) => void | Promise<void>;
   /** 마지막 변경 뒤 이만큼 조용하면 읽는다 (부분 쓰기 대비) */
   stableMs?: number;
   /** 테스트용: chokidar 없이 notify()만 쓴다 */
@@ -49,7 +50,7 @@ export interface TaskFileWatcherOptions {
  */
 export class TaskFileWatcher {
   private readonly root: string;
-  private readonly onResult: (r: ResultFile) => void;
+  private readonly onResult: (r: ResultFile) => void | Promise<void>;
   private readonly stableMs: number;
   private readonly read: (abs: string) => Promise<string>;
   private readonly timers = new Map<string, NodeJS.Timeout>();
@@ -113,7 +114,7 @@ export class TaskFileWatcher {
     const r = parseResult(rel, text);
     if (!r) return false;
     this.reported.set(rel, text);
-    this.onResult(r);
+    await this.onResult(r);
     return true;
   }
 }

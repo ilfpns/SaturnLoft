@@ -19,6 +19,7 @@ import { GitRunner } from './git/exec.ts';
 import { HarnessRuntimes, type HarnessRuntimesOptions } from './harness/runtime/runtimes.ts';
 import { execHerdr, type HerdrExec } from './harness/runtime/dispatcher.ts';
 import { registerRuntimeRoutes } from './routes/harnessRuntime.ts';
+import type { GitPort } from './harness/runtime/worktree.ts';
 import { serverVersion } from './version.ts';
 import { defaultActionLog } from './git/actions.ts';
 
@@ -52,6 +53,8 @@ export interface AppOptions {
   herdr?: string | HerdrExec;
   /** 런타임 옵션 덮어쓰기 (테스트: 타이머·시계) */
   runtimeOptions?: Pick<HarnessRuntimesOptions, 'runtime' | 'scanMs'>;
+  /** 하네스 worktree·통합 머지·게이트용 git (기본: 쓰기 화이트리스트 GitRunner). false = worktree 없이 직렬 */
+  runtimeGit?: GitPort | false;
   /** GET /api/info·snapshot.version 덮어쓰기 (기본: OMA_PORT 또는 4317, serverVersion(), defaultActionLog()) */
   info?: Partial<ServerInfo>;
 }
@@ -154,6 +157,8 @@ export async function buildApp(
     herdr: typeof opts.herdr === 'string' ? execHerdr(opts.herdr) : opts.herdr,
     onTask: (officeId, task) => broadcast({ type: 'task', officeId, task }),
     onState: (runtime) => broadcast({ type: 'harness-runtime', officeId: runtime.officeId, runtime }),
+    onGates: (officeId, gates) => broadcast({ type: 'gates', officeId, gates }),
+    ...(opts.runtimeGit === false ? {} : { git: opts.runtimeGit ?? new GitRunner() }),
     // 오피스 캐릭터 "지금 하는 일": meta.harnessTask (null = 뗌)
     onAssign: (agentId, a) => {
       const agent = bus.snapshot().agents.find((x) => x.id === agentId);
@@ -165,7 +170,13 @@ export async function buildApp(
   registerHarnessRoutes(
     app,
     {
-      status: (id) => oma.status(id),
+      // 런타임이 떠 있으면 오늘 예산·레이트리밋을 붙인다
+      status: async (id) => {
+        const s = await oma.status(id);
+        if (isOmaError(s)) return s;
+        const rt = runtimes.peek(id);
+        return rt ? { ...s, ...(rt.budget ? { budget: rt.budget } : {}), limits: rt.limits ?? [] } : s;
+      },
       prefixCheck: (id, p) => oma.prefixCheck(id, p),
       // 초기화하면 바로 런타임을 띄운다
       init: async (id, body) => {

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { AgentEvent, AgentState, HarnessRuntimeState, RepoState, ServerMessage, Task } from '@oma/shared';
+import type { AgentEvent, AgentState, Gate, HarnessRuntimeState, RepoState, ServerMessage, Task } from '@oma/shared';
 
 export type View = 'lobby' | 'office' | 'dashboard' | 'graph' | 'connections';
 
@@ -48,6 +48,8 @@ export interface Data {
   repos: Record<string, RepoState>;
   /** 오피스 id → 하네스 런타임 상태 (`.oma/`가 있는 오피스만) */
   runtimes: Record<string, HarnessRuntimeState>;
+  /** 오피스 id → 하네스 게이트 (게이트 화면을 열었거나 WS로 받은 것) */
+  gates: Record<string, Gate[]>;
 }
 
 /** 오피스 하네스 Task 하나 반영 (같은 오피스·id면 교체) */
@@ -90,6 +92,8 @@ export function reduceMessage(d: Data, msg: ServerMessage): Partial<Data> {
       return { tasks: upsertTask(d.tasks, msg.officeId, msg.task) };
     case 'harness-runtime':
       return { runtimes: { ...d.runtimes, [msg.officeId]: msg.runtime } };
+    case 'gates':
+      return { gates: { ...d.gates, [msg.officeId]: msg.gates } };
     case 'repo':
       return { repos: { ...d.repos, [msg.officeId]: msg.repo } };
     case 'agent-removed': {
@@ -149,6 +153,11 @@ export interface Store extends Data {
   repoOpen: boolean;
   repoFocus: RepoFocus | null;
   setRepoOpen: (open: boolean, focus?: RepoFocus) => void;
+  /** 작업 그래프에서 열 Task (대시보드 "주의 필요" → 작업 그래프에서 보기). gates = 게이트 화면을 연다 */
+  taskFocus: { officeId: string; taskId?: string; gates?: boolean } | null;
+  /** 오피스의 작업 그래프로 가서 (있으면) Task 또는 게이트 화면을 연다 */
+  openTask: (officeId: string, taskId?: string, gates?: boolean) => void;
+  clearTaskFocus: () => void;
 }
 
 export const useStore = create<Store>((set) => ({
@@ -158,6 +167,7 @@ export const useStore = create<Store>((set) => ({
   firstSeen: [],
   repos: {},
   runtimes: {},
+  gates: {},
   connected: false,
   serverVersion: null,
   newVersion: false,
@@ -210,4 +220,10 @@ export const useStore = create<Store>((set) => ({
   repoOpen: false,
   repoFocus: null,
   setRepoOpen: (repoOpen, focus) => set((s) => ({ repoOpen, repoFocus: focus ?? null, selectedAgentId: repoOpen ? null : s.selectedAgentId })),
+  taskFocus: null,
+  openTask: (officeId, taskId, gates) => {
+    storageSet(LAST_OFFICE_KEY, officeId);
+    set({ officeId, lastOfficeId: officeId, view: 'graph', taskFocus: { officeId, ...(taskId ? { taskId } : {}), ...(gates ? { gates: true } : {}) } });
+  },
+  clearTaskFocus: () => set({ taskFocus: null }),
 }));

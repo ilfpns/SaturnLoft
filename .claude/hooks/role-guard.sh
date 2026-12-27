@@ -9,7 +9,7 @@ command -v jq >/dev/null || exit 0
 role=$(herdr agent get "$HERDR_PANE_ID" 2>/dev/null | jq -r '.result.agent.name // empty')
 role="${role#oma-}"
 role="${role%-[0-9]*}"   # oma-dev-2 → dev
-case "$role" in master|dev|git|harness|design|biz|qa|manager) ;; *) exit 0 ;; esac
+case "$role" in master|dev|git|harness|design|biz|qa|manager|sec) ;; *) exit 0 ;; esac
 
 input=$(cat)
 tool=$(jq -r '.tool_name // empty' <<<"$input")
@@ -60,6 +60,8 @@ while i < len(lines):
 s = "\n".join(out)
 s = re.sub(r"\x27[^\x27]*\x27", "\x27\x27", s)
 s = re.sub(r"\"(?:\\.|[^\"\\])*\"", "\"\"", s)
+s = re.sub(r"git( +-C +\S+)? +worktree +list\b", "", s)
+s = re.sub(r"git( +-C +\S+)? +branch +(--show-current|--list|-a|-v|-vv|-r)\b", "", s)
 print(s)' 2>/dev/null || printf '%s' "$cmd")
     if [ "$role" != git ] && grep -Eq "$git_write" <<<"$code"; then
       echo "Blocked: git 쓰기 명령은 git 담당만 한다 — master를 통해 git pane에 맡겨라" >&2; exit 2

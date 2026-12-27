@@ -105,6 +105,10 @@ pnpm --filter @oma/web build
 
 This project is itself built by a team of agents in [herdr](https://herdr.dev) — a master that talks with the user, plus dev, git, QA, harness, design, business and schedule agents. See [`CLAUDE.md`](CLAUDE.md) for the workflow and [`PLAN.md`](PLAN.md) for the roadmap.
 
+## License
+
+Oh-my-Agents is licensed under the **GNU AGPL-3.0-only** — see [`LICENSE`](LICENSE). Bundled third-party components and their licenses are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md); the pixel font is [Silkscreen](apps/web/src/assets/fonts/OFL.txt) under the SIL Open Font License 1.1.
+
 ## Roadmap
 
 - [x] Detection, pixel office, dashboard, offices per repo, cost & resources

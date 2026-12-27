@@ -93,3 +93,10 @@ Oh-my-Agents/
 | dev-16 | 디자인 brief-2: 토성 로고·파비콘·헤더 (brief-1 홈 스튜디오는 보류, brief-3 우주정거장 오피스 예정) |
 
 herdr 탭: Developer(oma-master/dev/git) · Harness(oma-harness) · Design(oma-design)
+
+## Launch push (12/31) — two dev lanes
+| lane | order |
+|---|---|
+| oma-dev (main tree) | H3 (dev-18) → H4 (dev-20) → H5 if time |
+| oma-dev-2 (worktree wt/dev2) | QA fixes (dev2-1) → launch prep: font/LICENSE/notices (dev2-2) → space-station office, brief-3 A (dev2-3) |
+| oma-qa | regression after each lane lands; full pass before going public |

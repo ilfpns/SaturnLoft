@@ -3,6 +3,7 @@ import { readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join, relative, sep } from 'node:path';
 import type { AgentEvent } from '@oma/shared';
+import { detectClaudeLimit } from '../harness/runtime/rateLimit.ts';
 import type { Adapter } from './types.ts';
 import { isRecord, oneLine, plainLine, toolDetail } from './summary.ts';
 import { lineTs, num, parseJsonLine } from './transcript.ts';
@@ -49,6 +50,11 @@ export function parseClaudeLine(obj: unknown, now: number = Date.now()): Parsed 
 
   if (obj.type === 'assistant') {
     if (!Array.isArray(content)) return null;
+    // API 오류 줄 (레이트리밋·연결 끊김 등): 본문이 오류 문구다
+    if (obj.isApiErrorMessage === true) {
+      const text = blocksOfType(content, 'text').map((b) => (typeof b.text === 'string' ? b.text : '')).join(' ');
+      return { kind: 'error', ts, detail: plainLine(text || 'API 오류', DETAIL_MAX) };
+    }
     const msg = obj.message as Record<string, unknown>;
     const tokens = claudeUsage(msg);
     const withTokens = (p: Parsed): Parsed => (tokens ? { ...p, tokens } : p);
@@ -305,6 +311,8 @@ export class ClaudeCodeAdapter implements Adapter {
       const meta: Record<string, unknown> = { transcript: file };
       if (info.cwd) meta.cwd = info.cwd;
       if (info.parent) meta.parent = info.parent;
+      const limit = detectClaudeLimit(obj, parsed.ts);
+      if (limit) meta.rateLimit = limit;
       e.meta = meta;
       out.push(e);
     }

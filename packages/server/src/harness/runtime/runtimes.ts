@@ -1,15 +1,21 @@
 import { access, readFile } from 'node:fs/promises';
 import { isAbsolute, join, normalize, sep } from 'node:path';
-import type { AgentOffice, HarnessConfig, HarnessRuntimeState, OfficeTasks, RoleDef, Task, TaskFiles } from '@oma/shared';
+import type { AgentOffice, Gate, HarnessConfig, HarnessRuntimeState, OfficeTasks, RoleDef, Task, TaskFiles } from '@oma/shared';
 import type { Harness, HarnessContext } from '../types.ts';
 import { configPath } from '../oma/config.ts';
 import { isOmaError, type OmaError } from '../oma/service.ts';
 import { HerdrDispatcher, type HerdrExec } from './dispatcher.ts';
 import { HarnessRuntime, type HarnessAssignment, type HarnessRuntimeOptions } from './runtime.ts';
 import { TASKS_DIR } from './instruction.ts';
+import { RateLimits } from './rateLimit.ts';
+import type { GitPort } from './worktree.ts';
+import { isRecord } from '../../adapters/summary.ts';
+import { acquireLock, releaseLock, type LockEnv } from '../oma/lock.ts';
 
 /** OmaService.runtimeInfo */
-export type RuntimeInfoSource = (officeId: string) => Promise<{ root: string; config: HarnessConfig; roles: () => Promise<RoleDef[]> } | OmaError>;
+export type RuntimeInfoSource = (
+  officeId: string,
+) => Promise<{ root: string; config: HarnessConfig; roles: () => Promise<RoleDef[]>; readConfig?: () => Promise<HarnessConfig | null> } | OmaError>;
 
 export interface HarnessRuntimesOptions {
   info: RuntimeInfoSource;
@@ -22,10 +28,17 @@ export interface HarnessRuntimesOptions {
   onTask?: (officeId: string, task: Task) => void;
   onState?: (state: HarnessRuntimeState) => void;
   onAssign?: (agentId: string, a: HarnessAssignment | null) => void;
+  onGates?: (officeId: string, gates: Gate[]) => void;
+  /** git 쓰기 화이트리스트 (worktree·통합 머지·게이트). 없으면 worktree 없이 직렬 */
+  git?: GitPort;
   /** 오피스 점검 주기 (0 = 없음) */
   scanMs?: number;
   /** 런타임 옵션 덮어쓰기 (테스트) */
-  runtime?: Partial<Pick<HarnessRuntimeOptions, 'now' | 'noResultMs' | 'tickMs' | 'stableMs' | 'watch'>>;
+  runtime?: Partial<Pick<HarnessRuntimeOptions, 'now' | 'noResultMs' | 'tickMs' | 'stableMs' | 'watch' | 'clearWaitMs' | 'runTest'>>;
+  /** `.oma/lock` (테스트용 pid·호스트) */
+  lockEnv?: LockEnv;
+  /** 종류별 레이트리밋 (테스트에서 주입). 없으면 만든다 */
+  limits?: RateLimits;
   log?: (msg: string, extra?: Record<string, unknown>) => void;
 }
 
@@ -44,8 +57,27 @@ export class HarnessRuntimes {
   /** 시작을 마친 런타임 (WS 스냅샷용, 동기) */
   private ready: HarnessRuntime[] = [];
   private timer: NodeJS.Timeout | undefined;
+  readonly limits: RateLimits;
+  private readonly offs: (() => void)[] = [];
 
-  constructor(private readonly opts: HarnessRuntimesOptions) {}
+  constructor(private readonly opts: HarnessRuntimesOptions) {
+    this.limits = opts.limits ?? new RateLimits(opts.runtime?.now);
+    // 트랜스크립트 어댑터가 붙인 meta.rateLimit → 종류 쿨다운 (계정 한도라 모든 오피스에 적용)
+    this.offs.push(
+      opts.ctx.bus.on('event', (e) => {
+        const kind = e.source === 'claude-code' ? 'claude' : e.source === 'codex' ? 'codex' : undefined;
+        const rl = e.meta?.rateLimit;
+        if (!kind || !isRecord(rl) || typeof rl.until !== 'number' || typeof rl.reason !== 'string') return;
+        if (this.limits.mark(kind, { until: rl.until, reason: rl.reason })) opts.log?.('harness rate limit detected', { kind, until: rl.until, reason: rl.reason, agent: e.agentId });
+      }),
+      this.limits.onChange(() => {
+        for (const r of this.ready) {
+          this.opts.onState?.(r.runtimeState());
+          void r.tick();
+        }
+      }),
+    );
+  }
 
   start(): void {
     const ms = this.opts.scanMs ?? 5000;
@@ -58,10 +90,11 @@ export class HarnessRuntimes {
   async stop(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
+    for (const off of this.offs.splice(0)) off();
     const all = await Promise.all(this.map.values());
     this.map.clear();
     this.ready = [];
-    await Promise.all(all.map((r) => (isOmaError(r) ? undefined : r.stop())));
+    await Promise.all(all.map((r) => (isOmaError(r) ? undefined : r.stop().then(() => releaseLock(r.root, this.opts.lockEnv).catch(() => false)))));
   }
 
   /** config.json이 있는 오피스의 런타임을 띄운다 */
@@ -88,18 +121,28 @@ export class HarnessRuntimes {
   private async create(officeId: string): Promise<HarnessRuntime | OmaError> {
     const info = await this.opts.info(officeId);
     if (isOmaError(info)) return info;
+    // 오피스 하네스는 한 서버만 (D21): 다른 Oh-my-Agents 서버가 살아서 잡고 있으면 띄우지 않는다 (worktree·머지가 겹치지 않게)
+    const lock = await acquireLock(info.root, this.opts.lockEnv).catch((e: Error) => ({ ok: false as const, error: e.message }));
+    if (!lock.ok) {
+      const why = 'heldBy' in lock ? `다른 Oh-my-Agents 서버(pid ${lock.heldBy.pid}, ${lock.heldBy.host})가 이 오피스 하네스를 실행 중입니다` : `.oma/lock을 잡지 못했습니다: ${lock.error}`;
+      return { error: why, status: 409 };
+    }
     const prefix = info.config.prefix;
     const rt = new HarnessRuntime({
       officeId,
       root: info.root,
       prefix,
       roles: info.roles,
+      ...(info.readConfig ? { config: info.readConfig } : {}),
+      limits: this.limits,
       dispatcher: this.opts.herdr ? new HerdrDispatcher({ prefix, exec: this.opts.herdr }) : undefined,
       planner: this.opts.planner,
       ctx: this.opts.ctx,
       onTask: (t) => this.opts.onTask?.(officeId, t),
       onState: (s) => this.opts.onState?.(s),
       ...(this.opts.onAssign ? { onAssign: this.opts.onAssign } : {}),
+      ...(this.opts.git ? { git: this.opts.git } : {}),
+      onGates: (g) => this.opts.onGates?.(officeId, g),
       ...(this.opts.log ? { log: this.opts.log } : {}),
       ...this.opts.runtime,
     });
@@ -109,6 +152,11 @@ export class HarnessRuntimes {
     for (const t of rt.tasks()) this.opts.onTask?.(officeId, t);
     void rt.tick();
     return rt;
+  }
+
+  /** 이미 띄운 런타임의 상태 (예산·리밋, 동기) */
+  peek(officeId: string): HarnessRuntimeState | undefined {
+    return this.ready.find((r) => r.officeId === officeId)?.runtimeState();
   }
 
   /** WS 스냅샷용 (동기: 이미 띄운 것만) */
@@ -141,6 +189,20 @@ export class HarnessRuntimes {
     const r = await this.get(officeId);
     if (isOmaError(r)) return r;
     return paused ? r.pause() : r.resume();
+  }
+
+  async gates(officeId: string): Promise<Gate[] | OmaError> {
+    const r = await this.get(officeId);
+    return isOmaError(r) ? r : r.gates();
+  }
+
+  /** create: push·pr 게이트 만들기 / approve / reject */
+  async gateAction(officeId: string, action: 'create' | 'approve' | 'reject', gateId: string | undefined, body: unknown): Promise<Gate | OmaError> {
+    const r = await this.get(officeId);
+    if (isOmaError(r)) return r;
+    if (action === 'create') return r.createGate((body as { kind?: unknown } | undefined)?.kind);
+    if (!gateId) return { error: 'unknown gate', status: 404 };
+    return action === 'approve' ? r.approveGate(gateId, body) : r.rejectGate(gateId, body);
   }
 
   /** 지시·결과 파일 (`.oma/tasks/` 안의 것만) */
