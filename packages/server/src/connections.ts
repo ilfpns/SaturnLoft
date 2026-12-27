@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import type { LicenseProviderConfig } from '@oma/ee/license';
 import { parsePricing, PROVIDERS, type ConnectionInfo, type ConnectionInput, type PricingTable, type Provider } from '@oma/shared';
 
 /** config.json에 저장되는 연결 (apiKey 원문 포함 — 이 파일 밖으로 내보내지 않는다) */
@@ -13,6 +14,25 @@ interface ConfigFile {
   connections: Connection[];
   /** 단가 덮어쓰기 (USD / 1M 토큰, 기본 단가표와 같은 형식) */
   pricing?: unknown;
+  /** Team features (ee/): off unless `enabled: true` (or OMA_EE=1) */
+  ee?: unknown;
+}
+
+/** `ee` in config.json */
+export interface EeConfig {
+  enabled: boolean;
+  license: LicenseProviderConfig;
+}
+
+/** Lenient parse: unknown fields/types are ignored */
+export function parseEeConfig(raw: unknown): EeConfig {
+  const r = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const l = typeof r.license === 'object' && r.license !== null ? (r.license as Record<string, unknown>) : {};
+  const license: LicenseProviderConfig = {};
+  if (l.provider === 'polar' || l.provider === 'mock') license.provider = l.provider;
+  if (typeof l.organizationId === 'string' && l.organizationId.trim()) license.organizationId = l.organizationId.trim();
+  if (l.sandbox === true) license.sandbox = true;
+  return { enabled: r.enabled === true, license };
 }
 
 export function defaultConfigPath(env: NodeJS.ProcessEnv = process.env): string {
@@ -87,6 +107,15 @@ export class ConnectionStore {
       return parsePricing((await this.load()).pricing);
     } catch {
       return {};
+    }
+  }
+
+  /** config.json의 ee (팀 기능). 읽지 못하면 꺼짐 */
+  async ee(): Promise<EeConfig> {
+    try {
+      return parseEeConfig((await this.load()).ee);
+    } catch {
+      return parseEeConfig(undefined);
     }
   }
 

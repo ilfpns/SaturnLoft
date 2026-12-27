@@ -30,6 +30,8 @@ import type { GitPort } from './harness/runtime/worktree.ts';
 import { serverVersion } from './version.ts';
 import { defaultActionLog } from './git/actions.ts';
 import { registerStatic } from './static.ts';
+import type { LicenseService } from './license/service.ts';
+import { registerLicenseRoutes } from './routes/license.ts';
 import { findHerdrBin } from './adapters/herdr.ts';
 
 export interface AppOptions {
@@ -76,6 +78,8 @@ export interface AppOptions {
   info?: Partial<ServerInfo>;
   /** 빌드된 웹 앱 폴더를 같은 포트에서 내보낸다 (CLI 전용). 이때 이 서버 주소(info.port)도 허용 Origin이 된다 */
   webDir?: string;
+  /** Team-feature license (ee/). Only passed when ee is on (OMA_EE=1 / config ee.enabled) — otherwise no /api/license, no network */
+  license?: LicenseService;
 }
 
 const NO_ACTIONS: ActionSource = {
@@ -114,6 +118,7 @@ export async function buildApp(
     port: opts.info?.port ?? Number(process.env.OMA_PORT ?? 4317),
     version: opts.info?.version ?? serverVersion(),
     actionsLogPath: home && logPath.startsWith(`${home}/`) ? `~${logPath.slice(home.length)}` : logPath,
+    ...(opts.license ? { ee: true } : {}),
   };
   // One origin set for the gate and the action routes. When the server serves the web build itself (CLI),
   // its own address (actual port, incl. the port-fallback case) is an allowed origin too.
@@ -163,6 +168,7 @@ export async function buildApp(
   registerTaskRoutes(app, bus, harness, ctx, guard);
   registerConnectionRoutes(app, store, apiKey, emit, (id) => bus.remove(id), guard);
   registerRepoRoutes(app, opts.repos ?? EMPTY_REPOS);
+  if (opts.license) registerLicenseRoutes(app, opts.license, guard);
   const offices = () => {
     const map = new Map<string, AgentOffice>();
     for (const a of bus.snapshot().agents) if (a.office) map.set(a.office.id, a.office);

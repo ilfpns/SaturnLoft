@@ -13,6 +13,8 @@ import { WorkLinker } from './git/workLinker.ts';
 import { GitActions, herdrPrompt } from './git/actions.ts';
 import { serverVersion } from './version.ts';
 import type { AgentOffice, RepoState } from '@oma/shared';
+import { createLicenseProvider } from '@oma/ee/license';
+import { LicenseService } from './license/service.ts';
 
 const HOST = '127.0.0.1';
 const port = Number(process.env.OMA_PORT ?? 4317);
@@ -26,6 +28,14 @@ let linker: WorkLinker | undefined;
 const adapters = createDefaultAdapters({ onWork: (id, act, cwd) => linker?.setActivity(id, act, cwd) });
 const registry = new AdapterRegistry([...adapters.list, apiKey]);
 const harness = await loadHarness();
+// 팀 기능(ee/): OMA_EE=1 또는 config ee.enabled일 때만 — 꺼져 있으면 라이선스 파일·네트워크 모두 건드리지 않는다
+const ee = await connections.ee();
+// 로그는 상태 줄만 (키는 넣지 않는다). app이 만들어진 뒤에 이어 붙인다
+let licenseLog: ((msg: string, extra?: Record<string, unknown>) => void) | undefined;
+const license =
+  process.env.OMA_EE === '1' || ee.enabled
+    ? new LicenseService({ provider: createLicenseProvider(ee.license), log: (msg, extra) => licenseLog?.(msg, extra) })
+    : undefined;
 // 단가: 기본표 + ~/.oh-my-agents/config.json의 pricing 덮어쓰기 (시작 때 한 번 읽음)
 const gitRoot = createGitRootLookup();
 const bus = new Bus({
@@ -80,6 +90,7 @@ const { app, runtimes, conflicts } = await buildApp({
   },
   info: { port },
   ...(webDir ? { webDir } : {}),
+  ...(license ? { license } : {}),
   herdrPanes: () => adapters.herdr.currentPanes(),
   ...(adapters.herdr.bin ? { herdr: adapters.herdr.bin } : {}),
   // 하네스 worktree·통합 머지도 같은 감사 기록에 (쓰기 화이트리스트: oma/* 브랜치·.oma-wt 경로만)
@@ -90,11 +101,14 @@ const { app, runtimes, conflicts } = await buildApp({
   },
 });
 app.log.info({ harness: harness.id }, 'harness loaded');
+licenseLog = (msg, extra) => app.log.info(extra ?? {}, msg);
+
 bus.startSweeper();
 
 const shutdown = async () => {
   bus.stopSweeper();
   gitActions?.stop();
+  license?.stop();
   monitor.stop();
   await repos.stop();
   await registry.stopAll();
@@ -113,6 +127,9 @@ try {
 // 로그에 묻히지 않게 열 주소를 따로 한 번 찍는다 (개발: 웹은 vite가 127.0.0.1:5173에 띄운다)
 if (webDir) console.log(`\n  SaturnLoft ${serverVersion()}  →  http://${HOST}:${port}\n  (Ctrl+C to stop)\n`);
 else console.log(`\n  SaturnLoft  웹: http://127.0.0.1:5173   API: http://${HOST}:${port}\n`);
+
+// 팀 라이선스: 마지막 확인이 하루 넘었으면 지금, 그 뒤 하루 한 번 (ee가 켜졌을 때만)
+void license?.start();
 
 // 서버가 먼저 뜨고, 어댑터는 뒤에서 감지·시작한다 (초기 트랜스크립트 읽기가 걸릴 수 있음).
 void registry

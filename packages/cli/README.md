@@ -24,4 +24,4 @@ Everything runs on your machine; the server listens on `127.0.0.1` only. No tele
 
 ## License
 
-AGPL-3.0-only. Bundled third-party licenses are in `THIRD_PARTY_LICENSES.txt`.
+AGPL-3.0-only (`LICENSE`), except the license-key adapters for team features bundled from the repository's `ee/` directory, which are under the Elastic License 2.0 (`LICENSE-ee.txt`). Bundled third-party licenses are in `THIRD_PARTY_LICENSES.txt`.
