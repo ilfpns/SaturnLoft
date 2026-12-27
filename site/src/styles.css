@@ -89,6 +89,8 @@ html[lang="ko"] h1, html[lang="zh-Hans"] h1, html[lang="ja"] h1 { letter-spacing
 .stage { position: relative; margin: 32px auto 0; max-width: 1440px; padding-top: 30%; }
 /* hero art: dotted pixel Saturn (assets/saturn-dither.png) — user chose the captured version */
 .art.dots { top: 0; width: 112%; image-rendering: pixelated; filter: drop-shadow(0 0 40px rgba(123,134,255,.22)); }
+/* live canvas (saturn.js) replaces the PNG once it starts; reduced motion / no JS keeps the PNG */
+.art.live { display: none; } .art.live.on { display: block; } .art.off { visibility: hidden; }
 .art { position: absolute; left: 50%; top: -11%; width: 118%; max-width: none; transform: translateX(-50%); pointer-events: none; }
 .dock { position: relative; width: min(1100px, 84%); margin: 0 auto; padding: 6px; border-radius: 16px;
   background: linear-gradient(180deg, rgba(123,134,255,.38), rgba(111,207,106,.14)); box-shadow: 0 30px 120px rgba(123,134,255,.3), 0 0 0 1px rgba(255,255,255,.06) inset; }
@@ -97,7 +99,6 @@ html[lang="ko"] h1, html[lang="zh-Hans"] h1, html[lang="ja"] h1 { letter-spacing
 .poster-fallback { display: none; }
 @media (prefers-reduced-motion: reduce) { .dock video { display: none; } .dock .poster-fallback { display: block; } }
 @media (min-width: 1560px) { .dock { width: 1415px; } } /* 2806/2 + padding: the capture at exactly 1:2 (integer pixels) */
-.dock figcaption { margin-top: 10px; padding: 0 4px 4px; font-size: 13px; color: var(--muted); text-align: left; }
 .tag { position: absolute; left: 16px; top: -13px; margin: 0; display: inline-flex; gap: 8px; align-items: center; font: 500 11px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); background: var(--bg); border: 1px solid var(--line2); padding: 4px 10px; border-radius: 999px; }
 @media (max-width: 719px) {
   .stage { padding-top: 50%; }

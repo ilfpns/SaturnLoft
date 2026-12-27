@@ -9,7 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir, userInfo } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MARKS, OFFICE_ID, runTimeline, startStack } from './run.mjs';
 
@@ -48,10 +48,13 @@ async function launch() {
   }
 }
 
-/** Strings that must never show up: real home/user, this checkout's folder, herdr role names of this project */
+/** Strings that must never show up: real home/user, this checkout's folder and its parent's name, herdr role names of this project */
 function forbidden() {
   const user = userInfo().username;
-  const list = [homedir(), `/Users/${user}`, ROOT, 'Orca_projects'];
+  const list = [homedir(), `/Users/${user}`, ROOT];
+  // the folder that holds the checkout (often a private workspace name); a worktree's `<repo>.wt` parent → one more level up
+  const parent = basename(dirname(ROOT)).endsWith('.wt') ? basename(dirname(dirname(ROOT))) : basename(dirname(ROOT));
+  if (parent.length >= 4 && parent !== basename(homedir())) list.push(parent);
   if (user.length >= 4) list.push(user);
   return list;
 }
