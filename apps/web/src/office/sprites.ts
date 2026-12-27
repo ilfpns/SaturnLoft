@@ -402,13 +402,18 @@ export function drawPanel(g: Graphics, r: Rect): void {
 
 export const PANEL_LAMPS = 6;
 
-export function drawPanelLamps(g: Graphics, r: Rect, lit: number): void {
+/** warn: 이 오피스에 해결 불가 충돌이 있으면 오른쪽 위 경고등 (빨강) */
+export function drawPanelLamps(g: Graphics, r: Rect, lit: number, warn = false): void {
   g.clear();
   for (let i = 0; i < PANEL_LAMPS; i++) {
     const x = r.x + 2 + (i % 3) * 3;
     const y = r.y + 9 + Math.floor(i / 3) * 3;
     px(g, x, y, 2, 2, i < lit ? STATUS_COLORS.tool : OFFICE.lampOff);
     if (i < lit) px(g, x, y, 1, 1, 0xd8ffe0);
+  }
+  if (warn) {
+    px(g, r.x + r.w - 5, r.y + 2, 3, 3, 0xe0533f);
+    px(g, r.x + r.w - 5, r.y + 2, 1, 1, 0xffd0c8);
   }
 }
 

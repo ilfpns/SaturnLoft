@@ -27,6 +27,7 @@ export const ATTENTION_LABEL: Record<TaskAttention, string> = {
   'merge-conflict': '병합 충돌',
   'gate-failed': '게이트 불통과',
   'role-error': '역할 설정 오류',
+  'conflict-hold': '충돌로 보류',
 };
 
 export const PHASE_LABEL: Record<TaskPhase, string> = { work: '작업', test: '테스트', review: '리뷰', merge: '머지' };

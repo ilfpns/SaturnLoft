@@ -12,13 +12,16 @@ import { registerTaskRoutes } from './routes/tasks.ts';
 import { registerConnectionRoutes } from './routes/connections.ts';
 import { registerRepoRoutes, type RepoSource } from './routes/repos.ts';
 import { allowedOrigins, registerActionRoutes, type ActionRouteOptions, type ActionSource } from './routes/actions.ts';
+import { registerLocalGate } from './security.ts';
 import { registerHarnessRoutes, type HarnessSource } from './routes/harness.ts';
 import { isOmaError, OmaService } from './harness/oma/service.ts';
-import type { NamedPane } from './harness/oma/prefix.ts';
 import { GitRunner } from './git/exec.ts';
 import { HarnessRuntimes, type HarnessRuntimesOptions } from './harness/runtime/runtimes.ts';
 import { execHerdr, type HerdrExec } from './harness/runtime/dispatcher.ts';
 import { registerRuntimeRoutes } from './routes/harnessRuntime.ts';
+import { registerConflictRoutes } from './routes/conflicts.ts';
+import { ConflictScanner, type ConflictScannerOptions } from './harness/conflicts/scanner.ts';
+import type { ScanPane } from './harness/conflicts/types.ts';
 import type { GitPort } from './harness/runtime/worktree.ts';
 import { serverVersion } from './version.ts';
 import { defaultActionLog } from './git/actions.ts';
@@ -48,8 +51,10 @@ export interface AppOptions {
   actionRoutes?: ActionRouteOptions;
   /** 오피스 하네스 `.oma/` (기본: bus의 오피스 + 읽기 전용 GitRunner로 OmaService) */
   harnessOffices?: HarnessSource;
-  /** herdr pane 목록 (접두사 중복 검사) */
-  herdrPanes?: () => readonly NamedPane[];
+  /** herdr pane 목록 (접두사 중복 검사·충돌 점검). herdr가 없으면 undefined */
+  herdrPanes?: () => readonly ScanPane[];
+  /** 충돌 점검 옵션 덮어쓰기 (테스트: 홈 폴더·주기·시계) */
+  conflictOptions?: Pick<ConflictScannerOptions, 'home' | 'intervalMs' | 'now'>;
   /** 오피스 하네스 런타임이 부를 herdr CLI (경로 또는 테스트용 함수). 없으면 지시를 보내지 않는다 */
   herdr?: string | HerdrExec;
   /** 런타임 옵션 덮어쓰기 (테스트: 타이머·시계) */
@@ -88,12 +93,9 @@ const WEBHOOK_SOURCE: SourceStatus = { id: 'webhook', detected: true, running: t
 /** Fastify 앱을 만든다. listen은 호출하지 않는다 (테스트에서 inject로 쓴다). */
 export async function buildApp(
   opts: AppOptions = {},
-): Promise<{ app: FastifyInstance; bus: Bus; llm: LlmClient; harness: Harness; runtimes: HarnessRuntimes }> {
+): Promise<{ app: FastifyInstance; bus: Bus; llm: LlmClient; harness: Harness; runtimes: HarnessRuntimes; conflicts: ConflictScanner }> {
   const bus = opts.bus ?? new Bus();
   const app = Fastify({ logger: opts.logger ?? false });
-  await app.register(websocket);
-
-  app.get('/api/health', async () => ({ ok: true }));
   // 홈 경로는 ~로 줄여 보여 준다
   const home = homedir();
   const logPath = opts.info?.actionsLogPath ?? defaultActionLog();
@@ -102,6 +104,14 @@ export async function buildApp(
     version: opts.info?.version ?? serverVersion(),
     actionsLogPath: home && logPath.startsWith(`${home}/`) ? `~${logPath.slice(home.length)}` : logPath,
   };
+  // One origin set for the gate and the action routes. When the server serves the web build itself (CLI),
+  // its own address (actual port, incl. the port-fallback case) is an allowed origin too.
+  const origins = opts.actionRoutes?.origins ?? allowedOrigins(process.env, opts.webDir ? info.port : undefined);
+  // DNS rebinding / cross-origin pages / cross-origin WS: before every route (incl. /ws and the static files)
+  registerLocalGate(app, origins);
+  await app.register(websocket);
+
+  app.get('/api/health', async () => ({ ok: true }));
   app.get('/api/info', async () => info);
   app.get('/api/agents', async () => bus.snapshot());
   app.get<{ Params: { id: string }; Querystring: { since?: string } }>('/api/agents/:id/log', async (req, reply) => {
@@ -131,12 +141,11 @@ export async function buildApp(
   const llm = new LlmClient(store, emit, fetchOpt);
   const harness = opts.harness ?? noopHarness;
   const ctx: HarnessContext = { bus, agents: () => bus.snapshot().agents, llm };
-  registerTaskRoutes(app, bus, harness, ctx);
-  registerConnectionRoutes(app, store, apiKey, emit, (id) => bus.remove(id));
-  registerRepoRoutes(app, opts.repos ?? EMPTY_REPOS);
   const actions = typeof opts.actions === 'function' ? opts.actions(llm, store) : (opts.actions ?? NO_ACTIONS);
-  const origins = opts.actionRoutes?.origins ?? allowedOrigins(process.env, opts.webDir ? info.port : undefined);
   const { guard } = registerActionRoutes(app, actions, { ...opts.actionRoutes, origins });
+  registerTaskRoutes(app, bus, harness, ctx, guard);
+  registerConnectionRoutes(app, store, apiKey, emit, (id) => bus.remove(id), guard);
+  registerRepoRoutes(app, opts.repos ?? EMPTY_REPOS);
   const offices = () => {
     const map = new Map<string, AgentOffice>();
     for (const a of bus.snapshot().agents) if (a.office) map.set(a.office.id, a.office);
@@ -152,6 +161,8 @@ export async function buildApp(
     for (const ws of clients) send(ws, msg);
   };
 
+  // 다른 하네스와의 충돌 점검 (런타임과 서로 참조: 런타임은 보류를 묻고, 점검은 런타임 상태를 본다)
+  let conflicts: ConflictScanner | undefined;
   // 오피스 하네스 런타임 (`.oma/config.json`이 있는 오피스마다)
   const runtimes = new HarnessRuntimes({
     info: (id) => (oma.runtimeInfo ? oma.runtimeInfo(id) : Promise.resolve({ error: 'harness runtime unavailable', status: 404 })),
@@ -169,8 +180,25 @@ export async function buildApp(
       bus.emit({ agentId, source: agent?.source ?? 'claude-code', kind: 'idle', mode: 'meta', ts: Date.now(), meta: { harnessTask: a } });
     },
     log: (msg, extra) => app.log.info(extra ?? {}, msg),
+    holds: (officeId) => conflicts?.holds(officeId) ?? { agents: {} },
+    // 오피스 첫 활성화 → 충돌 점검
+    onStarted: (officeId) => void conflicts?.scan(officeId),
     ...opts.runtimeOptions,
   });
+  const gitRead = opts.runtimeGit === false ? undefined : (opts.runtimeGit ?? new GitRunner());
+  conflicts = new ConflictScanner({
+    info: (id) => (oma.runtimeInfo ? oma.runtimeInfo(id) : Promise.resolve({ error: 'harness runtime unavailable', status: 404 })),
+    offices: () => offices().filter((o) => o.path),
+    ...(opts.herdrPanes ? { panes: opts.herdrPanes } : {}),
+    agents: () => bus.snapshot().agents,
+    runtimes,
+    limits: () => runtimes.limits.active(),
+    ...(gitRead ? { git: (args: string[], cwd: string) => gitRead.git(args, { cwd }) } : {}),
+    onConflicts: (officeId, list) => broadcast({ type: 'conflicts', officeId, conflicts: list }),
+    log: (msg, extra) => app.log.info(extra ?? {}, msg),
+    ...opts.conflictOptions,
+  });
+  const scanner = conflicts;
   registerHarnessRoutes(
     app,
     {
@@ -192,15 +220,17 @@ export async function buildApp(
     guard,
   );
   registerRuntimeRoutes(app, runtimes, guard);
-  if (opts.webDir) registerStatic(app, opts.webDir);
+  registerConflictRoutes(app, scanner, guard);
 
   app.get('/ws', { websocket: true }, (socket) => {
     clients.add(socket);
     socket.on('close', () => clients.delete(socket));
     const snap = bus.snapshot();
     const rt = runtimes.snapshot();
-    send(socket, { type: 'snapshot', agents: snap.agents.map(wireAgent), tasks: [...snap.tasks, ...rt.tasks], repos: opts.repos?.list() ?? [], runtimes: rt.runtimes, version: info.version });
+    send(socket, { type: 'snapshot', agents: snap.agents.map(wireAgent), tasks: [...snap.tasks, ...rt.tasks], repos: opts.repos?.list() ?? [], runtimes: rt.runtimes, conflicts: scanner.snapshot(), version: info.version });
   });
+  // 웹 빌드 (CLI만): 모든 라우트 다음 — 와일드카드라 /api·/ws보다 뒤에 둔다 (게이트는 전역 onRequest라 이것도 막는다)
+  if (opts.webDir) registerStatic(app, opts.webDir);
 
   const offs = [
     bus.on('agent', (agent) => broadcast({ type: 'agent', agent: wireAgent(agent) })),
@@ -217,11 +247,12 @@ export async function buildApp(
     }),
   ];
   app.addHook('onClose', async () => {
+    await scanner.stop();
     await runtimes.stop();
     for (const off of offs) off();
     for (const ws of clients) ws.close();
     clients.clear();
   });
 
-  return { app, bus, llm, harness, runtimes };
+  return { app, bus, llm, harness, runtimes, conflicts: scanner };
 }

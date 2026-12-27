@@ -29,7 +29,7 @@ const GIT_RULES: Record<string, Rule> = {
 };
 
 /** 어떤 명령에서든 금지: 파일을 쓰거나 외부 프로그램을 실행시키는 옵션 */
-const FORBIDDEN_ARG = [/^--output(=|$)/, /^--ext-diff$/, /^--exec(=|$)/, /^--upload-pack/, /^--receive-pack/, /^--git-dir/, /^--work-tree/, /^--edit$/, /^--web$/];
+const FORBIDDEN_ARG = [/^--output(=|$)/, /^--ext-diff$/, /^--textconv$/, /^--exec(=|$)/, /^--upload-pack/, /^--receive-pack/, /^--git-dir/, /^--work-tree/, /^--edit$/, /^--web$/];
 
 /** gh: `<group> <action>` → 허용. 전부 --json으로 읽기만 */
 const GH_RULES: Record<string, Rule> = {
@@ -184,6 +184,17 @@ export interface AuditEntry {
   ms: number;
 }
 
+/**
+ * 읽기 전용 git 호출에 덧붙이는 설정 (sec-2 F7): 저장소 `.git/config`의 core.fsmonitor 훅(임의 명령)을 끈다.
+ * 외부 diff·textconv는 각 호출의 `--no-ext-diff --no-textconv`로 막는다.
+ * 사용자 환경에 이미 GIT_CONFIG_COUNT가 있으면 그 뒤에 이어 붙인다.
+ */
+export function readOnlyConfigEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const n = Number(env.GIT_CONFIG_COUNT);
+  const base = Number.isInteger(n) && n > 0 ? n : 0;
+  return { GIT_CONFIG_COUNT: String(base + 1), [`GIT_CONFIG_KEY_${base}`]: 'core.fsmonitor', [`GIT_CONFIG_VALUE_${base}`]: 'false' };
+}
+
 /** 실제 실행 함수 (테스트에서 바꾼다) */
 export type RawExec = (cmd: string, args: string[], opts: { cwd: string; timeout: number; maxBuffer: number; env: NodeJS.ProcessEnv }) => Promise<string>;
 
@@ -216,7 +227,7 @@ export class GitRunner {
   git(args: string[], opts: RunOptions): Promise<string> {
     const reason = checkGitArgs(args);
     if (reason) return this.reject(reason);
-    return this.run('git', args, opts, { GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', LC_ALL: 'C' });
+    return this.run('git', args, opts, { GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', LC_ALL: 'C', ...readOnlyConfigEnv() });
   }
 
   /**

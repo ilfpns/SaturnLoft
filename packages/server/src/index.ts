@@ -56,7 +56,7 @@ const monitor = new ResourceMonitor({
   ...(adapters.herdr.bin ? { herdrBin: adapters.herdr.bin } : {}),
 });
 let gitActions: GitActions | undefined;
-const { app, runtimes } = await buildApp({
+const { app, runtimes, conflicts } = await buildApp({
   bus,
   logger: webDir ? { level: 'warn' } : true,
   sources: () => registry.list(),
@@ -125,4 +125,6 @@ void registry
     gitActions?.start();
     // 오피스 하네스: `.oma/config.json`이 있는 오피스의 런타임을 띄운다 (state.json부터 이어서)
     runtimes.start();
+    // 다른 하네스와의 충돌 점검: 지금 한 번 + 5분마다
+    conflicts.start();
   });

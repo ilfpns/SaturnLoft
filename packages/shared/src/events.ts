@@ -1,4 +1,5 @@
 import type { Gate, HarnessRuntimeState, Task } from './task.ts';
+import type { Conflict } from './conflicts.ts';
 import type { AgentWork, RepoState } from './git.ts';
 
 export type AgentSource = 'claude-code' | 'codex' | 'api' | 'ollama' | 'webhook' | 'mcp';
@@ -177,7 +178,8 @@ export interface SourceStatus {
 export type ServerMessage =
   /** tasks: 외부 하네스 Task + 오피스 하네스 Task(office 있음) */
   /** version: 서버 빌드 버전 (`<package version>+<git short hash>`) — 페이지 빌드와 다르면 새로고침 안내 */
-  | { type: 'snapshot'; agents: AgentState[]; tasks: Task[]; repos?: RepoState[]; runtimes?: HarnessRuntimeState[]; version?: string }
+  /** conflicts: 오피스 id → 충돌 목록 (불러온 오피스만) */
+  | { type: 'snapshot'; agents: AgentState[]; tasks: Task[]; repos?: RepoState[]; runtimes?: HarnessRuntimeState[]; conflicts?: Record<string, Conflict[]>; version?: string }
   | { type: 'agent'; agent: AgentState }
   | { type: 'event'; event: AgentEvent }
   | { type: 'tasks'; tasks: Task[] }
@@ -190,4 +192,6 @@ export type ServerMessage =
   /** 오피스 하네스 런타임 상태 (running/paused) */
   | { type: 'harness-runtime'; officeId: string; runtime: HarnessRuntimeState }
   /** 오피스 하네스 게이트 목록 (바뀔 때마다 전체) */
-  | { type: 'gates'; officeId: string; gates: Gate[] };
+  | { type: 'gates'; officeId: string; gates: Gate[] }
+  /** 오피스 충돌 목록 (검사할 때마다 전체: 해결 필요 + 자동 처리 기록) */
+  | { type: 'conflicts'; officeId: string; conflicts: Conflict[] };

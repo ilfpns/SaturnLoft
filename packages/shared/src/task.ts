@@ -25,6 +25,7 @@ export const TASK_STATUSES: readonly TaskStatus[] = ['pending', 'queued', 'runni
  * - merge-conflict: `oma/integration`에 머지하다 충돌 (머지는 취소됨, conflictFiles) → 사람이 결정
  * - gate-failed: 테스트·리뷰 게이트 불통과 또는 worktree 문제 → 사람이 결정
  * - role-error: 역할 파일에 오류(orchestrator 여럿, 이름 중복, 잘못된 kind 등)가 있어 배정 중지
+ * - conflict-hold: 다른 하네스와의 충돌로 보류 (담당이 외부 사용 중·승인 모드, 메인 트리 점유 등. 충돌 탭)
  */
 export type TaskAttention =
   | 'no-agent-for-role'
@@ -40,7 +41,8 @@ export type TaskAttention =
   | 'rate-limited'
   | 'merge-conflict'
   | 'gate-failed'
-  | 'role-error';
+  | 'role-error'
+  | 'conflict-hold';
 
 /** 대시보드 "주의 필요"에 올리는 하네스 알림 */
 export const HUMAN_ATTENTIONS: readonly TaskAttention[] = ['needs-human', 'merge-conflict', 'gate-failed', 'approval-waiting', 'stalled', 'budget-stop'];

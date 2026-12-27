@@ -81,7 +81,7 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
     setBusy(true);
     setError(undefined);
     try {
-      onDone(await initHarness(officeId, { prefix, testCommand, dailyBudgetUsd: budgetValue, lang, roleSet, addExclude, hooksConsent }));
+      onDone(await initHarness(officeId, { prefix, prefixPinned: prefix !== status.suggestedPrefix, testCommand, dailyBudgetUsd: budgetValue, lang, roleSet, addExclude, hooksConsent }));
     } catch (e) {
       setError((e as Error).message);
     } finally {

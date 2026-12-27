@@ -55,6 +55,8 @@ beforeEach(async () => {
     harnessOffices: service,
     herdr,
     runtimeOptions: { scanMs: 0, runtime: { tickMs: 0, watch: false } },
+    // 충돌 점검: 사용자 홈 대신 빈 임시 폴더
+    conflictOptions: { home: join(dir, 'home'), intervalMs: 0 },
     actionRoutes: { sessionToken: TOKEN, origins: new Set([ORIGIN]) },
   });
   app = built.app;
@@ -233,5 +235,28 @@ describe('qa-2 fixes', () => {
     expect(rt.runtimeState().roleErrors).toBeUndefined();
     expect(rt.tasks().find((x) => x.id === id)).toMatchObject({ status: 'running' });
     expect(prompts).toHaveLength(1);
+  });
+});
+
+describe('conflicts API', () => {
+  it('list · scan · action (CSRF), 409 before init, WS-free', async () => {
+    expect((await app!.inject({ method: 'GET', url: `/api/offices/${OFFICE}/conflicts` })).statusCode).toBe(409);
+    await initEmpty();
+    // 프로젝트 지시문 "commit directly" ↔ worker(git: none) → U2
+    await writeFile(join(root, 'CLAUDE.md'), '- Always commit directly after each change.\n');
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/conflicts/scan` })).statusCode).toBe(403);
+    const scan = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/conflicts/scan`, headers: H });
+    expect(scan.statusCode).toBe(200);
+    const body = scan.json() as { conflicts: { id: string; code?: string; key: string; actions: { id: string }[] }[]; scannedAt: number };
+    const u2 = body.conflicts.find((c) => c.code === 'U2')!;
+    expect(u2.key).toBe('instructions:프로젝트 CLAUDE.md:commit-direct:worker');
+    expect(typeof body.scannedAt).toBe('number');
+    const list = await app!.inject({ method: 'GET', url: `/api/offices/${OFFICE}/conflicts` });
+    expect((list.json() as { conflicts: unknown[] }).conflicts).toHaveLength(body.conflicts.length);
+    expect((await app!.inject({ method: 'POST', url: `/api/conflicts/${u2.id}/actions/grant-git:worker` })).statusCode).toBe(403);
+    expect((await app!.inject({ method: 'POST', url: `/api/conflicts/nope/actions/accept`, headers: H })).statusCode).toBe(404);
+    const act = await app!.inject({ method: 'POST', url: `/api/conflicts/${u2.id}/actions/${encodeURIComponent('grant-git:worker')}`, headers: H });
+    expect(act.statusCode).toBe(200);
+    expect((act.json() as { conflict: { resolvedAt?: number } }).conflict.resolvedAt).toBeTypeOf('number');
   });
 });

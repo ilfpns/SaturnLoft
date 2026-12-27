@@ -1,5 +1,5 @@
 /** 저장소 하나의 상태를 모은다 (읽기 전용 git/gh 호출만, GitRunner 경유) */
-import { open, stat } from 'node:fs/promises';
+import { lstat, open, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { ChangeGroup, GithubPr, RepoBranch, RepoCommit, RepoCommitDetail, RepoCommitFile, RepoDiff, RepoRemote, RepoState, RepoWorktree } from '@oma/shared';
 import type { GitRunner } from './exec.ts';
@@ -74,8 +74,8 @@ export async function collectLocal(git: GitRunner, dirs: RepoDirs, cache: LocalC
   const run = (args: string[]) => git.git(args, { cwd });
   const [statusOut, unstagedOut, stagedOut, branchOut] = await Promise.all([
     run(['status', '--porcelain=v2', '--branch', '--show-stash', '-z']),
-    run(['diff', '--numstat', '-z', '--no-ext-diff', '--no-color']),
-    run(['diff', '--cached', '--numstat', '-z', '--no-ext-diff', '--no-color']).catch(() => ''),
+    run(['diff', '--numstat', '-z', '--no-ext-diff', '--no-textconv', '--no-color']),
+    run(['diff', '--cached', '--numstat', '-z', '--no-ext-diff', '--no-textconv', '--no-color']).catch(() => ''),
     run(['for-each-ref', `--format=${BRANCH_FORMAT}`, '--sort=-committerdate', 'refs/heads']),
   ]);
   const st = parseStatusV2(statusOut);
@@ -98,7 +98,7 @@ export async function collectLocal(git: GitRunner, dirs: RepoDirs, cache: LocalC
 
   // 커밋: HEAD가 바뀔 때만
   if (st.head && cache.commitsFor !== st.head) {
-    cache.commits = parseLog(await run(['log', `-n${COMMIT_LIMIT}`, `--format=${LOG_FORMAT}`, '--numstat', '-z', '--no-ext-diff', '--no-color']));
+    cache.commits = parseLog(await run(['log', `-n${COMMIT_LIMIT}`, `--format=${LOG_FORMAT}`, '--numstat', '-z', '--no-ext-diff', '--no-textconv', '--no-color']));
     cache.commitsFor = st.head;
   }
   const commits = st.head ? (cache.commits ?? []) : [];
@@ -168,7 +168,7 @@ async function mtime(p: string): Promise<number | undefined> {
 /** 추적 안 된 텍스트 파일은 줄 수를 +로 센다 (바이너리면 binary) */
 async function countUntracked(file: string, c: { added?: number; binary?: boolean }): Promise<void> {
   try {
-    const s = await stat(file);
+    const s = await lstat(file);
     if (!s.isFile() || s.size > UNTRACKED_COUNT_MAX) return;
     const buf = await readLimited(file, s.size);
     if (buf.subarray(0, 8000).includes(0)) {
@@ -246,7 +246,9 @@ export async function fileDiff(git: GitRunner, root: string, change: { path: str
     if (change.path.endsWith('/')) return base;
     const file = join(root, change.path);
     try {
-      const s = await stat(file);
+      // lstat: an untracked symlink must not show its target's content (may point outside the repo); FIFOs would hang
+      const s = await lstat(file);
+      if (!s.isFile()) return base;
       const buf = await readFileLimited(file, s.size);
       if (buf.subarray(0, 8000).includes(0)) return { ...base, binary: true };
       const text = buf.toString('utf8');
@@ -259,7 +261,7 @@ export async function fileDiff(git: GitRunner, root: string, change: { path: str
       return base;
     }
   }
-  const args = ['diff', '--no-color', '--no-ext-diff'];
+  const args = ['diff', '--no-color', '--no-ext-diff', '--no-textconv'];
   if (change.group === 'staged') args.push('--cached');
   args.push('--', change.path);
   const out = await git.git(args, { cwd: root, maxBuffer: 32 * 1024 * 1024 });
@@ -295,8 +297,8 @@ export async function commitDetail(git: GitRunner, root: string, sha: string, we
   if (f.length < 9) return undefined;
   const [full, short, parents, author, email, ct, refs, subject, body] = f as [string, string, string, string, string, string, string, string, string];
   const [numOut, patchOut] = await Promise.all([
-    run(['show', '--format=', '--numstat', '-z', '--no-ext-diff', '--no-color', full]),
-    run(['show', '--format=', '--patch', '--no-ext-diff', '--no-color', full]),
+    run(['show', '--format=', '--numstat', '-z', '--no-ext-diff', '--no-textconv', '--no-color', full]),
+    run(['show', '--format=', '--patch', '--no-ext-diff', '--no-textconv', '--no-color', full]),
   ]);
   const files: RepoCommitFile[] = parseNumstatZ(numOut).map((n) => ({
     path: n.path,

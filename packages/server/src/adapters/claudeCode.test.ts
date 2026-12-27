@@ -149,6 +149,26 @@ describe('ClaudeCodeAdapter (fixture dir)', () => {
     await vi.waitFor(() => expect(events.map((e) => `${e.agentId}:${e.kind}`)).toEqual(['cc:old:thinking']));
   });
 
+  it('meta carries permissionMode and the last human prompt (conflict scanner)', async () => {
+    root = await mkdtemp(join(tmpdir(), 'oma-cc-'));
+    const proj = join(root, '-Users-me-app');
+    await mkdir(proj, { recursive: true });
+    const cwd = '/Users/me/app';
+    await writeFile(
+      join(proj, 'pm.jsonl'),
+      jl(
+        { type: 'permission-mode', permissionMode: 'plan' },
+        { ...user('Read and do .oma/tasks/app-dev--1.md'), cwd },
+        { ...user('<command-name>/clear</command-name>'), cwd },
+        { ...assistant([{ type: 'text', text: 'ok' }], { stop_reason: 'end_turn' }), cwd },
+      ),
+    );
+    const events: AgentEvent[] = [];
+    adapter = new ClaudeCodeAdapter({ root, usePolling: true, now: () => T + 60_000 });
+    await adapter.start((e) => events.push(e));
+    expect(events.at(-1)!.meta).toMatchObject({ permissionMode: 'plan', lastPrompt: { text: 'Read and do .oma/tasks/app-dev--1.md', ts: T } });
+  });
+
   it('a session that ended (/exit, /clear → cost-state line) replays as offline, and only new lines revive it', async () => {
     root = await mkdtemp(join(tmpdir(), 'oma-cc-'));
     const proj = join(root, '-Users-me-Oh-my-Agents');
