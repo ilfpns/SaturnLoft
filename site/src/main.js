@@ -27,7 +27,7 @@ const KO = {
   "team.eyebrow": "팀 · 준비 중",
   "final.title": "<span class=\"dim\">시작은</span> 한 줄이면 돼요.",
   // dev2-11: coffee button, reshot feature image
-  'coffee.short': '개발자에게 커피 사주기', 'coffee.long': '개발자에게 커피 사주기',
+  'coffee.short': '개발자에게 커피 사주기', 'coffee.long': '개발자에게 커피 사주기', 'team.coffee': '또는 개발자에게 커피 사주기',
   'hero.alt': '{{NAME}} 정거장 오피스: 책상에서 타이핑하는 별 요정 에이전트들, 입력을 기다리며 ?를 띄운 에이전트, 빨간 ! 오류가 난 에이전트, 수족관 위 관제 콘솔에서 쉬는 에이전트들, 왼쪽의 에어록.',
   'f4.alt': '휴게 공간: 쉬는 에이전트들이 운영 보드 아래, 수족관 위의 관제 콘솔에 모여 있어요.',
   // dev2-12: positioning (design + business review)
@@ -61,7 +61,7 @@ const ZH = {
   "priv.title": "任何数据都不会|离开你的电脑。",
   "team.eyebrow": "团队 · 即将推出",
   "final.title": "<span class=\"dim\">只需</span>一行命令即可开始。",
-  'coffee.short': '请我喝杯咖啡', 'coffee.long': '请开发者喝杯咖啡',
+  'coffee.short': '请我喝杯咖啡', 'coffee.long': '请开发者喝杯咖啡', 'team.coffee': '或者请开发者喝杯咖啡',
   'hero.alt': '{{NAME}} 空间站办公室：星之精灵智能体在工位上打字，一个举着 ? 等待输入，一个显示红色 ! 错误，空闲的在水族箱上方的控制台旁休息，左侧是气闸。',
   'f4.alt': '休息区：空闲的智能体停靠在运营看板下方、水族箱上方的控制台旁。',
   'hero.for': '面向开发者，也面向已在用 Claude&nbsp;Code 或 Codex 的无代码创作者。',
@@ -94,7 +94,7 @@ const JA = {
   "priv.title": "何もあなたのマシンの|外に出ません。",
   "team.eyebrow": "チーム · 近日公開",
   "final.title": "<span class=\"dim\">はじめるのは</span>コマンド 1 行。",
-  'coffee.short': 'コーヒーをおごる', 'coffee.long': '開発者にコーヒーをおごる',
+  'coffee.short': 'コーヒーをおごる', 'coffee.long': '開発者にコーヒーをおごる', 'team.coffee': 'または開発者にコーヒーをおごる',
   'hero.alt': '{{NAME}} のステーションオフィス：デスクでタイピングする星の精のエージェント、入力待ちで ? を掲げるエージェント、赤い ! のエラーが出たエージェント、アクアリウムの上のコントロールコンソールで休むエージェントたち、左側のエアロック。',
   'f4.alt': '休憩エリア：待機中のエージェントが、運用ボードの下、アクアリウムの上にあるコントロールコンソールに集まっています。',
   'hero.for': '開発者はもちろん、Claude Code や Codex で作るノーコードの人にも。',
