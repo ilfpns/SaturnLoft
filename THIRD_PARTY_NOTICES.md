@@ -15,6 +15,10 @@ Copyright 2001 The Silkscreen Project Authors. The font files are unmodified.
 Copyright 2020 The Space Grotesk Project Authors. Copyright 2020 The JetBrains Mono Project Authors. The landing-site Space Grotesk and JetBrains Mono files are Latin subsets of the originals; their font names are unchanged, as the OFL permits (no Reserved Font Names are declared).
 Copyright (c) 2021, Kil Hyung-jin, with Reserved Font Name Pretendard. The landing-site Hangul file is a modified (subset, weight-limited) version of Pretendard, so per OFL 1.1 §3 it does not use the Reserved Font Name and is named "OMA Sans KR".
 
+## Trademarks
+
+Claude Code, Codex, herdr and Ollama are named in the app and on the landing site only to indicate compatibility; the trademarks belong to their owners. No third-party logos are included — all icons and glyphs are original. SaturnLoft is an independent project and is not affiliated with or endorsed by them.
+
 ## Runtime npm dependencies
 
 Production dependencies of `apps/web`, `packages/server` and `packages/shared`, including transitive ones. Generated with `pnpm licenses list --prod -r`; regenerate when dependencies change.
