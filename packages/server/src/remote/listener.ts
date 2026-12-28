@@ -6,6 +6,8 @@ import {
   REMOTE_WS_PENDING,
   REMOTE_WS_REVOKED,
   REMOTE_WS_UNAUTHORIZED,
+  SNAPSHOT_LOG_LIMIT,
+  type AgentState,
   type RemoteErrorReason,
   type RemoteMe,
   type RemotePairResult,
@@ -56,6 +58,24 @@ const AUTH_TIMEOUT_MS = 5_000;
 const WINDOW_MS = 60_000;
 const PAIR_LIMIT = 5;
 const BAD_TOKEN_LIMIT = 20;
+/** Largest WS frame a phone may send (only the auth message; ws defaults to 100 MiB, even before auth) */
+export const REMOTE_WS_MAX_PAYLOAD = 4096;
+
+/**
+ * Per-route shaping before remoteView. GET /api/agents locally returns the bus snapshot with up to 500 log events per
+ * agent (the full activity log, which is not remote: /api/agents/:id/log is 404). Phones get the same last
+ * SNAPSHOT_LOG_LIMIT events the WS sends (sec-16 F1).
+ */
+const SHAPE: Readonly<Record<string, (body: unknown) => unknown>> = {
+  '/api/agents': (body) => {
+    const b = body as { agents?: unknown };
+    if (typeof body !== 'object' || body === null || !Array.isArray(b.agents)) return body;
+    return {
+      ...b,
+      agents: (b.agents as AgentState[]).map((a) => (a && Array.isArray(a.log) && a.log.length > SNAPSHOT_LOG_LIMIT ? { ...a, log: a.log.slice(-SNAPSHOT_LOG_LIMIT) } : a)),
+    };
+  },
+};
 
 export interface RemoteListenerOptions {
   bind: string;
@@ -185,7 +205,7 @@ export class RemoteListener {
       if (route === '/ws' || req.url.startsWith('/assets/')) return;
       void opts.log.append({ ts: this.now(), deviceId: this.deviceOf.get(req)?.id ?? '-', ip: req.ip, method: req.method, route, status: reply.statusCode });
     });
-    await app.register(websocket);
+    await app.register(websocket, { options: { maxPayload: REMOTE_WS_MAX_PAYLOAD } });
 
     app.post<{ Body: { code?: unknown; deviceName?: unknown } }>(REMOTE_PAIR, async (req, reply): Promise<RemotePairResult | FastifyReply> => {
       if (!this.pairLimit.hit(req.ip)) return fail(reply, 429, 'rate-limited');
@@ -212,7 +232,8 @@ export class RemoteListener {
         } catch {
           return fail(reply, 502, 'not-found');
         }
-        return reply.code(res.statusCode).type('application/json; charset=utf-8').send(JSON.stringify(remoteView(body, opts.home)));
+        const shaped = SHAPE[route]?.(body) ?? body;
+        return reply.code(res.statusCode).type('application/json; charset=utf-8').send(JSON.stringify(remoteView(shaped, opts.home)));
       });
     }
 

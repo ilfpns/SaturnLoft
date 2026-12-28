@@ -16,6 +16,7 @@ import {
   REMOTE_WS_OFF,
   REMOTE_WS_REVOKED,
   REMOTE_WS_UNAUTHORIZED,
+  SNAPSHOT_LOG_LIMIT,
   normalizeTypedCode,
   type RemoteDevice,
   type RemoteInterface,
@@ -26,7 +27,7 @@ import {
 import { buildApp } from '../app.ts';
 import { ConnectionStore } from '../connections.ts';
 import type { RemoteManager } from './manager.ts';
-import type { RemoteListener } from './listener.ts';
+import { REMOTE_WS_MAX_PAYLOAD, type RemoteListener } from './listener.ts';
 import { bindKind, isPhysicalIface, remoteInterfaces, tailscaleCandidateIps, type InterfaceMap } from './net.ts';
 import { parseSsid, parseTailscaleIps, tailscaleCandidates, tailscaleIps, wifiSsid, type Exec } from './probe.ts';
 import { parseDeviceName, sasCode, uaSummary } from './devices.ts';
@@ -798,5 +799,38 @@ describe('auto-off (S1, S2)', () => {
     t += 1000;
     await remote.check();
     expect((await a.inject('/api/remote')).json()).toMatchObject({ running: false, error: 'idle-off', settings: { enabled: false } });
+  });
+});
+
+describe('sec-16 hardening', () => {
+  it('F1: remote GET /api/agents carries only the last SNAPSHOT_LOG_LIMIT activity lines (not the full 500-line log)', async () => {
+    const a = await build();
+    const l = await enable(a);
+    const { token } = await pairDevice(a, l);
+    for (let i = 0; i < 150; i++) await a.inject({ method: 'POST', url: '/api/events', payload: { agentId: 'x', kind: 'tool', detail: `step ${i}` } });
+    const local = (await a.inject({ method: 'GET', url: '/api/agents' })).json<{ agents: { log: { detail?: string }[] }[] }>();
+    expect(local.agents[0]!.log.length).toBeGreaterThan(SNAPSHOT_LOG_LIMIT);
+    const res = await rq(l, '/api/agents', { token });
+    expect(res.statusCode).toBe(200);
+    const body = res.json<{ agents: { log: { detail?: string }[] }[]; tasks: unknown[] }>();
+    expect(body.agents[0]!.log).toHaveLength(SNAPSHOT_LOG_LIMIT);
+    expect(body.agents[0]!.log.at(-1)!.detail).toBe('step 149');
+    expect(Array.isArray(body.tasks)).toBe(true);
+  });
+
+  it('F2: an oversized WS frame is refused (1009) before auth, without a data frame', async () => {
+    const a = await build();
+    const l = await enable(a);
+    const msgs: unknown[] = [];
+    let closed: number | undefined;
+    const ws = await l.app.injectWS('/ws', { headers: { host: l.origin.slice(7), origin: l.origin } }, {
+      onInit: (s) => {
+        s.on('message', (d: Buffer) => msgs.push(d));
+        s.on('close', (c: number) => (closed = c));
+      },
+    });
+    ws.send('x'.repeat(REMOTE_WS_MAX_PAYLOAD + 1));
+    await vi.waitFor(() => expect(closed).toBe(1009));
+    expect(msgs).toEqual([]);
   });
 });
