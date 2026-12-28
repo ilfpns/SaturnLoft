@@ -178,7 +178,7 @@ describe('gate helpers', () => {
   it('config testTimeoutMin and overloaded cooldown (2 min)', () => {
     const c = { prefix: 'h', testCommand: 'x', dailyBudgetUsd: null, lang: { user: 'ko', worker: 'en' }, version: 1 };
     expect(validateConfig({ ...c, testTimeoutMin: 3 })).toMatchObject({ testTimeoutMin: 3 });
-    expect(validateConfig({ ...c, testTimeoutMin: 0 })).toBeTypeOf('string');
+    expect(validateConfig({ ...c, testTimeoutMin: 0 })).toEqual({ code: 'cfg.testTimeout' });
     const now = 1_000_000;
     expect(detectLimitText('API Error: 529 overloaded_error', now)?.until).toBe(now + OVERLOADED_COOLDOWN_MS);
     expect(detectLimitText('429 Too Many Requests', now)?.until).toBe(now + LIMIT_COOLDOWN_MS);

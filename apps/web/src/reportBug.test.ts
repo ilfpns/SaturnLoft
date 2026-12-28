@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { browserName, bugReportUrl } from './reportBug.ts';
 
 describe('reportBug (B38)', () => {
-  it('prefills only version, OS family, Node and browser', () => {
-    const url = new URL(bugReportUrl({ version: '0.4.2+abc1234', os: 'macOS', node: 'v22.12.0' }, 'Chrome 131'));
+  it('prefills only version, OS family and Node (no browser — qa-8 P2-7)', () => {
+    const url = new URL(bugReportUrl({ version: '0.4.2+abc1234', os: 'macOS', node: 'v22.12.0' }));
     expect(url.origin + url.pathname).toBe('https://github.com/ilfpns/SaturnLoft/issues/new');
-    expect([...url.searchParams.keys()]).toEqual(['template', 'version', 'os', 'node', 'browser']);
+    expect([...url.searchParams.keys()]).toEqual(['template', 'version', 'os', 'node']);
     expect(url.searchParams.get('template')).toBe('bug.yml');
     expect(url.searchParams.get('version')).toBe('0.4.2+abc1234');
   });

@@ -2,7 +2,8 @@ import type { ServerInfo } from '@oma/shared';
 import { REPO_URL } from './config.ts';
 
 /**
- * "Report a bug" (B38): opens the GitHub issue form prefilled with app version, OS family, Node and browser only.
+ * "Report a bug" (B38): opens the GitHub issue form prefilled with app version, OS family and Node only.
+ * The browser is not sent in the link (qa-8 P2-7); it only appears in the diagnostics text the user copies by hand.
  * No telemetry — nothing is sent until the user reviews and submits the form on GitHub.
  */
 
@@ -21,17 +22,16 @@ export function browserName(ua: string): string {
   );
 }
 
-/** Issue form URL (`.github/ISSUE_TEMPLATE/bug.yml` field ids: version, os, node, browser) */
-export function bugReportUrl(info: Pick<ServerInfo, 'version' | 'os' | 'node'> | null, browser = ''): string {
+/** Issue form URL (`.github/ISSUE_TEMPLATE/bug.yml` field ids: version, os, node) */
+export function bugReportUrl(info: Pick<ServerInfo, 'version' | 'os' | 'node'> | null): string {
   const q = new URLSearchParams({ template: 'bug.yml' });
   if (info?.version) q.set('version', info.version);
   if (info?.os) q.set('os', info.os);
   if (info?.node) q.set('node', info.node);
-  if (browser) q.set('browser', browser);
   return `${REPO_URL}/issues/new?${q.toString()}`;
 }
 
-/** The browser line for both the issue form and the diagnostics text */
+/** The browser line for the diagnostics text */
 export function currentBrowser(): string {
   return browserName(globalThis.navigator?.userAgent ?? '');
 }

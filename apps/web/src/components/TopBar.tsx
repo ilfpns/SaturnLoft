@@ -6,6 +6,7 @@ import { ConnStatus } from './Brand.tsx';
 import { AboutMenu } from './About.tsx';
 import { selfName, setLang, t, useLang } from '../i18n/index.ts';
 import { useEscLayer } from '../escape.ts';
+import { usePresence } from '../presence.ts';
 
 const TABS: { view: View; label: () => string }[] = [
   { view: 'lobby', label: () => t('tab.lobby') },
@@ -43,6 +44,7 @@ export function TopBar() {
   const attention = attentionSummary(offices);
   const openAttention = useStore((s) => s.openAttention);
   const [open, setOpen] = useState(false);
+  const menuPop = usePresence(open);
   /** 메뉴에서 키보드로 가리키는 항목 (offices.length = 로비) */
   const [active, setActive] = useState(0);
   const menu = useRef<HTMLDivElement>(null);
@@ -145,8 +147,17 @@ export function TopBar() {
             {current && <span className="muted"> · {current.total}</span>}
             <span className="caret">▾</span>
           </button>
-          {open && (
-            <ul className="office-menu" role="listbox" aria-label={t('tab.office')} ref={list} onKeyDown={onMenuKey}>
+          {menuPop.mounted && (
+            <ul
+              className="office-menu"
+              role="listbox"
+              aria-label={t('tab.office')}
+              ref={list}
+              onKeyDown={onMenuKey}
+              data-state={menuPop.state}
+              onAnimationEnd={menuPop.onAnimationEnd}
+              inert={!open}
+            >
               {offices.map((o, i) => (
                 <li
                   key={o.id}
@@ -192,7 +203,7 @@ export function TopBar() {
       <div className="topbar-right">
         <nav className="tabs">
           {TABS.map((t) => (
-            <button key={t.view} className={`tab ${view === t.view ? 'active' : ''}`} onClick={() => setView(t.view)}>
+            <button key={t.view} className={`tab ${view === t.view ? 'active' : ''}`} aria-current={view === t.view ? 'page' : undefined} onClick={() => setView(t.view)}>
               {t.label()}
             </button>
           ))}

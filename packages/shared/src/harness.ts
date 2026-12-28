@@ -1,3 +1,4 @@
+import type { Msg } from './messages.ts';
 import type { HarnessBudget, HarnessLimit } from './task.ts';
 
 /** OMA 하네스 (`.oma/` 형식): 역할 파일·설정·잠금. 오피스(git 저장소)마다 하나 */
@@ -31,7 +32,9 @@ export interface RoleDef {
 export interface RoleIssue {
   /** frontmatter 필드 (예: kind, permissions.git). 파일 전체면 '' */
   field: string;
+  /** Korean text (compatibility); the web shows `messageMsg` in the active language when present */
   message: string;
+  messageMsg?: Msg;
   severity: 'error' | 'warning';
 }
 
@@ -95,6 +98,7 @@ export interface HarnessStatus {
   config?: HarnessConfig;
   /** config.json을 읽지 못했을 때 */
   configError?: string;
+  configErrorMsg?: Msg;
   roles: RoleFileInfo[];
   /** 역할 사이의 점검 (orchestrator 중복, git: write 여러 개 등) */
   officeIssues: RoleIssue[];
@@ -140,6 +144,7 @@ export interface PrefixCheck {
   ok: boolean;
   /** 형식 오류 */
   error?: string;
+  errorMsg?: Msg;
   /** 이미 쓰는 곳 (herdr 이름 + 경로, 또는 다른 오피스 경로) */
   takenBy?: string;
   suggestion: string;

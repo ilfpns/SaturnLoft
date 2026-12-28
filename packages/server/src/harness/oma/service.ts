@@ -1,6 +1,6 @@
 import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, sep } from 'node:path';
-import { koText, msg, LOUNGE_OFFICE, type Msg, type AgentOffice, type HarnessConfig, type HarnessInitRequest, type HarnessInitResult, type HarnessStatus, type PrefixCheck, type RoleDef, type RoleFileInfo } from '@oma/shared';
+import { isMsg, koText, msg, LOUNGE_OFFICE, type Msg, type AgentOffice, type HarnessConfig, type HarnessInitRequest, type HarnessInitResult, type HarnessStatus, type PrefixCheck, type RoleDef, type RoleFileInfo } from '@oma/shared';
 import type { GitRunner } from '../../git/exec.ts';
 import { resolveRepo, type RepoDirs } from '../../git/collect.ts';
 import { budgetError, configPath, langError, OMA_DIR, prefixError, readConfig, writeConfig } from './config.ts';
@@ -103,7 +103,7 @@ export class OmaService {
     const cfg = await readConfig(root);
     if (!cfg) return omaError(409, msg('harness.none'));
     if (await omaCommitted(this.opts.runner, root)) return omaError(409, msg('oma.committed'));
-    if ('error' in cfg) return { error: `.oma/config.json: ${cfg.error}`, status: 409 };
+    if ('error' in cfg) return cfg.errorMsg ? omaError(409, msg('join.colon', { a: '.oma/config.json', b: cfg.errorMsg })) : { error: `.oma/config.json: ${cfg.error}`, status: 409 };
     const roles = async () => (await this.readRoles(root, cfg.lang.worker)).flatMap((r) => (r.role ? [r.role] : []));
     // 예산·멈춤 기준은 바뀔 수 있어 매번 읽는다 (깨졌으면 throw → 런타임은 지난 값 유지)
     const reread = async () => {
@@ -144,7 +144,10 @@ export class OmaService {
       suggestedTestCommand,
     };
     if (config) status.config = config;
-    if (cfg && 'error' in cfg) status.configError = cfg.error;
+    if (cfg && 'error' in cfg) {
+      status.configError = cfg.error;
+      if (cfg.errorMsg) status.configErrorMsg = cfg.errorMsg;
+    }
     return status;
   }
 
@@ -197,13 +200,13 @@ export class OmaService {
    */
   async init(officeId: string, body: unknown): Promise<HarnessInitResult | OmaError> {
     const req = parseInit(body);
-    if (typeof req === 'string') return { error: req, status: 400 };
+    if (isMsg(req)) return omaError(400, req);
     const o = await this.office(officeId);
     if (isOmaError(o)) return o;
     const root = o.dirs.root;
     if (!req.force && (await exists(configPath(root)))) return omaError(409, msg('oma.alreadyInit'));
     const check = await this.prefixFor(o.office, o.dirs, req.prefix);
-    if (!check.ok) return check.error ? { error: check.error, status: 409 } : omaError(409, msg('oma.prefixTaken', { prefix: req.prefix, takenBy: check.takenBy ?? '', suggestion: check.suggestion }));
+    if (!check.ok) return check.errorMsg ? omaError(409, check.errorMsg) : omaError(409, msg('oma.prefixTaken', { prefix: req.prefix, takenBy: check.takenBy ?? '', suggestion: check.suggestion }));
 
     const created: string[] = [];
     const skipped: string[] = [];
@@ -250,18 +253,18 @@ export class OmaService {
 }
 
 /** 요청 본문 검증. 틀리면 이유 문자열 */
-export function parseInit(body: unknown): HarnessInitRequest | string {
-  if (typeof body !== 'object' || body === null) return 'body required';
+export function parseInit(body: unknown): HarnessInitRequest | Msg {
+  if (typeof body !== 'object' || body === null) return msg('val.bodyObject');
   const b = body as Record<string, unknown>;
   const bad =
     prefixError(b.prefix) ??
-    (typeof b.testCommand !== 'string' ? 'testCommand는 문자열이어야 합니다' : undefined) ??
+    (typeof b.testCommand !== 'string' ? msg('val.string', { field: 'testCommand' }) : undefined) ??
     budgetError(b.dailyBudgetUsd ?? null) ??
     langError(b.lang) ??
-    (b.roleSet !== 'preset' && b.roleSet !== 'small' && b.roleSet !== 'empty' ? "roleSet은 'preset' | 'small' | 'empty'여야 합니다" : undefined) ??
-    (typeof b.addExclude !== 'boolean' ? 'addExclude는 true/false여야 합니다' : undefined) ??
-    (b.hooksConsent !== undefined && typeof b.hooksConsent !== 'boolean' ? 'hooksConsent는 true/false여야 합니다' : undefined) ??
-    (b.prefixPinned !== undefined && typeof b.prefixPinned !== 'boolean' ? 'prefixPinned는 true/false여야 합니다' : undefined);
+    (b.roleSet !== 'preset' && b.roleSet !== 'small' && b.roleSet !== 'empty' ? msg('cfg.roleSet') : undefined) ??
+    (typeof b.addExclude !== 'boolean' ? msg('val.bool', { field: 'addExclude' }) : undefined) ??
+    (b.hooksConsent !== undefined && typeof b.hooksConsent !== 'boolean' ? msg('val.bool', { field: 'hooksConsent' }) : undefined) ??
+    (b.prefixPinned !== undefined && typeof b.prefixPinned !== 'boolean' ? msg('val.bool', { field: 'prefixPinned' }) : undefined);
   if (bad) return bad;
   const lang = b.lang as HarnessInitRequest['lang'];
   const req: HarnessInitRequest = {

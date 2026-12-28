@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AgentSource, HerdrCheck, Task, TaskAttention, TaskFiles, TaskPatch, TaskPhase, TaskStatus } from '@oma/shared';
 import { fetchHarness, fetchTaskFiles, patchOfficeTask } from '../api.ts';
 import { useStore } from '../store.ts';
 import { useEscLayer } from '../escape.ts';
 import { labels, msgText, t } from '../i18n/index.ts';
 import { herdrAttentionKey, useLastHerdrCheck } from '../components/HerdrStatus.tsx';
-import { Label, More, Notice, StatusDot, type Tone } from '../components/ui.tsx';
+import { Label, More, Notice, StatusDot, type GlyphName, type Tone } from '../components/ui.tsx';
 import { StarIcon } from '../components/StarIcon.tsx';
+import { usePresenceProps } from '../components/Presence.tsx';
+import { useEnterPhase, useExitGhost, useSwapMotion } from '../presence.ts';
 import { officeOf } from '../offices.ts';
 import { relTime } from '../time.ts';
 import { taskTimeline, type StepId, type StepState } from './taskBoard.ts';
@@ -52,7 +54,7 @@ const STEP_LABEL: Record<StepId, string> = labels({ assigned: 'tb.stAssigned', w
 export const STEP_FAILED: Record<StepId, string> = labels({ assigned: 'tb.stAssignedFail', work: 'tb.stWorkFail', test: 'tb.stTestFail', review: 'tb.stReviewFail', merge: 'tb.stMergeFail' });
 const STEP_STATE: Record<StepState, string> = labels({ done: 'tb.stateDone', failed: 'tb.stateFailed', current: 'tb.stateCurrent', todo: 'tb.stateTodo' });
 const STEP_TONE: Record<StepState, Tone> = { done: 'done', failed: 'err', current: 'work', todo: 'rest' };
-const STEP_GLYPH: Record<StepState, string> = { done: '✓', failed: '!', current: '▸', todo: '·' };
+const STEP_GLYPH: Record<StepState, GlyphName> = { done: 'done', failed: 'err', current: 'work', todo: 'dot' };
 const hhmm = (ts: number) => {
   const d = new Date(ts);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -149,7 +151,13 @@ export function TaskSide({
   const finished = task.status === 'done' || task.status === 'skipped';
 
   // Esc는 서랍만 닫는다 (그래프는 그대로). 입력칸에서는 먼저 입력칸만 벗어난다
-  useEscLayer(onClose, { blurInputsFirst: true });
+  // 열고 닫기 (brief-12): 닫는 동안은 Esc 겹에서 빠진다. 다른 Task를 고르면 서랍은 그대로, 내용만 바뀐다
+  const motion = usePresenceProps();
+  const closing = motion['data-state'] === 'closing';
+  const box = useRef<HTMLElement>(null);
+  const enter = useEnterPhase(closing);
+  useSwapMotion(box, task.id, { children: true });
+  useEscLayer(onClose, { blurInputsFirst: true, active: !closing });
   // 다른 Task를 고르거나 서버에서 바뀌면 폼을 다시 채운다
   useEffect(() => setForm(formOf(task)), [task]);
   useEffect(() => {
@@ -200,7 +208,7 @@ export function TaskSide({
   const noticeSub = [task.test && !task.test.ok && task.test.command ? task.test.command : undefined, when !== undefined ? relTime(when, Date.now()) : undefined].filter(Boolean).join(' · ');
 
   return (
-    <aside className="task-side" aria-label={t('ts.label')}>
+    <aside ref={box} className="task-side" aria-label={t('ts.label')} {...motion} data-enter={enter} inert={closing}>
       <header className="task-side-head">
         <div>
           <div className="ez-dim small">{t('tab.graph')}</div>
@@ -447,10 +455,12 @@ export function TaskFilesModal({ officeId, taskId, onClose }: { officeId: string
     };
   }, [officeId, taskId]);
   useEscLayer(onClose);
+  const back = useRef<HTMLDivElement>(null);
+  useExitGhost(back);
 
   return (
-    <div className="modal-back" onClick={onClose}>
-      <div className="modal task-files" role="dialog" aria-label={t('ts.files')} onClick={(e) => e.stopPropagation()}>
+    <div ref={back} className="modal-back" data-state="open" onClick={onClose}>
+      <div className="modal task-files" data-state="open" role="dialog" aria-label={t('ts.files')} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h3>{t('ts.files')}</h3>
           <button className="close" onClick={onClose} aria-label={t('common.close')}>

@@ -33,3 +33,17 @@ Work, think, and report in **English** (to save tokens). User-facing UI strings 
 3. Verification — commands run and pass/fail, verbatim counts
 4. Open issues / decisions for the master
 5. Suggested commit message for git-keeper (Conventional Commits, one line, English)
+
+## Result file format (two layers — saves the master's tokens)
+`.herdr/tasks/<task>-result.md` is a **summary of at most 15 lines** (plus the final line), with these fields in this order:
+```
+status: done|failed
+changed: <paths, comma-separated | none>
+verify: <one line: typecheck/tests/build/manual results>
+risks: <1–3 lines | none>
+needs-decision: <what the master must decide | none>
+blocking: <reviewers only: none | n>
+detail: .herdr/tasks/<task>-detail.md
+dev done
+```
+On failure you may add up to 20 lines of the key error under `verify`. Everything else (process, full logs, alternatives, screenshot lists, commit message suggestion) goes in `<task>-detail.md`, which the master opens only when needed. In the pane, print only the final `dev done|failed` line.

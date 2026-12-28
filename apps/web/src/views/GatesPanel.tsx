@@ -158,7 +158,7 @@ function GateCard({
   return (
     <li className={`gate-card ez-gate ${gate.status}`}>
       <div className="ez-row">
-        <StatusDot tone={pending ? 'wait' : gate.status === 'approved' ? 'done' : 'err'} glyph={pending ? '?' : gate.status === 'approved' ? '✓' : '✕'} />
+        <StatusDot tone={pending ? 'wait' : gate.status === 'approved' ? 'done' : 'err'} glyph={pending ? 'wait' : gate.status === 'approved' ? 'done' : 'x'} />
         <b className="ez-grow ez-gate-q">{GATE_QUESTION[gate.kind]}</b>
         <span className="ez-dim">
           {pending ? '' : `${STATUS_TEXT[gate.status]} · `}

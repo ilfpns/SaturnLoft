@@ -3993,6 +3993,11 @@ table.branches {
   place-items: center;
   padding: 16px;
 }
+/* 불러오는 중이라 포커스할 칸이 없을 때 상자 자체가 포커스를 받는다 (tabindex=-1) — 테두리는 그리지 않는다 */
+.modal:focus {
+  outline: none;
+}
+
 .modal {
   --p-text: var(--text);
   --p-text-2: #c9cdda;
@@ -5376,17 +5381,14 @@ button.palert:hover {
   background: color-mix(in srgb, var(--c) 16%, transparent);
   border: 1px solid color-mix(in srgb, var(--c) 42%, transparent);
 }
-.st > i {
+/* 16×16 픽셀 기호 타일 (brief-12 §3-9) — 글꼴 글자 대신 SVG */
+.st > .glyph {
   width: 16px;
   height: 16px;
   flex: none;
+  display: block;
   border-radius: 5px;
-  display: grid;
-  place-items: center;
   background: var(--c);
-  color: #07080d;
-  font: 800 10px ui-monospace, Menlo, monospace;
-  font-style: normal;
 }
 .st.sm {
   height: 24px;
@@ -6158,29 +6160,22 @@ button.palert:hover {
 .confirm-note {
   margin: 6px 0 0;
 }
-/* 토스트: 앞에 상태 점(✓ ? !) */
+/* 토스트: 앞에 상태 점 — 상태 점과 같은 픽셀 기호(SVG, brief-12 §3-9) */
 .toast::before {
-  content: '·';
+  content: '';
   width: 18px;
   height: 18px;
   border-radius: 5px;
-  display: inline-grid;
-  place-items: center;
-  background: var(--st-rest);
-  color: #07080d;
-  font: 800 10px ui-monospace, Menlo, monospace;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%2307080d' shape-rendering='crispEdges'%3E%3Crect x='6.5' y='6.5' width='3' height='3'/%3E%3C/svg%3E") center / 18px 18px no-repeat, var(--st-rest);
 }
 .toast.ok::before {
-  content: '✓';
-  background: var(--st-work);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%2307080d' shape-rendering='crispEdges'%3E%3Crect x='3' y='7' width='2' height='2'/%3E%3Crect x='4' y='8' width='2' height='2'/%3E%3Crect x='5' y='9' width='2' height='2'/%3E%3Crect x='6' y='10' width='2' height='2'/%3E%3Crect x='7' y='9' width='2' height='2'/%3E%3Crect x='8' y='8' width='2' height='2'/%3E%3Crect x='9' y='7' width='2' height='2'/%3E%3Crect x='10' y='6' width='2' height='2'/%3E%3Crect x='11' y='5' width='2' height='2'/%3E%3C/svg%3E") center / 18px 18px no-repeat, var(--st-work);
 }
 .toast.warn::before {
-  content: '?';
-  background: var(--st-wait);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%2307080d' shape-rendering='crispEdges'%3E%3Crect x='5' y='3' width='6' height='2'/%3E%3Crect x='10' y='5' width='2' height='2'/%3E%3Crect x='8' y='7' width='2' height='2'/%3E%3Crect x='7' y='8' width='2' height='2'/%3E%3Crect x='7' y='12' width='2' height='2'/%3E%3Crect x='4' y='5' width='2' height='1'/%3E%3C/svg%3E") center / 18px 18px no-repeat, var(--st-wait);
 }
 .toast.err::before {
-  content: '!';
-  background: var(--st-err);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%2307080d' shape-rendering='crispEdges'%3E%3Crect x='7' y='3' width='2' height='7'/%3E%3Crect x='7' y='12' width='2' height='2'/%3E%3C/svg%3E") center / 18px 18px no-repeat, var(--st-err);
 }
 /* 패널이 열릴 때 제목으로 옮긴 포커스(tabindex -1)는 링을 그리지 않는다 */
 .ez-name:focus,
@@ -6906,4 +6901,251 @@ button.tb-card:focus-visible {
 }
 .rp-file .ez-dim {
   max-width: 35%;
+}
+
+/* ─── 열고 닫기 움직임 (brief-12) ─────────────────────────
+   transform·opacity만 움직인다 (폭·위치·블러 값은 그대로). 바운스 없음, 나갈 때가 들어올 때보다 짧다.
+   data-state="open|closing"은 Presence(usePresence·useExitGhost)가 붙인다. */
+:root {
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); /* 들어올 때: 빨리 출발, 길게 부드럽게 착지 */
+  --ease-in: cubic-bezier(0.4, 0, 0.9, 0.5); /* 나갈 때: 살짝 출발, 빨리 끝 */
+  --d-panel-in: 340ms;
+  --d-panel-out: 200ms;
+  --d-modal-in: 260ms;
+  --d-modal-out: 160ms;
+  --d-pop-in: 180ms;
+  --d-pop-out: 120ms;
+  --panel-dx: 28px;
+}
+@media (max-width: 900px) {
+  :root {
+    --panel-dx: 32px;
+  }
+}
+@keyframes m-panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--panel-dx)) scale(0.985);
+  }
+}
+@keyframes m-panel-out {
+  to {
+    opacity: 0;
+    transform: translateX(calc(var(--panel-dx) - 8px)) scale(0.99);
+  }
+}
+@keyframes m-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes m-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+}
+@keyframes m-modal-out {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+/* 덮개: 바탕색만 투명에서 (덮개에 opacity를 주면 안쪽 유리 창의 블러가 덮개만 비추게 된다) */
+@keyframes m-scrim-in {
+  from {
+    background-color: transparent;
+  }
+}
+@keyframes m-scrim-out {
+  to {
+    background-color: transparent;
+  }
+}
+@keyframes m-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+}
+@keyframes m-pop-out {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+@keyframes m-toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 12px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+@keyframes m-toast-out {
+  from {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
+}
+@keyframes m-rise-12 {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@keyframes m-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes m-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* 오른쪽 패널 (에이전트·관제·Git) + 작업 상세: 오른쪽에서 살짝 미끄러져 들어오고, 닫으면 빠르게 비켜 준다 */
+.side.resizable,
+.task-side {
+  transform-origin: 100% 50%;
+}
+.side.resizable[data-state='open'][data-enter='enter'],
+.task-side[data-state='open'][data-enter='enter'] {
+  animation: m-panel-in var(--d-panel-in) var(--ease-out) both;
+  will-change: transform, opacity;
+}
+.side.resizable[data-state='closing'],
+.task-side[data-state='closing'] {
+  animation: m-panel-out var(--d-panel-out) var(--ease-in) both;
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+/* 내용 계단식 등장: 처음 열 때만, 첫 6블록 (60ms + i × 35ms) */
+.side.resizable[data-state='open'][data-enter='enter'] .panel-body > :nth-child(-n + 6),
+.task-side[data-state='open'][data-enter='enter'] > :nth-child(-n + 6) {
+  animation: m-rise 300ms var(--ease-out) var(--rise-delay, 60ms) both;
+}
+:is(.side.resizable .panel-body, .task-side) > :nth-child(2) {
+  --rise-delay: 95ms;
+}
+:is(.side.resizable .panel-body, .task-side) > :nth-child(3) {
+  --rise-delay: 130ms;
+}
+:is(.side.resizable .panel-body, .task-side) > :nth-child(4) {
+  --rise-delay: 165ms;
+}
+:is(.side.resizable .panel-body, .task-side) > :nth-child(5) {
+  --rise-delay: 200ms;
+}
+:is(.side.resizable .panel-body, .task-side) > :nth-child(6) {
+  --rise-delay: 235ms;
+}
+
+/* 모달 · 단축키 도움말 (겹친 모달도 같은 값) */
+:is(.modal-back, .help-backdrop)[data-state='open'] {
+  animation: m-scrim-in var(--d-modal-in) ease-out both;
+}
+:is(.modal-back, .help-backdrop)[data-state='closing'] {
+  animation: m-scrim-out var(--d-modal-out) ease-in both;
+  pointer-events: none;
+}
+:is(.modal, .help)[data-state='open'] {
+  animation: m-modal-in var(--d-modal-in) var(--ease-out) both;
+}
+:is(.modal, .help)[data-state='closing'] {
+  animation: m-modal-out var(--d-modal-out) var(--ease-in) both;
+  will-change: transform, opacity;
+}
+
+/* 메뉴·팝오버: 버튼 쪽 모서리에서 펼쳐진다 */
+.pop-panel.align-left,
+.office-menu,
+.about-pop {
+  transform-origin: top left;
+}
+.pop-panel.align-right,
+.nav-menu-panel {
+  transform-origin: top right;
+}
+:is(.pop-panel, .office-menu, .about-pop)[data-state='open'],
+.nav-menu[open] .nav-menu-panel {
+  animation: m-pop-in var(--d-pop-in) var(--ease-out) both;
+}
+:is(.pop-panel, .office-menu, .about-pop)[data-state='closing'] {
+  animation: m-pop-out var(--d-pop-out) var(--ease-in) both;
+  pointer-events: none;
+}
+
+/* 토스트: 아래에서 올라오고, 내려가며 사라진다. Git 보드 알림(패널 안 목록)은 들어올 때만 */
+.toast[data-state='open'] {
+  animation: m-toast-in 280ms var(--ease-out) both;
+}
+.toast[data-state='closing'] {
+  animation: m-toast-out 180ms var(--ease-in) both;
+  pointer-events: none;
+}
+.act-toast {
+  animation: m-rise-12 280ms var(--ease-out) both;
+}
+
+/* 닫히는 중인 복제본 (대화 상자): 누를 수 없다 */
+.exit-ghost {
+  pointer-events: none;
+}
+
+/* 상태 점 타일 안 픽셀 기호 (18px) */
+.sdot > .glyph {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+/* 생각 중 점 3개가 차례로 밝아진다 (패널 머리 알약에서만, 1.2s) */
+.glyph.g-think.g-live rect {
+  animation: m-think 1.2s linear infinite;
+}
+.glyph.g-think.g-live rect:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.glyph.g-think.g-live rect:nth-child(3) {
+  animation-delay: 0.4s;
+}
+@keyframes m-think {
+  0%,
+  60%,
+  100% {
+    opacity: 0.45;
+  }
+  20% {
+    opacity: 1;
+  }
+}
+
+/* 움직임 줄이기: 이동·크기 없이 opacity만 120ms. 계단식 등장·내용 바꿈·점 깜빡임은 끈다 */
+@media (prefers-reduced-motion: reduce) {
+  .side.resizable[data-state='open'][data-enter='enter'],
+  .task-side[data-state='open'][data-enter='enter'],
+  :is(.modal, .help, .pop-panel, .office-menu, .about-pop, .toast)[data-state='open'],
+  .nav-menu[open] .nav-menu-panel,
+  .act-toast {
+    animation: m-fade-in 120ms linear both !important;
+  }
+  :is(.side.resizable, .task-side, .modal, .help, .pop-panel, .office-menu, .about-pop, .toast)[data-state='closing'] {
+    animation: m-fade-out 120ms linear both !important;
+  }
+  :is(.modal-back, .help-backdrop)[data-state] {
+    animation-duration: 120ms !important;
+  }
+  .side.resizable .panel-body > *,
+  .task-side > *,
+  .glyph.g-live rect {
+    animation: none !important;
+  }
 }

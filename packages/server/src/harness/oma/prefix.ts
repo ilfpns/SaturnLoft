@@ -1,5 +1,5 @@
 import { resolve, sep } from 'node:path';
-import { PREFIX_MAX, type PrefixCheck } from '@oma/shared';
+import { koText, PREFIX_MAX, type PrefixCheck } from '@oma/shared';
 import { prefixError } from './config.ts';
 
 /** 저장소 이름 → 접두사 제안 (소문자, [a-z0-9-], 12자 이하) */
@@ -66,7 +66,10 @@ export function checkPrefix(prefix: string, w: PrefixWorld): PrefixCheck {
     }
   }
   const out: PrefixCheck = { ok: !error && !takenBy, suggestion };
-  if (error) out.error = error;
+  if (error) {
+    out.error = koText(error);
+    out.errorMsg = error;
+  }
   if (takenBy) out.takenBy = takenBy;
   return out;
 }

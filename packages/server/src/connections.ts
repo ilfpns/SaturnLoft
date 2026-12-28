@@ -3,7 +3,7 @@ import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { LicenseProviderConfig } from '@oma/ee/license';
-import { parsePricing, PROVIDERS, type ConnectionInfo, type ConnectionInput, type PricingTable, type Provider } from '@oma/shared';
+import { msg, parsePricing, PROVIDERS, type ConnectionInfo, type ConnectionInput, type Msg, type PricingTable, type Provider } from '@oma/shared';
 
 /** config.json에 저장되는 연결 (apiKey 원문 포함 — 이 파일 밖으로 내보내지 않는다) */
 export interface Connection extends ConnectionInput {
@@ -51,21 +51,21 @@ export function toInfo(c: Connection): ConnectionInfo {
   return info;
 }
 
-/** 외부 입력 검증. 잘못되면 오류 문장(키 값은 넣지 않음). */
-export function parseConnectionInput(raw: unknown): ConnectionInput | string {
-  if (typeof raw !== 'object' || raw === null) return '본문이 객체가 아닙니다';
+/** 외부 입력 검증. 잘못되면 이유 (메시지 코드, 키 값은 넣지 않음). */
+export function parseConnectionInput(raw: unknown): ConnectionInput | Msg {
+  if (typeof raw !== 'object' || raw === null) return msg('val.bodyObject');
   const r = raw as Record<string, unknown>;
   const provider = r.provider;
-  if (typeof provider !== 'string' || !PROVIDERS.includes(provider as Provider)) return `provider는 ${PROVIDERS.join(' | ')} 중 하나여야 합니다`;
+  if (typeof provider !== 'string' || !PROVIDERS.includes(provider as Provider)) return msg('conn.provider', { list: PROVIDERS.join(' | ') });
   const name = typeof r.name === 'string' ? r.name.trim() : '';
   const apiKey = typeof r.apiKey === 'string' ? r.apiKey.trim() : '';
   const model = typeof r.model === 'string' ? r.model.trim() : '';
   const baseUrl = typeof r.baseUrl === 'string' ? r.baseUrl.trim().replace(/\/+$/, '') : '';
-  if (!name) return 'name이 필요합니다';
-  if (!apiKey) return 'apiKey가 필요합니다';
-  if (!model) return 'model이 필요합니다';
-  if (provider === 'openai-compatible' && !baseUrl) return 'openai-compatible에는 baseUrl이 필요합니다';
-  if (baseUrl && !/^https?:\/\//.test(baseUrl)) return 'baseUrl은 http(s)://로 시작해야 합니다';
+  if (!name) return msg('val.required', { field: 'name' });
+  if (!apiKey) return msg('val.required', { field: 'apiKey' });
+  if (!model) return msg('val.required', { field: 'model' });
+  if (provider === 'openai-compatible' && !baseUrl) return msg('conn.baseUrlRequired');
+  if (baseUrl && !/^https?:\/\//.test(baseUrl)) return msg('conn.baseUrlScheme');
   const out: ConnectionInput = { provider: provider as Provider, name, apiKey, model };
   if (baseUrl) out.baseUrl = baseUrl;
   return out;

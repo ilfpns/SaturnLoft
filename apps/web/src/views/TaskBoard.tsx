@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { AgentState, Gate, Task } from '@oma/shared';
 import { StarIcon } from '../components/StarIcon.tsx';
-import { StatusDot, type Tone } from '../components/ui.tsx';
+import { StatusDot, type GlyphName, type Tone } from '../components/ui.tsx';
 import { useLastHerdrCheck } from '../components/HerdrStatus.tsx';
 import { BOARD_COLUMNS, buildBoard, columnCount, taskTimeline, type BoardColumn } from './taskBoard.ts';
 import { attentionLabel, PHASE_LABEL, STEP_FAILED } from './TaskSide.tsx';
@@ -10,7 +10,7 @@ import { labels, msgText, t } from '../i18n/index.ts';
 
 const COLUMN_TONE: Record<BoardColumn, Tone> = { todo: 'rest', doing: 'work', approval: 'wait', done: 'done' };
 const COLUMN_LABEL: Record<BoardColumn, string> = labels({ todo: 'tb.todo', doing: 'tb.doing', approval: 'tb.approval', done: 'tb.done' });
-const COLUMN_GLYPH: Record<BoardColumn, string> = { todo: '·', doing: '▸', approval: '?', done: '✓' };
+const COLUMN_GLYPH: Record<BoardColumn, GlyphName> = { todo: 'dot', doing: 'work', approval: 'wait', done: 'done' };
 
 /** 게이트 카드 한 줄: 테스트·리뷰 결과 */
 function gateLine(g: Gate): string | undefined {

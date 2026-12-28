@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, ty
 import type { AgentKind } from '@oma/shared';
 import { STATUS_LABELS } from '../office/palette.ts';
 import { useEscLayer } from '../escape.ts';
+import { usePresenceProps } from './Presence.tsx';
 
 /**
  * 쉬운 화면 공통 컴포넌트 (brief-10 §3-1): 상태 알약·점, 안내 줄(Notice), "자세히" 접기(More), 세그먼트(Seg), 작은 제목(Label).
@@ -11,14 +12,46 @@ import { useEscLayer } from '../escape.ts';
 /** 화면 상태 6가지: 작업 · 생각 · 대기 · 막힘 · 쉬는 중 · 끝남/연결됨 */
 export type Tone = 'work' | 'think' | 'wait' | 'err' | 'rest' | 'done';
 
-export const TONE_GLYPH: Record<Tone, string> = {
-  work: '▸',
-  think: '…',
-  wait: '?',
-  err: '!',
-  rest: 'z',
-  done: '✓',
+/** 픽셀 기호 이름: 상태 6가지 + 닫힘(✕) + 아직(·) */
+export type GlyphName = Tone | 'x' | 'dot';
+
+/** 상태 → 기본 기호 */
+export const TONE_GLYPH: Record<Tone, GlyphName> = {
+  work: 'work',
+  think: 'think',
+  wait: 'wait',
+  err: 'err',
+  rest: 'rest',
+  done: 'done',
 };
+
+type Px = readonly [x: number, y: number, w: number, h: number];
+/**
+ * 16×16 픽셀 기호 (brief-12 §3-9, 시안 motion/glyphs.html의 G 좌표). 글꼴과 상관없이 같은 모양.
+ * 생각 중 = 가운데 높이의 3×3 네모 점 3개 (바닥에 붙은 "…"이 대시처럼 보이던 문제)
+ */
+export const GLYPH_PIXELS: Record<GlyphName, readonly Px[]> = {
+  work: [[5, 4, 2, 8], [7, 5, 2, 6], [9, 6, 2, 4], [11, 7, 1, 2]],
+  think: [[2, 7, 3, 3], [6.5, 7, 3, 3], [11, 7, 3, 3]],
+  wait: [[5, 3, 6, 2], [10, 5, 2, 2], [8, 7, 2, 2], [7, 8, 2, 2], [7, 12, 2, 2], [4, 5, 2, 1]],
+  err: [[7, 3, 2, 7], [7, 12, 2, 2]],
+  rest: [[4, 4, 8, 2], [9, 6, 2, 1], [8, 7, 2, 1], [7, 8, 2, 1], [6, 9, 2, 1], [5, 10, 2, 1], [4, 10, 8, 2]],
+  // 2px 두께 체크 (2×2 계단): 짧은 획 (3,7)→(6,10), 긴 획 → (11,5)
+  done: [[3, 7, 2, 2], [4, 8, 2, 2], [5, 9, 2, 2], [6, 10, 2, 2], [7, 9, 2, 2], [8, 8, 2, 2], [9, 7, 2, 2], [10, 6, 2, 2], [11, 5, 2, 2]],
+  x: [[3, 3, 2, 2], [5, 5, 2, 2], [7, 7, 2, 2], [9, 9, 2, 2], [11, 11, 2, 2], [11, 3, 2, 2], [9, 5, 2, 2], [5, 9, 2, 2], [3, 11, 2, 2]],
+  dot: [[6.5, 6.5, 3, 3]],
+};
+
+/** 픽셀 기호 SVG. 옆에 단어가 있으므로 늘 aria-hidden. live = 생각 중 점이 차례로 밝아진다 (패널 머리에서만) */
+export function Glyph({ name, live = false }: { name: GlyphName; live?: boolean }) {
+  return (
+    <svg className={`glyph g-${name}${live ? ' g-live' : ''}`} viewBox="0 0 16 16" fill="#07080d" shapeRendering="crispEdges" aria-hidden="true" focusable="false">
+      {GLYPH_PIXELS[name].map(([x, y, w, h], i) => (
+        <rect key={i} x={x} y={y} width={w} height={h} />
+      ))}
+    </svg>
+  );
+}
 
 const KIND_TONE: Record<AgentKind, Tone> = {
   online: 'rest',
@@ -40,35 +73,45 @@ export function toneOf(kind: AgentKind): Tone {
 const toneStyle = (tone: Tone): CSSProperties => ({ '--c': `var(--st-${tone})` }) as CSSProperties;
 
 /** 상태 알약: 높이 28, 앞 16px 글리프 타일 + 단어 */
-export function StatusPill({ tone, children, glyph = TONE_GLYPH[tone], title, className = '' }: { tone: Tone; children: ReactNode; glyph?: string; title?: string; className?: string }) {
+export function StatusPill({ tone, children, glyph = TONE_GLYPH[tone], title, className = '', live = false }: { tone: Tone; children: ReactNode; glyph?: GlyphName; title?: string; className?: string; live?: boolean }) {
   return (
     <span className={`st st-${tone} ${className}`.trim()} style={toneStyle(tone)} title={title}>
-      <i aria-hidden>{glyph}</i>
+      <Glyph name={glyph} live={live} />
       {children}
     </span>
   );
 }
 
-/** 에이전트 상태 알약 (쉬운 말 단어) */
-export function AgentPill({ status, className }: { status: AgentKind; className?: string }) {
+/** 에이전트 상태 알약 (쉬운 말 단어). live = 패널 머리 (생각 중 점이 움직인다) */
+export function AgentPill({ status, className, live }: { status: AgentKind; className?: string; live?: boolean }) {
   return (
-    <StatusPill tone={toneOf(status)} className={className}>
+    <StatusPill tone={toneOf(status)} className={className} live={live}>
       {STATUS_LABELS[status]}
     </StatusPill>
   );
 }
 
 /** 상태 점: 18×18 글리프 타일 (목록·타임라인). 옆에 단어가 없으면 label을 준다 */
-export function StatusDot({ tone, glyph = TONE_GLYPH[tone], label }: { tone: Tone; glyph?: string; label?: string }) {
+export function StatusDot({ tone, glyph = TONE_GLYPH[tone], label }: { tone: Tone; glyph?: GlyphName; label?: string }) {
   return (
     <span className={`sdot st-${tone}`} style={toneStyle(tone)} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true} title={label}>
-      {glyph}
+      <Glyph name={glyph} />
     </span>
   );
 }
 
+/** 토스트: 유리 + 앞 상태 점(CSS). Presence 안이면 닫을 때 내려가며 사라진다 (brief-12 §3-5) */
+export function Toast({ kind, children, className = '', role }: { kind: 'ok' | 'warn' | 'err'; children: ReactNode; className?: string; role?: 'status' | 'alert' }) {
+  const motion = usePresenceProps();
+  return (
+    <div className={`toast ${kind} ${className}`.trim()} role={role} {...motion}>
+      {children}
+    </div>
+  );
+}
+
 /** 안내 줄: 점 + 굵은 제목 + 보조 한 줄 + 오른쪽 작은 버튼 하나 */
-export function Notice({ tone, title, sub, action, glyph, className = '' }: { tone: Tone; title: ReactNode; sub?: ReactNode; action?: ReactNode; glyph?: string; className?: string }) {
+export function Notice({ tone, title, sub, action, glyph, className = '' }: { tone: Tone; title: ReactNode; sub?: ReactNode; action?: ReactNode; glyph?: GlyphName; className?: string }) {
   return (
     <div className={`notice ${className}`.trim()} style={toneStyle(tone)}>
       <StatusDot tone={tone} glyph={glyph} />

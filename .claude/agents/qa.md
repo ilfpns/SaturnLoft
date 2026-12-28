@@ -32,3 +32,17 @@ You are the QA engineer for Oh-my-Agents. Work and report in **English**.
 3. Each bug: steps to reproduce, expected, actual, evidence path (screenshot/log), suspected file if obvious
 4. Not tested / blocked, and why
 5. Last line `qa done` (or `qa failed` if you couldn't run the app)
+
+## Result file format (two layers — saves the master's tokens)
+`.herdr/tasks/<task>-result.md` is a **summary of at most 15 lines** (plus the final line), with these fields in this order:
+```
+status: done|failed
+changed: <paths, comma-separated | none>
+verify: <one line: typecheck/tests/build/manual results>
+risks: <1–3 lines | none>
+needs-decision: <what the master must decide | none>
+blocking: <reviewers only: none | n>
+detail: .herdr/tasks/<task>-detail.md
+qa done
+```
+On failure you may add up to 20 lines of the key error under `verify`. Everything else (process, full logs, alternatives, screenshot lists, commit message suggestion) goes in `<task>-detail.md`, which the master opens only when needed. In the pane, print only the final `qa done|failed` line.

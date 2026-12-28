@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { type AgentState, type ConnectionInfo, type Provider } from '@oma/shared';
+import { type AgentState, type ConnectionInfo, type Msg, type Provider } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { guardedFetch } from '../api.ts';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
 import { Modal } from '../components/RepoActions.tsx';
 import { AgentPill, Label, More, Seg } from '../components/ui.tsx';
-import { detailText, t } from '../i18n/index.ts';
+import { detailText, msgText, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 
 const PROVIDER_LABELS: Record<Provider, string> = {
@@ -75,9 +75,9 @@ export function ApiKeyDialog({ onClose, onSaved }: { onClose: () => void; onSave
       const body: Record<string, string> = { provider: form.provider, name: form.name, apiKey: form.apiKey, model: form.model.trim() || defaultModel };
       if (form.provider === 'openai-compatible' || form.baseUrl.trim()) body.baseUrl = form.baseUrl;
       const res = await guardedFetch('/api/connections', { method: 'POST', body });
-      const json = (await res.json()) as { error?: string; ping?: { ok: boolean; message: string } };
+      const json = (await res.json()) as { error?: string; errorMsg?: Msg; ping?: { ok: boolean; message: string } };
       if (!res.ok) {
-        setError(json.error ?? `HTTP ${res.status}`);
+        setError(json.error !== undefined ? msgText(json.errorMsg, json.error) : `HTTP ${res.status}`);
         return;
       }
       onSaved({ text: json.ping?.ok ? t('keys.savedOk') : t('keys.savedFail', { message: detailText(json.ping?.message) ?? '?' }), ok: !!json.ping?.ok });

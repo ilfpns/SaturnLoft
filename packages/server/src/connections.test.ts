@@ -75,9 +75,11 @@ describe('ConnectionStore', () => {
   });
 
   it('validates input', () => {
-    expect(parseConnectionInput({ provider: 'nope', name: 'a', apiKey: 'k', model: 'm' })).toMatch(/provider/);
-    expect(parseConnectionInput({ provider: 'openai', name: 'a', apiKey: '', model: 'm' })).toMatch(/apiKey/);
-    expect(parseConnectionInput({ provider: 'openai-compatible', name: 'a', apiKey: 'k', model: 'm' })).toMatch(/baseUrl/);
+    // 오류는 메시지 코드 (qa-8 P2-1: EN 화면에 한국어가 나오지 않게 웹이 지금 언어로 그린다)
+    expect(parseConnectionInput({ provider: 'nope', name: 'a', apiKey: 'k', model: 'm' })).toMatchObject({ code: 'conn.provider' });
+    expect(parseConnectionInput({ provider: 'openai', name: 'a', apiKey: '', model: 'm' })).toEqual({ code: 'val.required', params: { field: 'apiKey' } });
+    expect(parseConnectionInput({ provider: 'openai-compatible', name: 'a', apiKey: 'k', model: 'm' })).toEqual({ code: 'conn.baseUrlRequired' });
+    expect(parseConnectionInput({ provider: 'openai', name: 'a', apiKey: 'k', model: 'm', baseUrl: 'ftp://x' })).toEqual({ code: 'conn.baseUrlScheme' });
     expect(parseConnectionInput({ provider: 'openai-compatible', name: 'a', apiKey: 'k', model: 'm', baseUrl: 'http://x/v1/' })).toEqual({
       provider: 'openai-compatible',
       name: 'a',
