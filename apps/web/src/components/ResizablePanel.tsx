@@ -5,10 +5,14 @@ import { panelMode, type PanelMode } from '../panelLayout.ts';
 import { t } from '../i18n/index.ts';
 import { useEnterPhase, useSwapMotion } from '../presence.ts';
 import { usePresenceCtx } from './Presence.tsx';
+import { useMedia } from '../hooks.ts';
+import { trapTab } from '../focusTrap.ts';
 
 const viewport = () => window.innerWidth;
 /** 이만큼(px) 움직여야 드래그로 본다 — 더블클릭의 첫 클릭이 폭을 바꾸지 않게 */
 const DRAG_THRESHOLD = 3;
+/** 이 폭 이하에서는 패널이 화면 전체 시트 (styles.css ≤700 규칙과 같은 경계) — 머리 줄 위에 덮고 Tab을 가둔다 */
+export const SHEET_QUERY = '(max-width: 700px)';
 
 const PanelModeContext = createContext<PanelMode>('medium');
 /** 패널 자기 폭 단계 (좁음 < 440 ≤ 보통 ≤ 760 < 넓음). 단계가 바뀔 때만 다시 그린다. */
@@ -36,6 +40,7 @@ export function ResizablePanel({ kind, className, label, children }: { kind: Pan
   /** 드래그 시작점 (포인터 x, 그때 폭) — 움직인 만큼만 바꾼다 (그냥 클릭하면 폭 그대로) */
   const start = useRef<{ x: number; w: number } | null>(null);
   const body = useRef<HTMLDivElement>(null);
+  const sheet = useMedia(SHEET_QUERY);
   // 열고 닫기 (brief-12): Presence 안이면 닫는 동안 남아 있다. 이미 열린 껍데기에 붙으면(관제 ↔ 에이전트) 내용만 바꾼다
   const presence = usePresenceCtx();
   const closing = presence?.state === 'closing';
@@ -124,6 +129,10 @@ export function ResizablePanel({ kind, className, label, children }: { kind: Pan
       className={`${className} resizable`}
       style={{ '--panel-w': `${width}px` } as CSSProperties}
       aria-label={label}
+      // 시트일 때는 뒤(머리 줄·정거장)를 덮는 대화 상자 — 닫기는 머리의 ✕ 버튼과 Esc
+      role={sheet ? 'dialog' : undefined}
+      aria-modal={sheet ? true : undefined}
+      onKeyDown={sheet ? (e) => void trapTab(e.currentTarget, e.nativeEvent) : undefined}
       data-state={presence?.state ?? 'open'}
       data-enter={enter}
       inert={closing}
