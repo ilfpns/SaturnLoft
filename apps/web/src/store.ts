@@ -1,7 +1,9 @@
 import { create } from 'zustand';
+import { allowedView, REMOTE } from './remote/mode.ts';
 import type { AgentEvent, AgentState, Conflict, Gate, HarnessRuntimeState, RepoState, ServerMessage, Task } from '@oma/shared';
 
-export type View = 'lobby' | 'office' | 'dashboard' | 'graph' | 'connections';
+/** home = phone home (remote mode only, "needs you" first) · phone = Settings > Phone access (laptop only) */
+export type View = 'lobby' | 'office' | 'dashboard' | 'graph' | 'connections' | 'home' | 'phone';
 /** 오피스 화면 안의 보기 (brief-13 §3-1 머리 줄 탭): 정거장 · 블록 · 기록 */
 export type OfficeMode = 'office' | 'block' | 'log';
 export const OFFICE_VIEW_KEY = 'oma.officeView';
@@ -120,6 +122,9 @@ export function reduceMessage(d: Data, msg: ServerMessage): Partial<Data> {
       return { gates: { ...d.gates, [msg.officeId]: msg.gates } };
     case 'conflicts':
       return { conflicts: { ...d.conflicts, [msg.officeId]: msg.conflicts } };
+    case 'remote':
+      // phone access status (local /ws only) lives in remote/status.ts — ws.ts hands it over
+      return {};
     case 'repo':
       return { repos: { ...d.repos, [msg.officeId]: msg.repo } };
     case 'agent-removed': {
@@ -232,7 +237,7 @@ export const useStore = create<Store>((set) => ({
   notify: (notice) => set({ notice }),
   helpOpen: false,
   setHelpOpen: (helpOpen) => set({ helpOpen }),
-  view: 'office',
+  view: REMOTE ? 'home' : 'office',
   selectedAgentId: null,
   mainPinned: readPinned(),
   setMainPinned: (id) => {
@@ -275,7 +280,7 @@ export const useStore = create<Store>((set) => ({
       return next;
     }),
   setConnected: (connected) => set(connected ? { connected } : { connected, synced: false }),
-  setView: (view) => set({ view }),
+  setView: (view) => set({ view: allowedView(view, REMOTE) }),
   select: (selectedAgentId) => set((s) => ({ selectedAgentId, repoOpen: selectedAgentId ? false : s.repoOpen })),
   repoOpen: false,
   repoFocus: null,
@@ -283,6 +288,8 @@ export const useStore = create<Store>((set) => ({
   taskFocus: null,
   openTask: (officeId, taskId, panel) => {
     storageSet(LAST_OFFICE_KEY, officeId);
+    // phone (view only): no task graph — its goal box, gates and roles are controls. Open the office instead
+    if (REMOTE) return set({ officeId, lastOfficeId: officeId, view: 'office' });
     const gates = panel === true || panel === 'gates';
     set({
       officeId,
@@ -294,7 +301,7 @@ export const useStore = create<Store>((set) => ({
   clearTaskFocus: () => set({ taskFocus: null }),
   dashFilter: 'all',
   setDashFilter: (dashFilter) => set({ dashFilter }),
-  openAttention: () => set({ dashFilter: 'attention', view: 'dashboard' }),
+  openAttention: () => set(REMOTE ? { view: 'home' } : { dashFilter: 'attention', view: 'dashboard' }),
   officeMode: readOfficeMode(),
   setOfficeMode: (officeMode) => {
     storageSet(OFFICE_VIEW_KEY, JSON.stringify(officeMode));

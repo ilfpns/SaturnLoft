@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { checkState, type AgentState, type GithubPr, type GithubRun, type RepoCommitDetail, type RepoDiff, type RepoFileChange, type RepoState } from '@oma/shared';
+import { REMOTE } from '../remote/mode.ts';
 import { useStore, type RepoTab } from '../store.ts';
 import { useNow, useServerInfo } from '../hooks.ts';
 import { relTime } from '../time.ts';
@@ -667,7 +668,7 @@ export function RepoPanel({ officeId }: { officeId: string }) {
             <h2 className="ph-name">{repo?.name ?? t('table.repo')}</h2>
           </div>
           <div className="ph-btns">
-            {repo?.ok && (
+            {repo?.ok && !REMOTE && (
               <button type="button" className="btn sm" onClick={() => setHarnessOpen(true)} title={t('rp.harnessTip')}>
                 {t('rp.harness')}
               </button>
@@ -691,6 +692,13 @@ export function RepoPanel({ officeId }: { officeId: string }) {
               <div className="ez-sub">{head.sub}</div>
             </div>
           )}
+          {REMOTE ? (
+            // phone, view only (slice 1): the summary only — no git actions, and diffs/commit details aren't served remotely (sec-15 M6)
+            <div className="ptab-body rp-body">
+              <Overview repo={repo} agents={agents} onChanges={() => undefined} />
+            </div>
+          ) : (
+          <>
           <RepoActionsRow repo={repo} ctl={ctl} onCommit={openComposer} />
           <Seg<Tab>
             label={t('rp.views')}
@@ -710,6 +718,8 @@ export function RepoPanel({ officeId }: { officeId: string }) {
             <RepoMore repo={repo} now={now} ctl={ctl} />
           </div>
           <ActionDialogs repo={repo} ctl={ctl} />
+          </>
+          )}
         </>
       )}
       <ActionToasts ctl={ctl} />

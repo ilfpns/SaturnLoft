@@ -1,0 +1,525 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { RemoteAccessEntry, RemoteDevice, RemoteInterface, RemotePairing } from '@oma/shared';
+import { BackBar } from '../components/BackBar.tsx';
+import { ConfirmModal } from '../components/ConfirmModal.tsx';
+import { CopyButton } from '../components/CopyButton.tsx';
+import { Modal } from '../components/RepoActions.tsx';
+import { Glyph, Label, More, Notice, StatusPill, Toast } from '../components/ui.tsx';
+import { useNow } from '../hooks.ts';
+import { t } from '../i18n/index.ts';
+import { durationKo } from '../time.ts';
+import { approveDevice, createPairing, fetchAccessLog, fetchDevices, fetchInterfaces, putRemote, removeDevice, revokeAll, RemoteApiError } from './api.ts';
+import { encodeQr, qrPath } from './qr.ts';
+import { mmss, usePhoneStatus } from './status.ts';
+import { sasDisplay } from './PairPage.tsx';
+import { REASON_KEYS } from './mode.ts';
+
+/**
+ * Settings > Phone access (B40 slice 1, laptop only — brief-21 §1). Off by default. Turning on asks which network;
+ * Tailscale first and preselected, plain Wi-Fi needs a second explicit confirm (sec-15 M9). While on, the kill switch
+ * is always in the strip at the top.
+ */
+
+const TAILSCALE_URL = 'https://tailscale.com/download';
+const DEVICE_POLL_MS = 2000;
+const LOG_PAGE = 50;
+const QR_PX = 176;
+const AMBER_MS = 30_000;
+
+type Device = RemoteDevice;
+
+const errText = (e: unknown) => (e instanceof RemoteApiError ? e.message : t('ph.err.generic'));
+
+export function ago(ms: number): string {
+  return ms < 60_000 ? t('ph.justNow') : t('time.ago', { d: durationKo(ms) });
+}
+
+const netName = (kind: RemoteInterface['kind'] | undefined) => (kind === 'tailscale' ? t('ph.tailscale') : t('ph.wifi'));
+
+export function PhoneAccess() {
+  const status = usePhoneStatus((s) => s.status);
+  const setStatus = usePhoneStatus((s) => s.set);
+  const refresh = usePhoneStatus((s) => s.refresh);
+  const [ifaces, setIfaces] = useState<RemoteInterface[] | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const loadIfaces = useCallback(async () => {
+    try {
+      setIfaces(await fetchInterfaces());
+    } catch {
+      setIfaces([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    void loadIfaces();
+  }, [refresh, loadIfaces]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 4000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  const running = !!status?.running;
+  const bind = status?.settings.bind ?? '';
+  const kind = status?.transport ?? ifaces?.find((i) => i.address === bind)?.kind;
+  const addr = status ? `${bind}:${status.settings.port}` : '';
+
+  const turnOn = async (address: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      setStatus(await putRemote({ enabled: true, bind: address }));
+      setAsking(false);
+      setToast(t('ph.onToast'));
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Kill switch: one click, no confirm (off is the safe direction) */
+  const turnOff = async () => {
+    setBusy(true);
+    try {
+      setStatus(await putRemote({ enabled: false }));
+      setToast(t('ph.offToast'));
+      setError(null);
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="view view-scroll ez-page pa-page">
+      <BackBar title={t('ph.title')} sub={t('ph.sub')} />
+      {error && <Notice tone="err" glyph="err" title={<b>{error}</b>} action={<button type="button" className="btn sm quiet" onClick={() => setError(null)}>{t('common.close')}</button>} />}
+      {status === null ? (
+        <p className="muted">{t('common.checking')}</p>
+      ) : running ? (
+        <>
+          <div className="card pa-strip" role="status">
+            <span className="pa-on-sq" aria-hidden />
+            <span className="mono pa-strip-text">{t('ph.onStrip', { addr, net: netName(kind) })}</span>
+            <StatusPill tone="rest" glyph="dot" className="pa-chip">
+              {t('ph.viewOnlyChip')}
+            </StatusPill>
+            <button type="button" className="btn pa-kill" disabled={busy} onClick={() => void turnOff()}>
+              {t('ph.turnOff')}
+            </button>
+          </div>
+          <div className="pa-grid">
+            <ConnectPhone onError={setError} />
+            <Devices onToast={setToast} onError={setError} />
+          </div>
+          <AccessLog />
+        </>
+      ) : (
+        <div className="card pa-off">
+          <div className="pa-off-head">
+            <b className="pa-title">{t('ph.title')}</b>
+            <span className="ez-chip pa-muted-chip">{t('ph.viewOnlyChip')}</span>
+          </div>
+          <p className="ez-sub">{t('ph.sub')}</p>
+          {/* not reopened by itself after a restart (S1), auto-off after 12 h idle, network changed (S2) */}
+          {status.error ? (
+            <Notice tone="wait" glyph="wait" title={t(REASON_KEYS[status.error])} />
+          ) : (
+            status.settings.enabled && <Notice tone="wait" glyph="wait" title={t('ph.notRunning')} />
+          )}
+          <div className="ez-row">
+            {status.error === 'paused-after-restart' && status.settings.bind && kind === 'tailscale' ? (
+              // same Tailscale address as before: one click. Plain Wi-Fi goes through the dialog again (second confirm, sec-15 M9)
+              <button type="button" className="btn" disabled={busy} onClick={() => void turnOn(status.settings.bind)}>
+                {t('ph.startAgain')}
+              </button>
+            ) : (
+              <button type="button" className="btn" onClick={() => setAsking(true)}>
+                {status.settings.enabled ? t('ph.startAgain') : t('ph.turnOnEllipsis')}
+              </button>
+            )}
+            {status.settings.enabled && (
+              <button type="button" className="btn pa-kill" disabled={busy} onClick={() => void turnOff()}>
+                {t('ph.turnOff')}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {asking && <TurnOnDialog ifaces={ifaces} current={bind} busy={busy} error={error} onCancel={() => setAsking(false)} onConfirm={(a) => void turnOn(a)} />}
+      {toast && (
+        <Toast kind="ok" className="pa-toast" role="status">
+          {toast}
+        </Toast>
+      )}
+    </section>
+  );
+}
+
+// ─── turn on: pick the network ───────────────────────────────
+
+function TurnOnDialog({ ifaces, current, busy, error, onCancel, onConfirm }: { ifaces: RemoteInterface[] | null; current: string; busy: boolean; error: string | null; onCancel: () => void; onConfirm: (address: string) => void }) {
+  const list = ifaces ?? [];
+  const tailscale = list.filter((i) => i.kind === 'tailscale');
+  const lan = list.filter((i) => i.kind === 'lan');
+  // Tailscale is the default whenever there is one (sec-15 M9)
+  const [pick, setPick] = useState<string>(() => list.find((i) => i.address === current)?.address ?? tailscale[0]?.address ?? lan[0]?.address ?? '');
+  const [lanOk, setLanOk] = useState(false);
+  const picked = list.find((i) => i.address === pick);
+  const needsLanOk = picked?.kind === 'lan';
+
+  const card = (i: RemoteInterface) => (
+    <label key={i.address} className={`pa-net ${pick === i.address ? 'on' : ''}`}>
+      <input type="radio" name="pa-net" value={i.address} checked={pick === i.address} onChange={() => setPick(i.address)} />
+      <span className="pa-net-body">
+        <span className="pa-net-head">
+          <b>{netName(i.kind)}</b>
+          {i.kind === 'tailscale' ? (
+            <span className="ez-chip ez-chip-good">{t('ph.recommended')}</span>
+          ) : (
+            <span className="pa-warn">
+              <span className="pa-warn-tile" aria-hidden>
+                !
+              </span>
+              {t('ph.notEncrypted')}
+            </span>
+          )}
+        </span>
+        <span className="ez-sub">{i.kind === 'tailscale' ? t('ph.tailscaleDesc') : t('ph.wifiDesc')}</span>
+        <span className="mono ez-dim">
+          {i.address}:4318 · {i.name}
+        </span>
+      </span>
+    </label>
+  );
+
+  return (
+    <Modal title={t('ph.confirmTitle')} onClose={onCancel}>
+      <p className="modal-summary">{t('ph.confirmBody')}</p>
+      <div className="pa-nets" role="radiogroup" aria-label={t('ph.pickNetwork')}>
+        {ifaces === null && <p className="muted">{t('common.checking')}</p>}
+        {tailscale.map(card)}
+        {ifaces !== null && tailscale.length === 0 && (
+          <div className="pa-net disabled" aria-disabled="true">
+            <input type="radio" disabled aria-label={t('ph.tailscale')} />
+            <span className="pa-net-body">
+              <span className="pa-net-head">
+                <b>{t('ph.tailscale')}</b>
+                <span className="ez-chip ez-chip-good">{t('ph.recommended')}</span>
+              </span>
+              <span className="ez-sub">{t('ph.tailscaleDesc')}</span>
+              <a href={TAILSCALE_URL} target="_blank" rel="noopener noreferrer" className="link-btn">
+                {t('ph.tailscaleMissing')}
+              </a>
+            </span>
+          </div>
+        )}
+        {lan.map(card)}
+        {ifaces !== null && list.length === 0 && <Notice tone="wait" glyph="wait" title={t('ph.noInterfaces')} />}
+      </div>
+      {needsLanOk && (
+        <label className="pa-lan-ok">
+          <input type="checkbox" checked={lanOk} onChange={(e) => setLanOk(e.target.checked)} />
+          <span>{t('ph.lanConfirm')}</span>
+        </label>
+      )}
+      {error && <p className="err-text">{error}</p>}
+      <footer className="modal-foot">
+        <button type="button" className="btn quiet" onClick={onCancel}>
+          {t('common.cancel')}
+        </button>
+        <button type="button" className="btn primary" disabled={busy || !picked || (needsLanOk && !lanOk)} onClick={() => picked && onConfirm(picked.address)}>
+          {t('ph.turnOn')}
+        </button>
+      </footer>
+    </Modal>
+  );
+}
+
+// ─── connect a phone: QR + countdown ─────────────────────────
+
+export function QrCode({ text, px = QR_PX, label }: { text: string; px?: number; label: string }) {
+  const { path, size } = useMemo(() => qrPath(encodeQr(text), 0), [text]);
+  return (
+    <svg className="qr" width={px} height={px} viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" role="img" aria-label={label}>
+      <rect width={size} height={size} fill="#fff" />
+      <path d={path} fill="#000" />
+    </svg>
+  );
+}
+
+function ConnectPhone({ onError }: { onError: (text: string) => void }) {
+  const [pairing, setPairing] = useState<RemotePairing | null>(null);
+  const [loading, setLoading] = useState(false);
+  const now = useNow(250);
+  const left = pairing ? pairing.expiresAt - now : 0;
+  const expired = !!pairing && left <= 0;
+
+  const make = async () => {
+    setLoading(true);
+    try {
+      setPairing(await createPairing());
+    } catch (e) {
+      onError(errText(e));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="card pa-connect">
+      <Label>{t('ph.connect')}</Label>
+      {!pairing ? (
+        <div>
+          <button type="button" className="btn primary" disabled={loading} onClick={() => void make()}>
+            {t('ph.connect')}
+          </button>
+        </div>
+      ) : (
+        <div className="pa-qr-row">
+          <div className={`pa-qr ${expired ? 'expired' : ''}`}>
+            <div className="pa-qr-tile">
+              <QrCode text={pairing.url} label={t('ph.qrLabel')} />
+            </div>
+            {expired && (
+              <button type="button" className="btn primary pa-qr-new" disabled={loading} onClick={() => void make()}>
+                {t('ph.newCode')}
+              </button>
+            )}
+          </div>
+          <div className="pa-qr-side">
+            <p className={`mono pa-count ${!expired && left < AMBER_MS ? 'soon' : ''}`} aria-live="off">
+              {expired ? t('ph.expired') : t('ph.expiresIn', { t: mmss(left) })}
+            </p>
+            <p>{t('ph.scan')}</p>
+            <p className="ez-dim">{t('ph.homeFirst')}</p>
+            {!expired && (
+              <div className="pa-url">
+                <code className="mono ez-ell">{pairing.url}</code>
+                <CopyButton text={pairing.url} className="btn sm" />
+              </div>
+            )}
+            <div className="ez-row">
+              {!expired && (
+                <button type="button" className="btn sm" disabled={loading} onClick={() => void make()}>
+                  {t('ph.newCode')}
+                </button>
+              )}
+              <button type="button" className="btn sm quiet" onClick={() => setPairing(null)}>
+                {t('ph.hideQr')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── devices ─────────────────────────────────────────────────
+
+function Devices({ onToast, onError }: { onToast: (text: string) => void; onError: (text: string) => void }) {
+  const [devices, setDevices] = useState<Device[] | null>(null);
+  const [confirmAll, setConfirmAll] = useState(false);
+  const seen = useRef<Set<string> | null>(null);
+  const now = useNow(15_000);
+
+  const load = useCallback(async () => {
+    try {
+      const list = (await fetchDevices()) as Device[];
+      // a phone that just paired shows up without a reload, with a toast (brief-21 §1)
+      if (seen.current) for (const d of list) if (d.status === 'pending' && !seen.current.has(d.id)) onToast(t('ph.pairedToast', { name: d.name }));
+      seen.current = new Set(list.map((d) => d.id));
+      setDevices(list);
+    } catch {
+      // keep the last list; the strip above shows if the server is gone
+    }
+  }, [onToast]);
+
+  useEffect(() => {
+    void load();
+    const timer = setInterval(() => void load(), DEVICE_POLL_MS);
+    return () => clearInterval(timer);
+  }, [load]);
+
+  const act = async (d: Device, op: 'approve' | 'deny' | 'revoke') => {
+    try {
+      if (op === 'approve') await approveDevice(d.id);
+      else await removeDevice(d.id);
+      onToast(t(op === 'approve' ? 'ph.approvedToast' : op === 'deny' ? 'ph.deniedToast' : 'ph.revokedToast', { name: d.name }));
+    } catch (e) {
+      onError(errText(e));
+    }
+    void load();
+  };
+
+  const doRevokeAll = async () => {
+    try {
+      const r = await revokeAll();
+      onToast(t('ph.revokeAllToast', { n: r.revoked }));
+    } catch (e) {
+      onError(errText(e));
+    }
+    void load();
+  };
+
+  const pending = (devices ?? []).filter((d) => d.status === 'pending');
+  const approved = (devices ?? []).filter((d) => d.status === 'approved');
+
+  return (
+    <div className="card pa-devices">
+      <Label>{t('ph.devices')}</Label>
+      {pending.map((d) => (
+        <div key={d.id} className="pa-pending" role="group" aria-label={d.name}>
+          <div className="pa-pending-head">
+            <StatusPill tone="wait">{t('att.waiting')}</StatusPill>
+            <span className="ez-grow">{t('ph.wants', { name: d.name, ago: ago(now - d.createdAt) })}</span>
+          </div>
+          {d.sas && (
+            <div className="pa-sas">
+              <span className="ez-sub">{t('ph.sasCheck')}</span>
+              <span className="mono pa-sas-code">{sasDisplay(d.sas)}</span>
+            </div>
+          )}
+          {(d.ip || d.agent) && <div className="mono ez-dim">{[d.agent, d.ip && t('ph.from', { ip: d.ip })].filter(Boolean).join(' · ')}</div>}
+          <div className="ez-row">
+            <button type="button" className="btn primary sm" onClick={() => void act(d, 'approve')}>
+              {t('ph.approve')}
+            </button>
+            <button type="button" className="btn sm" onClick={() => void act(d, 'deny')}>
+              {t('ph.deny')}
+            </button>
+          </div>
+        </div>
+      ))}
+      {devices !== null && devices.length === 0 && <p className="ez-dim">{t('ph.noDevices')}</p>}
+      {approved.length > 0 && (
+        <ul className="pa-list">
+          {approved.map((d) => (
+            <li key={d.id} className="pa-dev">
+              <div className="ez-grow">
+                <b className="ez-ell">{d.name}</b>
+                <div className="ez-dim">{t('ph.lastSeen', { ago: ago(now - d.lastSeen) })}</div>
+              </div>
+              <span className="ez-chip pa-role">{t('ph.viewOnly')}</span>
+              <button type="button" className="btn sm pa-kill" onClick={() => void act(d, 'revoke')}>
+                {t('ph.revoke')}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {(devices?.length ?? 0) > 0 && (
+        <div>
+          <button type="button" className="link-btn pa-revoke-all" onClick={() => setConfirmAll(true)}>
+            {t('ph.revokeAll')}
+          </button>
+        </div>
+      )}
+      {confirmAll && (
+        <ConfirmModal title={t('ph.revokeAllTitle')} confirmLabel={t('ph.revokeAll')} note={t('ph.revokeAllNote')} onClose={() => setConfirmAll(false)} onConfirm={() => void doRevokeAll()}>
+          {t('ph.revokeAllBody')}
+        </ConfirmModal>
+      )}
+    </div>
+  );
+}
+
+// ─── access log ──────────────────────────────────────────────
+
+const hhmmss = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+
+function AccessLog() {
+  const [entries, setEntries] = useState<RemoteAccessEntry[] | null>(null);
+  const [limit, setLimit] = useState(LOG_PAGE);
+  const [names, setNames] = useState<Record<string, string>>({});
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    const load = async () => {
+      try {
+        const [list, devs] = await Promise.all([fetchAccessLog(limit + 1), fetchDevices()]);
+        if (!alive) return;
+        setEntries(list);
+        setNames(Object.fromEntries(devs.map((d) => [d.id, d.name])));
+      } catch {
+        if (alive) setEntries((e) => e ?? []);
+      }
+    };
+    void load();
+    const timer = setInterval(() => void load(), 5000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [open, limit]);
+
+  const shown = (entries ?? []).slice(0, limit);
+  return (
+    <More screen="phone-log" title={t('ph.log')} className="pa-log">
+      {/* More keeps its own open state; the sentinel below only loads while it is rendered (= open) */}
+      <LogSentinel onOpen={setOpen} />
+      {entries === null ? (
+        <p className="muted">{t('common.checking')}</p>
+      ) : shown.length === 0 ? (
+        <p className="ez-dim">{t('ph.logEmpty')}</p>
+      ) : (
+        <table className="fields mono pa-log-table">
+          <thead>
+            <tr>
+              <th>{t('ph.logTime')}</th>
+              <th>{t('ph.logDevice')}</th>
+              <th>{t('ph.logMethod')}</th>
+              <th>{t('ph.logRoute')}</th>
+              <th>{t('ph.logStatus')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((e, i) => {
+              const bad = e.status >= 400; // incl. WS 4401/4403
+              return (
+                <tr key={`${e.ts}-${i}`}>
+                  <td>{hhmmss(e.ts)}</td>
+                  <td>{e.deviceId === '-' ? '—' : (names[e.deviceId] ?? t('ph.unknownDevice'))}</td>
+                  <td>{e.method}</td>
+                  <td className="pa-route">{e.route}</td>
+                  <td className={bad ? 'pa-bad' : ''}>
+                    {bad && (
+                      <span className="pa-bad-glyph" aria-hidden>
+                        <Glyph name="err" />
+                      </span>
+                    )}
+                    {e.status}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      {(entries?.length ?? 0) > limit && (
+        <button type="button" className="btn sm" onClick={() => setLimit((n) => n + LOG_PAGE)}>
+          {t('ph.loadMore')}
+        </button>
+      )}
+    </More>
+  );
+}
+
+function LogSentinel({ onOpen }: { onOpen: (open: boolean) => void }) {
+  useEffect(() => {
+    onOpen(true);
+    return () => onOpen(false);
+  }, [onOpen]);
+  return null;
+}

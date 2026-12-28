@@ -90,6 +90,19 @@ export function AboutMenu({ children, className = 'about-btn', label }: { childr
               </a>
             )}
           </p>
+          {/* Settings > Phone access (B40, laptop only — the phone never sees this menu) */}
+          <p className="about-links ez-row ez-wrap">
+            <button
+              type="button"
+              className="btn sm"
+              onClick={() => {
+                setOpen(false);
+                useStore.getState().setView('phone');
+              }}
+            >
+              {t('ph.menu')}
+            </button>
+          </p>
           {/* 문제가 있을 때: 버그 제보 · 진단 정보 복사 (dev-39) — 같은 작은 버튼 줄 */}
           <p className="about-links about-bug ez-row ez-wrap">
             <ReportBugLink className="btn sm" />

@@ -75,7 +75,7 @@ function sessionToken(fresh = false): Promise<string> {
  * fetch with the CSRF session token (server mutations other than the git/harness ones: connections, goals, DELETE tasks).
  * Returns the raw Response; refreshes the token once if the server restarted.
  */
-export async function guardedFetch(url: string, init: { method: 'POST' | 'DELETE'; body?: unknown }, retry = true): Promise<Response> {
+export async function guardedFetch(url: string, init: { method: 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown }, retry = true): Promise<Response> {
   const token = await sessionToken();
   const headers: Record<string, string> = { 'x-oma-session': token };
   if (init.body !== undefined) headers['content-type'] = 'application/json';

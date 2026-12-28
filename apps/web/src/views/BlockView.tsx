@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import type { AgentState } from '@oma/shared';
+import { REMOTE } from '../remote/mode.ts';
 import { selectHasHarness, useStore } from '../store.ts';
 import { agentsInOffice } from '../offices.ts';
 import { pickMainAgent } from '../control.ts';
@@ -403,9 +404,11 @@ function TreeView({ agents, mainId, layout, onHarness, onSize }: { agents: Recor
           <b>{t('blk.hintTitle')}</b>
           <p className="muted">{t('blk.hintBody')}</p>
         </div>
-        <button type="button" className="btn" onClick={onHarness}>
-          {t('blk.hintAction')}
-        </button>
+        {!REMOTE && (
+          <button type="button" className="btn" onClick={onHarness}>
+            {t('blk.hintAction')}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -445,7 +448,8 @@ export function BlockView() {
   const open = (b: Block) => {
     const s = useStore.getState();
     if (b.kind === 'merge') {
-      if (officeId) s.openTask(officeId, undefined, 'gates');
+      // the gates panel approves merges — laptop only in slice 1
+      if (officeId && !REMOTE) s.openTask(officeId, undefined, 'gates');
     } else s.select(b.id);
   };
 
@@ -478,10 +482,12 @@ export function BlockView() {
           ) : (
             <span />
           )}
-          <button type="button" className="btn add-agent glass-rim" onClick={() => officeId && useStore.getState().openTask(officeId, undefined, 'roles')}>
-            <Icon name="plus" size={15} />
-            {t('blk.addAgent')}
-          </button>
+          {!REMOTE && (
+            <button type="button" className="btn add-agent glass-rim" onClick={() => officeId && useStore.getState().openTask(officeId, undefined, 'roles')}>
+              <Icon name="plus" size={15} />
+              {t('blk.addAgent')}
+            </button>
+          )}
         </div>
       )}
       <ZoomBar percent={view.scale * 100} onFit={fit} onIn={() => zoomAt(ZOOM_STEP)} onOut={() => zoomAt(1 / ZOOM_STEP)} />
