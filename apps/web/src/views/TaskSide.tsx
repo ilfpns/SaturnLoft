@@ -40,6 +40,7 @@ export const ATTENTION_LABEL: Record<TaskAttention, string> = labels({
   'gate-failed': 'ta.gateFailed',
   'role-error': 'ta.roleError',
   'conflict-hold': 'ta.conflictHold',
+  'runner-unavailable': 'ta.runnerUnavailable',
 });
 
 /** Attention chip text; 'herdr-missing' follows the shared herdr check (installed → "waiting for herdr", N-7) */

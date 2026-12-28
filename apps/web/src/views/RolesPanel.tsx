@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { type AutoStartAgent, type AutoStartStatus, type OfficeRoles, type PaneStartPlan, type RoleDraft, type RoleIssue, type RolePreview, type RoleRow, type SkillStatus } from '@oma/shared';
+import { type AutoStartAgent, type AutoStartStatus, type OfficeRoles, type PaneStartPlan, type RoleDraft, type RoleIssue, type RolePreview, type RoleRow, type RunnerPref, type SkillStatus, RUNNER_PREFS } from '@oma/shared';
 import { deleteRole, fetchAutoStart, fetchRoles, fetchSkill, installSkill, planPaneStart, previewRoleDraft, saveRole, setAutoStart, startPane } from '../api.ts';
 import { Modal } from '../components/RepoActions.tsx';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
@@ -7,11 +7,14 @@ import { GIT_LABEL, LANG_OPTIONS } from '../harness.ts';
 import { canStart, emptyDraft, paneLine, parsePaths, roleParts, roleTitle, rowDraft, sameDraft, sortIssues } from './rolesModel.ts';
 import { MenuButton, More, Notice } from '../components/ui.tsx';
 import { KV } from '../components/panel/parts.tsx';
-import { msgText, t } from '../i18n/index.ts';
+import { labels, msgText, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 import { HERDR_URL } from '../components/HerdrStatus.tsx';
 
 /** 삭제 확인 본문에 쓸 쉬운 역할 이름 (읽지 못한 역할은 파일 이름 그대로) */
+/** 역할 러너 선택 (D51) */
+const RUNNER_LABEL: Record<RunnerPref, string> = labels({ auto: 'roles.runnerAuto', herdr: 'roles.runnerHerdr', headless: 'roles.runnerHeadless', mcp: 'roles.runnerMcp' });
+
 const roleTitleOf = (data: OfficeRoles | null, name: string): string => {
   const r = data?.roles.find((x) => x.role?.name === name)?.role;
   return r ? roleTitle(r) : name;
@@ -88,6 +91,16 @@ function RoleForm({ officeId, initial, editing, onDone, onCancel, onToast }: { o
           <label>
             {t('roles.model')}
             <input className="input mono-sm" value={d.model ?? ''} onChange={(e) => set({ model: e.target.value || undefined } as Partial<RoleDraft>)} placeholder={t('roles.modelPh')} spellCheck={false} />
+          </label>
+          <label>
+            {t('roles.runner')}
+            <select className="input" value={d.runner ?? 'auto'} onChange={(e) => set({ runner: e.target.value === 'auto' ? undefined : (e.target.value as RunnerPref) } as Partial<RoleDraft>)}>
+              {RUNNER_PREFS.map((r) => (
+                <option key={r} value={r}>
+                  {RUNNER_LABEL[r]}
+                </option>
+              ))}
+            </select>
           </label>
           <label>
             {t('hx.stepLang')}

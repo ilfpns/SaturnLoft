@@ -7,6 +7,7 @@ import {
   acquireLock,
   HarnessRuntime,
   HerdrDispatcher,
+  HerdrRunner,
   RateLimits,
   releaseLock,
   TASKS_DIR,
@@ -162,7 +163,11 @@ export class HarnessRuntimes {
       ...(info.roleErrors ? { roleErrors: info.roleErrors } : {}),
       ...(info.readConfig ? { config: info.readConfig } : {}),
       limits: this.limits,
-      dispatcher: this.opts.herdr ? new HerdrDispatcher({ prefix, exec: this.opts.herdr }) : undefined,
+      // herdr 러너 = pane 디스패처 + 빠진 역할 자동 시작·핸드셰이크 (D49). headless·mcp는 아직 없음 (R2·H9)
+      dispatcher: undefined,
+      runners: this.opts.herdr
+        ? { herdr: new HerdrRunner({ dispatcher: new HerdrDispatcher({ prefix, exec: this.opts.herdr }), ...(this.opts.autoStart ? { autoStart: this.opts.autoStart(officeId, prefix) } : {}) }) }
+        : {},
       planner: this.opts.planner,
       ctx: this.opts.ctx,
       onTask: (t) => this.opts.onTask?.(officeId, redactDeep(t)),
@@ -171,7 +176,6 @@ export class HarnessRuntimes {
       ...(this.opts.git ? { git: this.opts.git } : {}),
       onGates: (g) => this.opts.onGates?.(officeId, g),
       ...(this.opts.holds ? { holds: () => this.opts.holds!(officeId) } : {}),
-      ...(this.opts.autoStart ? { autoStart: this.opts.autoStart(officeId, prefix) } : {}),
       ...(this.opts.log ? { log: this.opts.log } : {}),
       ...this.opts.runtime,
     });

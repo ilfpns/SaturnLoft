@@ -5,7 +5,8 @@ import type { Gate, GateDetail, GateKind, HarnessBudget, HarnessConfig, HarnessR
 import { assign, canRunAlongside, candidates, clearDecision, contextRatio, isRoleAgent, type Candidate, type Harness, type HarnessContext, type HerdrPane } from '@oma/harness-core';
 import { budgetState, officeCostToday } from './budget.ts';
 import type { HerdrDispatcher } from './dispatcher.ts';
-import { instructionRel, maxInstructionN, promptText, renderInstruction, resultRel, TASKS_DIR } from './instruction.ts';
+import { instructionRel, maxInstructionN, renderInstruction, resultRel, TASKS_DIR } from './instruction.ts';
+import { HerdrRunner, pickRunner, UnavailableRunner, type AutoStartPort, type RunnerChoice, type Runners } from './runner.ts';
 import { detectLimitText, RateLimits } from './rateLimit.ts';
 import { decideRetry, failureNote } from './retry.ts';
 import { lastEventTs, stallState } from './stall.ts';
@@ -38,8 +39,10 @@ export interface HarnessRuntimeOptions {
   roleErrors?: () => Promise<string[]>;
   /** 지금의 `.oma/config.json` (예산·멈춤 기준, tick마다 다시 읽는다). 없으면 예산 없음·기본 멈춤 기준 */
   config?: () => Promise<HarnessConfig | null>;
-  /** herdr가 없으면 undefined → Task는 대기열에 남는다 */
+  /** herdr가 없으면 undefined → Task는 대기열에 남는다. runners.herdr가 있으면 그것을 쓴다 */
   dispatcher: HerdrDispatcher | undefined;
+  /** 러너 (D50). herdr가 없으면 dispatcher·autoStart로 HerdrRunner를 만든다. headless·mcp는 아직 "쓸 수 없음" 자리 */
+  runners?: Runners;
   /** 목표 → Task (noop 또는 OMA_HARNESS) */
   planner: Harness;
   ctx: HarnessContext;
@@ -57,7 +60,7 @@ export interface HarnessRuntimeOptions {
   onGates?: (gates: Gate[]) => void;
   /** 충돌 점검(ConflictScanner)이 정한 보류: 배정에서 뺄 담당, 쓰기 Task 보류 사유 */
   holds?: () => ConflictHolds;
-  /** 빠진 역할 자동 시작 (D49). 없으면 예전처럼 "역할 담당 없음"만 */
+  /** 빠진 역할 자동 시작 (D49, dispatcher로 HerdrRunner를 만들 때). 없으면 예전처럼 "역할 담당 없음"만 */
   autoStart?: AutoStartPort;
   now?: () => number;
   /** 담당이 idle이 된 뒤 결과 파일을 기다리는 시간 */
@@ -71,22 +74,6 @@ export interface HarnessRuntimeOptions {
   /** /clear 뒤 idle을 기다리는 시간 */
   clearWaitMs?: number;
   log?: (msg: string, extra?: Record<string, unknown>) => void;
-}
-
-/** 자동 시작 상태를 Task에 보여 줄 알림 */
-export interface AutoStartNote {
-  attention: TaskAttention;
-  reason: Msg;
-}
-
-/**
- * 빠진 역할 자동 시작 (서버 AutoStarter → 런타임, D49). 동기 — 실제 시작은 서버가 비동기로 한다.
- * - missing: 이 역할 담당이 herdr에 하나도 없음 → (켜져 있으면) 띄우기 시작. 지금 Task에 붙일 알림 (없으면 undefined)
- * - pending: 자동으로 띄웠지만 아직 연결 확인 전인 담당 → 배정하지 않는다
- */
-export interface AutoStartPort {
-  missing(role: RoleDef): AutoStartNote | undefined;
-  pending(name: string): AutoStartNote | undefined;
 }
 
 /** 충돌로 인한 배정 보류 (ConflictScanner → 런타임) */
@@ -106,7 +93,7 @@ export const SCREEN_TAIL_LINES = 20;
 const attentionMsg = (a: TaskAttention): Msg => msg(`attn.${a}` as SrvCode);
 
 /** 대기 중인 Task의 배정 알림 (배정이 되거나 상황이 바뀌면 지운다) */
-const WAIT_ATTENTIONS: ReadonlySet<TaskAttention | undefined> = new Set(['no-agent-for-role', 'agent-busy', 'agent-blocked', 'dispatch-failed', 'herdr-missing', 'budget-stop', 'rate-limited', 'role-error', 'conflict-hold']);
+const WAIT_ATTENTIONS: ReadonlySet<TaskAttention | undefined> = new Set(['no-agent-for-role', 'agent-busy', 'agent-blocked', 'dispatch-failed', 'herdr-missing', 'budget-stop', 'rate-limited', 'role-error', 'conflict-hold', 'runner-unavailable']);
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
@@ -231,6 +218,9 @@ export class HarnessRuntime {
   /** 테스트·머지 단계를 돌리는 Task (메모리) */
   private readonly pipelines = new Set<string>();
   private pipelineRuns = new Set<Promise<void>>();
+  /** herdr 러너 (pane 배정·감시). 없으면 herdr 없음 */
+  private readonly herdr: HerdrRunner | undefined;
+  private readonly runners: Runners;
 
   constructor(private readonly opts: HarnessRuntimeOptions) {
     this.officeId = opts.officeId;
@@ -239,6 +229,12 @@ export class HarnessRuntime {
     this.now = opts.now ?? Date.now;
     this.noResultMs = opts.noResultMs ?? NO_RESULT_MS;
     this.limits = opts.limits ?? new RateLimits(this.now);
+    this.herdr = opts.runners?.herdr ?? (opts.dispatcher ? new HerdrRunner({ dispatcher: opts.dispatcher, ...(opts.autoStart ? { autoStart: opts.autoStart } : {}) }) : undefined);
+    this.runners = {
+      ...(this.herdr ? { herdr: this.herdr } : {}),
+      headless: opts.runners?.headless ?? new UnavailableRunner('headless'),
+      mcp: opts.runners?.mcp ?? new UnavailableRunner('mcp'),
+    };
     this.watcher = new TaskFileWatcher({
       root: opts.root,
       onResult: (r) => this.onResult(r),
@@ -281,7 +277,7 @@ export class HarnessRuntime {
 
   runtimeState(): HarnessRuntimeState {
     const s: HarnessRuntimeState = { officeId: this.officeId, state: this.state.paused ? 'paused' : 'running', prefix: this.prefix, planner: this.opts.planner.id };
-    if (!this.opts.dispatcher) s.herdrMissing = true;
+    if (!this.herdr) s.herdrMissing = true;
     s.budget = { ...this.budget };
     s.limits = this.limits.active();
     if (this.roleErrors.length) s.roleErrors = [...this.roleErrors];
@@ -485,7 +481,7 @@ export class HarnessRuntime {
 
   private async step(): Promise<void> {
     await this.refresh();
-    const d = this.opts.dispatcher;
+    const d = this.herdr;
     let panes: HerdrPane[] | undefined;
     if (d) {
       try {
@@ -545,12 +541,20 @@ export class HarnessRuntime {
   }
 
   private async dispatchReady(panes: HerdrPane[] | undefined): Promise<void> {
-    const ready = readyTasks(this.state.tasks);
-    if (!ready.length) return;
-    const d = this.opts.dispatcher;
+    const all = readyTasks(this.state.tasks);
+    if (!all.length) return;
     let changed = false;
-    if (!d) {
-      for (const t of ready) changed = this.flag(t, 'herdr-missing') || changed;
+    const roles = await this.opts.roles();
+    const roleOf = (name: string | undefined) => roles.find((r) => r.name === name);
+    // 러너 선택 (D51): herdr로 갈 Task만 아래 배정 규칙으로. 나머지는 고른 러너를 쓸 수 없다고 알린다
+    const ready: Task[] = [];
+    for (const t of all) {
+      const role = roleOf(t.role);
+      const choice: RunnerChoice | undefined = role ? pickRunner(this.runners, role) : undefined;
+      if (choice ? choice.ok && choice.runner === 'herdr' : !!this.herdr) ready.push(t);
+      else changed = this.flagRunner(t, role, choice) || changed;
+    }
+    if (!ready.length) {
       if (changed) await this.persist();
       return;
     }
@@ -572,9 +576,7 @@ export class HarnessRuntime {
       if (changed) await this.persist();
       return;
     }
-    const roles = await this.opts.roles();
     const roleNames = roles.map((r) => r.name);
-    const roleOf = (name: string | undefined) => roles.find((r) => r.name === name);
     const running = this.state.tasks.filter(holdsAgent);
     const busy = new Set(running.flatMap((t) => (t.assigneeName ? [t.assigneeName] : [])));
     const runningRoles = running.map((t) => roleOf(t.role));
@@ -603,7 +605,7 @@ export class HarnessRuntime {
         changed = this.flag(task, 'conflict-hold', holds.writeTasks) || changed;
         continue;
       }
-      const auto = this.opts.autoStart;
+      const auto = this.herdr!.autoStarts ? this.herdr! : undefined;
       const found = candidates(live, agents, this.prefix, role, roleNames);
       // 자동으로 띄운 담당은 연결 확인(핸드셰이크)이 끝나야 배정한다
       const all = auto ? found.filter((c) => !auto.pending(c.name)) : found;
@@ -641,9 +643,19 @@ export class HarnessRuntime {
     if (changed) await this.persist();
   }
 
+  /**
+   * 고른 러너를 쓸 수 없는 Task 알림. herdr(명시 또는 auto의 기본 자리)가 없으면 예전처럼 herdr-missing,
+   * 직접 고른 headless·mcp가 아직 없으면 runner-unavailable
+   */
+  private flagRunner(task: Task, role: RoleDef | undefined, choice: RunnerChoice | undefined): boolean {
+    if (!role || !choice || choice.runner === 'herdr' || choice.pref === 'auto') return this.flag(task, 'herdr-missing');
+    const a = this.runners[choice.runner]?.availability(role);
+    return this.flag(task, 'runner-unavailable', a && !a.ok ? a.reason : msg('task.runnerUnavailable', { runner: choice.runner }));
+  }
+
   /** claude에게 `/clear`를 보내고 idle을 잠깐 기다린다. codex는 아직 없음 (D29) */
   private async clear(agent: Candidate): Promise<void> {
-    const d = this.opts.dispatcher!;
+    const d = this.herdr!;
     this.pendingClear.delete(agent.name);
     if (agent.kind !== 'claude') {
       this.opts.log?.('harness context clear not supported yet', { office: this.officeId, agent: agent.name, kind: agent.kind });
@@ -670,7 +682,7 @@ export class HarnessRuntime {
   }
 
   private async dispatch(task: Task, role: RoleDef, agent: Candidate, clearFirst: boolean): Promise<boolean> {
-    const d = this.opts.dispatcher!;
+    const d = this.herdr!;
     const name = agent.name;
     if (clearFirst || this.pendingClear.has(name)) await this.clear(agent);
     let workdir = this.root;
@@ -712,7 +724,7 @@ export class HarnessRuntime {
       renderInstruction({ task, role, agentName: name, workdir, resultPath, previousFailure: task.lastFailure, root: this.root, ...(reviewRange ? { reviewRange } : {}) }),
       { flag: 'wx' },
     );
-    const sent = await d.prompt(name, promptText(instructionPath));
+    const sent = await d.start({ task, role, agent: name, workdir, instructionPath, resultPath });
     if (!sent.ok) {
       this.flag(task, sent.blocked ? 'agent-blocked' : 'dispatch-failed', sent.blocked ? msg('task.agentBlocked', { name }) : msg('task.promptFailed', { message: sent.message.slice(0, 200) }));
       await this.persist();
@@ -721,7 +733,7 @@ export class HarnessRuntime {
     this.watches.set(task.id, { workingSince: this.now() });
     this.update(
       task,
-      { status: 'running', assignee: agent.agentId, assigneeName: name, attempts: (task.attempts ?? 0) + 1, instructionPath, resultPath, startedAt: this.now(), ...(writes ? { phase: 'work' as const } : {}) },
+      { status: 'running', runner: d.id, assignee: agent.agentId, assigneeName: name, attempts: (task.attempts ?? 0) + 1, instructionPath, resultPath, startedAt: this.now(), ...(writes ? { phase: 'work' as const } : {}) },
       ['attention', 'reason', 'summary', 'fallbackOutput', 'endedAt', 'lastFailure', 'screenTail', 'test', 'review', 'conflictFiles', 'mergedAs', 'reviewTask', ...(writes ? [] : (['phase'] as const))],
     );
     this.opts.onAssign?.(agent.agentId, { officeId: this.officeId, taskId: task.id, title: task.title });
@@ -746,7 +758,7 @@ export class HarnessRuntime {
 
   /** running Task 담당 점검: 멈춤·승인 대기·결과 없음 */
   private async watch(task: Task, panes: HerdrPane[] | undefined): Promise<void> {
-    const d = this.opts.dispatcher;
+    const d = this.herdr;
     const name = task.assigneeName;
     if (!d || !name || !d.owns(name) || !panes || this.finishing.has(task.id)) return; // herdr가 잠깐 응답 없음 → 다음 tick
     if (task.phase && task.phase !== 'work') return; // 담당 일은 끝남 (테스트·리뷰·머지는 서버가)
@@ -850,7 +862,7 @@ export class HarnessRuntime {
     if (task.assignee) this.opts.onAssign?.(task.assignee, null);
     const roles = await this.opts.roles();
     const role = roles.find((r) => r.name === task.role);
-    if (!panes && this.opts.dispatcher) panes = await this.opts.dispatcher.list().catch(() => undefined);
+    if (!panes && this.herdr) panes = await this.herdr.list().catch(() => undefined);
 
     if (outcome === 'done' && task.phase === 'work' && this.wt && task.worktree && task.branch) {
       // 쓰기 Task: 담당 일은 끝 → 테스트 게이트 (D17). 상태는 running, 단계만 바뀐다

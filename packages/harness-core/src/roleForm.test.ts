@@ -28,6 +28,23 @@ describe('role form ↔ parser', () => {
     expect(issues).toEqual([]);
     expect(roleToDraft(role!)).toEqual(d);
   });
+  it('runner (D51): round trip, auto = default (not written), bad value is an error', () => {
+    for (const runner of ['herdr', 'headless', 'mcp'] as const) {
+      const p = previewRole(draft({ runner }), { files: [] });
+      expect(p.ok).toBe(true);
+      expect(p.text).toContain(`runner: ${runner}\n`);
+      expect(roleToDraft(parseRole(p.text, { file: 'reviewer.md' }).role!)).toEqual(draft({ runner }));
+    }
+    const auto = previewRole(draft({ runner: 'auto' }), { files: [] });
+    expect(auto.ok).toBe(true);
+    expect(auto.text).not.toContain('runner:');
+    expect(auto.role?.runner).toBeUndefined();
+    const bad = previewRole(draft({ runner: 'tmux' as never }), { files: [] });
+    expect(bad.ok).toBe(false);
+    expect(bad.issues.map((i) => [i.field, i.severity])).toContainEqual(['runner', 'error']);
+    // 예전 파일의 모르는 키였던 runner는 이제 extra가 아니다
+    expect(parseRole('---\nname: dev\nkind: claude\nrunner: herdr\n---\n').role).toMatchObject({ runner: 'herdr', extra: {} });
+  });
   it('presets: role → form → text is byte-identical to serializeRole', () => {
     for (const r of presets()) {
       const p = previewRole(roleToDraft(r), { files: files(presets()), editing: r.name });

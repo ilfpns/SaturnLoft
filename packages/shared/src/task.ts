@@ -1,4 +1,4 @@
-import type { HarnessLock } from './harness.ts';
+import type { HarnessLock, RunnerId } from './harness.ts';
 import type { Msg } from './messages.ts';
 
 /**
@@ -26,6 +26,7 @@ export const TASK_STATUSES: readonly TaskStatus[] = ['pending', 'queued', 'runni
  * - merge-conflict: `oma/integration`에 머지하다 충돌 (머지는 취소됨, conflictFiles) → 사람이 결정
  * - gate-failed: 테스트·리뷰 게이트 불통과 또는 worktree 문제 → 사람이 결정
  * - role-error: 역할 파일에 오류(orchestrator 여럿, 이름 중복, 잘못된 kind 등)가 있어 배정 중지
+ * - runner-unavailable: 역할의 러너(headless·mcp)를 아직 쓸 수 없음 (D51)
  * - conflict-hold: 다른 하네스와의 충돌로 보류 (담당이 외부 사용 중·승인 모드, 메인 트리 점유 등. 충돌 탭)
  */
 export type TaskAttention =
@@ -43,7 +44,8 @@ export type TaskAttention =
   | 'merge-conflict'
   | 'gate-failed'
   | 'role-error'
-  | 'conflict-hold';
+  | 'conflict-hold'
+  | 'runner-unavailable';
 
 /** 대시보드 "주의 필요"에 올리는 하네스 알림 */
 export const HUMAN_ATTENTIONS: readonly TaskAttention[] = ['needs-human', 'merge-conflict', 'gate-failed', 'approval-waiting', 'stalled', 'budget-stop'];
@@ -102,6 +104,8 @@ export interface Task {
   resultPath?: string;
   /** 담당 herdr 이름 (`<접두사>-<역할>`) */
   assigneeName?: string;
+  /** 이 Task를 실행한 러너 (D51, 화면 "dev · herdr") */
+  runner?: RunnerId;
   attention?: TaskAttention;
   /** 사람이 읽을 사유 (attention·실패) */
   reason?: string;

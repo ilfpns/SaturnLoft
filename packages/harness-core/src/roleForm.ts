@@ -7,7 +7,7 @@ import { checkOfficeRoles, parseRole, ROLE_NAME_RE, roleIssue, serializeRole } f
  * 폼 값으로 frontmatter를 만들어 parseRole로 읽고, 읽힌 역할을 serializeRole로 다시 쓴다 (스킬·프리셋과 같은 형식).
  */
 
-const DRAFT_KEYS = ['name', 'kind', 'model', 'prefer', 'orchestrator', 'permissions', 'context', 'lang', 'result'] as const;
+const DRAFT_KEYS = ['name', 'kind', 'model', 'prefer', 'orchestrator', 'permissions', 'context', 'lang', 'result', 'runner'] as const;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
