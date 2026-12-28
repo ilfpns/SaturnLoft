@@ -14,7 +14,7 @@ import { ZoomBar } from '../components/shell/ZoomBar.tsx';
 import { ConnTagChip, KindTile, kindName } from '../components/Kind.tsx';
 import { agentKind, BETA_SOURCES } from '../connectors.ts';
 import { sourceName } from '../easy.ts';
-import { BLOCK_STAR_EYES, BLOCK_STAR_ROWS, buildBlocks, TREE, treeGroups, treeLayout, treeLinks, wirePath, wireStyle, type Block, type BlockGraph, type Box, type TreeGroupKey, type TreeLayout } from './blockModel.ts';
+import { BLOCK_STAR_EYES, BLOCK_STAR_ROWS, BLOCK_V_TEXT_H, buildBlocks, TREE, treeGroups, treeLayout, treeLinks, wirePath, wireStyle, type Block, type BlockGraph, type Box, type TreeGroupKey, type TreeLayout } from './blockModel.ts';
 
 /**
  * 오피스 "블록 보기" (brief-13 §3-3, 시안 n8n 프레임 3): 점 격자 우주 위 블록 + 곡선 선.
@@ -43,9 +43,9 @@ const toneVar = (tone: Tone) => `var(--st-${tone})`;
 /**
  * 끌기·휠·맞춤. fitEl = 가리지 않는 영역(셸 유리 요소를 뺀 자리), size = 그림 크기.
  * narrow(≤700 위→아래 배치, 그리고 하네스 없는 나무): 맞춤은 폭 기준·80% 이상, 넘치면 위(왼쪽)부터 보이고 휠은 이동.
- * pad = 맞춤 여백 (narrow일 때)
+ * pad = 맞춤 여백 (narrow일 때). fitH = narrow여도 높이까지 맞춘다(80% 아래로는 안 줄임) — 세로 블록 그래프의 마지막(합치기) 블록 글자가 아래 띠에 가리지 않게 (qa-11 P2-C)
  */
-function usePanZoom(size: { w: number; h: number }, fitEl: React.RefObject<HTMLDivElement | null>, resetKey: string, narrow: boolean, pad = FIT_PAD_NARROW) {
+function usePanZoom(size: { w: number; h: number }, fitEl: React.RefObject<HTMLDivElement | null>, resetKey: string, narrow: boolean, pad = FIT_PAD_NARROW, fitH = false) {
   const [view, setView] = useState<View>({ scale: 1, x: 0, y: 0 });
   const drag = useRef<{ id: number; x: number; y: number; vx: number; vy: number } | null>(null);
   const minZoom = narrow ? MIN_ZOOM_NARROW : MIN_ZOOM;
@@ -56,7 +56,7 @@ function usePanZoom(size: { w: number; h: number }, fitEl: React.RefObject<HTMLD
     if (!el || size.w <= 0) return;
     const r = { x: el.offsetLeft, y: el.offsetTop, w: el.clientWidth, h: el.clientHeight };
     if (narrow) {
-      const scale = clampZoom(Math.min(1, (r.w - pad * 2) / size.w));
+      const scale = clampZoom(Math.min(1, (r.w - pad * 2) / size.w, fitH ? (r.h - pad * 2) / size.h : Infinity));
       const w = size.w * scale;
       const h = size.h * scale;
       const x = w <= r.w - pad * 2 ? r.x + (r.w - w) / 2 : r.x + pad;
@@ -66,7 +66,7 @@ function usePanZoom(size: { w: number; h: number }, fitEl: React.RefObject<HTMLD
     }
     const scale = clampZoom(Math.min(1.15, (r.w - FIT_PAD * 2) / size.w, (r.h - FIT_PAD * 2) / size.h));
     setView({ scale, x: Math.round(r.x + (r.w - size.w * scale) / 2), y: Math.round(r.y + (r.h - size.h * scale) / 2) });
-  }, [fitEl, size.w, size.h, narrow, clampZoom, pad]);
+  }, [fitEl, size.w, size.h, narrow, clampZoom, pad, fitH]);
 
   // 처음·오피스가 바뀌면·화면 크기가 바뀌면 맞춘다 (블록 수가 바뀌어도)
   useLayoutEffect(() => fit(), [fit, resetKey]);
@@ -379,16 +379,16 @@ export function BlockView() {
   const graph = useMemo(() => buildBlocks({ agents, tasks, mainId, gatesPending: runtime?.gatesPending ?? 0, firstSeen, vertical: narrow }), [agents, tasks, mainId, runtime?.gatesPending, firstSeen, narrow]);
   const harness = useStore(selectHasHarness);
   const toolsBottom = useBottom(toolsRef, harness);
-  // 하네스 없는 나무: 맞춤 영역 폭에 맞춰 배치 (줄이지 않는다), 크기는 실제 요소에서 잰다
+  // 하네스 없는 나무: 맞춤 영역 폭에 맞춰 배치 (줄이지 않는다), 크기는 실제 요소에서 잰다. row가 80%로도 안 들어가면 쌓는다
   const fitW = useWidth(fitEl);
   const treePad = narrow ? FIT_PAD_NARROW : FIT_PAD;
-  const layout = useMemo(() => treeLayout(fitW - treePad * 2, narrow), [fitW, treePad, narrow]);
+  const layout = useMemo(() => treeLayout(fitW - treePad * 2, narrow, fitW > 0 ? MIN_ZOOM_NARROW : 0), [fitW, treePad, narrow]);
   const [treeSize, setTreeSize] = useState({ w: 0, h: 0 });
   const onTreeSize = useCallback((w: number, h: number) => setTreeSize((p) => (p.w === w && p.h === h ? p : { w, h })), []);
-  // 그림 크기: 블록 그래프(이름 줄 + 리더 꼬리표 여백) 또는 하네스 없는 오피스
-  const size = harness ? { w: graph.width + 40, h: graph.height + 60 } : treeSize;
   const vertical = narrow && harness;
-  const { view, fit, zoomAt, handlers } = usePanZoom(size, fitEl, `${officeId}|${harness}|${graph.blocks.length}|${narrow}`, vertical || !harness, harness ? FIT_PAD_NARROW : treePad);
+  // 그림 크기: 블록 그래프(이름 줄 + 리더 꼬리표 여백) 또는 하네스 없는 오피스. 세로는 마지막 줄 블록 아래 이름·상태 글자까지
+  const size = harness ? { w: graph.width + 40, h: graph.height + (vertical ? 20 + BLOCK_V_TEXT_H + 10 : 60) } : treeSize;
+  const { view, fit, zoomAt, handlers } = usePanZoom(size, fitEl, `${officeId}|${harness}|${graph.blocks.length}|${narrow}`, vertical || !harness, harness ? FIT_PAD_NARROW : treePad, vertical);
 
   const open = (b: Block) => {
     const s = useStore.getState();

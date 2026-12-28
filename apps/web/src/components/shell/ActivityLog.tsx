@@ -62,7 +62,17 @@ export function ActivityBar() {
   const now = useNow(15_000);
   const latest = rows[0];
   return (
-    <section className={`logs glass-rim ${open ? 'open' : ''}`} aria-label={t('shell.activity')}>
+    <section
+      className={`logs glass-rim ${open ? 'open' : ''}`}
+      aria-label={t('shell.activity')}
+      // 펼친 기록 안에 포커스가 있을 때 Esc = 접기 (qa-10 P2-13). 다른 Esc 층(대화 상자·패널)은 건드리지 않는다
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || !open) return;
+        e.stopPropagation();
+        setOpen(false);
+        e.currentTarget.querySelector<HTMLButtonElement>('.logs-toggle')?.focus();
+      }}
+    >
       {open && (
         <ol className="log-rows">
           {rows.slice(0, 6).map((r) => (

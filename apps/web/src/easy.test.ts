@@ -104,7 +104,7 @@ describe('connections grouping', () => {
     }
   });
 
-  it('API key card: a key whose check failed is never "connected" (qa-8 P1-2)', () => {
+  it('API key card: only failed keys → not "connected" (qa-8 P1-2); one failed key does not hide a healthy one (qa-10 P2-1)', () => {
     const key = (id: string, name = id): ConnectionInfo => ({ id, provider: 'openai', name, model: 'm', apiKeyMasked: 'sk-...0000' });
     const api = (id: string, status: AgentState['status'], detail?: string) => ({ [`api:${id}`]: A(`api:${id}`, { source: 'api', status, ...(detail ? { detail } : {}) }) });
     expect(apiKeysConnected([], {})).toBe(false);
@@ -112,7 +112,8 @@ describe('connections grouping', () => {
     // 아직 확인 전(에이전트 없음)은 실패가 아니다
     expect(apiKeysConnected([key('a')], {})).toBe(true);
     const agents = { ...api('a', 'idle'), ...api('b', 'error', '연결 실패') };
-    expect(apiKeysConnected([key('a'), key('b')], agents)).toBe(false);
+    expect(apiKeysConnected([key('a'), key('b')], agents)).toBe(true);
+    expect(apiKeysConnected([key('b')], agents)).toBe(false);
     setLang('en', false);
     try {
       // 서버의 한국어 상태 문구는 지금 언어로

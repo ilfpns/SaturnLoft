@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLang } from '../i18n/index.ts';
 import type { AgentKind, AgentState, Task } from '@oma/shared';
-import { BLOCK_COL_W, BLOCK_MAX_ROWS, BLOCK_STAR_EYES, BLOCK_STAR_ROWS, BLOCK_SUB_W, blockGoal, blockLineWord, buildBlocks, ellipsize, MERGE_ID, TREE, treeGroups, treeLayout, treeLinks, WIRE_IDLE, wirePath, wireStyle, WIRE_LABEL_MAX, type Box } from './blockModel.ts';
+import { BLOCK_COL_W, BLOCK_MAX_ROWS, BLOCK_STAR_EYES, BLOCK_STAR_ROWS, BLOCK_SUB_W, blockGoal, blockLineWord, buildBlocks, ellipsize, MERGE_ID, TREE, TREE_ROW_MIN_W, treeGroups, treeLayout, treeLinks, WIRE_IDLE, wirePath, wireStyle, WIRE_LABEL_MAX, type Box } from './blockModel.ts';
 import { filterActivity, officeActivity } from '../activity.ts';
 import { officeInitials } from '../components/shell/OfficePicker.tsx';
 import { starPoints, STAR_COUNT } from '../components/shell/Starfield.tsx';
@@ -154,7 +154,19 @@ describe('block layout', () => {
 describe('block helpers', () => {
   it('goal chip prefers the newest task with a goal, ignores review tasks', () => {
     const tasks = [task('a', 'x', 'done', [], { goal: 'Coupons', createdAt: 1 }), task('b', 'x', 'running', [], { createdAt: 2 }), task('rv', 'x', 'queued', [], { reviewOf: 'a', createdAt: 3 })];
+    expect(blockGoal(tasks)).toEqual({ title: 'Coupons', done: 1, total: 1 });
+  });
+  it('goal progress counts only the goal\'s tasks, not every task in the office (qa-11 P2-C)', () => {
+    const tasks = [
+      task('a', 'x', 'done', [], { goal: 'Coupons', createdAt: 1 }),
+      task('b', 'x', 'running', ['a'], { goal: 'Coupons', createdAt: 2 }),
+      task('c', 'x', 'done', [], { goal: 'Old goal', createdAt: 0 }),
+      task('d', 'x', 'queued', [], { createdAt: 3 }),
+    ];
     expect(blockGoal(tasks)).toEqual({ title: 'Coupons', done: 1, total: 2 });
+    // 목표 문장이 없으면 가장 최근 작업과 의존으로 이어진 묶음
+    const plain = [task('p', 'x', 'done', [], { createdAt: 1 }), task('q', 'x', 'queued', ['p'], { createdAt: 5 }), task('z', 'x', 'done', [], { createdAt: 2 })];
+    expect(blockGoal(plain)).toEqual({ title: 'T q', done: 1, total: 2 });
   });
   it('ellipsize to the wire label max', () => {
     expect(ellipsize('x'.repeat(30))).toHaveLength(WIRE_LABEL_MAX);
@@ -216,6 +228,14 @@ describe('tree layout (no-harness office, brief-13 §3-5)', () => {
     expect(treeLayout(350, true)).toEqual({ mode: 'stack', width: 350, groupW: 350 - TREE.indent });
     expect(treeLayout(100, true).width).toBe(TREE.rootW);
     expect(treeLayout(0, false).width).toBeGreaterThan(0);
+  });
+
+  it('wide screen but the narrowest row would not fit at the zoom floor → stack (qa-11 P2-A, 768 + rail)', () => {
+    expect(treeLayout(440, false, 0.8).mode).toBe('stack');
+    expect(treeLayout(440, false, 0.8).width).toBe(440);
+    expect(treeLayout(Math.ceil(TREE_ROW_MIN_W * 0.8), false, 0.8).mode).toBe('row');
+    // 아직 못 잰 폭(0)은 minScale 0 → row 유지
+    expect(treeLayout(0, false, 0).mode).toBe('row');
   });
 
   const root: Box = { x: 420, y: 0, w: TREE.rootW, h: TREE.rootH };

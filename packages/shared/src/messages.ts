@@ -35,6 +35,7 @@ export const SRV_KO = {
   'task.stalledIdleBackground': '{name}: {elapsed} 동안 이벤트 없음 (idle, 백그라운드 작업 {n}개 대기)',
   'task.stalledIdleTurn': '{name}: {elapsed} 동안 이벤트 없음 (idle, 턴 진행 중)',
   'task.approvalWaiting': '{name}: {elapsed}째 pane에서 내 승인/답을 기다리는 중',
+  'task.noResultFile': '결과 파일 없음',
   'task.needsHuman': '{reason} — 재시도 {n}번 실패, 사람이 결정',
   'task.retrySame': '재시도 대기 (같은 담당): {reason}',
   'task.retryOther': '재시도 대기 (다른 담당): {reason}',

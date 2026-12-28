@@ -128,7 +128,8 @@ export function LimitChips({ limits, now }: { limits: HarnessLimit[]; now: numbe
   );
 }
 
-type Toast = { text: string; kind: 'ok' | 'warn' | 'err' };
+/** sticky = 닫을 때까지 남는다 (거절된 머지 사유 등, qa-11 P2-D) */
+type Toast = { text: string; kind: 'ok' | 'warn' | 'err'; sticky?: boolean };
 /**
  * harness = 이 오피스에 `.oma/` 하네스가 있음, legacy = 하네스 없음 (외부 하네스가 PUT /api/tasks로 올린 목록만, 목표 입력 없음),
  * locked = 다른 SaturnLoft 서버가 이 오피스 하네스를 잡고 있음 (이 서버는 Task가 없다),
@@ -163,7 +164,7 @@ export function TaskGraph() {
   const openConflicts = useStore((s) => (officeId ? openConflictCount(s.conflicts[officeId]) : 0));
 
   useEffect(() => {
-    if (!toast) return;
+    if (!toast || toast.sticky) return;
     const t = setTimeout(() => setToast(null), 3500);
     return () => clearTimeout(t);
   }, [toast]);
@@ -231,7 +232,7 @@ export function TaskGraph() {
       await approveGate(officeId, g.id);
       setToast({ text: t('gate.merged', { to: g.detail?.to ?? 'main' }), kind: 'ok' });
     } catch (e) {
-      setToast({ text: t('gate.notMerged', { error: (e as Error).message }), kind: 'warn' });
+      setToast({ text: t('gate.notMerged', { error: (e as Error).message }), kind: 'warn', sticky: true });
     }
   };
 
@@ -470,7 +471,7 @@ export function TaskGraph() {
       {autoOpen && officeId && <AutoStartDialog officeId={officeId} onClose={() => setAutoOpen(false)} onStarted={() => reloadAuto()} onToast={(text, kind) => setToast({ text, kind })} />}
       {rolesOpen && officeId && <RolesPanel officeId={officeId} onClose={() => setRolesOpen(false)} onToast={(text, kind) => setToast({ text, kind })} />}
       {conflictsOpen && officeId && <ConflictsPanel officeId={officeId} onClose={() => setConflictsOpen(false)} onToast={(text, kind) => setToast({ text, kind })} />}
-      {gatesOpen && officeId && <GatesPanel officeId={officeId} onClose={() => setGatesOpen(false)} onToast={(text, kind) => setToast({ text, kind })} />}
+      {gatesOpen && officeId && <GatesPanel officeId={officeId} onClose={() => setGatesOpen(false)} onToast={(text, kind, sticky) => setToast({ text, kind, ...(sticky ? { sticky } : {}) })} />}
       {harnessOpen && officeId && <HarnessDialog officeId={officeId} onClose={() => setHarnessOpen(false)} />}
       {filesFor && officeId && <TaskFilesModal officeId={officeId} taskId={filesFor} onClose={() => setFilesFor(null)} />}
       {confirmGate && (
@@ -483,7 +484,18 @@ export function TaskGraph() {
           {t('tg.clearBody', { n: tasks.length })}
         </ConfirmModal>
       )}
-      <Presence value={toast}>{(tt) => <ToastView kind={tt.kind}>{tt.text}</ToastView>}</Presence>
+      <Presence value={toast}>
+        {(tt) => (
+          <ToastView kind={tt.kind} role={tt.sticky ? 'alert' : undefined} className={tt.sticky ? 'sticky' : ''}>
+            {tt.text}
+            {tt.sticky && (
+              <button type="button" className="toast-close" onClick={() => setToast(null)} aria-label={t('ra.closeToast')}>
+                ×
+              </button>
+            )}
+          </ToastView>
+        )}
+      </Presence>
     </section>
   );
 }

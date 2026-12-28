@@ -225,7 +225,7 @@ function GateCard({
 }
 
 /** 작업 그래프 → "게이트": main 머지·push·PR 승인 대기 목록 */
-export function GatesPanel({ officeId, onClose, onToast }: { officeId: string; onClose: () => void; onToast: (text: string, kind: 'ok' | 'warn' | 'err') => void }) {
+export function GatesPanel({ officeId, onClose, onToast }: { officeId: string; onClose: () => void; onToast: (text: string, kind: 'ok' | 'warn' | 'err', sticky?: boolean) => void }) {
   const gates = useStore((s) => s.gates[officeId]);
   const repo = useStore((s) => s.repos[officeId]);
   const apply = useStore((s) => s.apply);
@@ -279,7 +279,7 @@ export function GatesPanel({ officeId, onClose, onToast }: { officeId: string; o
       await approveGate(officeId, g.id);
       onToast(t('gate.merged', { to: g.detail?.to ?? 'main' }), 'ok');
     } catch (e) {
-      onToast(t('gate.notMerged', { error: (e as Error).message }), 'warn');
+      onToast(t('gate.notMerged', { error: (e as Error).message }), 'warn', true);
     } finally {
       setBusy(false);
     }

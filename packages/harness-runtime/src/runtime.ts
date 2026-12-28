@@ -844,7 +844,7 @@ export class HarnessRuntime {
     this.noteLimit(out, this.kindOf(pane, task), name);
     const lines = out.split('\n');
     try {
-      await this.finish(task, 'failed', { attention: 'no-result-file', reason: 'no result file', fallbackOutput: lines.slice(-FALLBACK_LINES).join('\n') }, panes);
+      await this.finish(task, 'failed', { attention: 'no-result-file', reason: 'no result file', reasonMsg: msg('task.noResultFile'), fallbackOutput: lines.slice(-FALLBACK_LINES).join('\n') }, panes);
     } finally {
       this.finishing.delete(task.id);
     }
@@ -880,7 +880,8 @@ export class HarnessRuntime {
     }
 
     const reasonM = extraReason(extra) ?? 'failed';
-    const reason = textOf(reasonM);
+    // 에이전트에게 보내는 이전 실패 줄은 영어 원문(reason)을 먼저 — 화면은 reasonMsg로 번역 (qa-10 P2-15)
+    const reason = extra.reason ?? textOf(reasonM);
     const failedOn = [...(task.failedOn ?? []), ...(name ? [name] : [])];
     const roleAgents = role && panes ? panes.flatMap((p) => (p.name && isRoleAgent(p.name, this.prefix, role.name, roles.map((r) => r.name)) ? [p.name] : [])) : [];
     const decision = name ? decideRetry(failedOn, roleAgents, task.pin) : { action: 'needs-human' as const };

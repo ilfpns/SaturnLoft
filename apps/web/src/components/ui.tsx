@@ -232,7 +232,8 @@ export interface MenuItem {
  * `···` 메뉴: 보조 동작을 묶는다 (brief-10 §3-0 "주 버튼 하나"). 화살표·Home·End로 옮기고 Esc는 메뉴만 닫는다.
  * 바깥을 누르면 닫힌다
  */
-export function MenuButton({ label, items, className = '' }: { label: string; items: readonly MenuItem[]; className?: string }) {
+/** icon = 버튼 안 모양 (기본 "···" 글자) */
+export function MenuButton({ label, items, className = '', icon }: { label: string; items: readonly MenuItem[]; className?: string; icon?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
@@ -263,7 +264,7 @@ export function MenuButton({ label, items, className = '' }: { label: string; it
   return (
     <div className={`ez-menu-wrap ${className}`.trim()} ref={box}>
       <button ref={btn} type="button" className="icon-btn ez-menu-btn" aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen((v) => !v)}>
-        ···
+        {icon ?? '···'}
       </button>
       {open && (
         <ul className="ez-menu" role="menu" aria-label={label} ref={list} onKeyDown={onKey}>

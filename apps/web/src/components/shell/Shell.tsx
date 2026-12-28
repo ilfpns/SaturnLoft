@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { selectHasHarness, useStore, type OfficeMode, type View } from '../../store.ts';
 import { attentionSummary, buildOffices } from '../../offices.ts';
 import { useNow } from '../../hooks.ts';
@@ -137,6 +137,17 @@ const MODES: { mode: OfficeMode; label: () => string; short: () => string }[] = 
 ];
 
 /** 오피스 보기 탭: 라디오 그룹 (Tab으로 들어와 ←/→) */
+/** "…" 더 보기: 2×2 픽셀 점 3개, 간격 4px (brief-19) */
+function PixelDots() {
+  return (
+    <svg className="hb-dots" width="16" height="4" viewBox="0 0 16 4" aria-hidden>
+      <rect x="1" y="1" width="2" height="2" fill="currentColor" />
+      <rect x="7" y="1" width="2" height="2" fill="currentColor" />
+      <rect x="13" y="1" width="2" height="2" fill="currentColor" />
+    </svg>
+  );
+}
+
 function ModeTabs() {
   const mode = useStore((s) => s.officeMode);
   const setMode = useStore((s) => s.setOfficeMode);
@@ -172,9 +183,20 @@ export function Head() {
   const hasRuntime = useStore(selectHasHarness);
   const hasRepo = useStore((s) => !!(s.officeId && s.repos[s.officeId]));
   const drawerOpen = useStore((s) => s.drawerOpen);
+  const connected = useStore((s) => s.connected);
+  const runtime = useStore((s) => (s.officeId ? s.runtimes[s.officeId] : undefined));
   const offices = useOffices();
   const current = offices.find((o) => o.id === officeId);
   const attention = attentionSummary(offices);
+  // 확인 필요 숫자가 늘 때만 숫자 칩이 한 번 커졌다 돌아온다 (brief-19, 반복·ping 없음)
+  const prevAttn = useRef(attention.total);
+  const [bump, setBump] = useState(0);
+  useEffect(() => {
+    if (attention.total > prevAttn.current) setBump((b) => b + 1);
+    prevAttn.current = attention.total;
+  }, [attention.total]);
+  // 일 맡기기를 지금 쓸 수 없음: 서버와 끊김 · 다른 서버가 이 오피스 하네스를 돌림
+  const assignOff = !connected ? t('keys.noServer') : runtime?.state === 'locked' ? t('tg.lockedBanner', { pid: runtime.lockedBy?.pid ?? '?', host: runtime.lockedBy?.host ?? '?' }) : undefined;
   useLang();
   const s = useStore.getState;
   const here = NAV.find((n) => n.view === view)?.label() ?? '';
@@ -204,24 +226,23 @@ export function Head() {
       <div className="head-right">
         {/* 확인 필요: 모든 오피스의 대기 + 막힘 (0이면 숨김). 누르면 대시보드 "확인 필요" 필터 */}
         {attention.total > 0 && (
-          <button type="button" className="btn attn-btn" onClick={() => s().openAttention()} title={t('ez.attnTitle', { list: attention.names })} aria-label={t('ez.attn', { n: attention.total })}>
-            <span className="attn-dot" aria-hidden />
-            <span className="attn-label">{t('ez.attn', { n: attention.total })}</span>
-            <span className="attn-count" aria-hidden>
+          <button type="button" className="btn attn-btn hb" onClick={() => s().openAttention()} title={t('ez.attnTitle', { list: attention.names })} aria-label={t('ez.attn', { n: attention.total })}>
+            <span key={bump} className={`attn-n ${bump ? 'bump' : ''}`} aria-hidden>
               {attention.total}
             </span>
+            <span className="attn-label">{t('shell.needsYou')}</span>
           </button>
         )}
         {/* 주 버튼 1개: 오피스 = "일 맡기기" (하네스가 없으면 숨김) */}
         {view === 'office' && hasRuntime && officeId && (
-          <button type="button" className="btn primary head-primary" onClick={() => s().openTask(officeId, undefined, 'goal')}>
-            <span className="plus-chip" aria-hidden>
-              +
-            </span>
-            <span>{t('shell.assign')}</span>
+          <button type="button" className="btn head-primary hb" disabled={!!assignOff} title={assignOff} onClick={() => s().openTask(officeId, undefined, 'goal')}>
+            <svg className="hb-plus" width="14" height="14" viewBox="0 0 14 14" aria-hidden>
+              <path d="M7 2v10M2 7h10" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
+            </svg>
+            <span className="hb-text">{t('shell.assign')}</span>
           </button>
         )}
-        <MenuButton label={t('shell.more')} items={more} />
+        <MenuButton label={t('shell.more')} items={more} className="head-more" icon={<PixelDots />} />
       </div>
     </header>
   );

@@ -25,6 +25,7 @@ const send = <T extends object>(reply: FastifyReply, r: T | OmaError) => (isOmaE
  * GET   /api/offices/:id/gates                    → Gate[]
  * POST  /api/offices/:id/gates { kind: push|pr }  → 게이트 만들기 (CSRF)
  * POST  /api/offices/:id/gates/:gateId/approve { note? } | reject { reason }  (CSRF, merge-main 승인은 main 머지)
+ *       approve?soft=1 → 거절(409)도 200 { refused: { error, errorMsg? } }
  * 초기화 전 오피스는 409.
  */
 export function registerRuntimeRoutes(app: FastifyInstance, rt: RuntimeSource, guard: CsrfGuard): void {
@@ -53,7 +54,12 @@ export function registerRuntimeRoutes(app: FastifyInstance, rt: RuntimeSource, g
     });
     app.post<P>('/api/offices/:id/gates', { preHandler: guard }, async (req, reply) => send(reply, await gateAction(req.params.id, 'create', undefined, req.body)));
     for (const action of ['approve', 'reject'] as const) {
-      app.post<PG>(`/api/offices/:id/gates/:gateId/${action}`, { preHandler: guard }, async (req, reply) => send(reply, await gateAction(req.params.id, action, req.params.gateId, req.body)));
+      app.post<PG & { Querystring: { soft?: string } }>(`/api/offices/:id/gates/:gateId/${action}`, { preHandler: guard }, async (req, reply) => {
+        const r = await gateAction(req.params.id, action, req.params.gateId, req.body);
+        // 화면의 승인(?soft=1): 거절된 main 머지(409)는 200 { refused } — 브라우저 콘솔에 "Failed to load resource 409"를 남기지 않고 사유를 보여 준다 (qa-11 P2-D)
+        if (action === 'approve' && req.query.soft === '1' && isOmaError(r) && r.status === 409) return { refused: errBody(r) };
+        return send(reply, r);
+      });
     }
   }
 

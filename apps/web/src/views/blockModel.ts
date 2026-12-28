@@ -152,7 +152,23 @@ export function blockGoal(tasks: readonly Task[]): BlockGoal | undefined {
   // 목표 문장이 있는 가장 최근 작업 (나눠진 작업들은 같은 목표를 단다), 없으면 가장 최근 작업 제목
   const withGoal = main.filter((x) => x.goal);
   const latest = newest(withGoal.length ? withGoal : main);
-  return { title: latest.goal ?? latest.title, done: main.filter(finished).length, total: main.length };
+  // 진행은 그 목표의 작업만 센다 (qa-11 P2-C): 같은 목표 문장, 목표가 없으면 의존으로 이어진 작업 묶음
+  const mine = latest.goal ? main.filter((x) => x.goal === latest.goal) : linked(main, latest.id);
+  return { title: latest.goal ?? latest.title, done: mine.filter(finished).length, total: mine.length };
+}
+
+/** id에서 의존(앞뒤 모두)으로 닿는 작업들 */
+function linked(tasks: readonly Task[], id: string): Task[] {
+  const seen = new Set([id]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const x of tasks) {
+      if (seen.has(x.id)) {
+        for (const d of x.deps) if (!seen.has(d) && tasks.some((y) => y.id === d)) seen.add(d), (grew = true);
+      } else if (x.deps.some((d) => seen.has(d))) seen.add(x.id), (grew = true);
+    }
+  }
+  return tasks.filter((x) => seen.has(x.id));
 }
 
 export interface BlockInput {
@@ -233,7 +249,8 @@ export function buildBlocks(input: BlockInput): BlockGraph {
   const blocks: Block[] = live.map((a) => {
     const tone = toneOf(a.status);
     const mine = input.tasks.filter((x) => x.assignee === a.id && OPEN_TASK.has(x.status)).sort((x, y) => Number(y.status === 'running') - Number(x.status === 'running'))[0];
-    const doing = a.id === lead ? t('ez.roleLead') : (mine?.title ?? harnessTaskTitle(a.meta?.harnessTask) ?? (typeof a.meta?.role === 'string' ? a.meta.role : undefined));
+    // 한 줄로 접고 앞뒤 빈칸을 없앤다 — 말줄임 앞에 빈칸이 남지 않게
+    const doing = (a.id === lead ? t('ez.roleLead') : (mine?.title ?? harnessTaskTitle(a.meta?.harnessTask) ?? (typeof a.meta?.role === 'string' ? a.meta.role : undefined)))?.replace(/\s+/g, ' ').trim() || undefined;
     const word = blockLineWord(a.status, { lead: a.id === lead, queued: !!mine && mine.status !== 'running' });
     const sub = doing ? `${doing} · ${word}` : word;
     return {
@@ -426,10 +443,16 @@ export interface TreeLayout {
   groupW: number;
 }
 
-/** 쓸 수 있는 폭(availW, 화면 px, 배율 1 기준)에 맞춘 배치. row는 묶음 폭을 240~330 사이로 줄였다 늘였다 한다 */
-export function treeLayout(availW: number, narrow: boolean): TreeLayout {
+/** row가 들어가는 가장 작은 폭 (묶음 240×3 + 사이) */
+export const TREE_ROW_MIN_W = TREE.groupMin * 3 + TREE.gap * 2;
+
+/**
+ * 쓸 수 있는 폭(availW, 화면 px, 배율 1 기준)에 맞춘 배치. row는 묶음 폭을 240~330 사이로 줄였다 늘였다 한다.
+ * 넓은 화면이어도 가장 좁은 row가 맞춤 최소 배율(minScale, 0 = 끔)로도 안 들어가면 쌓는다 (예: 768 + 레일, qa-11 P2-A).
+ */
+export function treeLayout(availW: number, narrow: boolean, minScale = 0): TreeLayout {
   const avail = Math.max(0, Math.floor(availW));
-  if (narrow) {
+  if (narrow || avail < TREE_ROW_MIN_W * minScale) {
     const width = Math.max(TREE.rootW, avail);
     return { mode: 'stack', width, groupW: width - TREE.indent };
   }
