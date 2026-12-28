@@ -8,6 +8,9 @@ import { AboutMenu } from '../About.tsx';
 import { MenuButton, type MenuItem } from '../ui.tsx';
 import { Icon, RailLogo, type IconName } from './icons.tsx';
 import { OfficePicker } from './OfficePicker.tsx';
+import { REMOTE } from '../../remote/mode.ts';
+import { RemoteChip } from '../../remote/RemoteChrome.tsx';
+import { usePhoneStatus } from '../../remote/status.ts';
 
 /**
  * 앱 셸 (brief-13 §3-1): 왼쪽 떠 있는 유리 메뉴(rail) + 위 유리 머리 줄. 캔버스·페이지는 화면 전체에 깔리고 그 위에 뜬다.
@@ -21,6 +24,10 @@ const NAV: { view: View; icon: IconName; label: () => string }[] = [
   { view: 'graph', icon: 'graph', label: () => t('tab.graph') },
   { view: 'connections', icon: 'connections', label: () => t('tab.connections') },
 ];
+
+/** Phone (view only, slice 1): home first; no task graph (goal box, harness controls) and no connections (settings) */
+const REMOTE_NAV: typeof NAV = [{ view: 'home', icon: 'home', label: () => t('rm.home') }, ...NAV.filter((n) => n.view === 'lobby' || n.view === 'office' || n.view === 'dashboard')];
+const navItems = () => (REMOTE ? REMOTE_NAV : NAV);
 
 function useOffices() {
   const agents = useStore((s) => s.agents);
@@ -95,7 +102,7 @@ export function Rail() {
         </div>
         <OfficePicker offices={offices} />
         <ul className="rail-nav">
-          {NAV.map((item) => {
+          {navItems().map((item) => {
             const on = view === item.view;
             const b = badge(item.view);
             const label = item.label();
@@ -120,10 +127,13 @@ export function Rail() {
             <span className="rail-text">{t('shell.help')}</span>
           </button>
           <LangItem />
-          <AboutMenu className="rail-item" label={t('shell.settings')}>
-            <Icon name="settings" />
-            <span className="rail-text">{t('shell.settings')}</span>
-          </AboutMenu>
+          {/* settings write to this computer — laptop only */}
+          {!REMOTE && (
+            <AboutMenu className="rail-item" label={t('shell.settings')}>
+              <Icon name="settings" />
+              <span className="rail-text">{t('shell.settings')}</span>
+            </AboutMenu>
+          )}
         </div>
       </nav>
     </>
@@ -199,12 +209,14 @@ export function Head() {
   const assignOff = !connected ? t('keys.noServer') : runtime?.state === 'locked' ? t('tg.lockedBanner', { pid: runtime.lockedBy?.pid ?? '?', host: runtime.lockedBy?.host ?? '?' }) : undefined;
   useLang();
   const s = useStore.getState;
-  const here = NAV.find((n) => n.view === view)?.label() ?? '';
+  const here = view === 'phone' ? t('ph.title') : (navItems().find((n) => n.view === view)?.label() ?? '');
+  const phoneOn = usePhoneStatus((p) => !REMOTE && !!p.status?.running);
 
   const more: MenuItem[] = [
     { label: t('shell.help'), onClick: () => s().setHelpOpen(true) },
     { label: t('topbar.lobbyAll'), onClick: () => s().setView('lobby') },
     ...(view === 'office' && hasRepo ? [{ label: t('shell.openRepo'), onClick: () => s().setRepoOpen(true) }] : []),
+    ...(!REMOTE ? [{ label: t('ph.menu'), onClick: () => s().setView('phone') }] : []),
   ];
 
   return (
@@ -224,6 +236,14 @@ export function Head() {
       </div>
       {view === 'office' && <ModeTabs />}
       <div className="head-right">
+        {REMOTE && <RemoteChip />}
+        {/* laptop: always visible while phones can reach this computer (sec-15 S1) */}
+        {phoneOn && (
+          <button type="button" className="btn hb pa-head-on" onClick={() => s().setView('phone')} title={t('ph.headOnTitle')} aria-label={t('ph.headOn')}>
+            <span className="pa-on-sq" aria-hidden />
+            <span className="pa-head-text">{t('ph.headOn')}</span>
+          </button>
+        )}
         {/* 확인 필요: 모든 오피스의 대기 + 막힘 (0이면 숨김). 누르면 대시보드 "확인 필요" 필터 */}
         {attention.total > 0 && (
           <button type="button" className="btn attn-btn hb" onClick={() => s().openAttention()} title={t('ez.attnTitle', { list: attention.names })} aria-label={t('ez.attn', { n: attention.total })}>
@@ -234,7 +254,7 @@ export function Head() {
           </button>
         )}
         {/* 주 버튼 1개: 오피스 = "일 맡기기" (하네스가 없으면 숨김) */}
-        {view === 'office' && hasRuntime && officeId && (
+        {view === 'office' && hasRuntime && officeId && !REMOTE && (
           <button type="button" className="btn head-primary hb" disabled={!!assignOff} title={assignOff} onClick={() => s().openTask(officeId, undefined, 'goal')}>
             <svg className="hb-plus" width="14" height="14" viewBox="0 0 14 14" aria-hidden>
               <path d="M7 2v10M2 7h10" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />

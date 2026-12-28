@@ -3,13 +3,30 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import { useStore } from './store.ts';
 import { connectWs } from './ws.ts';
-import { useLang } from './i18n/index.ts';
+import { setLang, useLang } from './i18n/index.ts';
+import { getToken, isPairPath, REMOTE, installRemoteFetch } from './remote/mode.ts';
+import { PairPage } from './remote/PairPage.tsx';
+import { registerShell } from './remote/pwa.ts';
 import './assets/fonts/silkscreen.css';
 import './assets/fonts/jetbrains-mono.css';
 import './styles.css';
 
-// React 바깥에서 한 번만 연결 (StrictMode의 이중 effect와 무관하게)
-connectWs();
+const pairing = REMOTE && isPairPath(location.pathname);
+if (REMOTE) {
+  // phone: bearer token on every /api request; language follows the phone unless the user picked one (brief-21 §2)
+  installRemoteFetch();
+  let saved: string | null = null;
+  try {
+    saved = localStorage.getItem('oma.lang');
+  } catch {
+    // no storage
+  }
+  if (!saved) setLang(navigator.language.toLowerCase().startsWith('ko') ? 'ko' : 'en', false);
+  registerShell();
+}
+
+// React 바깥에서 한 번만 연결 (StrictMode의 이중 effect와 무관하게). 짝 맺기 페이지는 아직 토큰이 없어 연결하지 않는다
+if (!pairing && (!REMOTE || getToken())) connectWs();
 
 if (import.meta.env.DEV) {
   // 디버그·스크린샷 스크립트용
@@ -19,6 +36,7 @@ if (import.meta.env.DEV) {
 /** 언어를 바꾸면 화면 전체를 다시 만든다 (캔버스 이름표·모듈 상수까지 새 언어로). 화면 상태는 스토어에 있어 그대로 */
 function Root() {
   const lang = useLang();
+  if (pairing) return <PairPage key={lang} />;
   return <App key={lang} />;
 }
 

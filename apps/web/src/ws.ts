@@ -1,5 +1,7 @@
 import type { ServerMessage } from '@oma/shared';
 import { useStore } from './store.ts';
+import { getToken, phaseForClose, REMOTE, revoked, useRemoteSession } from './remote/mode.ts';
+import { usePhoneStatus } from './remote/status.ts';
 
 const MAX_DELAY = 10_000;
 
@@ -32,18 +34,33 @@ export function connectWs(url: string = defaultUrl()): () => void {
     ws = new WebSocket(url);
     ws.onopen = () => {
       attempt = 0;
-      setConnected(true);
+      // phone (remote listener): the token goes in the first message, never in the URL (b40-api)
+      if (REMOTE) ws?.send(JSON.stringify({ type: 'auth', token: getToken() ?? '' }));
+      // phone: "connected" only once the laptop accepted the token and sent data (below)
+      else setConnected(true);
     };
     ws.onmessage = (m) => {
+      if (REMOTE) {
+        if (!useStore.getState().connected) setConnected(true);
+        useRemoteSession.getState().markSynced();
+      }
       try {
-        apply(JSON.parse(String(m.data)) as ServerMessage);
+        const msg = JSON.parse(String(m.data)) as ServerMessage;
+        if (msg.type === 'remote') usePhoneStatus.getState().set(msg.status);
+        else apply(msg);
       } catch {
         // 깨진 메시지는 무시
       }
     };
-    ws.onclose = () => {
+    ws.onclose = (e) => {
       setConnected(false);
       if (stopped) return;
+      if (REMOTE) {
+        const phase = phaseForClose(e.code);
+        // revoked / expired / kill switch: stop retrying, the phone shows "pair again"
+        if (phase === 'revoked') return revoked();
+        if (phase === 'pending') useRemoteSession.getState().setPhase('pending');
+      }
       timer = setTimeout(open, backoffDelay(attempt++));
     };
     ws.onerror = () => ws?.close();

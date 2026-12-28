@@ -9,7 +9,7 @@ import { RepoPanel } from './components/RepoPanel.tsx';
 import { Presence } from './components/Presence.tsx';
 import { Toast } from './components/ui.tsx';
 import { pickMainAgent } from './control.ts';
-import { agentsInOffice, buildOffices, formatHash, neighborOffice, parseHash, pickStartOffice, staleOfficeFallback } from './offices.ts';
+import { type Route, agentsInOffice, buildOffices, formatHash, neighborOffice, parseHash, pickStartOffice, staleOfficeFallback } from './offices.ts';
 import { OfficeView } from './office/OfficeView.tsx';
 import { ShortcutHelp } from './components/ShortcutHelp.tsx';
 import { chordTarget } from './shortcuts.ts';
@@ -19,6 +19,9 @@ import { DisconnectedBanner, EmptyState } from './components/EmptyState.tsx';
 import { useDisconnected, useStationEmpty } from './hooks.ts';
 import { reconnectNow } from './ws.ts';
 import { retryableLazy, RouteBoundary } from './routes.tsx';
+import { allowedView, REMOTE } from './remote/mode.ts';
+import { AddHomeHint, RemoteGate, RemoteTabs, RemoteUnreachable, useAddHomeOnce } from './remote/RemoteChrome.tsx';
+import { watchPhoneStatus } from './remote/status.ts';
 // 오피스 외 뷰는 열 때 불러온다 (작업 그래프의 xyflow 등으로 첫 화면이 무거워지지 않게).
 // 첫 연결 뒤 한가할 때 미리 받아 둔다: 조각도 같은 서버가 주므로, 끊긴 뒤 처음 여는 뷰가 오류 화면이 되지 않게
 const routes = {
@@ -27,6 +30,8 @@ const routes = {
   connections: retryableLazy(() => import('./views/Connections.tsx').then((m) => ({ default: m.Connections }))),
   lobby: retryableLazy(() => import('./views/Lobby.tsx').then((m) => ({ default: m.Lobby }))),
   block: retryableLazy(() => import('./views/BlockView.tsx').then((m) => ({ default: m.BlockView }))),
+  phone: retryableLazy(() => import('./remote/PhoneAccess.tsx').then((m) => ({ default: m.PhoneAccess }))),
+  home: retryableLazy(() => import('./remote/RemoteHome.tsx').then((m) => ({ default: m.RemoteHome }))),
 };
 const PRELOAD_DELAY_MS = 1500;
 
@@ -37,8 +42,10 @@ const isTyping = (t: EventTarget | null) => {
 
 /** URL 해시 → 스토어 */
 function applyHash(): boolean {
-  const route = parseHash(location.hash);
-  if (!route) return false;
+  const parsed = parseHash(location.hash);
+  if (!parsed) return false;
+  const view = allowedView(parsed.view as View, REMOTE);
+  const route: Route = view === parsed.view ? parsed : ({ view } as Route);
   const s = useStore.getState();
   if (route.view === 'office') {
     if (route.officeId) s.enterOffice(route.officeId);
@@ -93,7 +100,13 @@ interface OpenPanel {
 export function App() {
   return (
     <ErrorBoundary>
-      <AppMain />
+      {REMOTE ? (
+        <RemoteGate>
+          <AppMain />
+        </RemoteGate>
+      ) : (
+        <AppMain />
+      )}
     </ErrorBoundary>
   );
 }
@@ -116,6 +129,10 @@ function AppMain() {
     for (const r of Object.values(routes)) changed = r.reset() || changed;
     if (changed) setRouteEpoch((n) => n + 1);
   };
+
+  // laptop: keep the "Phone access on" chip honest (sec-15 S1)
+  useEffect(() => (REMOTE ? undefined : watchPhoneStatus()), []);
+  const [addHome, setAddHome] = useAddHomeOnce();
 
   // 처음 연결되면 나머지 뷰 조각을 미리 받아 둔다
   useEffect(() => {
@@ -249,9 +266,11 @@ function AppMain() {
   const TaskGraph = routes.graph.get();
   const Connections = routes.connections.get();
   const BlockView = routes.block.get();
+  const PhoneAccess = routes.phone.get();
+  const RemoteHome = routes.home.get();
   const onOffice = view === 'office';
   return (
-    <div className={`app shell view-${view} ${onOffice ? `mode-${officeMode}` : ''} ${panel ? 'has-panel' : ''}`}>
+    <div className={`app shell view-${view} ${onOffice ? `mode-${officeMode}` : ''} ${panel ? 'has-panel' : ''}${REMOTE ? ' remote' : ''}${REMOTE && disconnected ? ' rm-stale' : ''}`}>
       <Starfield />
       <main className="main">
         {/* 오피스는 다른 뷰로 가도 내리지 않는다 (Pixi 재초기화 방지). 블록·기록 보기 동안은 멈춘다 */}
@@ -262,7 +281,9 @@ function AppMain() {
             {view === 'lobby' && <Lobby />}
             {view === 'dashboard' && <Dashboard />}
             {view === 'graph' && <TaskGraph />}
-            {view === 'connections' && <Connections />}
+            {view === 'connections' && !REMOTE && <Connections />}
+            {view === 'phone' && !REMOTE && <PhoneAccess />}
+            {view === 'home' && REMOTE && <RemoteHome />}
           </Suspense>
         </RouteBoundary>
         {onOffice && officeMode === 'log' && <LogView />}
@@ -272,14 +293,16 @@ function AppMain() {
           {(p) => (p.kind === 'control' ? <ControlPanel agentId={p.id} officeId={p.officeId} /> : p.kind === 'side' ? <SidePanel agentId={p.id} /> : <RepoPanel officeId={p.id} />)}
         </Presence>
         {/* 연결된 AI가 없으면 정거장 그림 위 가운데에 환영 카드 */}
-        {onOffice && empty && <EmptyState overlay />}
+        {onOffice && empty && !REMOTE && <EmptyState overlay />}
         {/* 끊긴 동안: 마지막 데이터를 그대로 두고 어둡게 덮는다 (클릭은 통과) */}
         {disconnected && <div className="disconnected-dim" aria-hidden />}
       </main>
       {/* 떠 있는 유리 셸: 왼쪽 메뉴 + 머리 줄 (brief-13 §3-1) */}
       <Rail />
       <Head />
-      {disconnected && <DisconnectedBanner onReconnect={reconnectNow} />}
+      {disconnected && (REMOTE ? <RemoteUnreachable /> : <DisconnectedBanner onReconnect={reconnectNow} />)}
+      {REMOTE && <RemoteTabs onAddHome={() => setAddHome(true)} />}
+      {REMOTE && addHome && <AddHomeHint onClose={() => setAddHome(false)} />}
       <ShortcutHelp />
       <VersionBanner />
       <Notice />
