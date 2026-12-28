@@ -1,10 +1,11 @@
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { REMOTE_IDLE_OFF_MS, type RemoteAccessEntry, type RemoteDevice, type RemoteErrorReason, type RemoteInterface, type RemotePairing, type RemoteSettings, type RemoteStatus } from '@oma/shared';
+import { REMOTE_IDLE_OFF_MS, REMOTE_WS_REVOKED, type RemoteAccessEntry, type RemoteDevice, type RemoteErrorReason, type RemoteInterface, type RemotePairing, type RemoteSettings, type RemoteStatus } from '@oma/shared';
 import { AccessLog } from './accessLog.ts';
 import { DeviceStore, parseDeviceName, toDevice } from './devices.ts';
 import { RemoteListener, type EventStream } from './listener.ts';
-import { bindKind, remoteInterfaces, type InterfaceMap } from './net.ts';
+import { bindKind, remoteInterfaces, tailscaleCandidateIps, type InterfaceMap } from './net.ts';
+import { tailscaleIps, wifiSsid } from './probe.ts';
 
 /**
  * Phone access lifecycle (local UI only; routes in routes/remote.ts).
@@ -15,6 +16,10 @@ import { bindKind, remoteInterfaces, type InterfaceMap } from './net.ts';
  *   'paused-after-restart' until the user turns it on again.
  * - Every 30 s: the bind address must still exist with the same kind (S2), and the listener turns itself off
  *   after 12 h without an authenticated remote request (S1).
+ * - Off (kill switch, idle-off, network-changed) closes phone sockets with 4503 and keeps device tokens valid;
+ *   only revoke / deny / revoke-all invalidate tokens (4410) (sec-16 S16-4).
+ * - A utun/100.64 address counts as Tailscale only when `tailscale ip -4` lists it (S16-5; cached, probed only when
+ *   such an address exists).
  */
 
 export interface RemoteSettingsStore {
@@ -41,7 +46,14 @@ export interface RemoteManagerOptions {
   home?: string;
   /** Status changed (local WS broadcast for the "Phone access ON" header indicator) */
   onStatus?: (s: RemoteStatus) => void;
+  /** Tests: fake `tailscale ip -4` (undefined = CLI missing / failed) */
+  tailscaleIps?: () => Promise<string[] | undefined>;
+  /** Tests: fake Wi-Fi name lookup for a port */
+  wifiSsid?: (iface: string) => Promise<string | null>;
 }
+
+/** How long a `tailscale ip -4` answer is reused */
+const TS_CACHE_MS = 30_000;
 
 export type RemoteResult<T> = T | { status: number; reason: RemoteErrorReason };
 export const isRemoteError = (r: unknown): r is { status: number; reason: RemoteErrorReason } =>
@@ -55,6 +67,7 @@ export class RemoteManager {
   private checker: NodeJS.Timeout | undefined;
   private busy: Promise<unknown> = Promise.resolve();
   private readonly now: () => number;
+  private ts: { at: number; ips: ReadonlySet<string> } | undefined;
 
   constructor(private readonly opts: RemoteManagerOptions) {
     this.now = opts.now ?? Date.now;
@@ -81,8 +94,35 @@ export class RemoteManager {
     return { settings, running: false, ...(error ? { error } : {}) };
   }
 
-  interfaces(): RemoteInterface[] {
-    return remoteInterfaces(this.ifaces());
+  /**
+   * Tailscale addresses confirmed by the CLI. No exec unless a utun/tailscale* interface has a 100.64/10 address.
+   * A failed/timed-out probe keeps the last answer (a blip must not flip the kind and trip network-changed).
+   */
+  private async tailscale(map: InterfaceMap | undefined): Promise<ReadonlySet<string>> {
+    if (!tailscaleCandidateIps(map).length) return new Set();
+    if (this.ts && this.now() - this.ts.at < TS_CACHE_MS) return this.ts.ips;
+    const ips = await (this.opts.tailscaleIps ?? (() => tailscaleIps()))().catch(() => undefined);
+    if (ips?.length) this.ts = { at: this.now(), ips: new Set(ips) };
+    return this.ts?.ips ?? new Set();
+  }
+
+  /** Current bind targets with this machine's Tailscale confirmation */
+  private async targets(): Promise<{ map: InterfaceMap | undefined; ts: ReadonlySet<string> }> {
+    const map = this.ifaces();
+    return { map, ts: await this.tailscale(map) };
+  }
+
+  /** GET /api/remote/interfaces (local only): adds the Wi-Fi name to Wi-Fi/Ethernet ports when the OS reveals it */
+  async interfaces(): Promise<RemoteInterface[]> {
+    const { map, ts } = await this.targets();
+    const list = remoteInterfaces(map, ts);
+    const lookup = this.opts.wifiSsid ?? ((name: string) => wifiSsid(name));
+    const names = [...new Set(list.filter((i) => i.kind === 'lan' && i.group === 'primary').map((i) => i.name))];
+    const ssids = new Map(await Promise.all(names.map(async (n) => [n, await lookup(n).catch(() => null)] as const)));
+    return list.map((i) => {
+      const ssid = i.kind === 'lan' && i.group === 'primary' ? ssids.get(i.name) : undefined;
+      return ssid ? { ...i, ssid } : i;
+    });
   }
 
   /** PUT /api/remote (partial) */
@@ -101,8 +141,10 @@ export class RemoteManager {
         await this.stop();
         this.error = undefined;
       }
+      // after the kill switch: the Tailscale probe may take a moment and must never delay turning off
+      const { map, ts } = await this.targets();
       const invalid: RemoteErrorReason | undefined =
-        b.bind !== undefined && (typeof b.bind !== 'string' || (b.bind.trim() && !bindKind(next.bind, this.ifaces())))
+        b.bind !== undefined && (typeof b.bind !== 'string' || (b.bind.trim() && !bindKind(next.bind, map, ts)))
           ? 'bad-bind'
           : !Number.isInteger(next.port) || next.port < 1024 || next.port > 65535 || next.port === this.opts.localPort
             ? 'bad-port'
@@ -115,7 +157,7 @@ export class RemoteManager {
         await this.opts.settings.setRemote(next);
         return this.changed();
       }
-      const kind = bindKind(next.bind, this.ifaces());
+      const kind = bindKind(next.bind, map, ts);
       if (!kind) return { status: 400, reason: 'bad-bind' as const };
       // (re)open with the new address; always restart so a changed bind/port takes effect
       await this.stop();
@@ -165,7 +207,8 @@ export class RemoteManager {
       const l = this.listener;
       if (!l) return;
       const bind = l.origin.slice('http://'.length).replace(/:\d+$/, '');
-      if (bindKind(bind, this.ifaces()) !== l.transport) {
+      const { map, ts } = await this.targets();
+      if (bindKind(bind, map, ts) !== l.transport) {
         await this.stop();
         this.error = 'network-changed';
         await this.changed();
@@ -181,7 +224,7 @@ export class RemoteManager {
     });
   }
 
-  /** Close the listener (no settings change) */
+  /** Close the listener (no settings change). Phones get 4503 and keep their tokens */
   async stop(): Promise<void> {
     if (this.checker) clearInterval(this.checker);
     this.checker = undefined;
@@ -224,7 +267,7 @@ export class RemoteManager {
 
   async revokeAll(): Promise<number> {
     const n = await this.devices.removeAll();
-    this.listener?.closeAll();
+    this.listener?.closeAll(REMOTE_WS_REVOKED);
     return n;
   }
 

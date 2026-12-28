@@ -87,7 +87,7 @@ export interface AppOptions {
   /** Team-feature license (ee/). Only passed when ee is on (OMA_EE=1 / config ee.enabled) — otherwise no /api/license, no network */
   license?: LicenseService;
   /** Phone access (B40) overrides for tests: data folder (default: config.json's folder), fake interfaces, loopback listen */
-  remote?: Partial<Pick<RemoteManagerOptions, 'dir' | 'interfaces' | 'listenOn' | 'now' | 'checkMs' | 'home'>>;
+  remote?: Partial<Pick<RemoteManagerOptions, 'dir' | 'interfaces' | 'listenOn' | 'now' | 'checkMs' | 'home' | 'tailscaleIps' | 'wifiSsid'>>;
 }
 
 const NO_ACTIONS: ActionSource = {

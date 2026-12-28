@@ -5,8 +5,9 @@ import type { RemoteInterface, RemoteInterfaceGroup, RemoteTransport } from '@om
  * Allowed bind targets for the phone listener: an IPv4 of this machine that is either
  * private LAN (RFC1918: 10/8, 172.16/12, 192.168/16) or in 100.64.0.0/10.
  * Never 0.0.0.0, loopback, link-local or a public address.
- * 100.64/10 is also carrier-grade NAT (hotspots, some ISPs), so it counts as Tailscale only on a Tailscale
- * interface (macOS utun*, Linux tailscale*); anywhere else it is plain LAN (sec-15 M1).
+ * 100.64/10 is also carrier-grade NAT (hotspots, some ISPs) and some VPNs use it on macOS utun*, so it counts as Tailscale
+ * only on a Tailscale-style interface (macOS utun*, Linux tailscale*) AND when `tailscale ip -4` lists the address
+ * (sec-15 M1, sec-16 S16-5); anywhere else it is plain LAN (an unconfirmed utun = "VPN / other").
  * Only physical Wi-Fi/Ethernet ports (and Tailscale) are 'primary'; bridges, VM/container nets and other tunnels are
  * 'other' (macOS bridge100 = VM/Internet Sharing at 192.168.64.1 — a phone can't reach it).
  */
@@ -52,14 +53,25 @@ export function ifaceGroup(name: string, kind: RemoteTransport): RemoteInterface
 
 const RANK = (i: RemoteInterface) => (i.kind === 'tailscale' ? 0 : i.group === 'primary' ? 1 : 2);
 
-/** Allowed bind targets present on this machine right now: Tailscale, then Wi-Fi/Ethernet (en0 before en1), then other */
-export function remoteInterfaces(ifaces: InterfaceMap = networkInterfaces()): RemoteInterface[] {
+/** 100.64/10 addresses on Tailscale-style interfaces: the only ones worth asking `tailscale ip -4` about */
+export function tailscaleCandidateIps(ifaces: InterfaceMap = networkInterfaces()): string[] {
+  const out: string[] = [];
+  for (const [name, list] of Object.entries(ifaces))
+    for (const i of list ?? []) if (!i.internal && i.family === 'IPv4' && isTailscaleIface(name) && isCgnatIp(i.address)) out.push(i.address);
+  return out;
+}
+
+/**
+ * Allowed bind targets present on this machine right now: Tailscale, then Wi-Fi/Ethernet (en0 before en1), then other.
+ * `tailscale` = addresses confirmed by `tailscale ip -4` (empty = none confirmed).
+ */
+export function remoteInterfaces(ifaces: InterfaceMap = networkInterfaces(), tailscale: ReadonlySet<string> = new Set()): RemoteInterface[] {
   const out: RemoteInterface[] = [];
   for (const [name, list] of Object.entries(ifaces)) {
     for (const i of list ?? []) {
       if (i.internal || i.family !== 'IPv4') continue;
       let kind: RemoteTransport;
-      if (isCgnatIp(i.address)) kind = isTailscaleIface(name) ? 'tailscale' : 'lan';
+      if (isCgnatIp(i.address)) kind = isTailscaleIface(name) && tailscale.has(i.address) ? 'tailscale' : 'lan';
       else if (isLanIp(i.address)) kind = 'lan';
       else continue;
       out.push({ name, address: i.address, kind, group: ifaceGroup(name, kind) });
@@ -69,6 +81,6 @@ export function remoteInterfaces(ifaces: InterfaceMap = networkInterfaces()): Re
 }
 
 /** bind must be one of remoteInterfaces() (so 0.0.0.0, loopback and foreign addresses are refused). undefined = not allowed */
-export function bindKind(bind: string, ifaces?: InterfaceMap): RemoteTransport | undefined {
-  return remoteInterfaces(ifaces).find((i) => i.address === bind)?.kind;
+export function bindKind(bind: string, ifaces?: InterfaceMap, tailscale?: ReadonlySet<string>): RemoteTransport | undefined {
+  return remoteInterfaces(ifaces, tailscale).find((i) => i.address === bind)?.kind;
 }
