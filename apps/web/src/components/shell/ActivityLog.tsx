@@ -8,6 +8,7 @@ import { compact } from '../../views/dashboardModel.ts';
 import { relTime } from '../../time.ts';
 import { useNow } from '../../hooks.ts';
 import { locale, t } from '../../i18n/index.ts';
+import { isBool, usePref } from '../../prefs.ts';
 import { StatusDot } from '../ui.tsx';
 import { Icon } from './icons.tsx';
 
@@ -50,11 +51,14 @@ function tokenLine(scoped: Record<string, AgentState>, now: number): string {
   return `${t('shell.tokens', { v: compact(tot.tokensIn + tot.tokensOut) })} · ${cost}`;
 }
 
+/** 펼침 기억 (기본 접힘 — 정거장을 가리지 않게, 리뷰 P1-3) */
+export const LOG_OPEN_KEY = 'oma.logOpen';
+
 /** 활동 기록 바 (오피스·블록 보기 아래): 접힘 = 최신 한 줄 + 토큰 요약, 펼침 = 최근 6줄 */
 export function ActivityBar() {
   const { scoped, rows } = useOfficeRows();
   const selected = useStore((s) => s.selectedAgentId);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = usePref(LOG_OPEN_KEY, false, isBool);
   const now = useNow(15_000);
   const latest = rows[0];
   return (
@@ -71,7 +75,7 @@ export function ActivityBar() {
         <b>{t('shell.activity')}</b>
         <span className="logs-latest ez-ell">{latest ? `${relTime(latest.ts, now)} · ${latest.name} — ${latest.text}` : t('shell.logEmpty')}</span>
         <span className="logs-tokens ez-ell">{tokenLine(scoped, now)}</span>
-        <button type="button" className="icon-btn logs-toggle" aria-expanded={open} aria-label={open ? t('shell.logCollapse') : t('shell.logExpand')} title={open ? t('shell.logCollapse') : t('shell.logExpand')} onClick={() => setOpen((v) => !v)}>
+        <button type="button" className="icon-btn logs-toggle" aria-expanded={open} aria-label={open ? t('shell.logCollapse') : t('shell.logExpand')} title={open ? t('shell.logCollapse') : t('shell.logExpand')} onClick={() => setOpen(!open)}>
           <Icon name={open ? 'chevronDown' : 'chevronUp'} size={16} />
         </button>
       </div>

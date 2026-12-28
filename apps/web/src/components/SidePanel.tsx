@@ -11,7 +11,8 @@ import { ResizablePanel } from './ResizablePanel.tsx';
 import { WorkSection } from './WorkSection.tsx';
 import { CopyButton } from './CopyButton.tsx';
 import { CopyText, HarnessTaskLine, KV, RecentLog, ResourceStat, Section, UsageGrid } from './panel/parts.tsx';
-import { AgentPill, Label, More, Notice, toneOf } from './ui.tsx';
+import { PanelTabs } from './panel/PanelTabs.tsx';
+import { AgentPill, Label, Notice, toneOf } from './ui.tsx';
 import { detailText, locale, officeLabel, t } from '../i18n/index.ts';
 
 /** 머리: 상태색 별(26px 칸) · 이름 · "Claude Code · 오피스" · 닫기 */
@@ -93,6 +94,9 @@ export function EzActivity({ agent, now }: { agent: AgentState; now: number }) {
   );
 }
 
+/** 활동 탭: 기록에 남은 만큼 (서버가 에이전트마다 최근 기록을 잘라 보낸다) */
+export const ACTIVITY_LIMIT = 100;
+
 /** 상태별 주 버튼 (§3-16). 터미널 포커스 동작이 없어 "명령 복사"로 대신한다 */
 function NextAction({ agent }: { agent: AgentState }) {
   const cmd = resumeCommand(agent);
@@ -115,7 +119,7 @@ function NextAction({ agent }: { agent: AgentState }) {
   );
 }
 
-/** 일반 에이전트 패널: 머리 → 상태 → (묻고 있는 것) → 할 일 → 최근 활동 → 자세히 */
+/** 일반 에이전트 패널: 머리 → 탭 (개요 = 상태 · 묻고 있는 것 · 할 일 · 최근 활동 / 활동 = 기록 전체 / 설정 = 숫자·모델·세션) */
 export function SidePanel({ agentId }: { agentId: string }) {
   const agent = useStore((s) => s.agents[agentId]);
   const select = useStore((s) => s.select);
@@ -140,51 +144,62 @@ export function SidePanel({ agentId }: { agentId: string }) {
   return (
     <ResizablePanel kind="side" className="side ez-panel" label={t('side.label')}>
       <EzPanelHead agent={agent} onClose={() => select(null)} />
-      <EzStatus agent={agent} now={now} />
-      {question && (
-        <div className="ez-card">
-          <Label>{t('ez.asking')}</Label>
-          <p className="ez-quote">“{question}”</p>
-        </div>
-      )}
-      <NextAction agent={agent} />
-      <EzActivity agent={agent} now={now} />
-
-      <More screen="agent" end title={t('ez.moreAgent')}>
-        <KV
-          items={[
-            [t('tab.office'), officeLabel(agent.office) ?? t('office.lounge')],
-            [t('side.source'), agent.source],
-            ...(u?.model ? ([[t('team.model'), u.model]] as [string, React.ReactNode][]) : []),
-            ...(parent ? ([[t('side.parent'), <span className="mono-sm">{parent}</span>]] as [string, React.ReactNode][]) : []),
-            [t('side.lastActivity'), <span title={new Date(agent.lastTs).toLocaleString(locale())}>{relTime(agent.lastTs, now)}</span>],
-            ...(u?.firstTs !== undefined ? ([[t('usage.session'), t('usage.sessionValue', { d: formatDuration(now - u.firstTs), n: u.turns })]] as [string, React.ReactNode][]) : []),
-            ...(herdr ? ([['herdr', herdr]] as [string, React.ReactNode][]) : []),
-            [t('parts.agentId'), <CopyText text={agent.id} label={t('parts.agentId')} />],
-          ]}
-        />
-        <Section title={t('side.usage')}>
-          <UsageGrid agent={agent} now={now} />
-        </Section>
-        <Section title={t('usage.resources')}>
-          <ResourceStat r={agent.resources} />
-        </Section>
-        <WorkSection agent={agent} now={now} />
-        <Section title={t('side.recentLog')} className="side-log">
-          <RecentLog log={agent.log} now={now} />
-        </Section>
-        <div className="panel-actions">
-          {pinned === agent.id ? (
-            <button className="btn ghost sm" onClick={() => setMainPinned(null)}>
-              {t('cp.unpin')}
-            </button>
-          ) : (
-            <button className="btn ghost sm" onClick={() => setMainPinned(agent.id)} title={t('side.pinTitle')}>
-              ♛ {t('side.pin')}
-            </button>
-          )}
-        </div>
-      </More>
+      <PanelTabs resetKey={agent.id}>
+        {{
+          overview: (
+            <>
+              <EzStatus agent={agent} now={now} />
+              {question && (
+                <div className="ez-card">
+                  <Label>{t('ez.asking')}</Label>
+                  <p className="ez-quote">“{question}”</p>
+                </div>
+              )}
+              <NextAction agent={agent} />
+              <EzActivity agent={agent} now={now} />
+            </>
+          ),
+          activity: (
+            <div className="side-log">
+              <RecentLog log={agent.log} now={now} limit={ACTIVITY_LIMIT} />
+            </div>
+          ),
+          settings: (
+            <>
+              <KV
+                items={[
+                  [t('tab.office'), officeLabel(agent.office) ?? t('office.lounge')],
+                  [t('side.source'), agent.source],
+                  ...(u?.model ? ([[t('team.model'), u.model]] as [string, React.ReactNode][]) : []),
+                  ...(parent ? ([[t('side.parent'), <span className="mono-sm">{parent}</span>]] as [string, React.ReactNode][]) : []),
+                  [t('side.lastActivity'), <span title={new Date(agent.lastTs).toLocaleString(locale())}>{relTime(agent.lastTs, now)}</span>],
+                  ...(u?.firstTs !== undefined ? ([[t('usage.session'), t('usage.sessionValue', { d: formatDuration(now - u.firstTs), n: u.turns })]] as [string, React.ReactNode][]) : []),
+                  ...(herdr ? ([['herdr', herdr]] as [string, React.ReactNode][]) : []),
+                  [t('parts.agentId'), <CopyText text={agent.id} label={t('parts.agentId')} />],
+                ]}
+              />
+              <Section title={t('side.usage')}>
+                <UsageGrid agent={agent} now={now} />
+              </Section>
+              <Section title={t('usage.resources')}>
+                <ResourceStat r={agent.resources} />
+              </Section>
+              <WorkSection agent={agent} now={now} />
+              <div className="panel-actions">
+                {pinned === agent.id ? (
+                  <button className="btn ghost sm" onClick={() => setMainPinned(null)}>
+                    {t('cp.unpin')}
+                  </button>
+                ) : (
+                  <button className="btn ghost sm" onClick={() => setMainPinned(agent.id)} title={t('side.pinTitle')}>
+                    ♛ {t('side.pin')}
+                  </button>
+                )}
+              </div>
+            </>
+          ),
+        }}
+      </PanelTabs>
     </ResizablePanel>
   );
 }

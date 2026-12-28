@@ -203,6 +203,12 @@ export interface Store extends Data {
 }
 
 /** 대시보드 상태 필터: 전체 / 확인 필요(대기·막힘) / 일하는 중 / 쉬는 중 */
+/**
+ * 지금 오피스에 하네스가 있나 (런타임 상태가 왔다). 머리 줄 "일 맡기기"와 블록 보기 하네스 그림이
+ * 같은 기준을 쓴다 — 오피스 보기·블록 보기 어디서든 같이 보이고 숨는다 (brief-13 리뷰 P1-5)
+ */
+export const selectHasHarness = (s: Pick<Store, 'officeId' | 'runtimes'>): boolean => !!(s.officeId && s.runtimes[s.officeId]);
+
 export type DashFilter = 'all' | 'attention' | 'working' | 'resting';
 
 export const useStore = create<Store>((set) => ({
