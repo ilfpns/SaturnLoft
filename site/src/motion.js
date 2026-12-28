@@ -76,14 +76,17 @@
   const br = q('#br'), done = q('#brDone'), pk = q('#pk'), gate = q('#gate'), gb = q('.gb'), ab = q('.ab'), mEnd = q('#mEnd'), mLbl = q('#mLbl');
   const n1 = q('#n1'), n2 = q('#n2');
   const len = br.getTotalLength();
+  // distances along #br (its first 340 units run straight from x=40): the packet is under a pill while its centre is inside
+  // the pill's rect (the border flashes), the ✓ lights once it comes out; it waits with its centre 8px before the gate box
+  const X0 = 40, PILLS = [[n1, 106, 194], [n2, 216, 304]], STOP = (322 - 8 - X0) / len;
   const L = 7.5;
   const ease = (x) => { x = Math.min(1, Math.max(0, x)); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
   let running = false;
   let raf = 0;
 
   function draw(t) {
-    // packet: 0 → stops at the gate (.66) → continues to main
-    const stop = 0.66;
+    // packet: 0 → stops just before the gate → continues to main
+    const stop = STOP;
     let f;
     if (t < 2.2) f = stop * ease(t / 2.2); else if (t < 3.3) f = stop; else f = stop + (1 - stop) * ease((t - 3.3) / 1.1);
     if (t > 6.6) f = 1;
@@ -91,12 +94,14 @@
     pk.setAttribute('cx', pt.x); pk.setAttribute('cy', pt.y);
     pk.style.opacity = String(t > 6.6 ? 1 - ease((t - 6.6) / 0.4) : 1);
     done.setAttribute('stroke-dashoffset', String(1 - f));
-    n1.classList.toggle('on', f >= 0.24);
-    n2.classList.toggle('on', f >= 0.46);
+    const d = len * f;
+    for (const [n, a, b] of PILLS) { n.classList.toggle('pass', d >= a - X0 && d <= b - X0); n.classList.toggle('on', d > b - X0); }
     // gate: waiting pulse → approved
     const ok = t >= 3.15;
     const pulse = ok ? 0 : (Math.sin(t * 6) + 1) / 2;
     gate.classList.toggle('ok', ok);
+    // approved: the box shrinks to pill height (32) around the centred "✓ Approved"
+    gb.setAttribute('y', ok ? '94' : '88'); gb.setAttribute('height', ok ? '32' : '44'); gb.setAttribute('rx', ok ? '16' : '12');
     gb.style.filter = `drop-shadow(0 0 ${(4 + 8 * pulse).toFixed(1)}px ${ok ? 'rgb(111 207 106 / .6)' : `rgb(242 193 78 / ${(0.3 + 0.4 * pulse).toFixed(2)})`})`;
     ab.style.transform = t > 3.0 && t < 3.15 ? 'scale(.95)' : '';
     // main end + "Merged" pill

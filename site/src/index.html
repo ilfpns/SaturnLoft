@@ -148,7 +148,7 @@
 
   <!-- 3 CELLS: each cell is one link named by its title; the moving pictures are decoration (aria-hidden) -->
   <section id="features" class="sec" aria-labelledby="h-cells"><div class="wrap">
-    <h2 id="h-cells" data-i18n="cells.title"><span class="br">Watch.</span> <span class="br">Connect. Delegate.</span></h2>
+    <h2 id="h-cells" data-i18n="cells.title"><span class="br">Watch.</span> <span class="br">Connect.</span> <span class="br">Delegate.</span></h2>
     <div class="grid3">
       <a class="cell" href="{{REPO_URL}}#features" aria-labelledby="t-office">
         <div class="cell-vis anim" aria-hidden="true">
@@ -251,12 +251,13 @@
             <circle cx="80" cy="230" r="6" class="mg-commit"/><circle cx="200" cy="230" r="6" class="mg-commit"/>
             <path id="br" d="M40 110 H380 C 420 110, 430 230, 470 230" class="mg-br"/>
             <path id="brDone" d="M40 110 H380 C 420 110, 430 230, 470 230" class="mg-done" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1"/>
+            <!-- the packet is drawn under the pills and the gate (opaque fills), so it slips beneath them instead of over -->
+            <circle id="pk" r="6" cx="40" cy="110"/>
             <text x="40" y="92" class="mg-brl" data-i18n="merge.branch">feat/coupons · 3 tasks</text>
             <g id="n1" class="mg-node"><rect x="106" y="94" width="88" height="32" rx="16"/><circle cx="124" cy="110" r="7" class="dot"/><path d="M120.5 110 l2.5 2.5 l4.5 -5" class="ck"/><text x="137" y="115" data-i18n="merge.tests">Tests</text></g>
             <g id="n2" class="mg-node"><rect x="216" y="94" width="88" height="32" rx="16"/><circle cx="234" cy="110" r="7" class="dot"/><path d="M230.5 110 l2.5 2.5 l4.5 -5" class="ck"/><text x="247" y="115" data-i18n="merge.review">Review</text></g>
-            <g id="gate"><rect x="322" y="88" width="116" height="44" rx="12" class="gb"/><text x="338" y="106" class="gt gt-wait" data-i18n="merge.gate">Needs you</text><text x="338" y="106" class="gt gt-ok" data-i18n="merge.approved">Approved</text>
+            <g id="gate"><rect x="322" y="88" width="116" height="44" rx="12" class="gb"/><text x="338" y="106" class="gt gt-wait" data-i18n="merge.gate">Needs you</text><text x="380" y="115" class="gt gt-ok"><tspan>✓ </tspan><tspan data-i18n="merge.approved">Approved</tspan></text>
               <rect x="338" y="111" width="84" height="16" rx="5" class="ab"/><text x="380" y="123" class="at" data-i18n="merge.approve">Approve</text></g>
-            <circle id="pk" r="6" cx="40" cy="110"/>
             <circle id="mEnd" cx="470" cy="230" r="9"/>
             <g id="mLbl"><rect x="330" y="248" width="170" height="30" rx="15"/><text x="415" y="268" data-i18n="merge.done">Merged into main ✓</text></g>
           </svg>
