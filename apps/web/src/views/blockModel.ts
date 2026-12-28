@@ -343,3 +343,77 @@ export function treeGroups(agents: Record<string, AgentState>, mainId: string | 
     { key: 'resting', tone: 'rest', agents: pick(['rest', 'done']) },
   ];
 }
+
+/**
+ * 하네스 없는 오피스 나무 배치 (§3-5, 시안 n8n/b-fF): 넓은 메인 카드(고정 240×72)를 위 가운데,
+ * 아래에 묶음 3개를 옆으로(row). 좁은 화면(≤700)은 위→아래로 쌓는다(stack, 화면 폭 그대로 — 줄이지 않는다).
+ */
+export const TREE = {
+  rootW: 240,
+  rootH: 72,
+  groupMax: 330,
+  groupMin: 240,
+  gap: 45,
+  /** row: 메인 카드 아래 ~ 묶음 위 사이 (선 자리) */
+  lineGap: 64,
+  /** stack: 묶음 왼쪽 들여쓰기 (줄기 선 자리) · 줄기 x */
+  indent: 24,
+  trunkX: 10,
+  /** stack: 가지 선이 묶음에 닿는 높이 (머리 줄 가운데) */
+  branchY: 24,
+} as const;
+
+export type TreeMode = 'row' | 'stack';
+
+export interface TreeLayout {
+  mode: TreeMode;
+  /** 나무 전체 폭 (그림 px) */
+  width: number;
+  /** 묶음 하나의 폭 */
+  groupW: number;
+}
+
+/** 쓸 수 있는 폭(availW, 화면 px, 배율 1 기준)에 맞춘 배치. row는 묶음 폭을 240~330 사이로 줄였다 늘였다 한다 */
+export function treeLayout(availW: number, narrow: boolean): TreeLayout {
+  const avail = Math.max(0, Math.floor(availW));
+  if (narrow) {
+    const width = Math.max(TREE.rootW, avail);
+    return { mode: 'stack', width, groupW: width - TREE.indent };
+  }
+  const groupW = Math.min(TREE.groupMax, Math.max(TREE.groupMin, Math.floor((avail - TREE.gap * 2) / 3)));
+  return { mode: 'row', width: groupW * 3 + TREE.gap * 2, groupW };
+}
+
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * 메인 카드 → 묶음 선 (SVG path d). 실제 요소 상자(나무 기준 좌표)로 계산한다.
+ * row: 메인 아래 가운데 → 가운데 높이의 가로줄 → 각 묶음 위 가운데로 직각.
+ * stack: 메인 아래 가운데 → 왼쪽 줄기 → 각 묶음 왼쪽 머리 줄 높이로 가지.
+ */
+export function treeLinks(root: Box | undefined, groups: Box[], mode: TreeMode): string {
+  if (!root || groups.length === 0) return '';
+  const r = (n: number) => Math.round(n * 2) / 2;
+  const rx = r(root.x + root.w / 2);
+  const ry = r(root.y + root.h);
+  if (mode === 'row') {
+    const top = Math.min(...groups.map((g) => g.y));
+    const midY = r(ry + (top - ry) / 2);
+    const xs = groups.map((g) => r(g.x + g.w / 2));
+    const parts = [`M${rx} ${ry} V${midY}`, `M${Math.min(rx, ...xs)} ${midY} H${Math.max(rx, ...xs)}`];
+    groups.forEach((g, i) => parts.push(`M${xs[i]} ${midY} V${r(g.y)}`));
+    return parts.join(' ');
+  }
+  const tx = TREE.trunkX;
+  const first = Math.min(...groups.map((g) => g.y));
+  const elbowY = r(ry + (first - ry) / 2);
+  const ys = groups.map((g) => r(g.y + TREE.branchY));
+  const parts = [`M${rx} ${ry} V${elbowY} H${tx} V${Math.max(...ys)}`];
+  groups.forEach((g, i) => parts.push(`M${tx} ${ys[i]} H${r(g.x)}`));
+  return parts.join(' ');
+}
