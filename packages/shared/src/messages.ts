@@ -28,7 +28,7 @@ export const SRV_KO = {
   'task.budgetStop': '오늘 {today} / 예산 {limit} — 새 배정 중지 (내일 또는 예산을 올리면 재개)',
   'task.agentListFailed': 'herdr agent list 실패',
   'task.roleFileMissing': '역할 파일 없음: {role}',
-  'task.runnerUnavailable': '{runner} 러너는 아직 쓸 수 없어요 — 역할의 러너를 auto 또는 herdr로 바꾸세요',
+  'task.runnerUnavailable': '{runner} 러너는 아직 준비 중이에요. 이 역할의 러너를 auto나 herdr로 바꾸세요.',
   'task.noRole': '역할이 정해지지 않음',
   'task.promptFailed': 'herdr agent prompt 실패: {message}',
   'task.stalledWorking': '{name}: {elapsed} 동안 이벤트 없음 (working)',

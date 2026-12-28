@@ -33,6 +33,13 @@ Enforced by `packages/harness-core/src/boundary.test.ts` (scans non-test sources
 
 Tests live with their code. Tests that need server pieces (real `GitRunner`, `Bus` + transcript adapters, routes) stay in the server as integration tests (`packages/server/src/harness/**/*.test.ts`, `packages/server/src/routes/*.test.ts`).
 
+## Result files and runners (0.5.0)
+
+- Agents are asked for one result format, in both the handshake and every instruction file (`resultFormatText` in `@oma/shared`): a summary `.oma/tasks/<agent>--<N>-result.md` of at most 15 lines (`status / changed / verify / risks / needs-decision / blocking / detail`) ending with `<role> done|failed`, plus long details in `<agent>--<N>-detail.md`.
+- What the harness reads today: only the final line (task done / failed), the first 20 lines as the task summary, and a review's `Blocking:` line. Older free-form result files keep working the same way.
+- **Planned (not in 0.5.0):** parsing the summary fields into the task (D44–D47), the `audience` role field, linking the detail file in the UI, the 15-line cap check, and token-saving metrics.
+- Runners: `auto` and `herdr` work. `headless` and `mcp` are planned; the Roles form marks them "(not yet)", and a task for such a role waits with a "runner not available" notice.
+
 ## Commands
 
 ```sh
