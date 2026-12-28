@@ -13,8 +13,22 @@ const version = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')).vers
 
 rmSync(dist, { recursive: true, force: true });
 
-// 1. 웹 앱
-execFileSync('pnpm', ['--filter', '@oma/web', 'build'], { cwd: root, stdio: 'inherit' });
+// 1. 웹 앱. `pnpm -r build`이면 @oma/web(개발 의존성이라 먼저 빌드된다)이 방금 만든 dist를 그대로 쓴다 —
+// 여기서 또 vite build를 띄우면 겹쳐 돌아 "Found another Vite build process"로 깨진다. 입력이 dist보다 새로우면 다시 빌드한다
+const webDir = join(root, 'apps', 'web');
+const newest = (p) => {
+  if (!existsSync(p)) return 0;
+  const st = statSync(p);
+  if (!st.isDirectory()) return st.mtimeMs;
+  return Math.max(st.mtimeMs, ...readdirSync(p).map((n) => (n === 'node_modules' || n === 'dist' ? 0 : newest(join(p, n)))));
+};
+const webIndex = join(webDir, 'dist', 'index.html');
+const webInputs = [webDir, join(root, 'packages', 'shared'), join(root, 'pnpm-lock.yaml')];
+if (existsSync(webIndex) && statSync(webIndex).mtimeMs >= Math.max(...webInputs.map(newest))) {
+  console.log('saturnloft: apps/web/dist is up to date, reusing it');
+} else {
+  execFileSync('pnpm', ['--filter', '@oma/web', 'build'], { cwd: root, stdio: 'inherit' });
+}
 cpSync(join(root, 'apps', 'web', 'dist'), join(dist, 'web'), { recursive: true });
 cpSync(join(root, 'packages', 'oma-skill', 'oma-agent', 'SKILL.md'), join(dist, 'skill', 'oma-agent', 'SKILL.md'));
 

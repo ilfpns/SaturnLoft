@@ -101,6 +101,19 @@ describe('nested traps (qa-14 N1: innermost trap wins)', () => {
     pop();
   });
 
+  it('a sheet trap added while a modal is open goes underneath (sec-14 S14-1: viewport shrank to sheet mode)', () => {
+    const modal = { name: 'modal' };
+    const sheet = { name: 'sheet' };
+    const popModal = pushTrap(modal);
+    const popSheet = pushTrap(sheet, { under: true });
+    expect(shouldTrap(modal, tab())).toBe(true);
+    expect(shouldTrap(sheet, tab())).toBe(false);
+    popModal();
+    expect(shouldTrap(sheet, tab())).toBe(true);
+    popSheet();
+    expect(trapCount()).toBe(0);
+  });
+
   it('popping out of order removes the right trap', () => {
     const a = {};
     const b = {};

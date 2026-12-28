@@ -64,6 +64,8 @@ interface OfficeState {
   sentAt: Map<string, number>;
   /** 핸드셰이크 뒤 working/blocked를 봤다 (= 메시지를 읽기 시작) */
   sawWork: Set<string>;
+  /** 지켜보던 담당이 herdr 목록에서 처음 안 보인 시각 (pane을 닫음 → 잠시 뒤 잊는다, qa-10 P2-7) */
+  goneAt: Map<string, number>;
   running: boolean;
   lastKick: number;
 }
@@ -137,7 +139,7 @@ export class AutoStarter {
   private office(officeId: string, prefix: string): OfficeState {
     let o = this.offices.get(officeId);
     if (!o || o.prefix !== prefix) {
-      o = { prefix, agents: new Map(), sentAt: new Map(), sawWork: new Set(), running: false, lastKick: 0 };
+      o = { prefix, agents: new Map(), sentAt: new Map(), sawWork: new Set(), goneAt: new Map(), running: false, lastKick: 0 };
       this.offices.set(officeId, o);
     }
     return o;
@@ -459,7 +461,22 @@ export class AutoStarter {
       }
       for (const a of waiting) {
         const p = live.find((x) => x.name === a.agent);
-        if (!p) continue;
+        if (!p) {
+          // pane을 닫았다 (신뢰 대기·핸드셰이크 중): 목록이 늦게 따라올 수 있으니 settleMs만큼 기다린 뒤 잊는다 →
+          // 막대가 "담당 없음"과 "팀 에이전트 시작…"으로 돌아간다 (영원히 "신뢰 화면을 승인하세요"에 머물지 않게, qa-10 P2-7)
+          const since = o.goneAt.get(a.agent) ?? this.now();
+          o.goneAt.set(a.agent, since);
+          if (this.now() - since >= (this.opts.settleMs ?? 10_000)) {
+            o.agents.delete(a.agent);
+            o.sentAt.delete(a.agent);
+            o.sawWork.delete(a.agent);
+            o.goneAt.delete(a.agent);
+            this.opts.log?.('harness autostart agent gone', { office: officeId, agent: a.agent, state: a.state });
+            this.opts.onChange?.(officeId);
+          }
+          continue;
+        }
+        o.goneAt.delete(a.agent);
         const ready = p.status === 'idle' || p.status === 'done';
         if (a.state === 'trust-pending') {
           if (!ready) continue;

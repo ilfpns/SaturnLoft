@@ -44,11 +44,12 @@ export function ResizablePanel({ kind, className, label, children }: { kind: Pan
   // 열고 닫기 (brief-12): Presence 안이면 닫는 동안 남아 있다. 이미 열린 껍데기에 붙으면(관제 ↔ 에이전트) 내용만 바꾼다
   const presence = usePresenceCtx();
   const closing = presence?.state === 'closing';
-  // 시트인 동안 덫으로 올린다 — 시트에서 연 대화 상자(포털)는 나중에 올라가 Tab을 가져간다 (qa-14 N1)
+  // 시트인 동안 덫으로 올린다 — 시트에서 연 대화 상자(포털)는 나중에 올라가 Tab을 가져간다 (qa-14 N1).
+  // 시트는 늘 가장 바깥 덫: 대화 상자가 열린 채 좁아져 시트가 되면 그 밑에 깐다 (sec-14 S14-1)
   useEffect(() => {
     const el = aside.current;
     if (!sheet || closing || !el) return;
-    return pushTrap(el);
+    return pushTrap(el, { under: true });
   }, [sheet, closing]);
   const enter = useEnterPhase(closing, presence?.entered ? 'swap' : 'enter');
   // 열린 채 다른 에이전트로: 껍데기는 그대로, 내용만 (brief-12 §3-2)

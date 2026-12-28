@@ -176,6 +176,43 @@ describe('auto-start run + handshake', () => {
     expect(h.calls.some(isKeys)).toBe(false);
   });
 
+  it('a trust-pending agent whose pane was closed is forgotten after the grace period (qa-10 P2-7)', async () => {
+    const { h, auto, settle, tick } = setup({ trust: ['app-dev'] });
+    await auto.start('o1', {});
+    await settle();
+    const port = auto.port('o1', 'app');
+    expect(port.pending('app-dev')).toMatchObject({ attention: 'agent-blocked' });
+    h.agents.delete('app-dev'); // user closed the pane
+    await auto.poll();
+    expect(port.pending('app-dev')).toMatchObject({ attention: 'agent-blocked' }); // herdr list may lag: not yet
+    tick(2_000);
+    await auto.poll();
+    expect(port.pending('app-dev')).toBeDefined();
+    tick(4_000);
+    await auto.poll();
+    expect(port.pending('app-dev')).toBeUndefined();
+    const st = await auto.status('o1');
+    expect('agents' in st && st.agents.map((a) => a.agent)).not.toContain('app-dev');
+    expect(st).toMatchObject({ needed: ['dev'] }); // back to "no agent for role" → the bar offers Start again
+    expect(h.calls.some(isKeys)).toBe(false);
+  });
+
+  it('a pane that briefly drops out of the list is kept', async () => {
+    const { h, auto, settle, tick } = setup({ trust: ['app-dev'] });
+    await auto.start('o1', {});
+    await settle();
+    const saved = h.agents.get('app-dev')!;
+    h.agents.delete('app-dev');
+    await auto.poll();
+    h.agents.set('app-dev', saved);
+    tick(3_000);
+    await auto.poll();
+    h.agents.delete('app-dev');
+    tick(3_000);
+    await auto.poll(); // missing again, but the clock restarted
+    expect(auto.port('o1', 'app').pending('app-dev')).toMatchObject({ attention: 'agent-blocked' });
+  });
+
   it('codex never gets the handshake on its own — only after the user clicks "Agent is ready" (sec-10 S10-2)', async () => {
     const cx = roles().map((r) => (r.name === 'dev' ? { ...r, kind: 'codex' as const } : r));
     const { h, auto, settle } = setup({ roles: cx });

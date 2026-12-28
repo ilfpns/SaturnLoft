@@ -549,7 +549,6 @@ export const ko: Record<keyof typeof en, string> = {
   'hx.created': '아래 파일을 만들었어요.',
   'hx.skipped': '이미 있어서 그대로 둔 것',
   'hx.viewRoles': '역할 보기',
-  'hx.rolesTitle': '하네스 · 역할',
   'hx.configError': 'config.json을 읽지 못했습니다: {error}',
   'hx.chipPrefix': '접두사 {p}',
   'hx.chipTest': '테스트 {cmd}',
@@ -1168,6 +1167,7 @@ export const ko: Record<keyof typeof en, string> = {
   'ez.keyRetryOk': '연결을 확인했어요',
   'ez.keyRetryFail': '아직 연결되지 않아요 ({message})',
   'ez.keyAddShort': '키 추가',
+  'ez.presetConnect': '연결하기',
   'ez.keyOther': '기타',
   'ez.keyNameNote': '내가 알아볼 이름',
   'ez.keyWhere': '키는 내 컴퓨터의 <code>~/.oh-my-agents/config.json</code>에만 저장돼요(나만 읽기 가능). 저장할 때는 연결만 확인해요.',
@@ -1222,6 +1222,7 @@ export const ko: Record<keyof typeof en, string> = {
   'bug.diagCopy': '클립보드에 복사',
   // ─── app shell · block view (brief-13) ───
   'shell.nav': "메인 메뉴",
+  'shell.skip': '내용으로 건너뛰기',
   'shell.officeCount': "오피스 · {n}명",
   'shell.approvals': "내 승인 필요 {n}",
   'shell.help': "도움말 · 단축키",

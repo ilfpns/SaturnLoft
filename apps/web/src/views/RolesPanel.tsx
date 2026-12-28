@@ -125,7 +125,8 @@ function RoleForm({ officeId, initial, editing, onDone, onCancel, onToast }: { o
             <select className="input" value={d.permissions.git} onChange={(e) => perm({ git: e.target.value as RoleDraft['permissions']['git'] })}>
               {(['none', 'read', 'write'] as const).map((g) => (
                 <option key={g} value={g}>
-                  {g} — {GIT_LABEL[g]}
+                  {/* EN은 값과 이름이 같다 — "none — none"이 되지 않게 (qa-10 N7) */}
+                  {GIT_LABEL[g] === g ? g : `${g} — ${GIT_LABEL[g]}`}
                   {g === 'write' ? ` (${t('roles.gitWriteNote')})` : ''}
                 </option>
               ))}
