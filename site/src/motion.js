@@ -1,125 +1,129 @@
-// {{NAME}} landing motion (design: landing/motion-direction.md, dev2-12): scroll reveals, hero parallax, twinkling stars, a rare
-// shooting star and office video loops (hero + two feature rows).
-// Transform/opacity only. Off under prefers-reduced-motion (videos also off with Save-Data: the first-frame PNGs stay). Content never waits for this file: the hero entrance is pure CSS and
-// the reveal classes are added here, so without JS everything is simply visible.
+// {{NAME}} landing motion (design brief-16 3-11): hero product video, the install cell's office loop and the merge-approval scene.
+// Videos: off under prefers-reduced-motion and Save-Data (the JPEG/PNG posters stay). Everything pauses while off screen.
+// Reduced motion: the merge scene is drawn once at 4.6 s (just approved). Content never waits for this file.
 'use strict';
 (function () {
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const hero = document.querySelector('.hero');
-  let heroOn = true;
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const saveData = (navigator.connection && navigator.connection.saveData) || window.matchMedia('(prefers-reduced-data: reduce)').matches;
+  const hasIO = 'IntersectionObserver' in window;
+  const watch = (el, cb, margin = '120px 0px') => { if (hasIO) new IntersectionObserver((es) => cb(es[es.length - 1].isIntersecting), { rootMargin: margin }).observe(el); else cb(true); };
+  const makeVideo = (cls) => {
+    const v = document.createElement('video');
+    v.className = cls;
+    v.muted = true; v.loop = true; v.playsInline = true; v.autoplay = true;
+    v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.setAttribute('aria-hidden', 'true');
+    v.addEventListener('playing', () => v.classList.add('on'));
+    return v;
+  };
+  const play = (v) => { const p = v.play(); if (p) p.catch(() => {}); };
 
-  // scroll reveals (once). Things already on screen stay as they are (no hide-then-show flash).
-  if ('IntersectionObserver' in window) {
-    const io = new IntersectionObserver((es) => es.forEach((e) => {
-      if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
-    }), { rootMargin: '0px 0px -8% 0px' });
-    const stagger = new Set(['pgrid', 'plans', 'perks', 'privacy', 'final']);
-    document.querySelectorAll('.works, .section .head, .privacy > :not(.pgrid), .feature, .pgrid li, .teams > :not(.plans, .perks), .plans > *, .perks > *, .final > *').forEach((el) => {
-      if (el.getBoundingClientRect().top < innerHeight) return;
-      const p = el.parentElement;
-      if ([...p.classList].some((c) => stagger.has(c))) el.style.setProperty('--rd', `${Math.min([...p.children].indexOf(el), 4) * 80}ms`);
-      el.classList.add('reveal');
-      io.observe(el);
-    });
-    if (hero) new IntersectionObserver((es) => { heroOn = es[0].isIntersecting; if (heroOn) kick(); }).observe(hero);
-  }
-
-  // parallax on the wrappers (Saturn ≤ 12px, office ≤ 4px, opposite ways), whole pixels; mouse only with a fine pointer
-  const sky = document.querySelector('.sky');
-  const dock = document.querySelector('.dock');
-  const cur = [0, 0, 0, 0];
-  let mx = 0, my = 0, raf = 0;
-  const clamp = (v, m) => Math.max(-m, Math.min(m, v));
-  function tick() {
-    raf = 0;
-    const p = hero ? Math.min(1, Math.max(0, scrollY / hero.offsetHeight)) : 0;
-    const goal = [-mx * 8, clamp(p * 12 - my * 4, 12), mx * 3, clamp(my - p * 4, 4)];
-    let moving = false;
-    for (let i = 0; i < 4; i++) { cur[i] += (goal[i] - cur[i]) * 0.12; if (Math.abs(goal[i] - cur[i]) > 0.3) moving = true; }
-    const r = cur.map(Math.round);
-    sky.style.translate = `${r[0]}px ${r[1]}px`;
-    dock.style.translate = `${r[2]}px ${r[3]}px`;
-    if (moving) raf = requestAnimationFrame(tick);
-  }
-  function kick() { if (sky && dock && !raf && heroOn) raf = requestAnimationFrame(tick); }
-  addEventListener('scroll', kick, { passive: true });
-  if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
-    addEventListener('pointermove', (e) => { mx = (e.clientX / innerWidth) * 2 - 1; my = (e.clientY / innerHeight) * 2 - 1; kick(); }, { passive: true });
-  }
-
-  // ambient: ≤ 40 twinkling stars over the static field + one shooting star every 8–16 s (hero on screen, tab visible)
-  const layer = document.createElement('div');
-  layer.className = 'stars';
-  layer.setAttribute('aria-hidden', 'true');
-  for (let i = 0; i < 36; i++) {
-    const s = document.createElement('i');
-    s.style.left = `${(Math.random() * 100).toFixed(1)}vw`;
-    s.style.top = `${(Math.random() * 100).toFixed(1)}vh`;
-    s.style.setProperty('--tw', `${(4 + Math.random() * 5).toFixed(1)}s`);
-    s.style.setProperty('--td', `${(-Math.random() * 9).toFixed(1)}s`);
-    if (i % 4 === 0) s.className = 'b';
-    layer.append(s);
-  }
-  const shoot = document.createElement('b');
-  shoot.className = 'shoot';
-  layer.append(shoot);
-  document.body.prepend(layer);
-
-  let timer = 0;
-  function fire() {
-    if (heroOn && !document.hidden) {
-      const w = innerWidth;
-      // start left or right of the text column, top 40% only; it travels down-left and stays off the centre
-      const x = Math.random() < 0.5 ? w * (0.08 + Math.random() * 0.16) : w * (0.72 + Math.random() * 0.22);
-      shoot.style.left = `${Math.round(x)}px`;
-      shoot.style.top = `${Math.round(innerHeight * (0.04 + Math.random() * 0.3))}px`;
-      shoot.style.setProperty('--dist', `${Math.round(Math.min(220, w * 0.15))}px`);
-      shoot.classList.remove('go'); void shoot.offsetWidth; shoot.classList.add('go');
-    }
-    schedule();
-  }
-  function schedule() { clearTimeout(timer); timer = setTimeout(fire, 8000 + Math.random() * 8000); }
-  document.addEventListener('visibilitychange', () => (document.hidden ? clearTimeout(timer) : schedule()));
-  schedule();
-
-  // office loops: a <video> laid over the PNG poster (= the loop's first frame, so the swap doesn't jump). Created when the
-  // frame comes near the viewport, shown once it actually plays, paused while off screen. The hero waits for `load` so
-  // the video never competes with the fonts and text. Save-Data / prefers-reduced-data: posters only.
-  const saveData = (navigator.connection && navigator.connection.saveData) || matchMedia('(prefers-reduced-data: reduce)').matches;
-  if (!saveData && 'IntersectionObserver' in window) {
-    const mobile = matchMedia('(max-width: 719px)');
-    const seen = new Map(); // host → { base, v, on }
-    const boxOf = (host) => (host.tagName === 'PICTURE' ? host.parentElement : host);
-    const baseOf = (host) => (host.dataset.loopMobile && mobile.matches ? host.dataset.loopMobile : host.dataset.loop);
-    const mount = (host) => {
-      const base = baseOf(host);
-      const cur = seen.get(host);
-      if (cur && cur.base === base) return cur;
-      if (cur) cur.v.remove();
-      const v = document.createElement('video');
-      v.className = 'loop';
-      v.muted = true; v.loop = true; v.playsInline = true; v.preload = 'metadata';
-      v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.setAttribute('aria-hidden', 'true');
-      v.poster = `${base}.png`;
-      for (const [ext, type] of [['webm', 'video/webm; codecs="vp9"'], ['mp4', 'video/mp4']]) {
-        const src = document.createElement('source');
-        src.src = `${base}.${ext}`; src.type = type;
-        v.append(src);
-      }
-      v.addEventListener('playing', () => v.classList.add('on'), { once: true });
-      boxOf(host).append(v);
-      const st = { base, v, on: cur ? cur.on : false };
-      seen.set(host, st);
-      return st;
+  // ---------- hero: <video autoplay muted loop playsinline>, mp4 only (KO render for ko, EN for en/zh/ja) ----------
+  const demo = document.getElementById('demo');
+  if (demo && !reduce && !saveData) {
+    const v = makeVideo('hero-v');
+    v.preload = 'auto';
+    let onScreen = true;
+    const load = (base) => {
+      if (!base || v.dataset.base === base) return;
+      v.dataset.base = base;
+      v.classList.remove('on');
+      v.poster = `${base.replace('hero-demo', 'hero-poster')}.jpg`;
+      v.src = `${base}.mp4`;
+      v.load();
+      if (onScreen) play(v);
     };
-    const play = (st) => { const p = st.v.play(); if (p) p.catch(() => {}); };
-    const vio = new IntersectionObserver((es) => es.forEach((e) => {
-      const host = e.target;
-      if (e.isIntersecting) { const st = mount(host); st.on = true; play(st); }
-      else { const st = seen.get(host); if (st) { st.on = false; st.v.pause(); } }
-    }), { rootMargin: '120px 0px' });
-    const start = () => document.querySelectorAll('[data-loop]').forEach((h) => vio.observe(h));
-    if (document.readyState === 'complete') start(); else addEventListener('load', start, { once: true });
-    mobile.addEventListener('change', () => seen.forEach((st, host) => { const n = mount(host); if (n.on) play(n); }));
+    const lang = typeof window.omaLang === 'function' ? window.omaLang() : 'en';
+    load(lang === 'ko' ? demo.dataset.heroKo : demo.dataset.heroEn);
+    demo.append(v);
+    document.addEventListener('langchange', (e) => load(e.detail.hero));
+    watch(demo, (on) => { onScreen = on; if (on) play(v); else v.pause(); }, '0px');
   }
+
+  // ---------- install cell: office loop laid over its PNG (= first frame). Created near the viewport, paused off screen ----------
+  if (!reduce && !saveData) {
+    const mobile = window.matchMedia('(max-width: 719px)');
+    document.querySelectorAll('[data-loop]').forEach((host) => {
+      let v = null;
+      let on = false;
+      const base = () => (host.dataset.loopMobile && mobile.matches ? host.dataset.loopMobile : host.dataset.loop);
+      const mount = () => {
+        if (v && v.dataset.base === base()) return;
+        if (v) v.remove();
+        v = makeVideo('loop');
+        v.preload = 'metadata';
+        v.dataset.base = base();
+        v.poster = `${base()}.png`;
+        for (const [ext, type] of [['webm', 'video/webm; codecs="vp9"'], ['mp4', 'video/mp4']]) {
+          const s = document.createElement('source');
+          s.src = `${base()}.${ext}`; s.type = type;
+          v.append(s);
+        }
+        host.append(v);
+      };
+      const start = () => watch(host, (vis) => { on = vis; if (vis) { mount(); play(v); } else if (v) v.pause(); });
+      if (document.readyState === 'complete') start(); else window.addEventListener('load', start, { once: true });
+      mobile.addEventListener('change', () => { if (v) { mount(); if (on) play(v); } });
+    });
+  }
+
+  // ---------- merge-flow approval loop (landing2 #mg, 7.5 s): the packet passes Tests and Review, waits at "Needs you",
+  // the cursor clicks Approve, the gate turns green and the branch merges into main ----------
+  const svg = document.getElementById('mg');
+  if (!svg) return;
+  const host = svg.parentElement;
+  const cur = document.getElementById('acur');
+  const q = (s) => svg.querySelector(s);
+  const br = q('#br'), done = q('#brDone'), pk = q('#pk'), gate = q('#gate'), gb = q('.gb'), ab = q('.ab'), mEnd = q('#mEnd'), mLbl = q('#mLbl');
+  const n1 = q('#n1'), n2 = q('#n2');
+  const len = br.getTotalLength();
+  const L = 7.5;
+  const ease = (x) => { x = Math.min(1, Math.max(0, x)); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+  let running = false;
+  let raf = 0;
+
+  function draw(t) {
+    // packet: 0 → stops at the gate (.66) → continues to main
+    const stop = 0.66;
+    let f;
+    if (t < 2.2) f = stop * ease(t / 2.2); else if (t < 3.3) f = stop; else f = stop + (1 - stop) * ease((t - 3.3) / 1.1);
+    if (t > 6.6) f = 1;
+    const pt = br.getPointAtLength(len * f);
+    pk.setAttribute('cx', pt.x); pk.setAttribute('cy', pt.y);
+    pk.style.opacity = String(t > 6.6 ? 1 - ease((t - 6.6) / 0.4) : 1);
+    done.setAttribute('stroke-dashoffset', String(1 - f));
+    n1.classList.toggle('on', f >= 0.24);
+    n2.classList.toggle('on', f >= 0.46);
+    // gate: waiting pulse → approved
+    const ok = t >= 3.15;
+    const pulse = ok ? 0 : (Math.sin(t * 6) + 1) / 2;
+    gate.classList.toggle('ok', ok);
+    gb.style.filter = `drop-shadow(0 0 ${(4 + 8 * pulse).toFixed(1)}px ${ok ? 'rgb(111 207 106 / .6)' : `rgb(242 193 78 / ${(0.3 + 0.4 * pulse).toFixed(2)})`})`;
+    ab.style.transform = t > 3.0 && t < 3.15 ? 'scale(.95)' : '';
+    // main end + "Merged" pill
+    const merged = ease((t - 4.4) / 0.4) * (1 - ease((t - 6.8) / 0.4));
+    mEnd.classList.toggle('on', merged > 0.1);
+    mLbl.style.opacity = String(merged);
+    // cursor → Approve at ~3.05 s
+    const r = host.getBoundingClientRect(), b = ab.getBoundingClientRect();
+    const tx = b.left - r.left + b.width / 2, ty = b.top - r.top + b.height / 2, p1 = ease((t - 1.6) / 1.2), p2 = ease((t - 3.4) / 0.9);
+    cur.style.left = `${r.width * 0.9 + (tx - r.width * 0.9) * p1 + 70 * p2}px`;
+    cur.style.top = `${r.height * 0.82 + (ty - r.height * 0.82) * p1 + 60 * p2}px`;
+    cur.style.opacity = String(Math.min(ease((t - 1.4) / 0.3), 1 - ease((t - 3.9) / 0.3)));
+    cur.style.transform = t > 3.0 && t < 3.12 ? 'scale(.85)' : '';
+  }
+  function frame(now) {
+    raf = 0;
+    draw((now / 1000) % L);
+    if (running) raf = requestAnimationFrame(frame);
+  }
+  if (reduce) { draw(4.6); return; }
+  const setRun = (on) => {
+    running = on && !document.hidden;
+    if (running && !raf) raf = requestAnimationFrame(frame);
+    if (!running && raf) { cancelAnimationFrame(raf); raf = 0; }
+  };
+  let vis = false;
+  watch(host, (on) => { vis = on; setRun(on); }, '40px 0px');
+  document.addEventListener('visibilitychange', () => setRun(vis));
+  draw(0);
 })();
