@@ -177,6 +177,22 @@ describe('pixel status glyphs (brief-12 §3-9)', () => {
     for (const [, y, w, h] of dots) expect([y, w, h]).toEqual([7, 3, 3]);
     expect(dots.map(([x]) => x)).toEqual([2, 6.5, 11]);
   });
+  it('"done" is a 2px-thick classic check of 2×2 steps (not a squiggle)', () => {
+    expect(GLYPH_PIXELS.done).toEqual([
+      [3, 7, 2, 2],
+      [4, 8, 2, 2],
+      [5, 9, 2, 2],
+      [6, 10, 2, 2],
+      [7, 9, 2, 2],
+      [8, 8, 2, 2],
+      [9, 7, 2, 2],
+      [10, 6, 2, 2],
+      [11, 5, 2, 2],
+    ]);
+    // 토스트 "ok" 점도 같은 모양
+    const ok = block(css.slice(css.lastIndexOf('/* 토스트: 앞에 상태 점')), '.toast.ok::before');
+    for (const [x, y] of GLYPH_PIXELS.done) expect(ok).toContain(`x='${x}' y='${y}' width='2' height='2'`);
+  });
   it('the timeline "not yet" dot is one centred 3×3 square', () => {
     expect(GLYPH_PIXELS.dot).toEqual([[6.5, 6.5, 3, 3]]);
   });
