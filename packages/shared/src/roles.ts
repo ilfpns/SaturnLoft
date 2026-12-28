@@ -110,6 +110,11 @@ export interface AutoStartAgent {
   kind: RoleKind;
   paneId?: string;
   state: AutoStartState;
+  /**
+   * trust-pending에서 사용자가 "에이전트 준비됨"을 눌러야 핸드셰이크를 보낸다 (codex — sec-10 S10-2).
+   * herdr가 Codex의 폴더 신뢰 화면을 idle로 보고하면 핸드셰이크의 Enter가 신뢰를 승인할 수 있어서, herdr 상태만 믿지 않는다.
+   */
+  confirm?: boolean;
   message?: string;
   messageMsg?: Msg;
   /** 마지막으로 상태가 바뀐 시각 */

@@ -56,6 +56,7 @@ export interface AutoStartSource {
   start(officeId: string, body: unknown): Promise<AutoStartStatus | OmaError>;
   setEnabled(officeId: string, body: unknown): Promise<AutoStartStatus | OmaError>;
   focus(officeId: string, body: unknown): Promise<{ ok: true } | OmaError>;
+  ready(officeId: string, body: unknown): Promise<AutoStartStatus | OmaError>;
 }
 
 /**
@@ -64,6 +65,7 @@ export interface AutoStartSource {
  * POST /api/offices/:id/autostart { always? }     → 확인 창 동의 → 띄우기 (always = 이 오피스는 다음부터 묻지 않음)
  * PUT  /api/offices/:id/autostart { enabled }     → "빠진 에이전트 자동 시작" 켜기/끄기
  * POST /api/offices/:id/autostart/focus { agent } → herdr에서 그 pane으로 (키는 보내지 않음)
+ * POST /api/offices/:id/autostart/ready { agent } → "에이전트 준비됨" (codex confirm 대기) → 핸드셰이크
  * 쓰는 요청은 모두 CSRF 검사.
  */
 export function registerAutoStartRoutes(app: FastifyInstance, auto: AutoStartSource, guard: CsrfGuard): void {
@@ -73,4 +75,5 @@ export function registerAutoStartRoutes(app: FastifyInstance, auto: AutoStartSou
   app.post<P>('/api/offices/:id/autostart', { preHandler: guard }, async (req, reply) => send(reply, await auto.start(req.params.id, req.body)));
   app.put<P>('/api/offices/:id/autostart', { preHandler: guard }, async (req, reply) => send(reply, await auto.setEnabled(req.params.id, req.body)));
   app.post<P>('/api/offices/:id/autostart/focus', { preHandler: guard }, async (req, reply) => send(reply, await auto.focus(req.params.id, req.body)));
+  app.post<P>('/api/offices/:id/autostart/ready', { preHandler: guard }, async (req, reply) => send(reply, await auto.ready(req.params.id, req.body)));
 }

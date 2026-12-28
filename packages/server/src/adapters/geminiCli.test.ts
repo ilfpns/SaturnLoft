@@ -76,6 +76,21 @@ describe('GeminiCliAdapter (fixture dir)', () => {
     home = undefined;
   });
 
+  it.runIf(process.platform !== 'win32')('a named pipe as .project_root or session file does not hang start() (sec-10 S10-1)', async () => {
+    const { execFileSync } = await import('node:child_process');
+    home = await mkdtemp(join(tmpdir(), 'oma-gemini-'));
+    const slug = join(home, 'tmp', 'my-repo');
+    await mkdir(join(slug, 'chats'), { recursive: true });
+    execFileSync('mkfifo', [join(slug, '.project_root')]);
+    execFileSync('mkfifo', [join(slug, 'chats', 'session-2026-12-24T02-00-aaaaaaaa.jsonl')]);
+    await writeFile(join(slug, 'chats', 'session-2026-12-24T02-08-3f2a9c1e.jsonl'), jl(meta, msg('u1', 'user')));
+    const events: AgentEvent[] = [];
+    adapter = new GeminiCliAdapter({ home, usePolling: true, now: () => T + 60_000 });
+    await adapter.start((e) => events.push(e));
+    await vi.waitFor(() => expect(events.some((e) => e.kind === 'thinking')).toBe(true));
+    expect(events.every((e) => e.meta?.cwd === undefined)).toBe(true);
+  }, 5_000);
+
   it('is not detected until ~/.gemini/tmp exists', async () => {
     home = await mkdtemp(join(tmpdir(), 'oma-gemini-'));
     adapter = new GeminiCliAdapter({ home });

@@ -27,7 +27,7 @@ const param = (t: Task, k: string): string | undefined => {
 
 /** "pane 열기" 대상: 폴더 신뢰 대기(자동 시작) 또는 담당이 승인·질문 대기 (D16) */
 export function focusTarget(t: Task): string | undefined {
-  if (t.reasonMsg?.code === 'auto.trustWait') return param(t, 'agent');
+  if (t.reasonMsg?.code === 'auto.trustWait' || t.reasonMsg?.code === 'auto.confirmWait') return param(t, 'agent');
   if (t.attention === 'agent-blocked' || t.attention === 'approval-waiting') return t.assigneeName ?? param(t, 'name');
   return undefined;
 }

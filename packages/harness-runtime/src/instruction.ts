@@ -1,5 +1,5 @@
 import { readdir } from 'node:fs/promises';
-import type { RoleDef, Task } from '@oma/shared';
+import { HARNESS_DEFAULT_RESULT, HARNESS_LEGACY_DEFAULT_RESULT, resultFormatText, type RoleDef, type Task } from '@oma/shared';
 import { OMA_DIR } from '@oma/harness-core';
 
 const INTEGRATION = 'oma/integration';
@@ -105,12 +105,11 @@ export function renderInstruction({ task, role, agentName, workdir, resultPath, 
   lines.push(
     '',
     '## Result',
-    inWorktree || reviewRange ? `Write the result to \`${root ?? ''}/${resultPath}\`.` : `Write the result to \`${resultPath}\` (relative to the repository root).`,
-    'Include:',
-    role.result?.trim() || '- Summary / Files changed / Verification / Risks',
-    '',
-    `The **last line** must be exactly \`${role.name} done\` or \`${role.name} failed\`.`,
+    resultFormatText(inWorktree || reviewRange ? `${root ?? ''}/${resultPath}` : resultPath, role.name),
   );
+  if (!(inWorktree || reviewRange)) lines.push('', 'Paths are relative to the repository root.');
+  const extra = role.result?.trim();
+  if (extra && extra !== HARNESS_DEFAULT_RESULT && extra !== HARNESS_LEGACY_DEFAULT_RESULT) lines.push('', 'Your role also asks the summary to cover:', extra);
   if (role.lang && role.lang !== 'en') lines.push('', `Write the result file in language: ${role.lang}.`);
   lines.push('');
   return lines.join('\n');

@@ -2,14 +2,14 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HarnessConfig, RoleDef, Task } from '@oma/shared';
+import { HARNESS_DEFAULT_RESULT, HARNESS_LEGACY_DEFAULT_RESULT, RESULT_SUMMARY_FIELDS, RESULT_SUMMARY_MAX_LINES, resultFormatText, type HarnessConfig, type RoleDef, type Task } from '@oma/shared';
 import type { Harness, HarnessContext } from '@oma/harness-core';
 import { noopHarness } from './noop.ts';
 import { ForeignAgentError, HerdrCallError, HerdrDispatcher, herdrErrorCode, type HerdrExec } from './dispatcher.ts';
 import { instructionRel, maxInstructionN, promptText, renderInstruction, resultRel } from './instruction.ts';
 import { HarnessRuntime, defaultRole, readyTasks, type HarnessRuntimeOptions } from './runtime.ts';
 import { loadState, saveState, STATE_FILE } from './store.ts';
-import { parseResult, TaskFileWatcher } from './watcher.ts';
+import { isResultName, parseResult, TaskFileWatcher } from './watcher.ts';
 
 const role = (name: string, over: Partial<RoleDef> = {}): RoleDef => ({
   name,
@@ -113,11 +113,29 @@ describe('instruction files', () => {
     expect(text).toContain('Create hello.txt');
     expect(text).toContain('file exists');
     expect(text).toContain('`/repo`');
-    expect(text).toContain('`.oma/tasks/hdemo-worker--1-result.md`');
-    expect(text).toContain('exactly `worker done` or `worker failed`');
+    expect(text).toContain('Write the result to .oma/tasks/hdemo-worker--1-result.md in two layers');
+    expect(text).toContain('.oma/tasks/hdemo-worker--1-detail.md');
+    expect(text).toContain('exactly "worker done" or "worker failed"');
+    expect(text).toContain('Your role also asks the summary to cover:\n- Summary');
     expect(text).not.toContain('language:');
     expect(renderInstruction({ task: { id: 't', title: 'T', deps: [], status: 'queued' }, role: role('w', { lang: 'ko' }), agentName: 'a-w', workdir: '/r', resultPath: 'r' })).toContain('language: ko');
     expect(promptText('.oma/tasks/a-1.md')).toBe('Read and do .oma/tasks/a-1.md');
+  });
+
+  it('asks for the same two-layer result format as the handshake (D45)', () => {
+    const base = { task: { id: 't', title: 'T', deps: [], status: 'queued' as const }, agentName: 'a-w', workdir: '/r', resultPath: '.oma/tasks/a-w--3-result.md' };
+    const text = renderInstruction({ ...base, role: role('w', { result: HARNESS_DEFAULT_RESULT }) });
+    expect(text).toContain(resultFormatText('.oma/tasks/a-w--3-result.md', 'w'));
+    for (const f of RESULT_SUMMARY_FIELDS) expect(text).toContain(`${f}:`);
+    expect(text).toContain(`at most ${RESULT_SUMMARY_MAX_LINES} lines`);
+    // 기본값(새·예전)은 따로 덧붙이지 않는다
+    expect(text).not.toContain('Your role also asks');
+    expect(renderInstruction({ ...base, role: role('w', { result: HARNESS_LEGACY_DEFAULT_RESULT }) })).not.toContain('Your role also asks');
+    expect(renderInstruction({ ...base, role: role('w') })).not.toContain('Your role also asks');
+    // worktree: 저장소 최상위 기준 절대 경로
+    const wt = renderInstruction({ ...base, role: role('w'), workdir: '/r.oma-wt/a-w', root: '/r' });
+    expect(wt).toContain(resultFormatText('/r/.oma/tasks/a-w--3-result.md', 'w'));
+    expect(wt).toContain('/r/.oma/tasks/a-w--3-detail.md');
   });
 
   it('finds the highest N per agent', async () => {
@@ -143,6 +161,46 @@ describe('TaskFileWatcher', () => {
     expect(parseResult('r.md', '')).toBeNull();
     const long = Array.from({ length: 40 }, (_, i) => `l${i}`).join('\n');
     expect(parseResult('r.md', `${long}\nw done`)!.summary.split('\n')).toHaveLength(20);
+  });
+
+  it('completes from a two-layer summary and from an old free-form result', () => {
+    const twoLayer = [
+      'status: done',
+      'changed: src/a.ts, src/b.ts',
+      'verify: pnpm test — 12 passed',
+      'risks: none',
+      'needs-decision: none',
+      'blocking: none',
+      'detail: .oma/tasks/a-w--1-detail.md',
+      '',
+      'w done',
+    ].join('\n');
+    expect(parseResult('.oma/tasks/a-w--1-result.md', twoLayer)).toEqual({ path: '.oma/tasks/a-w--1-result.md', role: 'w', outcome: 'done', summary: twoLayer.split('\n').slice(0, 7).join('\n') });
+    expect(parseResult('r.md', twoLayer.replace('w done', 'w failed'))).toMatchObject({ outcome: 'failed' });
+    const old = '## Summary\nDid it.\n## Files changed\n- a.ts\n## Verification\nok\n## Risks\nnone\n\nw done\n';
+    expect(parseResult('r.md', old)).toMatchObject({ role: 'w', outcome: 'done', summary: '## Summary\nDid it.\n## Files changed\n- a.ts\n## Verification\nok\n## Risks\nnone' });
+    // 상세 파일은 결과 파일이 아니다 (완료 신호로 읽지 않음)
+    expect(isResultName('a-w--1-detail.md')).toBe(false);
+    expect(isResultName('a-w--1-result.md')).toBe(true);
+  });
+
+  it('watcher reports a two-layer result once and ignores the detail file', async () => {
+    vi.useFakeTimers();
+    const files = new Map<string, string>();
+    const seen: string[] = [];
+    const w = new TaskFileWatcher({ root, noWatch: true, stableMs: 100, onResult: (r) => void seen.push(`${r.path}:${r.outcome}`), read: async (p) => files.get(p) ?? '' });
+    const detail = join(root, '.oma/tasks/a-w--1-detail.md');
+    files.set(detail, 'long log\nw done');
+    w.notify(detail);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(seen).toEqual([]);
+    const rel = '.oma/tasks/a-w--1-result.md';
+    files.set(join(root, rel), 'status: done\nchanged: a.ts\ndetail: .oma/tasks/a-w--1-detail.md\nw done\n');
+    w.notify(join(root, rel));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(seen).toEqual([`${rel}:done`]);
+    await w.stop();
+    vi.useRealTimers();
   });
 
   it('debounces partial writes and reports the terminal line once', async () => {

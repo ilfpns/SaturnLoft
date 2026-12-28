@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { RoleDef } from '@oma/shared';
+import { resultFormatText, type RoleDef } from '@oma/shared';
 import { presetRoles } from '@oma/harness-core';
-import { HerdrCallError, type HerdrExec } from '@oma/harness-runtime';
+import { HerdrCallError, renderInstruction, type HerdrExec } from '@oma/harness-runtime';
 import { AutoStarter, handshakeText, placesFor, type AutoStartRuntimeView } from './autoStart.ts';
 import { PaneStarter } from './paneStart.ts';
 
@@ -176,6 +176,47 @@ describe('auto-start run + handshake', () => {
     expect(h.calls.some(isKeys)).toBe(false);
   });
 
+  it('codex never gets the handshake on its own — only after the user clicks "Agent is ready" (sec-10 S10-2)', async () => {
+    const cx = roles().map((r) => (r.name === 'dev' ? { ...r, kind: 'codex' as const } : r));
+    const { h, auto, settle } = setup({ roles: cx });
+    await auto.start('o1', {});
+    await settle();
+    const port = auto.port('o1', 'app');
+    // herdr가 idle로 보고해도 (신뢰 화면을 idle로 잘못 볼 수 있다) 보내지 않는다
+    expect(h.agents.get('app-dev')!.status).toBe('idle');
+    expect(port.pending('app-dev')).toEqual({ attention: 'agent-blocked', reason: { code: 'auto.confirmWait', params: { agent: 'app-dev' } } });
+    for (let i = 0; i < 3; i++) await auto.poll();
+    expect(h.calls.filter((c) => c[1] === 'prompt').map((c) => c[2])).toEqual(['app-master', 'app-git']);
+    const st = await auto.status('o1');
+    expect('agents' in st && st.agents.find((a) => a.agent === 'app-dev')).toMatchObject({ state: 'trust-pending', confirm: true });
+    // 잘못된 대상 → 거절, 보내지 않음
+    expect(await auto.ready('o1', { agent: 'other-dev' })).toMatchObject({ status: 400 });
+    expect(await auto.ready('o1', { agent: 'app-git' })).toMatchObject({ status: 409, errorMsg: { code: 'auto.notWaiting' } });
+    // 아직 신뢰 화면(blocked)에서 눌렀다 → 다시 클릭을 기다린다 (poll이 저절로 보내지 않는다)
+    h.agents.get('app-dev')!.status = 'blocked';
+    expect(await auto.ready('o1', { agent: 'app-dev' })).toMatchObject({ agents: expect.arrayContaining([expect.objectContaining({ agent: 'app-dev', state: 'trust-pending', confirm: true })]) });
+    h.agents.get('app-dev')!.status = 'idle';
+    await auto.poll();
+    expect(h.calls.filter((c) => c[1] === 'prompt' && c[2] === 'app-dev')).toHaveLength(1); // the rejected (blocked) attempt only
+    // 사용자가 승인하고 "에이전트 준비됨"
+    const r = await auto.ready('o1', { agent: 'app-dev' });
+    expect('agents' in r && r.agents.find((a) => a.agent === 'app-dev')).toMatchObject({ state: 'handshake' });
+    expect('agents' in r && r.agents.find((a) => a.agent === 'app-dev')?.confirm).toBeUndefined();
+    expect(h.calls.filter((c) => c[1] === 'prompt' && c[2] === 'app-dev')).toHaveLength(2);
+    expect(await auto.ready('o1', { agent: 'app-dev' })).toMatchObject({ status: 409 });
+    expect(h.calls.some(isKeys)).toBe(false);
+  });
+
+  it('codex started by hand from the roles tab (adopt) also waits for the click; claude adopt keeps the auto handshake', async () => {
+    const { h, auto, settle } = setup();
+    const cx = { ...roles()[1]!, kind: 'codex' as const };
+    auto.adopt('o1', 'app', cx, ROOT, { agent: 'app-dev', paneId: 'w1:p5', state: 'ready', message: '' });
+    auto.adopt('o1', 'app', roles()[2]!, ROOT, { agent: 'app-git', paneId: 'w1:p6', state: 'ready', message: '' });
+    await settle();
+    expect(h.calls.filter((c) => c[1] === 'prompt').map((c) => c[2])).toEqual(['app-git']);
+    expect(auto.port('o1', 'app').pending('app-dev')).toMatchObject({ reason: { code: 'auto.confirmWait' } });
+  });
+
   it('runtime port: off → nothing starts; consented office → missing role starts the team automatically', async () => {
     const off = setup();
     expect(off.auto.port('o1', 'app').missing(roles()[1]!)).toBeUndefined();
@@ -206,7 +247,11 @@ describe('handshake text + focus', () => {
     expect(t).toContain('app-dev');
     expect(t).toContain(`${ROOT}/.oma/roles/dev.md`);
     expect(t).toContain('.oma/tasks/app-dev--<N>-result.md');
-    expect(t).toContain('-detail.md');
+    expect(t).toContain('.oma/tasks/app-dev--<N>-detail.md');
+    // 지시 파일(renderInstruction)과 같은 형식 문단 (D45)
+    expect(t).toContain(resultFormatText('.oma/tasks/app-dev--<N>-result.md', 'dev'));
+    const inst = renderInstruction({ task: { id: 't', title: 'T', deps: [], status: 'queued' }, role: dev, agentName: 'app-dev', workdir: ROOT, resultPath: '.oma/tasks/app-dev--4-result.md' });
+    expect(inst).toContain(resultFormatText('.oma/tasks/app-dev--4-result.md', 'dev'));
     expect(t).toContain('"dev done"');
     expect(t).toContain("SaturnLoft's harness");
     expect(t).not.toContain('sk-ant');

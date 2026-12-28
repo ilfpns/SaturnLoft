@@ -1,5 +1,6 @@
 import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
+import { openRegular } from './tailer.ts';
 import { dayKey, emptyDay, trimDaily, type AgentUsage, type DailyUsage } from '@oma/shared';
 import { isRecord } from './summary.ts';
 import { num, parseJsonLine } from './transcript.ts';
@@ -153,7 +154,9 @@ export async function scanClaudeUsage(
 export async function scanJsonl(file: string, onObj: (obj: Record<string, unknown>) => void, keep: (line: string) => boolean = () => true): Promise<number> {
   let bytes = 0;
   try {
-    const rl = createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
+    // regular files only (a FIFO named like a transcript would block forever — sec-10 S10-1)
+    const fh = await openRegular(file);
+    const rl = createInterface({ input: createReadStream(file, { fd: fh, encoding: 'utf8' }), crlfDelay: Infinity });
     let n = 0;
     for await (const line of rl) {
       bytes += Buffer.byteLength(line) + 1;

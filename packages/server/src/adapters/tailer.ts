@@ -1,8 +1,40 @@
-import { open, stat } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open, stat, type FileHandle } from 'node:fs/promises';
 import { relative, sep } from 'node:path';
 import { watch, type FSWatcher } from 'chokidar';
 
 const NL = 0x0a;
+
+/**
+ * Opens a regular file for reading, or throws. Non-blocking open + fstat: a FIFO or device named like a transcript
+ * (`session-x.jsonl` → named pipe, `.project_root` → `/dev/stdin`) would otherwise block a libuv thread forever
+ * (sec-10 S10-1, same as sec-7 S7-3 for the conflict scanner). The fd is the checked file, so there is no stat/open race.
+ */
+export async function openRegular(file: string): Promise<FileHandle> {
+  const fh = await open(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+  try {
+    if ((await fh.stat()).isFile()) return fh;
+  } catch {
+    // fall through
+  }
+  await fh.close();
+  throw Object.assign(new Error(`not a regular file: ${file}`), { code: 'ENOTREG' });
+}
+
+/** First `max` bytes of a regular file as UTF-8 (missing, unreadable or not a regular file → undefined) */
+export async function readSmall(file: string, max: number): Promise<string | undefined> {
+  let fh: FileHandle | undefined;
+  try {
+    fh = await openRegular(file);
+    const buf = Buffer.alloc(max);
+    const { bytesRead } = await fh.read(buf, 0, max, 0);
+    return buf.subarray(0, bytesRead).toString('utf8');
+  } catch {
+    return undefined;
+  } finally {
+    await fh?.close();
+  }
+}
 
 export interface TailerOptions {
   /** 감시할 루트 디렉터리 */
@@ -156,7 +188,7 @@ export class Tailer {
 
   private async readNow(file: string, st: FileState): Promise<void> {
     if (this.files.get(file) !== st) return; // stop/unlink 이후
-    const fh = await open(file, 'r');
+    const fh = await openRegular(file);
     try {
       const { size } = await fh.stat();
       if (st.offset < 0) {
@@ -208,18 +240,7 @@ export class Tailer {
 
 /** 파일 앞부분을 읽는다 (첫 줄의 세션 메타데이터 등). 없으면 ''. */
 export async function readHead(file: string, bytes = 64 * 1024): Promise<string> {
-  try {
-    const fh = await open(file, 'r');
-    try {
-      const buf = Buffer.alloc(bytes);
-      const { bytesRead } = await fh.read(buf, 0, bytes, 0);
-      return buf.subarray(0, bytesRead).toString('utf8');
-    } finally {
-      await fh.close();
-    }
-  } catch {
-    return '';
-  }
+  return (await readSmall(file, bytes)) ?? '';
 }
 
 /** readHead 결과의 첫 줄을 JSON으로. 잘렸거나 깨졌으면 undefined. */

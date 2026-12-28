@@ -158,6 +158,28 @@ export interface PrefixCheck {
   suggestion: string;
 }
 
-export const HARNESS_DEFAULT_RESULT = '- Summary / Files changed / Verification / Risks';
+/**
+ * 결과 파일 2층 형식 (D45) — 지시 파일(renderInstruction)과 핸드셰이크가 같은 글을 쓴다.
+ * 요약 `<agent>--<N>-result.md`(필드 + 마지막 줄 `<role> done|failed`), 긴 내용은 `<agent>--<N>-detail.md`.
+ * 지금 하네스가 읽는 건 마지막 줄(완료 신호)과 리뷰의 `Blocking:` 줄뿐 — 필드 파싱은 나중 (D44–D47)
+ */
+export const RESULT_SUMMARY_FIELDS = ['status', 'changed', 'verify', 'risks', 'needs-decision', 'blocking', 'detail'] as const;
+export const RESULT_SUMMARY_MAX_LINES = 15;
+export const HARNESS_DEFAULT_RESULT = RESULT_SUMMARY_FIELDS.join(' / ');
+/** 예전 프리셋 기본값 — 역할 파일에 남아 있으면 새 기본값으로 본다 */
+export const HARNESS_LEGACY_DEFAULT_RESULT = '- Summary / Files changed / Verification / Risks';
+
+/** `…-result.md` → `…-detail.md` (`<N>` 자리표시도 그대로) */
+export const detailPathOf = (resultPath: string) => resultPath.replace(/-result\.md$/, '-detail.md');
+
+/** 2층 결과 형식 한 문단 (영어, 한 줄) — 결과 경로·역할 이름만 들어간다 */
+export function resultFormatText(resultPath: string, roleName: string): string {
+  return [
+    `Write the result to ${resultPath} in two layers.`,
+    `Summary (that file, at most ${RESULT_SUMMARY_MAX_LINES} lines): one line per field — ${RESULT_SUMMARY_FIELDS.map((f) => `${f}:`).join(' ')} (blocking: only for reviews; detail: the detail file path or none).`,
+    `Details (long logs, diffs, reasoning) go in ${detailPathOf(resultPath)}; skip it if the summary says everything.`,
+    `The last line of the summary must be exactly "${roleName} done" or "${roleName} failed".`,
+  ].join(' ');
+}
 export const PREFIX_MAX = 12;
 export const PREFIX_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
