@@ -56,7 +56,7 @@ export function EzStatus({ agent, now }: { agent: AgentState; now: number }) {
         <Notice tone="err" title={<b>{t('ez.gotStuck')}</b>} sub={doing ?? since} />
       ) : (
         <div className="ez-row">
-          <AgentPill status={agent.status} />
+          <AgentPill status={agent.status} live />
           {doing && (
             <span className="ez-grow ez-ell muted" title={doing}>
               {doing}
@@ -65,7 +65,7 @@ export function EzStatus({ agent, now }: { agent: AgentState; now: number }) {
         </div>
       )}
       <HarnessTaskLine meta={agent.meta} />
-      {r !== undefined && r >= 0.8 && <Notice tone="wait" glyph="!" title={<b>{t('att.context')}</b>} sub={t('ez.ctxSub', { pct: Math.round(r * 100) })} />}
+      {r !== undefined && r >= 0.8 && <Notice tone="wait" glyph="err" title={<b>{t('att.context')}</b>} sub={t('ez.ctxSub', { pct: Math.round(r * 100) })} />}
     </>
   );
 }

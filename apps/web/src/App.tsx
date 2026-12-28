@@ -4,6 +4,8 @@ import { TopBar } from './components/TopBar.tsx';
 import { SidePanel } from './components/SidePanel.tsx';
 import { ControlPanel } from './components/ControlPanel.tsx';
 import { RepoPanel } from './components/RepoPanel.tsx';
+import { Presence } from './components/Presence.tsx';
+import { Toast } from './components/ui.tsx';
 import { pickMainAgent } from './control.ts';
 import { agentsInOffice, buildOffices, formatHash, neighborOffice, parseHash, pickStartOffice, staleOfficeFallback } from './offices.ts';
 import { OfficeView } from './office/OfficeView.tsx';
@@ -53,11 +55,14 @@ function Notice() {
     const t = setTimeout(() => useStore.getState().notify(null), NOTICE_MS);
     return () => clearTimeout(t);
   }, [notice]);
-  if (!notice) return null;
   return (
-    <div className="toast warn app-notice" role="status">
-      {notice}
-    </div>
+    <Presence value={notice}>
+      {(text) => (
+        <Toast kind="warn" className="app-notice" role="status">
+          {text}
+        </Toast>
+      )}
+    </Presence>
   );
 }
 
@@ -73,6 +78,13 @@ function VersionBanner() {
       </button>
     </div>
   );
+}
+
+/** 지금 열린 오른쪽 패널 */
+interface OpenPanel {
+  kind: 'control' | 'side' | 'repo';
+  id: string;
+  officeId: string | null;
 }
 
 export function App() {
@@ -223,6 +235,9 @@ function AppMain() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const panel: OpenPanel | null =
+    view !== 'office' ? null : selected ? { kind: selected === mainId ? 'control' : 'side', id: selected, officeId } : repoOpen && officeId ? { kind: 'repo', id: officeId, officeId } : null;
+
   const Lobby = routes.lobby.get();
   const Dashboard = routes.dashboard.get();
   const TaskGraph = routes.graph.get();
@@ -242,10 +257,10 @@ function AppMain() {
             {view === 'connections' && <Connections />}
           </Suspense>
         </RouteBoundary>
-        {view === 'office' &&
-          selected &&
-          (selected === mainId ? <ControlPanel agentId={selected} officeId={officeId} /> : <SidePanel agentId={selected} />)}
-        {view === 'office' && !selected && repoOpen && officeId && <RepoPanel officeId={officeId} />}
+        {/* 오른쪽 패널: 닫을 때 비켜 사라지고, 열린 채 바꾸면 내용만 바뀐다 (brief-12). 다른 뷰로 가면 바로 내린다 */}
+        <Presence value={panel} animateExit={view === 'office'} swapKey={(p) => `${p.kind}:${p.id}`}>
+          {(p) => (p.kind === 'control' ? <ControlPanel agentId={p.id} officeId={p.officeId} /> : p.kind === 'side' ? <SidePanel agentId={p.id} /> : <RepoPanel officeId={p.id} />)}
+        </Presence>
         {/* 연결된 AI가 없으면 정거장 그림 위 가운데에 환영 카드 */}
         {view === 'office' && empty && <EmptyState overlay />}
         {/* 끊긴 동안: 마지막 데이터를 그대로 두고 어둡게 덮는다 (클릭은 통과) */}

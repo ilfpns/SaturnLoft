@@ -136,7 +136,7 @@ function AutoConflictRow({ c, now, busy, onAction }: { c: Conflict; now: number;
   return (
     <li className="ez-auto">
       <div className="ez-row">
-        <StatusDot tone={c.level === 'warning' ? 'wait' : 'done'} glyph={c.level === 'warning' ? '!' : '✓'} />
+        <StatusDot tone={c.level === 'warning' ? 'wait' : 'done'} glyph={c.level === 'warning' ? 'err' : 'done'} />
         <b className="ez-grow">{CFX_TITLE[conflictKey(c)]}</b>
         {c.level === 'warning' && <span className="ez-dim">{t('cfx.warning')}</span>}
         {c.ongoing && <span className="ez-dim">{t('cfx.ongoing')}</span>}

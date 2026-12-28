@@ -1,6 +1,7 @@
 import { useStore } from '../store.ts';
 import { t } from '../i18n/index.ts';
 import { useEscLayer } from '../escape.ts';
+import { usePresence } from '../presence.ts';
 
 /** [키 (공백으로 나눈 연속 키), 설명] */
 export const shortcuts = (): [string[], string][] => [
@@ -19,10 +20,12 @@ export function ShortcutHelp() {
   const open = useStore((s) => s.helpOpen);
   const setOpen = useStore((s) => s.setHelpOpen);
   useEscLayer(() => setOpen(false), { active: open });
-  if (!open) return null;
+  // 모달과 같은 움직임 (brief-12 §3-3): 덮개는 흐려지고 창은 살짝 떠오른다
+  const p = usePresence(open);
+  if (!p.mounted) return null;
   return (
-    <div className="help-backdrop" onClick={() => setOpen(false)}>
-      <div className="help" role="dialog" aria-modal="true" aria-label={t('keys.title')} onClick={(e) => e.stopPropagation()}>
+    <div className="help-backdrop" onClick={() => setOpen(false)} data-state={p.state} onAnimationEnd={p.onAnimationEnd} inert={!open}>
+      <div className="help" role="dialog" aria-modal="true" aria-label={t('keys.title')} onClick={(e) => e.stopPropagation()} data-state={p.state}>
         <h2>{t('keys.title')}</h2>
         <dl>
           {shortcuts().map(([k, d]) => (

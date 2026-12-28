@@ -220,7 +220,7 @@ export function ControlPanel({ agentId, officeId }: { agentId: string; officeId:
               <li key={`${a.kind}-${a.agentId}`}>
                 <Notice
                   tone={ALERT_TONE[a.kind]}
-                  glyph={a.kind === 'context' ? '!' : undefined}
+                  glyph={a.kind === 'context' ? 'err' : undefined}
                   title={
                     <>
                       <b>{a.name}</b> {t(ALERT_TAIL[a.kind])}

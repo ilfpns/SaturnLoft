@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FocusEvent } from 'react';
 import { useStore } from '../store.ts';
 import { t } from '../i18n/index.ts';
 import { useEscLayer } from '../escape.ts';
+import { usePresence } from '../presence.ts';
 import { REPO_URL, safeHttpsUrl, SPONSOR_URL } from '../config.ts';
 import { Brand } from './Brand.tsx';
 import { CoffeeCup } from './CoffeeCup.tsx';
@@ -17,6 +18,7 @@ export function AboutMenu() {
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const coffee = safeHttpsUrl(SPONSOR_URL);
+  const pop = usePresence(open);
 
   useEffect(() => {
     if (!open) return;
@@ -63,8 +65,8 @@ export function AboutMenu() {
       >
         <Brand />
       </button>
-      {open && (
-        <div className="about-pop" role="dialog" aria-label={t('about.open')} ref={panel}>
+      {pop.mounted && (
+        <div className="about-pop" role="dialog" aria-label={t('about.open')} ref={panel} data-state={pop.state} onAnimationEnd={pop.onAnimationEnd} inert={!open}>
           <p className="about-title">{t('about.title')}</p>
           <p className="about-tagline muted">{t('about.tagline')}</p>
           <dl className="about-meta">

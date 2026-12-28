@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { AgentState, GitActionKind, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, RepoFileChange, RepoState } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { useEscLayer } from '../escape.ts';
+import { GHOST_CLASS, useExitGhost } from '../presence.ts';
 import { relTime } from '../time.ts';
 import { ApiError, draftCommit, executeAction, fetchActionInfo, previewAction, setAutoFetch } from '../api.ts';
 import { ACTION_LABEL, availability, DELEGATE_PRESETS, delegateText, isDirty, prDefaults, stagedCount, withTrailer, type DelegatePreset } from '../repoActions.ts';
@@ -299,8 +300,11 @@ export function CommitComposer({ repo, ctl, agents, inputRef }: { repo: RepoStat
 /** head = 제목 줄 오른쪽(닫기 왼쪽)에 둘 작은 버튼 */
 export function Modal({ title, onClose, children, danger, head }: { title: string; onClose: () => void; children: ReactNode; danger?: boolean; head?: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
-  // 다른 대화 상자 위에 뜨면(역할 → 삭제 확인) 덮개를 더 어둡게 — 아래 대화 상자가 뒤로 물러나 보이게
-  const [stacked] = useState(() => !!document.querySelector('.modal-back'));
+  const back = useRef<HTMLDivElement>(null);
+  // 다른 대화 상자 위에 뜨면(역할 → 삭제 확인) 덮개를 더 어둡게 — 아래 대화 상자가 뒤로 물러나 보이게 (닫히는 중인 복제본은 빼고)
+  const [stacked] = useState(() => !!document.querySelector(`.modal-back:not(.${GHOST_CLASS})`));
+  // 닫을 때(어느 길로든) 짧게 가라앉으며 사라진다 (brief-12 §3-3)
+  useExitGhost(back);
   // Esc는 포커스가 어디 있든 맨 위 대화 상자만 닫는다
   useEscLayer(onClose);
   useEffect(() => {
@@ -310,6 +314,8 @@ export function Modal({ title, onClose, children, danger, head }: { title: strin
   }, []);
   return createPortal(
     <div
+      ref={back}
+      data-state="open"
       className={`modal-back${stacked ? ' stacked' : ''}`}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -318,6 +324,7 @@ export function Modal({ title, onClose, children, danger, head }: { title: strin
       <div
         ref={box}
         className={`modal ${danger ? 'modal-danger' : ''}`}
+        data-state="open"
         role="dialog"
         aria-modal="true"
         aria-label={title}
