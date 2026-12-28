@@ -42,6 +42,7 @@ img { max-width: 100%; }
 .pill.white { background: #fff; color: #000; }
 .pill.dark { background: #1a1c22; color: #fff; }
 .pill.green { background: var(--primary); color: var(--ink); }
+.pill.nav-cta { background: #fff; color: #07080d; } .pill.nav-cta:hover { filter: brightness(.9); }
 .pill.lg { height: 44px; padding: 0 18px; font-size: 15px; border-radius: 12px; }
 .pill.sm { height: 28px; padding: 0 10px; font-size: 12.5px; border-radius: 8px; gap: 6px; }
 .pill[aria-disabled="true"] { opacity: .55; cursor: default; filter: none; }
@@ -96,9 +97,9 @@ nav.top .grow { flex: 1; }
   .menu { display: block; }
 }
 
-/* ---------- hero: full-bleed product video fading into black ---------- */
+/* ---------- hero: product video in the page column (same edges as .wrap), fading into black ---------- */
 .hero { position: relative; height: 880px; overflow: hidden; }
-.demo { position: absolute; left: max(24px, calc(50% - 600px)); right: 0; top: 56px; height: 760px; border-radius: 18px 0 0 18px; overflow: hidden; border: 1px solid var(--line); border-right: 0; background: #000;
+.demo { position: absolute; left: 0; right: 0; top: 72px; width: min(1200px, 100% - 48px); margin: 0 auto; aspect-ratio: 1320 / 760; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); background: #000;
   -webkit-mask: linear-gradient(#000 32%, transparent 80%); mask: linear-gradient(#000 32%, transparent 80%); }
 .demo .poster, .demo video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: left top; display: block; }
 .demo video { opacity: 0; transition: opacity 400ms; } .demo video.on { opacity: 1; }
@@ -283,9 +284,11 @@ nav.top .grow { flex: 1; }
 .mg-node .dot { fill: #1b1f2e; }
 .mg-node .ck { stroke: #0b130d; stroke-width: 2; fill: none; opacity: 0; }
 .mg-node text { fill: #dfe3ee; font-size: 12.5px; font-weight: 600; }
+.mg-node rect { transition: stroke 200ms, filter 200ms; }
+.mg-node.pass rect { stroke: var(--primary); filter: drop-shadow(0 0 6px rgb(111 207 106 / 80%)); }
 .mg-node.on rect { stroke: rgb(111 207 106 / 55%); } .mg-node.on .dot { fill: var(--primary); } .mg-node.on .ck { opacity: 1; }
 .gb { fill: #12110c; stroke: var(--wait); stroke-width: 1.5; }
-.gt { font-size: 11.5px; font-weight: 700; } .gt-wait { fill: #f7d98a; } .gt-ok { fill: #b8efb4; opacity: 0; }
+.gt { font-size: 11.5px; font-weight: 700; } .gt-wait { fill: #f7d98a; } .gt-ok { fill: #b8efb4; opacity: 0; text-anchor: middle; }
 .ab { fill: var(--primary); transform-origin: 380px 119px; } .at { fill: var(--ink); font-size: 11px; font-weight: 800; text-anchor: middle; }
 #gate.ok .gb { fill: #0b130d; stroke: var(--primary); } #gate.ok .gt-wait, #gate.ok .ab, #gate.ok .at { opacity: 0; } #gate.ok .gt-ok { opacity: 1; }
 #pk { fill: #fff; filter: drop-shadow(0 0 6px #fff); }
