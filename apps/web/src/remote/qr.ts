@@ -1,15 +1,24 @@
 /**
- * Small QR code encoder (own code, written from ISO/IEC 18004): byte mode, error correction level M, versions 1–10.
- * Enough for the pairing URL (~60 bytes → version 4). No network, no dependency.
+ * Small QR code encoder (own code, written from ISO/IEC 18004): byte mode, error correction level M or H, versions 1–10.
+ * Enough for the pairing URL (≤ 58 bytes → version 4 at M, version 6 at H). No network, no dependency.
  */
 
-/** error correction codewords per block, level M, index = version (0 unused) */
-const ECC_PER_BLOCK = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26];
-/** number of blocks, level M */
-const NUM_BLOCKS = [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5];
+/** error correction level: M (~15 % recoverable) or H (~30 %, room for the centre logo) */
+export type QrEcl = 'M' | 'H';
+
+/** error correction codewords per block, index = version (0 unused) */
+const ECC_PER_BLOCK: Record<QrEcl, readonly number[]> = {
+  M: [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26],
+  H: [0, 17, 28, 22, 16, 22, 28, 26, 26, 24, 28],
+};
+/** number of blocks */
+const NUM_BLOCKS: Record<QrEcl, readonly number[]> = {
+  M: [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5],
+  H: [0, 1, 1, 2, 4, 4, 4, 5, 6, 8, 8],
+};
 export const MAX_VERSION = 10;
-/** format bits for level M (= 0b00) */
-const ECL_BITS = 0;
+/** format-info level indicator (M = 0b00, H = 0b10) */
+const ECL_BITS: Record<QrEcl, number> = { M: 0b00, H: 0b10 };
 
 /** modules a version has for data + ecc (everything that isn't a function pattern) */
 function rawDataModules(ver: number): number {
@@ -22,14 +31,14 @@ function rawDataModules(ver: number): number {
   return n;
 }
 
-/** data codewords (bytes) a version holds at level M */
-export function dataCapacity(ver: number): number {
-  return Math.floor(rawDataModules(ver) / 8) - ECC_PER_BLOCK[ver]! * NUM_BLOCKS[ver]!;
+/** data codewords (bytes) a version holds */
+export function dataCapacity(ver: number, ecl: QrEcl = 'M'): number {
+  return Math.floor(rawDataModules(ver) / 8) - ECC_PER_BLOCK[ecl][ver]! * NUM_BLOCKS[ecl][ver]!;
 }
 
 /** bytes of payload that fit (mode 4 bits + count 8/16 bits) */
-export function byteCapacity(ver: number): number {
-  return Math.floor((dataCapacity(ver) * 8 - 4 - (ver < 10 ? 8 : 16)) / 8);
+export function byteCapacity(ver: number, ecl: QrEcl = 'M'): number {
+  return Math.floor((dataCapacity(ver, ecl) * 8 - 4 - (ver < 10 ? 8 : 16)) / 8);
 }
 
 // ─── Reed–Solomon over GF(256), polynomial 0x11D ─────────────
@@ -71,8 +80,8 @@ function rsRemainder(data: readonly number[], divisor: readonly number[]): numbe
 // ─── codewords ───────────────────────────────────────────────
 
 /** data bytes → final codeword sequence (data + ecc, interleaved) */
-function codewords(bytes: Uint8Array, ver: number): number[] {
-  const cap = dataCapacity(ver);
+function codewords(bytes: Uint8Array, ver: number, ecl: QrEcl): number[] {
+  const cap = dataCapacity(ver, ecl);
   const bits: number[] = [];
   const put = (val: number, len: number) => {
     for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1);
@@ -86,8 +95,8 @@ function codewords(bytes: Uint8Array, ver: number): number[] {
   const data: number[] = [];
   for (let i = 0; i < bits.length; i += 8) data.push(bits.slice(i, i + 8).reduce((a, b) => (a << 1) | b, 0));
 
-  const numBlocks = NUM_BLOCKS[ver]!;
-  const ecc = ECC_PER_BLOCK[ver]!;
+  const numBlocks = NUM_BLOCKS[ecl][ver]!;
+  const ecc = ECC_PER_BLOCK[ecl][ver]!;
   const total = Math.floor(rawDataModules(ver) / 8);
   const shortBlocks = numBlocks - (total % numBlocks);
   const shortLen = Math.floor(total / numBlocks) - ecc;
@@ -121,7 +130,10 @@ class Matrix {
   readonly size: number;
   readonly dark: boolean[][];
   readonly fn: boolean[][];
-  constructor(readonly ver: number) {
+  constructor(
+    readonly ver: number,
+    readonly ecl: QrEcl = 'M',
+  ) {
     this.size = ver * 4 + 17;
     this.dark = Array.from({ length: this.size }, () => new Array<boolean>(this.size).fill(false));
     this.fn = Array.from({ length: this.size }, () => new Array<boolean>(this.size).fill(false));
@@ -175,7 +187,7 @@ function drawFunctionPatterns(m: Matrix): void {
 }
 
 function drawFormat(m: Matrix, mask: number): void {
-  const data = (ECL_BITS << 3) | mask;
+  const data = (ECL_BITS[m.ecl] << 3) | mask;
   let rem = data;
   for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
   const bits = ((data << 10) | rem) ^ 0x5412;
@@ -259,17 +271,17 @@ function penalty(dark: readonly (readonly boolean[])[]): number {
 }
 
 /**
- * Text → QR modules (`true` = dark), smallest version that fits. Throws if the text is longer than version 10 holds.
- * `mask` forces a mask pattern (tests); otherwise the lowest-penalty one.
+ * Text → QR modules (`true` = dark), smallest version that fits at level `ecl` (default M).
+ * Throws if the text is longer than version 10 holds. `mask` forces a mask pattern (tests); otherwise the lowest-penalty one.
  */
-export function encodeQr(text: string, mask?: number): boolean[][] {
+export function encodeQr(text: string, ecl: QrEcl = 'M', mask?: number): boolean[][] {
   const bytes = new TextEncoder().encode(text);
   let ver = 1;
-  while (ver <= MAX_VERSION && byteCapacity(ver) < bytes.length) ver++;
+  while (ver <= MAX_VERSION && byteCapacity(ver, ecl) < bytes.length) ver++;
   if (ver > MAX_VERSION) throw new Error(`QR: ${bytes.length} bytes is too long`);
-  const words = codewords(bytes, ver);
+  const words = codewords(bytes, ver, ecl);
   const build = (k: number) => {
-    const m = new Matrix(ver);
+    const m = new Matrix(ver, ecl);
     drawFunctionPatterns(m);
     drawCodewords(m, words);
     applyMask(m, k);
@@ -304,4 +316,95 @@ export function qrPath(modules: readonly (readonly boolean[])[], quiet = 4): { p
     }
   });
   return { path, size: modules.length + q * 2 };
+}
+
+/** error correction level a matrix was encoded with, read back from its format bits (top-left copy) */
+export function qrEcl(modules: readonly (readonly boolean[])[]): QrEcl | 'L' | 'Q' {
+  // level indicator = format bits 14, 13 (at (0,8) and (1,8)), XOR mask 0x5412 flips bit 14
+  const bits = ((modules[8]![0] ? 1 : 0) ^ 1) * 2 + (modules[8]![1] ? 1 : 0);
+  return (['M', 'L', 'H', 'Q'] as const)[bits]!;
+}
+
+export interface QrArtOptions {
+  /** data module shape: dot (r 0.46 module) or plain square */
+  modules?: 'dot' | 'square';
+  /** finder 3×3 core: circle (r 1.6 module) or square. The 7×7 outer ring always stays a sharp square (brief-23 §3-1) */
+  finderCore?: 'circle' | 'square';
+  /** clear a centre pad for a logo — only honoured at level H, and only where no function pattern lies */
+  logo?: boolean;
+}
+
+export interface QrArt {
+  /** matrix side in modules (no quiet zone; the caller adds it) */
+  size: number;
+  /** data, timing, alignment and format modules (everything but the finders and the logo pad) */
+  dots: string;
+  /** the three 7×7 finder rings, fill-rule evenodd */
+  finderRings: string;
+  /** the three 3×3 finder cores */
+  finderCores: string;
+  /** cleared centre pad in modules (light, nothing drawn under it), or null */
+  logo: { x: number; y: number; side: number } | null;
+}
+
+/** largest centre-logo area the brief allows (share of the matrix) */
+const LOGO_MAX_AREA = 0.07;
+/** target logo side as a share of the matrix side (9 of 41 at version 6 ≈ 4.8 % area) */
+const LOGO_SIDE = 0.22;
+
+const circle = (cx: number, cy: number, r: number) => `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`;
+
+/** odd-sized pad around the centre that covers no function module (finder, timing, alignment, format, version), or null */
+function logoPad(size: number): QrArt['logo'] {
+  const m = new Matrix((size - 17) / 4);
+  drawFunctionPatterns(m);
+  let side = Math.floor(size * LOGO_SIDE);
+  if (side % 2 === 0) side--;
+  for (; side >= 5; side -= 2) {
+    if ((side * side) / (size * size) > LOGO_MAX_AREA) continue;
+    const at = (size - side) / 2;
+    let clear = true;
+    for (let y = at; y < at + side && clear; y++) for (let x = at; x < at + side; x++) if (m.fn[y]![x]) clear = false;
+    if (clear) return { x: at, y: at, side };
+  }
+  return null;
+}
+
+/**
+ * Modules → shaped SVG paths (brief-23 option C): dot modules, sharp square finder rings with round cores, and an
+ * optional cleared centre pad for a logo. Coordinates are in modules, origin at the matrix corner (no quiet zone).
+ */
+export function qrArt(modules: readonly (readonly boolean[])[], opts: QrArtOptions = {}): QrArt {
+  const size = modules.length;
+  const dot = (opts.modules ?? 'dot') === 'dot';
+  const logo = opts.logo && qrEcl(modules) === 'H' ? logoPad(size) : null;
+  const corners = [
+    [0, 0],
+    [size - 7, 0],
+    [0, size - 7],
+  ] as const;
+  const inFinder = (x: number, y: number) => corners.some(([fx, fy]) => x >= fx && x < fx + 7 && y >= fy && y < fy + 7);
+  const inLogo = (x: number, y: number) => !!logo && x >= logo.x && x < logo.x + logo.side && y >= logo.y && y < logo.y + logo.side;
+  let dots = '';
+  modules.forEach((row, y) => {
+    for (let x = 0; x < size; x++) {
+      if (!row[x] || inFinder(x, y) || inLogo(x, y)) continue;
+      if (dot) {
+        dots += circle(x + 0.5, y + 0.5, 0.46);
+        continue;
+      }
+      let end = x;
+      while (end + 1 < size && row[end + 1] && !inFinder(end + 1, y) && !inLogo(end + 1, y)) end++;
+      dots += `M${x} ${y}h${end - x + 1}v1h${-(end - x + 1)}z`;
+      x = end;
+    }
+  });
+  const round = (opts.finderCore ?? 'circle') === 'circle';
+  let finderRings = '';
+  let finderCores = '';
+  for (const [fx, fy] of corners) {
+    finderRings += `M${fx} ${fy}h7v7h-7zM${fx + 1} ${fy + 1}v5h5v-5z`;
+    finderCores += round ? circle(fx + 3.5, fy + 3.5, 1.6) : `M${fx + 2} ${fy + 2}h3v3h-3z`;
+  }
+  return { size, dots, finderRings, finderCores, logo };
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { REMOTE_DEFAULT_PORT, type RemoteAccessEntry, type RemoteDevice, type RemoteInterface, type RemotePairing } from '@oma/shared';
 import { BackBar } from '../components/BackBar.tsx';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
@@ -10,7 +10,8 @@ import { t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 import { durationKo } from '../time.ts';
 import { approveDevice, createPairing, fetchAccessLog, fetchDevices, fetchInterfaces, putRemote, removeDevice, revokeAll, RemoteApiError } from './api.ts';
-import { encodeQr, qrPath } from './qr.ts';
+import { LOGO_PATH } from '../components/shell/icons.tsx';
+import { encodeQr, qrArt } from './qr.ts';
 import { mmss, usePhoneStatus } from './status.ts';
 import { sasDisplay, typedDisplay } from './PairPage.tsx';
 import { REASON_KEYS } from './mode.ts';
@@ -24,7 +25,16 @@ import { REASON_KEYS } from './mode.ts';
 const TAILSCALE_URL = 'https://tailscale.com/download';
 const DEVICE_POLL_MS = 2000;
 const LOG_PAGE = 50;
-const QR_PX = 176;
+/**
+ * light plate (matrix + quiet zone) in px. Brief-23 asks >= 240; at 256 on a 1× screen OpenCV still missed some blurred
+ * renders, at 320 all four offline decoders read every condition (dev3-33 matrix)
+ */
+const QR_PX = 320;
+/** star card around the plate, px per side */
+const QR_CARD_PX = 24;
+const QR_QUIET = 4;
+const QR_PLATE = '#eef0f6';
+const QR_FINDER = '#0b0f2a';
 const AMBER_MS = 30_000;
 
 type Device = RemoteDevice;
@@ -449,12 +459,100 @@ function InstallSteps({ onClose }: { onClose: () => void }) {
 
 // ─── connect a phone: QR + countdown ─────────────────────────
 
+/** fixed starfield for the card band (px offsets from the card corner, opacity, cross sparkle), same on every code */
+function cardStars(card: number, band: number): { x: number; y: number; o: number; big: boolean }[] {
+  let seed = 0x2a2160;
+  const rnd = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let z = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    z = (z + Math.imul(z ^ (z >>> 7), 61 | z)) ^ z;
+    return ((z ^ (z >>> 14)) >>> 0) / 4294967296;
+  };
+  const stars: { x: number; y: number; o: number; big: boolean }[] = [];
+  const want = Math.round((card * card - (card - 2 * band) ** 2) / 900);
+  while (stars.length < want) {
+    const x = rnd() * card;
+    const y = rnd() * card;
+    // stars stay on the dark card, never on the light plate (quiet zone stays empty)
+    if (x > band - 3 && x < card - band + 3 && y > band - 3 && y < card - band + 3) continue;
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    stars.push({ x: r2(x), y: r2(y), o: r2(0.35 + rnd() * 0.6), big: rnd() < 0.12 });
+  }
+  return stars;
+}
+
+/** module ink, top-left → bottom-right (contrast on the plate >= 15:1, brief-23 §3-2) */
+const INK_STOPS = (
+  <>
+    <stop offset="0" stopColor="#0b0f2a" />
+    <stop offset=".55" stopColor="#1a1240" />
+    <stop offset="1" stopColor="#0d1a2e" />
+  </>
+);
+
+/**
+ * Pairing QR, brief-23 option C: level H, dot modules in a dark gradient ink on a light plate, sharp finder rings with
+ * round cores, our pixel saturn (one ink, no extra colour) in a cleared centre pad, all on a starry card outside the quiet zone.
+ * `px` is the light plate (matrix + 4-module quiet zone).
+ */
 export function QrCode({ text, px = QR_PX, label }: { text: string; px?: number; label: string }) {
-  const { path, size } = useMemo(() => qrPath(encodeQr(text), 0), [text]);
+  // useId has ':' / '«' in it, which url(#…) references don't take everywhere
+  const id = `qr${useId().replace(/[^\w-]/g, '')}`;
+  const art = useMemo(() => qrArt(encodeQr(text, 'H'), { modules: 'dot', finderCore: 'circle', logo: true }), [text]);
+  const plate = art.size + QR_QUIET * 2;
+  const unit = plate / px; // modules per css px
+  const band = QR_CARD_PX * unit;
+  const card = px + QR_CARD_PX * 2;
+  const stars = useMemo(() => cardStars(card, QR_CARD_PX), [card]);
+  const ink = `${id}-ink`;
+  const neb = `${id}-neb`;
+  // the logo is drawn in its own 32-unit space, so it gets the same gradient mapped back into that space
+  const lg = art.logo && { k: 32 / art.logo.side, x: art.logo.x, y: art.logo.y };
   return (
-    <svg className="qr" width={px} height={px} viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" role="img" aria-label={label}>
-      <rect width={size} height={size} fill="#fff" />
-      <path d={path} fill="#000" />
+    <svg className="qr" width={card} height={card} viewBox={`${-band} ${-band} ${plate + band * 2} ${plate + band * 2}`} role="img" aria-label={label}>
+      <defs>
+        <radialGradient id={neb} cx="70%" cy="20%" r="80%">
+          <stop offset="0" stopColor="#2a2160" stopOpacity=".55" />
+          <stop offset="1" stopColor="#070814" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={ink} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2={art.size} y2={art.size}>
+          {INK_STOPS}
+        </linearGradient>
+        {lg && (
+          <linearGradient id={`${ink}-logo`} gradientUnits="userSpaceOnUse" x1={-lg.x * lg.k} y1={-lg.y * lg.k} x2={(art.size - lg.x) * lg.k} y2={(art.size - lg.y) * lg.k}>
+            {INK_STOPS}
+          </linearGradient>
+        )}
+      </defs>
+      <rect x={-band} y={-band} width={plate + band * 2} height={plate + band * 2} fill="#070814" />
+      <rect x={-band} y={-band} width={plate + band * 2} height={plate + band * 2} fill={`url(#${neb})`} />
+      <g transform={`translate(${-band} ${-band}) scale(${unit})`}>
+        {stars.map((s, i) =>
+          s.big ? (
+            <g key={i} opacity={s.o}>
+              <path d={`M${s.x - 3} ${s.y}h6M${s.x} ${s.y - 3}v6`} stroke="#c9d2ff" strokeWidth="1" />
+              <circle cx={s.x} cy={s.y} r="1.3" fill="#dfe4ff" />
+            </g>
+          ) : (
+            <circle key={i} cx={s.x} cy={s.y} r="0.7" fill="#dfe4ff" opacity={s.o} />
+          ),
+        )}
+      </g>
+      <rect width={plate} height={plate} fill={QR_PLATE} />
+      <g transform={`translate(${QR_QUIET} ${QR_QUIET})`}>
+        <path d={art.dots} fill={`url(#${ink})`} />
+        <path d={art.finderRings} fill={QR_FINDER} fillRule="evenodd" shapeRendering="crispEdges" />
+        <path d={art.finderCores} fill={`url(#${ink})`} />
+        {art.logo && (
+          <path
+            d={LOGO_PATH}
+            fill={`url(#${ink}-logo)`}
+            shapeRendering="crispEdges"
+            // the 32-unit glyph box fills the cleared pad
+            transform={`translate(${art.logo.x} ${art.logo.y}) scale(${art.logo.side / 32})`}
+          />
+        )}
+      </g>
     </svg>
   );
 }
