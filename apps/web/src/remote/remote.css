@@ -18,6 +18,12 @@
   font: 600 12px/1 var(--mono, ui-monospace, monospace);
   color: #c8f5d8;
 }
+.head .btn.pa-head-on.paused {
+  color: var(--st-wait, #f2c14e);
+}
+.pa-head-on.paused .pa-on-sq {
+  background: var(--st-wait, #f2c14e);
+}
 @media (max-width: 1100px) {
   .pa-head-text {
     position: absolute;

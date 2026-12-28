@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { normalizeTypedCode, type RemoteInterface, REMOTE_WS_PENDING, REMOTE_WS_REVOKED, REMOTE_WS_UNAUTHORIZED, type AgentState } from '@oma/shared';
+import { normalizeTypedCode, type RemoteInterface, type RemoteStatus, REMOTE_WS_PENDING, REMOTE_WS_REVOKED, REMOTE_WS_UNAUTHORIZED, type AgentState } from '@oma/shared';
 import { byteCapacity, dataCapacity, encodeQr, qrPath } from './qr.ts';
 import { allowedView, cleanName, defaultPhoneName, isApiRequest, isPairPath, isRemoteHost, isTailscaleIp, NAME_MAX, phaseForClose, REASON_KEYS, REMOTE_WS_OFF, useRemoteSession } from './mode.ts';
 import { codeFromHash, sasDisplay, stateForError, typedDisplay } from './PairPage.tsx';
 import { RemoteApiError } from './api.ts';
-import { mmss } from './status.ts';
+import { mmss, pauseNeedsHint, phonePause } from './status.ts';
 import { homeModel } from './RemoteHome.tsx';
 import { ko } from '../i18n/ko.ts';
 import { en } from '../i18n/en.ts';
@@ -210,5 +210,32 @@ describe('network picker (bridge100 bug)', () => {
     for (const i of [wifi, wired, ts]) expect(optionTitle(i, true)).not.toMatch(/en0|enp|utun|bridge|\d+\.\d+/);
     // "other" networks only show under the folded group, by name
     expect(optionTitle(bridge, true)).toBe('bridge100');
+  });
+});
+
+describe('phone access paused (qa-16 N3)', () => {
+  const st = (running: boolean, enabled: boolean, error?: RemoteStatus['error']): RemoteStatus => ({ settings: { enabled, bind: '100.100.7.7', port: 4318 }, running, ...(error ? { error } : {}) });
+  it('only the server-side stops count, and only while not running', () => {
+    expect(phonePause(null)).toBeNull();
+    expect(phonePause(st(true, true))).toBeNull();
+    expect(phonePause(st(false, false))).toBeNull();
+    expect(phonePause(st(false, true, 'bad-bind'))).toBeNull();
+    expect(phonePause(st(false, true, 'paused-after-restart'))).toBe('paused-after-restart');
+    expect(phonePause(st(false, true, 'network-changed'))).toBe('network-changed');
+    expect(phonePause(st(false, false, 'idle-off'))).toBe('idle-off');
+  });
+  it('header hint while still saved as on; idle-off is a toast only', () => {
+    expect(pauseNeedsHint(st(false, true, 'paused-after-restart'))).toBe(true);
+    expect(pauseNeedsHint(st(false, true, 'network-changed'))).toBe(true);
+    expect(pauseNeedsHint(st(false, false, 'idle-off'))).toBe(false);
+    expect(pauseNeedsHint(st(false, false, 'network-changed'))).toBe(false);
+  });
+});
+
+describe('dialog pick never keeps a vanished address (qa-16 B6)', () => {
+  it('falls back to Wi-Fi when the saved Tailscale address is gone', () => {
+    const wifi: RemoteInterface = { name: 'en0', address: '192.168.77.7', kind: 'lan', group: 'primary' };
+    expect(defaultPick([wifi], '100.100.7.7')).toBe('192.168.77.7');
+    expect(defaultPick([], '100.100.7.7')).toBe('');
   });
 });
