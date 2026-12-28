@@ -65,7 +65,7 @@ function expectMessage(f: Finding | Conflict): void {
   expect(f.what.length).toBeGreaterThan(0);
   expect(f.with.length).toBeGreaterThan(0);
   expect(f.fix.length).toBeGreaterThan(0);
-  if (f.severity === 'unresolvable') expect(f.fix.some((x) => /해결|위험 수용/.test(x))).toBe(true);
+  if (f.severity === 'unresolvable') expect(f.fix.some((x) => /해결|풀려요|위험 수용/.test(x))).toBe(true);
 }
 
 // Lance 같은 다른 하네스: `build/ship/notes` herdr 이름 + 역할 가드 PreToolUse 훅
@@ -279,6 +279,8 @@ describe('shared', () => {
     const fs = detectShared(world({ panes: foreign, runtime: { tasks: [], worktrees: false }, firstSeen: { [key]: NOW - OCCUPY_LONG_MS } }));
     const u3 = fs.find((f) => f.code === 'U3')!;
     expect(u3.actions[0]!.id).toBe('skip-held');
+    expect(u3.what).toMatch(/^다른 도구\(herdr `code`\)가 \d+분째 이 저장소의 메인 폴더에서 작업 중이에요\.$/);
+    expect(u3.with).toBe('이 오피스의 쓰기 작업이 기다리는 중');
     expectMessage(u3);
   });
   it('harness branch checked out elsewhere; reclaimed lock recorded', () => {

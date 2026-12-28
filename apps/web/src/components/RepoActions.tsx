@@ -350,7 +350,7 @@ function ConfirmDialog({ preview, ctl }: { preview: GitActionPreview; ctl: Actio
   const need = preview.confirmText;
   const ready = need === undefined || typed === need;
   const tg = preview.target;
-  const title = t('ra.confirmTitle', { action: ACTION_LABEL[preview.kind] });
+  const title = preview.kind === 'push' ? t('ra.pushTitle') : t('ra.confirmTitle', { action: ACTION_LABEL[preview.kind] });
   const action = preview.kind === 'commit' ? t('ra.doCommit') : preview.kind === 'push' ? t('ra.doPush') : preview.kind === 'pr' ? t('act.pr') : t('ra.run');
   return (
     <Modal title={title} onClose={close} danger={need !== undefined}>

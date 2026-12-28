@@ -79,10 +79,10 @@ function OpenConflictCard({ c, busy, lead, onAction }: { c: Conflict; busy: bool
     <li className="gate-card ez-conflict">
       <div className="ez-row">
         <StatusDot tone="err" />
-        <b className="ez-grow ez-gate-q">{CFX_TITLE[key]}</b>
-        <span className="ez-dim" title={CONFLICT_ITEM_LABEL[c.item]}>
-          {c.code ?? ''}
-        </span>
+        {/* 내부 코드(U3 등)는 툴팁에만 */}
+        <b className="ez-grow ez-gate-q" title={c.code ? `${c.code} · ${CONFLICT_ITEM_LABEL[c.item]}` : CONFLICT_ITEM_LABEL[c.item]}>
+          {CFX_TITLE[key]}
+        </b>
       </div>
       <dl className="ez-kv">
         <dt>{t('ez.cfxWhat')}</dt>

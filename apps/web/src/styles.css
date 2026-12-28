@@ -2581,9 +2581,14 @@ table.agents2 {
   color: var(--p-text);
   font-size: 14px;
 }
-.side.resizable :is(button, a, [tabindex]):focus-visible {
+.side.resizable :is(button, a, [tabindex]:not([tabindex='-1'])):focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
+}
+/* 열릴 때 포커스를 받는 패널 자체 · 스크립트로만 포커스하는 요소는 테두리 없음 */
+.side.resizable:focus,
+.side.resizable [tabindex='-1']:focus {
+  outline: none;
 }
 .sr-only {
   position: absolute;
