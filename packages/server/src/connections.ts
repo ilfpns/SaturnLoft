@@ -3,7 +3,7 @@ import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { LicenseProviderConfig } from '@oma/ee/license';
-import { keyOptional, msg, parsePricing, PROVIDERS, type ConnectionInfo, type ConnectionInput, type Msg, type PricingTable, type Provider } from '@oma/shared';
+import { keyOptional, msg, parsePricing, PROVIDERS, REMOTE_DEFAULT_PORT, type ConnectionInfo, type ConnectionInput, type Msg, type PricingTable, type Provider, type RemoteSettings } from '@oma/shared';
 
 /** config.json에 저장되는 연결 (apiKey 원문 포함 — 이 파일 밖으로 내보내지 않는다) */
 export interface Connection extends ConnectionInput {
@@ -21,6 +21,8 @@ interface ConfigFile {
    * so a repository can never turn it on for itself.
    */
   autoStart?: unknown;
+  /** Phone access (B40): { enabled, bind, port }. Off unless the user turns it on in the local UI */
+  remote?: unknown;
 }
 
 /** `ee` in config.json */
@@ -38,6 +40,13 @@ export function parseEeConfig(raw: unknown): EeConfig {
   if (typeof l.organizationId === 'string' && l.organizationId.trim()) license.organizationId = l.organizationId.trim();
   if (l.sandbox === true) license.sandbox = true;
   return { enabled: r.enabled === true, license };
+}
+
+/** `remote` in config.json (lenient: anything odd → off / default port) */
+export function parseRemoteSettings(raw: unknown): RemoteSettings {
+  const r = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const port = typeof r.port === 'number' && Number.isInteger(r.port) && r.port >= 1024 && r.port <= 65535 ? r.port : REMOTE_DEFAULT_PORT;
+  return { enabled: r.enabled === true, bind: typeof r.bind === 'string' ? r.bind.trim() : '', port };
 }
 
 export function defaultConfigPath(env: NodeJS.ProcessEnv = process.env): string {
@@ -142,6 +151,20 @@ export class ConnectionStore {
     for (const [k, v] of Object.entries(prev)) if (v === true && k !== root) next[k] = true;
     if (on) next[root] = true;
     await this.save({ ...cfg, autoStart: next });
+  }
+
+  /** Phone access settings. Unreadable → off */
+  async remote(): Promise<RemoteSettings> {
+    try {
+      return parseRemoteSettings((await this.load()).remote);
+    } catch {
+      return parseRemoteSettings(undefined);
+    }
+  }
+
+  async setRemote(settings: RemoteSettings): Promise<void> {
+    const cfg = await this.load();
+    await this.save({ ...cfg, remote: { enabled: settings.enabled, bind: settings.bind, port: settings.port } });
   }
 
   async list(): Promise<Connection[]> {
