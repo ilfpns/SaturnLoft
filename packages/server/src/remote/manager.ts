@@ -52,6 +52,9 @@ export interface RemoteManagerOptions {
   wifiSsid?: (iface: string) => Promise<string | null>;
 }
 
+/** Closing the listener never blocks the kill switch longer than this (qa-16 B2) */
+const STOP_TIMEOUT_MS = 3_000;
+
 /** How long a `tailscale ip -4` answer is reused */
 const TS_CACHE_MS = 30_000;
 
@@ -68,6 +71,8 @@ export class RemoteManager {
   private busy: Promise<unknown> = Promise.resolve();
   private readonly now: () => number;
   private ts: { at: number; ips: ReadonlySet<string> } | undefined;
+  /** A listener close is in flight (status must not read as paused-after-restart meanwhile) */
+  private stopping = 0;
 
   constructor(private readonly opts: RemoteManagerOptions) {
     this.now = opts.now ?? Date.now;
@@ -90,7 +95,7 @@ export class RemoteManager {
     const settings = await this.opts.settings.remote();
     const l = this.listener;
     if (l) return { settings, running: true, url: l.origin, transport: l.transport };
-    const error = this.error ?? (settings.enabled ? 'paused-after-restart' : undefined);
+    const error = this.error ?? (settings.enabled && !this.stopping ? 'paused-after-restart' : undefined);
     return { settings, running: false, ...(error ? { error } : {}) };
   }
 
@@ -231,7 +236,17 @@ export class RemoteManager {
     const l = this.listener;
     this.listener = undefined;
     this.devices.clearCode();
-    await l?.close();
+    if (l) {
+      this.stopping++;
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        // listening stops and phones are dropped right away; only the connection drain can hang
+        await Promise.race([l.close().catch(() => undefined), new Promise<void>((r) => (timer = setTimeout(r, STOP_TIMEOUT_MS)))]);
+      } finally {
+        clearTimeout(timer);
+        this.stopping--;
+      }
+    }
     await this.log.flush();
     await this.devices.flush();
   }

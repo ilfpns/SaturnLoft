@@ -45,8 +45,12 @@ export const CSP = [
   "frame-ancestors 'none'",
 ].join('; ');
 
-/** Headers for every static response (HTML gets CSP/framing headers too). */
-export function securityHeaders(html: boolean): Record<string, string> {
+/**
+ * Headers for every static response (HTML gets CSP/framing headers too).
+ * `coop: false` for origins served over plain http on a non-loopback address (the phone listener): browsers ignore
+ * COOP there and log an error on every page (qa-16 B8).
+ */
+export function securityHeaders(html: boolean, coop = true): Record<string, string> {
   const h: Record<string, string> = {
     'x-content-type-options': 'nosniff',
     'cross-origin-resource-policy': 'same-origin',
@@ -55,7 +59,7 @@ export function securityHeaders(html: boolean): Record<string, string> {
   if (html) {
     h['content-security-policy'] = CSP;
     h['x-frame-options'] = 'DENY';
-    h['cross-origin-opener-policy'] = 'same-origin';
+    if (coop) h['cross-origin-opener-policy'] = 'same-origin';
   }
   return h;
 }
@@ -82,7 +86,7 @@ async function isFile(path: string): Promise<boolean> {
   }
 }
 
-export function registerStatic(app: FastifyInstance, root: string): void {
+export function registerStatic(app: FastifyInstance, root: string, opts: { coop?: boolean } = {}): void {
   const index = resolve(root, 'index.html');
   app.get('/*', async (req, reply) => {
     const url = req.url.split('?')[0]!;
@@ -92,7 +96,7 @@ export function registerStatic(app: FastifyInstance, root: string): void {
     const hit = (await isFile(file)) ? file : extname(url) ? undefined : index;
     if (!hit) return reply.code(404).send({ error: 'not found' });
     reply.header('content-type', TYPES[extname(hit).toLowerCase()] ?? 'application/octet-stream');
-    reply.headers(securityHeaders(extname(hit).toLowerCase() === '.html'));
+    reply.headers(securityHeaders(extname(hit).toLowerCase() === '.html', opts.coop ?? true));
     reply.header('cache-control', hit !== index && url.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache');
     return reply.send(await readFile(hit));
   });

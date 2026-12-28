@@ -1,0 +1,728 @@
+/* brief-22: local app at <= 1023 (phone + tablet). Desktop >= 1024 is untouched: every rule here sits in a max-width: 1023px query. */
+
+/* ── type floor (§3-2): every rule that sets text under 13px on desktop is lifted to 13 (meta/mono) at <= 1023.
+   Section labels are the one exception (12.5 mono caps, below). Keep this list in sync when adding small text. ── */
+@media (max-width: 1023px) {
+  .about-tagline,
+  .about-meta,
+  .about-links,
+  .about-coffee,
+  .conn-text,
+  .side-id,
+  .mono,
+  .log-title,
+  .log,
+  .chip,
+  .pill,
+  .small,
+  code,
+  .kpi-label,
+  .agents th,
+  .fields th,
+  .timeline,
+  .task-node,
+  .task-role,
+  .task-attempts,
+  .task-attention,
+  .task-phase,
+  .task-branch,
+  .task-side-git,
+  .modal-pre.test-tail,
+  .gate-status,
+  .gate-reason,
+  .gate-detail,
+  .modal-pre.screen-tail,
+  .task-form > label,
+  .task-deps,
+  .rt-state,
+  .budget-meter,
+  .limit-chip,
+  .badge,
+  .code-block pre,
+  .copy,
+  .key-form label,
+  .small-btn,
+  .gauge-text,
+  .cost sup,
+  .control-kicker,
+  table.team,
+  .building-totals,
+  .oc-meta,
+  .oc-path,
+  .office-alert,
+  kbd,
+  .link-btn,
+  .att-count,
+  .att-head,
+  .att-office,
+  .att-go,
+  .kpi2-sub,
+  .agents2 th,
+  .arrow,
+  .col-name .sub,
+  .grp-meta,
+  .lanes-legend,
+  .lane-name,
+  .tick,
+  .lanes-readout,
+  .ph-kicker,
+  .sbadge.sm,
+  .sbadge-glyph,
+  .sbadge.sm .sbadge-glyph,
+  .ph-meta,
+  .copytext-value,
+  .copytext-btn,
+  .mini-label,
+  .kv dt,
+  .mono-sm,
+  .meter-sub,
+  .meter-warn,
+  .stat-unit,
+  .stat-sub,
+  .stack-legend,
+  .plog-time,
+  .plog-kind,
+  .team2 th,
+  .tm-more td,
+  .tm-more-item small,
+  .tcard-stats small,
+  .building,
+  .note,
+  .ci-badge,
+  .ptab-n,
+  .chg-title,
+  .chg-st,
+  .pm,
+  table.diff,
+  .cm-meta,
+  .ref,
+  .commit-body,
+  .branches th,
+  .review,
+  .oc-repo,
+  .grp-repo,
+  .col-repo,
+  .act-btn,
+  .act-n,
+  .btn.sm,
+  .composer-msg,
+  .modal-sub,
+  .modal-pre,
+  .act-out,
+  .modal-form label,
+  .danger-input,
+  .dl-seg-btn,
+  .hx-steps,
+  .hx-steps li,
+  .hx-table,
+  .hx-issues,
+  .error-detail pre,
+  .error-report,
+  .diag-preview,
+  .conflict-code,
+  .conflict-parts dt,
+  .conflict-parts code,
+  .role-issues,
+  .role-perms legend,
+  .disconnected-dot,
+  .empty-card-note,
+  .hx-about-dim,
+  .hx-check-path,
+  .hx-foot-note,
+  .herdr-banner-sub,
+  .side .sbadge-glyph,
+  .modal .sbadge-glyph,
+  .side .sbadge.sm .sbadge-glyph,
+  .modal .sbadge.sm .sbadge-glyph,
+  .st.sm,
+  .sdot,
+  .notice-sub,
+  .ez-sub,
+  .ez-dim,
+  .ez-chip,
+  .ez-role-kind,
+  .ez-perm,
+  .ez-path-line,
+  .help kbd,
+  .pop-n,
+  .ac-when,
+  .tb-who,
+  .tb-line,
+  .tb-fail,
+  .tl-step-ts,
+  .hx-bar-labels,
+  .hx-team-check,
+  .rp-kind,
+  .brand-word,
+  .office-tile,
+  .office-btn-text small,
+  .rail .office-btn .caret,
+  .rail-badge,
+  .rail-aside,
+  .attn-n,
+  .log-t,
+  .log-filters .chip,
+  .zoom-pct,
+  .blk-lead,
+  .blk-sub,
+  .wire-label,
+  .tree-card-sub,
+  .tree-main-tag,
+  .tree-hint p,
+  .rail:not(.open) .rail-badge,
+  .conn-tag,
+  .cx-ok,
+  .pk-label,
+  .pk-sub,
+  .pk-input-note,
+  .blk-sub .conn-tag,
+  .ez-office-kinds,
+  .desk-tip,
+  .head .btn.pa-head-on,
+  .pa-url code,
+  .pa-others summary,
+  .pa-others > p,
+  .pa-warn,
+  .pa-warn-tile,
+  .pa-log-table td,
+  .pa-log-table th {
+    font-size: var(--fs-meta);
+  }
+  /* section labels: 12.5 mono caps (KO stays sans, no caps) */
+  .lbl,
+  .ez-kicker,
+  .kpi2-label,
+  .psec-title,
+  .att-title,
+  .dash .att-title,
+  .psec-head > .psec-title {
+    font-size: var(--fs-label);
+    line-height: var(--lh-label);
+  }
+}
+
+/* ── touch (§3-3): every pressable >= 44×44 at <= 1023 ── */
+@media (max-width: 1023px) {
+  .btn,
+  .btn.sm,
+  .small-btn,
+  .act-btn,
+  .copytext-btn {
+    min-height: var(--tap);
+  }
+  .btn.sm {
+    padding: 0 12px;
+  }
+  .btn.primary {
+    min-height: var(--tap-primary);
+  }
+  .icon-btn,
+  .close {
+    width: var(--tap);
+    height: var(--tap);
+  }
+  /* interactive chips: 32 visible + a 6px transparent band above and below -> 44 hit area.
+     The band is a transparent border outside the painted padding box (clip-path would also clip the hit area, so it goes) */
+  button.chip,
+  .log-filters .chip {
+    height: auto;
+    min-height: var(--tap);
+    min-width: var(--tap);
+    padding: 0 12px;
+    border-style: solid;
+    border-color: transparent;
+    border-width: 6px 0;
+    background-clip: padding-box !important;
+    clip-path: none;
+    white-space: nowrap;
+  }
+  button.chip {
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  button.chip.on {
+    box-shadow: inset 0 0 0 1px var(--primary);
+  }
+  .segc > button {
+    min-width: var(--tap);
+    justify-content: center;
+    gap: 0.3em;
+    flex: none;
+  }
+  /* text-style buttons ("Show 1 more", group toggles): a full-height row */
+  .link-btn,
+  .grp-btn {
+    min-height: var(--tap);
+    display: inline-flex;
+    align-items: center;
+  }
+  summary {
+    min-height: var(--tap);
+  }
+  /* inputs: 16px so iOS Safari doesn't zoom on focus */
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  select,
+  textarea {
+    font-size: var(--fs-body);
+  }
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  select {
+    min-height: var(--tap);
+  }
+  .input.search {
+    min-height: var(--tap-primary);
+  }
+}
+
+/* ── shell (§3-7 common head, §3-6 tablet rail) ── */
+@media (max-width: 1023px) {
+  /* head buttons 44 (attention = number chip only, assign = + only, … = 44) */
+  .head .btn,
+  .head .btn.hb,
+  .head .head-more .ez-menu-btn {
+    height: var(--tap);
+    min-height: var(--tap);
+  }
+  .head .btn.attn-btn,
+  .head .head-more .ez-menu-btn,
+  .head-menu.icon-btn {
+    min-width: var(--tap);
+  }
+  .attn-n {
+    font-size: var(--fs-meta);
+  }
+  .head .crumb b {
+    font-size: var(--fs-ui);
+  }
+  /* view tabs: 44 tall, selected = 3px green bar under */
+  .head-tabs button {
+    min-height: var(--tap);
+    font-size: var(--fs-ui);
+  }
+  .head-tabs button.on {
+    box-shadow: inset 0 -3px 0 #6fcf6a;
+  }
+  .head-tabs button.on:focus-visible {
+    box-shadow: inset 0 -3px 0 #6fcf6a, var(--hw-focus-ring);
+  }
+  /* zoom bar 30 -> 44, % in 13 mono */
+  .zoombar .icon-btn {
+    width: var(--tap);
+    height: var(--tap);
+  }
+  .zoom-pct {
+    font: 600 var(--fs-mono) var(--mono);
+  }
+  .block-view {
+    --zoombar-h: 52px;
+  }
+  /* segmented controls, panel tabs, repo tabs, menu rows */
+  .segc > button,
+  .ez-tabs button,
+  .ptab,
+  .pop-item {
+    min-height: var(--tap);
+  }
+  .segc > button {
+    display: inline-flex;
+    align-items: center;
+  }
+  .pop-item {
+    font-size: var(--fs-ui);
+  }
+  .rail-item {
+    min-height: var(--tap);
+    height: auto;
+  }
+  .rail-badge,
+  .rail:not(.open) .rail-badge {
+    font-size: var(--fs-meta);
+  }
+}
+/* tablet (701–1023): 72px rail, icon 24 over a 12.5 caption, items 60 tall, selected = left 3px green bar */
+@media (min-width: 701px) and (max-width: 1023px) {
+  .shell:not(.remote) {
+    --rail-w: 72px;
+  }
+  .shell:not(.remote) .rail:not(.open) {
+    padding: 12px 4px;
+  }
+  .shell:not(.remote) .rail:not(.open) .rail-item {
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    min-height: 60px;
+    padding: 4px 2px;
+  }
+  .shell:not(.remote) .rail:not(.open) .rail-nav .rail-text {
+    display: block;
+    width: 100%;
+    text-align: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: var(--fs-tab);
+    line-height: var(--lh-tab);
+    white-space: nowrap;
+  }
+  .shell:not(.remote) .rail:not(.open) .rail-item.on {
+    box-shadow: inset 3px 0 0 #6fcf6a;
+  }
+}
+
+/* phone: the head title is the office name only (no "Office / " path), 22 */
+@media (max-width: 599px) {
+  .head .crumb-dim {
+    display: none;
+  }
+  .head .crumb b {
+    font-size: var(--fs-title);
+    line-height: var(--lh-title);
+  }
+}
+
+/* ── activity log (§3-5 ⑤): filter chips in one scrolling row; each entry is a 2-line card, the whole card opens the agent ── */
+@media (max-width: 1023px) {
+  .log-filters .chips {
+    flex-wrap: nowrap;
+    gap: var(--chip-gap);
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin: 0 -16px;
+    padding: 0 16px;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  }
+  .log-filters .chips::-webkit-scrollbar {
+    display: none;
+  }
+  .log-filters .chip {
+    flex: none;
+    font-size: var(--fs-meta);
+  }
+  .log-full {
+    grid-auto-rows: auto;
+  }
+  .log-row,
+  .log-full .log-row {
+    position: relative;
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    grid-template-areas:
+      'dot name time'
+      'text text text';
+    column-gap: 10px;
+    row-gap: 4px;
+    min-height: var(--row-h-icon);
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--row-line);
+  }
+  .log-row > .log-t {
+    grid-area: time;
+    font: var(--fs-meta) / var(--lh-meta) var(--sans);
+  }
+  .log-row > :nth-child(2) {
+    grid-area: dot;
+    justify-self: center;
+  }
+  .log-row > .log-name {
+    grid-area: name;
+    font-size: var(--fs-ui);
+    line-height: var(--lh-ui);
+  }
+  .log-row > .log-text {
+    grid-area: text;
+    font: 500 14px / 20px var(--mono);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  /* "Open" becomes the whole card (same button, stretched and see-through) */
+  .log-row .log-act {
+    display: block;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    min-height: 0 !important;
+    padding: 0;
+    opacity: 0;
+    clip-path: none;
+  }
+  .log-row .log-act:focus-visible {
+    opacity: 1;
+    background: transparent;
+    box-shadow: var(--hw-focus-ring);
+  }
+  /* sortable table headers, "soon" chips, panel close, menu rows */
+  .th-btn {
+    min-height: var(--tap);
+    min-width: var(--tap);
+    display: inline-flex;
+    align-items: center;
+  }
+  .cx-soon-chip {
+    min-height: var(--tap);
+  }
+  .side .close,
+  .toast-close {
+    width: var(--tap);
+    height: var(--tap);
+  }
+  .ez-menu button {
+    min-height: var(--tap);
+    font-size: var(--fs-ui);
+  }
+  .empty-card-primary {
+    min-height: var(--tap-primary);
+  }
+  .empty-card-link {
+    min-height: var(--tap);
+    display: inline-flex;
+    align-items: center;
+  }
+  /* tablet/phone: the side panel is an overlay, no drag-resize */
+  .shell .side .resize-handle {
+    display: none;
+  }
+}
+
+/* ── dashboard (§3-7): cards' buttons one per row on phones, "Show N more" is a full 44 row ── */
+@media (max-width: 1023px) {
+  .notice-title {
+    font-size: var(--fs-ui);
+    line-height: var(--lh-ui);
+  }
+  .notice-sub {
+    font-size: var(--fs-meta);
+    line-height: var(--lh-meta);
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  /* name + office on one line: the name truncates, never breaks mid-word */
+  .att-card .notice-title > span {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@media (max-width: 599px) {
+  .att-card .notice {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  .att-card .notice-t {
+    flex-basis: calc(100% - 40px);
+  }
+  .att-card .notice > .btn {
+    flex: 1 1 100%;
+  }
+  .att-more {
+    display: flex;
+    width: 100%;
+  }
+  /* status filter: one scrolling row */
+  .segc {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+}
+
+/* ── connections (§3-7): kind filter in one scrolling row with a fade at the right edge ── */
+@media (max-width: 1023px) {
+  .segc.cx-filter {
+    flex-wrap: nowrap;
+    align-self: stretch;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  }
+  .segc.cx-filter::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* ── side panel (§3-6 / §3-7): tablet = right overlay up to 400 with the back dimmed; phone = bottom sheet up to 92vh ── */
+@media (min-width: 701px) and (max-width: 1023px) {
+  .shell .side.resizable {
+    width: min(400px, calc(100% - var(--content-left) - var(--gap)));
+  }
+  .shell .side {
+    box-shadow: 0 0 0 100vmax rgb(4 6 12 / 45%);
+  }
+}
+@media (max-width: 599px) {
+  .shell .side {
+    inset: 8vh 0 0 0 !important;
+    max-height: 92vh;
+  }
+  /* grabber at the top of the sheet */
+  .shell .side::after {
+    content: '';
+    position: absolute;
+    z-index: 3;
+    top: 6px;
+    left: 50%;
+    width: 40px;
+    height: 4px;
+    margin-left: -20px;
+    background: #3a4158;
+    pointer-events: none;
+  }
+  .shell .main:has(> .side)::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: rgb(4 6 12 / 55%);
+    pointer-events: none;
+  }
+}
+
+/* ── dialogs (§3-7): phone = full-screen sheet, buttons pinned at the bottom (48); tablet = centred, up to 560 ── */
+@media (max-width: 599px) {
+  .modal-back {
+    padding: 0;
+    place-items: stretch;
+  }
+  .modal-back > .modal {
+    width: 100%;
+    max-height: none;
+    height: 100%;
+    border: 0;
+    border-top: 2px solid var(--line);
+    padding: 22px var(--gutter) 0;
+    gap: 12px;
+  }
+  .modal::before {
+    content: '';
+    flex: none;
+    align-self: center;
+    width: 40px;
+    height: 4px;
+    margin: -12px 0 2px;
+    background: #3a4158;
+  }
+  .modal-head h3 {
+    font-size: var(--fs-title);
+    line-height: var(--lh-title);
+  }
+  .modal-summary {
+    font-size: var(--fs-body);
+    line-height: var(--lh-body);
+  }
+  .modal-foot {
+    position: sticky;
+    bottom: 0;
+    margin: auto calc(-1 * var(--gutter)) 0;
+    padding: 12px var(--gutter) calc(12px + env(safe-area-inset-bottom));
+    background: var(--panel);
+    border-top: 1px solid var(--row-line);
+  }
+  .modal-foot .btn,
+  .hx-foot-btns .btn {
+    flex: 1 1 0;
+    min-height: var(--tap-primary);
+  }
+  .modal-foot.hx-foot {
+    margin: auto calc(-1 * var(--gutter)) 0;
+    align-items: stretch;
+  }
+  .hx-foot-btns {
+    flex-wrap: nowrap;
+  }
+}
+
+/* ── repo panel: change rows 44, checkbox labels 44, bare checkboxes get a 44 hit box around a 20 box ── */
+@media (max-width: 1023px) {
+  .chg-row {
+    min-height: var(--tap);
+  }
+  label.check,
+  label:has(> input[type='checkbox']),
+  label:has(> input[type='radio']) {
+    min-height: var(--tap);
+  }
+  .stage-box {
+    appearance: none;
+    -webkit-appearance: none;
+    width: var(--tap);
+    height: var(--tap);
+    margin: 0;
+    border: 0;
+    box-shadow: none;
+    /* 20px box with a 2px frame, drawn inside the 44 hit area */
+    background-image:
+      linear-gradient(var(--inset), var(--inset)),
+      linear-gradient(#6a7390, #6a7390);
+    background-size:
+      16px 16px,
+      20px 20px;
+    background-position: center;
+    background-repeat: no-repeat;
+  }
+  .stage-box:checked {
+    background-image:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2 6l3 3 5-6' fill='none' stroke='%2307080d' stroke-width='2'/%3E%3C/svg%3E"),
+      linear-gradient(var(--primary), var(--primary));
+    background-size:
+      12px 12px,
+      20px 20px;
+  }
+  .stage-box:focus-visible {
+    outline: none;
+    box-shadow: var(--hw-focus-ring);
+  }
+}
+
+/* ── block view (§3-7): name 15, second line 13; blocks keep their size ── */
+@media (max-width: 1023px) {
+  .tree-card-name b {
+    font-size: var(--fs-ui);
+    line-height: var(--lh-ui);
+  }
+  .tree-card-sub {
+    font-size: var(--fs-meta);
+    line-height: var(--lh-meta);
+  }
+}
+
+/* ── lobby (§3-7): the whole card is the target (name already 16, meta lifted to 13 above) ── */
+@media (max-width: 1023px) {
+  .office-card {
+    min-height: 72px;
+  }
+}
+
+/* ── wrapping (§3-4): Korean keeps words whole, long paths still break; buttons/chips/tabs never wrap ── */
+@media (max-width: 1023px) {
+  :lang(ko) .app {
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+  .btn,
+  .chip,
+  .head-tabs button,
+  .ez-tabs button,
+  .segc > button,
+  .ptab,
+  .lbl {
+    white-space: nowrap;
+  }
+}
+
+/* ── toast and the opened activity bar on small screens ── */
+@media (max-width: 1023px) {
+  .toast {
+    width: max-content;
+    max-width: calc(100vw - 2 * var(--gutter));
+  }
+  /* the 2-line cards are taller: the opened bar scrolls instead of covering the station */
+  .logs .log-rows {
+    max-height: 42vh;
+    overflow-y: auto;
+  }
+}

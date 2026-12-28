@@ -1,0 +1,77 @@
+/* brief-22 §3-2 / §3-3: phone + tablet type and touch tokens (shared by the local app and the remote pages).
+   Desktop (>= 1024) keeps its current sizes: the --fs-* desktop values below only describe that scale,
+   and existing desktop rules don't read them. At <= 1023 they switch to the phone/tablet scale. */
+:root {
+  /* type: size / line-height pairs */
+  --fs-display: 22px;
+  --lh-display: 28px;
+  --fs-title: 18px;
+  --lh-title: 24px;
+  --fs-body: 14px;
+  --lh-body: 20px;
+  --fs-ui: 13.5px;
+  --lh-ui: 18px;
+  --fs-meta: 12px;
+  --lh-meta: 16px;
+  --fs-mono: 12px;
+  --lh-mono: 18px;
+  --fs-label: 11.5px;
+  --lh-label: 14px;
+  --fs-tab: 12px;
+  --lh-tab: 14px;
+  /* touch (§3-3): every pressable is >= --tap; primary buttons --tap-primary (full width on phones) */
+  --tap: 44px;
+  --tap-primary: 48px;
+  /* small chip: visible height; transparent 6px top/bottom padding brings the hit area to --tap */
+  --chip-h: 32px;
+  --chip-gap: 8px;
+  /* list rows: plain / with an icon */
+  --row-h: 52px;
+  --row-h-icon: 56px;
+  --row-line: #1f2433;
+  /* spacing */
+  --gutter: 16px;
+  --card-pad: 14px;
+  --gap-card: 12px;
+  --gap-section: 20px;
+  /* avatars: card / list (star inside: 24 / 18) */
+  --avatar: 40px;
+  --avatar-star: 24px;
+  --avatar-sm: 32px;
+  --avatar-sm-star: 18px;
+  /* secondary text on #05060b, ~9:1. #6e7587 is for disabled only */
+  --meta-ink: #a9afc0;
+  --disabled-ink: #6e7587;
+  /* bottom tab bar: 56 + safe area, icon 24, selected = 3px green bar on top */
+  --tabbar-h: 56px;
+  --tab-icon: 24px;
+}
+
+@media (max-width: 1023px) {
+  :root {
+    --fs-display: 26px;
+    --lh-display: 32px;
+    --fs-title: 22px;
+    --lh-title: 28px;
+    /* inputs must be 16 so iOS Safari doesn't zoom on focus */
+    --fs-body: 16px;
+    --lh-body: 24px;
+    --fs-ui: 15px;
+    --lh-ui: 22px;
+    --fs-meta: 13px;
+    --lh-meta: 18px;
+    --fs-mono: 13px;
+    --lh-mono: 20px;
+    /* the only sizes allowed under 13: section labels (mono caps) and bottom-tab text */
+    --fs-label: 12.5px;
+    --lh-label: 16px;
+    --fs-tab: 12.5px;
+    --lh-tab: 14px;
+  }
+}
+
+@media (min-width: 600px) and (max-width: 1023px) {
+  :root {
+    --gutter: 20px;
+  }
+}
