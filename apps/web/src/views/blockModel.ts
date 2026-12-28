@@ -21,6 +21,14 @@ export const BLOCK_SUB_W = 190;
 /** 선 위 글자 최대 길이 (넘치면 말줄임) */
 export const WIRE_LABEL_MAX = 18;
 export const MERGE_ID = 'merge';
+/** 좁은 화면(≤700) 위→아래 배치: 깊이 = 줄, 같은 깊이는 옆으로. 한 줄에 놓는 블록 수 (넘치면 아래에 작은 줄) */
+export const BLOCK_V_MAX_COLS = 3;
+/** 위→아래 배치 칸 폭 (블록 + 좁은 이름 줄, 390px 화면에서 3칸이 80%로 들어간다) · 줄 높이 (블록 + 이름 두 줄 + 선 자리) · 작은 줄 높이 */
+export const BLOCK_V_COL_W = 140;
+export const BLOCK_V_ROW_H = 230;
+export const BLOCK_V_SUB_H = 170;
+/** 위→아래 배치에서 블록 아래 이름·보조 줄 높이 (선은 그 아래에서 나간다) */
+export const BLOCK_V_TEXT_H = 50;
 
 export interface Block {
   id: string;
@@ -104,6 +112,8 @@ export interface BlockInput {
   gatesPending: number;
   /** 블록 순서 (오피스 자리와 같은 순서) */
   firstSeen?: readonly string[];
+  /** 위→아래 배치 (좁은 화면). 기본은 왼쪽→오른쪽 */
+  vertical?: boolean;
 }
 
 export function buildBlocks(input: BlockInput): BlockGraph {
@@ -211,24 +221,51 @@ export function buildBlocks(input: BlockInput): BlockGraph {
     b.row = rows.get(b.depth) ?? 0;
     rows.set(b.depth, b.row + 1);
   }
-  const tallest = Math.min(BLOCK_MAX_ROWS, Math.max(1, ...rows.values()));
   const lastDepth = Math.max(0, ...blocks.map((b) => b.depth));
-  const colX: number[] = [];
-  let x = 0;
-  for (let d = 0; d <= lastDepth; d++) {
-    colX[d] = x;
-    const subs = Math.max(1, Math.ceil((rows.get(d) ?? 0) / BLOCK_MAX_ROWS));
-    x += (subs - 1) * BLOCK_SUB_W + BLOCK_COL_W;
+  let width = 0;
+  let height = 0;
+  if (input.vertical) {
+    // 깊이별 줄(위→아래). 한 줄이 BLOCK_V_MAX_COLS를 넘으면 아래에 작은 줄을 더 만든다. 줄마다 가로 가운데 맞춤
+    const widest = Math.min(BLOCK_V_MAX_COLS, Math.max(1, ...rows.values()));
+    const rowY: number[] = [];
+    let y = 0;
+    for (let d = 0; d <= lastDepth; d++) {
+      rowY[d] = y;
+      const subs = Math.max(1, Math.ceil((rows.get(d) ?? 0) / BLOCK_V_MAX_COLS));
+      y += (subs - 1) * BLOCK_V_SUB_H + BLOCK_V_ROW_H;
+    }
+    for (const b of blocks) {
+      const n = rows.get(b.depth) ?? 1;
+      const sub = Math.floor(b.row / BLOCK_V_MAX_COLS);
+      const inRow = Math.min(BLOCK_V_MAX_COLS, n - sub * BLOCK_V_MAX_COLS);
+      const c = b.row % BLOCK_V_MAX_COLS;
+      // 아래 작은 줄은 반 칸 비켜 칸 사이에 둔다 (위 줄에서 곧게 내려가는 선이 블록을 지나지 않게). 꽉 찬 줄은 그대로
+      const half = sub > 0 && inRow < widest;
+      b.x = half ? c * BLOCK_V_COL_W + BLOCK_V_COL_W / 2 : c * BLOCK_V_COL_W + ((widest - inRow) * BLOCK_V_COL_W) / 2;
+      b.y = rowY[b.depth]! + sub * BLOCK_V_SUB_H;
+    }
+    width = blocks.length ? (widest - 1) * BLOCK_V_COL_W + BLOCK_SIZE : 0;
+    height = blocks.length ? Math.max(0, ...blocks.map((b) => b.y)) + BLOCK_SIZE : 0;
+  } else {
+    const tallest = Math.min(BLOCK_MAX_ROWS, Math.max(1, ...rows.values()));
+    const colX: number[] = [];
+    let x = 0;
+    for (let d = 0; d <= lastDepth; d++) {
+      colX[d] = x;
+      const subs = Math.max(1, Math.ceil((rows.get(d) ?? 0) / BLOCK_MAX_ROWS));
+      x += (subs - 1) * BLOCK_SUB_W + BLOCK_COL_W;
+    }
+    for (const b of blocks) {
+      const n = rows.get(b.depth) ?? 1;
+      const sub = Math.floor(b.row / BLOCK_MAX_ROWS);
+      const inCol = Math.min(BLOCK_MAX_ROWS, n - sub * BLOCK_MAX_ROWS);
+      const r = b.row % BLOCK_MAX_ROWS;
+      b.x = colX[b.depth]! + sub * BLOCK_SUB_W;
+      b.y = r * BLOCK_ROW_H + ((tallest - inCol) * BLOCK_ROW_H) / 2;
+    }
+    width = blocks.length ? Math.max(0, ...blocks.map((b) => b.x)) + BLOCK_SIZE : 0;
+    height = blocks.length ? (tallest - 1) * BLOCK_ROW_H + BLOCK_SIZE : 0;
   }
-  for (const b of blocks) {
-    const n = rows.get(b.depth) ?? 1;
-    const sub = Math.floor(b.row / BLOCK_MAX_ROWS);
-    const inCol = Math.min(BLOCK_MAX_ROWS, n - sub * BLOCK_MAX_ROWS);
-    const r = b.row % BLOCK_MAX_ROWS;
-    b.x = colX[b.depth]! + sub * BLOCK_SUB_W;
-    b.y = r * BLOCK_ROW_H + ((tallest - inCol) * BLOCK_ROW_H) / 2;
-  }
-  const right = Math.max(0, ...blocks.map((b) => b.x));
 
   const wires: Wire[] = [...pairs.values()].map((p) => {
     const tone = toneOfId.get(p.from) ?? 'rest';
@@ -242,13 +279,32 @@ export function buildBlocks(input: BlockInput): BlockGraph {
     blocks,
     wires,
     ...(goal ? { goal } : {}),
-    width: blocks.length ? right + BLOCK_SIZE : 0,
-    height: blocks.length ? (tallest - 1) * BLOCK_ROW_H + BLOCK_SIZE : 0,
+    width,
+    height,
   };
 }
 
-/** 선 경로: 출발 블록 오른쪽 연결점 → 도착 블록 왼쪽 연결점, 3차 베지어 (좌→우) */
-export function wirePath(from: Pick<Block, 'x' | 'y'>, to: Pick<Block, 'x' | 'y'>): { d: string; mid: { x: number; y: number }; end: { x: number; y: number } } {
+/**
+ * 선 경로: 출발 블록 오른쪽 연결점 → 도착 블록 왼쪽 연결점, 3차 베지어 (좌→우).
+ * vertical이면 출발 블록 이름 줄 아래 → 도착 블록 위 (위→아래), 끝 = 아래를 향한 화살표 자리
+ */
+export function wirePath(from: Pick<Block, 'x' | 'y'>, to: Pick<Block, 'x' | 'y'>, vertical = false): { d: string; start: { x: number; y: number }; mid: { x: number; y: number }; end: { x: number; y: number } } {
+  if (vertical) {
+    const x1 = from.x + BLOCK_SIZE / 2;
+    const y1 = from.y + BLOCK_SIZE + BLOCK_V_TEXT_H;
+    const x2 = to.x + BLOCK_SIZE / 2;
+    const y2 = to.y - 8;
+    const dy = Math.max(40, (y2 - y1) / 2);
+    // 긴 선(작은 줄을 건너는 선)은 곧게 내려가다 도착 블록 100px 위에서만 휜다 — 칸 사이 작은 줄 블록·글자를 지나지 않게
+    const long = y2 - y1 > BLOCK_V_ROW_H;
+    return {
+      d: long ? `M${x1} ${y1} V ${y2 - 100} C ${x1} ${y2 - 50}, ${x2} ${y2 - 50}, ${x2} ${y2}` : `M${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`,
+      start: { x: x1, y: y1 },
+      // 글자는 도착 블록 바로 위 (같은 줄에서 나란한 선들의 글자가 겹치지 않게)
+      mid: { x: x2, y: y2 - 22 },
+      end: { x: x2, y: y2 },
+    };
+  }
   const x1 = from.x + BLOCK_SIZE + 6;
   const y1 = from.y + BLOCK_SIZE / 2;
   const x2 = to.x - 8;
@@ -256,6 +312,7 @@ export function wirePath(from: Pick<Block, 'x' | 'y'>, to: Pick<Block, 'x' | 'y'
   const dx = Math.max(40, Math.abs(x2 - x1) / 2);
   return {
     d: `M${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`,
+    start: { x: x1, y: y1 },
     mid: { x: (x1 + x2) / 2, y: (y1 + y2) / 2 },
     end: { x: x2, y: y2 },
   };

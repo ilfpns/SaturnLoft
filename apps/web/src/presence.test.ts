@@ -158,7 +158,8 @@ describe('motion CSS (brief-12)', () => {
     expect(rm).toMatch(/\.panel-body > \*[\s\S]*animation: none !important/);
     expect(rm).toContain('.glyph.g-live rect');
     // 들어오기·나가기 모두 덮는다
-    for (const sel of ["[data-state='open']", "[data-state='closing']", '.act-toast', '.nav-menu[open] .nav-menu-panel']) expect(rm).toContain(sel);
+    // (예전 TopBar 메뉴 `.nav-menu`는 brief-13에서 없어져 CSS도 지웠다)
+    for (const sel of ["[data-state='open']", "[data-state='closing']", '.act-toast']) expect(rm).toContain(sel);
   });
 });
 

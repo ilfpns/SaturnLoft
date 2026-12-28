@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react';
-import { useStore, type OfficeMode, type View } from '../../store.ts';
+import { selectHasHarness, useStore, type OfficeMode, type View } from '../../store.ts';
 import { attentionSummary, buildOffices } from '../../offices.ts';
 import { useNow } from '../../hooks.ts';
 import { getLang, selfName, setLang, t, useLang } from '../../i18n/index.ts';
@@ -169,7 +169,7 @@ function ModeTabs() {
 export function Head() {
   const view = useStore((s) => s.view);
   const officeId = useStore((s) => s.officeId);
-  const hasRuntime = useStore((s) => !!(s.officeId && s.runtimes[s.officeId]));
+  const hasRuntime = useStore(selectHasHarness);
   const hasRepo = useStore((s) => !!(s.officeId && s.repos[s.officeId]));
   const drawerOpen = useStore((s) => s.drawerOpen);
   const offices = useOffices();

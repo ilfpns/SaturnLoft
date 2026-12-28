@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import type { AgentState } from '@oma/shared';
-import { useStore } from '../store.ts';
+import { selectHasHarness, useStore } from '../store.ts';
 import { agentsInOffice } from '../offices.ts';
 import { pickMainAgent } from '../control.ts';
 import { relTime } from '../time.ts';
-import { useNow } from '../hooks.ts';
+import { useMedia, useNow } from '../hooks.ts';
 import { detailText, t, useLang } from '../i18n/index.ts';
 import { StarIcon } from '../components/StarIcon.tsx';
 import { StatusDot, toneOf, type Tone } from '../components/ui.tsx';
@@ -19,10 +19,15 @@ import { buildBlocks, treeGroups, wirePath, type Block, type BlockGraph, type Tr
  */
 
 const MIN_ZOOM = 0.4;
+/** 좁은 화면(≤700): 글자가 읽히게 80% 아래로는 줄이지 않는다 (대신 위아래로 움직인다) */
+const MIN_ZOOM_NARROW = 0.8;
 const MAX_ZOOM = 2;
 const ZOOM_STEP = 1.2;
 /** 맞춤 때 블록 둘레 여백 (화면 px) */
 const FIT_PAD = 48;
+const FIT_PAD_NARROW = 20;
+/** 블록 안 별 그림: 칸 6px(정수 배율), 잘라 낸 그림이 이 폭을 넘으면 칸을 줄인다 */
+const BLOCK_STAR = { cell: 6, max: 80 };
 /** 하네스 없는 오피스 그림 폭 (묶음 3개 × 330 + 틈 2 × 45) */
 const TREE_W = 1080;
 
@@ -33,20 +38,33 @@ interface View {
 }
 
 const toneVar = (tone: Tone) => `var(--st-${tone})`;
-const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
 
-/** 끌기·휠·맞춤. fitEl = 가리지 않는 영역(셸 유리 요소를 뺀 자리), size = 그림 크기 */
-function usePanZoom(size: { w: number; h: number }, fitEl: React.RefObject<HTMLDivElement | null>, resetKey: string) {
+/**
+ * 끌기·휠·맞춤. fitEl = 가리지 않는 영역(셸 유리 요소를 뺀 자리), size = 그림 크기.
+ * narrow(≤700, 위→아래 배치): 맞춤은 폭 기준·80% 이상, 넘치면 위(왼쪽)부터 보이고 휠은 이동
+ */
+function usePanZoom(size: { w: number; h: number }, fitEl: React.RefObject<HTMLDivElement | null>, resetKey: string, narrow: boolean) {
   const [view, setView] = useState<View>({ scale: 1, x: 0, y: 0 });
   const drag = useRef<{ id: number; x: number; y: number; vx: number; vy: number } | null>(null);
+  const minZoom = narrow ? MIN_ZOOM_NARROW : MIN_ZOOM;
+  const clampZoom = useCallback((z: number) => Math.min(MAX_ZOOM, Math.max(minZoom, z)), [minZoom]);
 
   const fit = useCallback(() => {
     const el = fitEl.current;
     if (!el || size.w <= 0) return;
     const r = { x: el.offsetLeft, y: el.offsetTop, w: el.clientWidth, h: el.clientHeight };
+    if (narrow) {
+      const scale = clampZoom(Math.min(1, (r.w - FIT_PAD_NARROW * 2) / size.w));
+      const w = size.w * scale;
+      const h = size.h * scale;
+      const x = w <= r.w - FIT_PAD_NARROW * 2 ? r.x + (r.w - w) / 2 : r.x + FIT_PAD_NARROW;
+      const y = h <= r.h - FIT_PAD_NARROW * 2 ? r.y + (r.h - h) / 2 : r.y + FIT_PAD_NARROW;
+      setView({ scale, x: Math.round(x), y: Math.round(y) });
+      return;
+    }
     const scale = clampZoom(Math.min(1.15, (r.w - FIT_PAD * 2) / size.w, (r.h - FIT_PAD * 2) / size.h));
     setView({ scale, x: Math.round(r.x + (r.w - size.w * scale) / 2), y: Math.round(r.y + (r.h - size.h * scale) / 2) });
-  }, [fitEl, size.w, size.h]);
+  }, [fitEl, size.w, size.h, narrow, clampZoom]);
 
   // 처음·오피스가 바뀌면·화면 크기가 바뀌면 맞춘다 (블록 수가 바뀌어도)
   useLayoutEffect(() => fit(), [fit, resetKey]);
@@ -68,13 +86,13 @@ function usePanZoom(size: { w: number; h: number }, fitEl: React.RefObject<HTMLD
       const k = scale / v.scale;
       return { scale, x: px - (px - v.x) * k, y: py - (py - v.y) * k };
     });
-  }, [fitEl]);
+  }, [fitEl, clampZoom]);
 
   const handlers = {
     onWheel: (e: React.WheelEvent<HTMLDivElement>) => {
       const box = e.currentTarget.getBoundingClientRect();
-      // 트랙패드 두 손가락 이동(가로 성분 또는 작은 값)은 이동, 휠·핀치(ctrl)는 확대
-      if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY) / 2) {
+      // 트랙패드 두 손가락 이동(가로 성분 또는 작은 값)은 이동, 휠·핀치(ctrl)는 확대. 좁은 화면은 휠도 이동 (위아래로 읽는다)
+      if (!e.ctrlKey && (narrow || Math.abs(e.deltaX) > Math.abs(e.deltaY) / 2)) {
         setView((v) => ({ ...v, x: v.x - e.deltaX, y: v.y - e.deltaY }));
         return;
       }
@@ -102,6 +120,7 @@ function usePanZoom(size: { w: number; h: number }, fitEl: React.RefObject<HTMLD
 
 /** 블록 하나: 96×96, 픽셀 별 + 오른쪽 위 상태 타일 + 아래 이름·보조 줄. 리더는 위 꼬리표와 이중 테두리 */
 function BlockNode({ block, selected, onOpen }: { block: Block; selected: boolean; onOpen: (b: Block) => void }) {
+  // 별 그림은 오피스 별 요정을 잘라 정수 배율로 크게 (약 44px 몸통 + 위성), 둘레에 상태색 빛 (brief-13 리뷰 P1-1)
   const style = { left: block.x, top: block.y, '--c': toneVar(block.tone) } as CSSProperties;
   return (
     <div className={`blk ${block.lead ? 'lead' : ''} blk-${block.tone} ${block.kind === 'merge' ? 'merge' : ''} ${selected ? 'sel' : ''}`} style={style}>
@@ -111,7 +130,7 @@ function BlockNode({ block, selected, onOpen }: { block: Block; selected: boolea
             ♛ {t('ez.roleLead')}
           </span>
         )}
-        {block.kind === 'merge' ? <Icon name="git" size={44} className="blk-git" /> : block.agent && <StarIcon agent={block.agent} size={60} master={block.lead} />}
+        {block.kind === 'merge' ? <Icon name="git" size={44} className="blk-git" /> : block.agent && <StarIcon agent={block.agent} master={block.lead} crop={BLOCK_STAR} />}
         <span className="blk-tile" aria-hidden="true">
           <StatusDot tone={block.tone} />
         </span>
@@ -128,7 +147,7 @@ function BlockNode({ block, selected, onOpen }: { block: Block; selected: boolea
   );
 }
 
-function Wires({ graph }: { graph: BlockGraph }) {
+function Wires({ graph, vertical }: { graph: BlockGraph; vertical: boolean }) {
   const byId = new Map(graph.blocks.map((b) => [b.id, b]));
   return (
     <>
@@ -137,12 +156,16 @@ function Wires({ graph }: { graph: BlockGraph }) {
           const a = byId.get(w.from);
           const b = byId.get(w.to);
           if (!a || !b) return null;
-          const p = wirePath(a, b);
+          const p = wirePath(a, b, vertical);
           const color = w.blocked ? 'var(--st-err)' : w.live ? toneVar(w.tone) : '#3a3f4c';
+          const { x, y } = p.end;
+          const arrow = vertical ? `M${x - 4.5} ${y - 7} L${x} ${y + 1} L${x + 4.5} ${y - 7}z` : `M${x - 7} ${y - 4.5} L${x + 1} ${y} L${x - 7} ${y + 4.5}z`;
           return (
             <g key={w.id}>
               <path d={p.d} stroke={color} className={w.live && !w.blocked ? 'wire flow' : 'wire'} strokeDasharray={w.live && !w.blocked ? '6 5' : undefined} />
-              <path d={`M${p.end.x - 7} ${p.end.y - 4.5} L${p.end.x + 1} ${p.end.y} L${p.end.x - 7} ${p.end.y + 4.5}z`} fill={color} />
+              <path d={arrow} fill={color} />
+              {/* 위→아래: 연결점은 이름 줄 아래 (블록 옆 점 대신) */}
+              {vertical && <circle cx={p.start.x} cy={p.start.y - 3} r={4} className="wire-port" />}
             </g>
           );
         })}
@@ -152,7 +175,7 @@ function Wires({ graph }: { graph: BlockGraph }) {
         const a = byId.get(w.from);
         const b = byId.get(w.to);
         if (!a || !b) return null;
-        const { mid } = wirePath(a, b);
+        const { mid } = wirePath(a, b, vertical);
         return (
           <span key={`l:${w.id}`} className="wire-label" style={{ left: mid.x, top: mid.y }} aria-hidden="true">
             {w.label}
@@ -248,16 +271,18 @@ export function BlockView() {
   const selected = useStore((s) => s.selectedAgentId);
   const [harnessOpen, setHarnessOpen] = useState(false);
   const fitEl = useRef<HTMLDivElement>(null);
+  const narrow = useMedia('(max-width: 700px)');
 
   const agents = useMemo(() => (officeId ? agentsInOffice(allAgents, officeId) : {}), [allAgents, officeId]);
   const mainId = pickMainAgent(agents, pinned);
   const tasks = useMemo(() => allTasks.filter((x) => x.office === officeId), [allTasks, officeId]);
-  const graph = useMemo(() => buildBlocks({ agents, tasks, mainId, gatesPending: runtime?.gatesPending ?? 0, firstSeen }), [agents, tasks, mainId, runtime?.gatesPending, firstSeen]);
-  const harness = !!runtime;
+  const graph = useMemo(() => buildBlocks({ agents, tasks, mainId, gatesPending: runtime?.gatesPending ?? 0, firstSeen, vertical: narrow }), [agents, tasks, mainId, runtime?.gatesPending, firstSeen, narrow]);
+  const harness = useStore(selectHasHarness);
   const treeH = 560;
   // 그림 크기: 블록 그래프(이름 줄 + 리더 꼬리표 여백) 또는 하네스 없는 오피스
   const size = harness ? { w: graph.width + 40, h: graph.height + 60 } : { w: TREE_W, h: treeH };
-  const { view, fit, zoomAt, handlers } = usePanZoom(size, fitEl, `${officeId}|${harness}|${graph.blocks.length}`);
+  const vertical = narrow && harness;
+  const { view, fit, zoomAt, handlers } = usePanZoom(size, fitEl, `${officeId}|${harness}|${graph.blocks.length}|${narrow}`, vertical);
 
   const open = (b: Block) => {
     const s = useStore.getState();
@@ -267,12 +292,12 @@ export function BlockView() {
   };
 
   return (
-    <div className="block-view" {...handlers}>
+    <div className={`block-view ${vertical ? 'vert' : ''}`} {...handlers}>
       <div ref={fitEl} className="stage-fit" aria-hidden />
       <div className="block-layer" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}>
         {harness ? (
           <div className="blk-graph" role="group" aria-label={t('shell.viewBlock')} style={{ width: size.w, height: size.h }}>
-            <Wires graph={graph} />
+            <Wires graph={graph} vertical={narrow} />
             {graph.blocks.map((b) => (
               <BlockNode key={b.id} block={b} selected={b.id === selected} onOpen={open} />
             ))}

@@ -11,8 +11,9 @@ import { ContextGauge, costTip, useSystem } from './Usage.tsx';
 import { ResizablePanel, usePanelMode } from './ResizablePanel.tsx';
 import { WorkSection } from './WorkSection.tsx';
 import { KV, RecentLog, ResourceStat, Section, StatusBadge, UsageGrid } from './panel/parts.tsx';
-import { EzPanelHead, EzStatus } from './SidePanel.tsx';
-import { Label, More, Notice, StatusDot, StatusPill } from './ui.tsx';
+import { ACTIVITY_LIMIT, EzPanelHead, EzStatus } from './SidePanel.tsx';
+import { PanelTabs } from './panel/PanelTabs.tsx';
+import { Label, Notice, StatusDot, StatusPill } from './ui.tsx';
 import { teamGroups } from '../easy.ts';
 import { locale, t } from '../i18n/index.ts';
 
@@ -210,141 +211,151 @@ export function ControlPanel({ agentId, officeId }: { agentId: string; officeId:
   return (
     <ResizablePanel kind="control" className="side control ez-panel" label={t('cp.label')}>
       <EzPanelHead agent={main} kicker={`♛ ${t('cp.mainAgent')}`} onClose={() => select(null)} />
-      <EzStatus agent={main} now={now} />
+      <PanelTabs resetKey={main.id}>
+        {{
+          overview: (
+            <>
+              <EzStatus agent={main} now={now} />
 
-      {alerts.length > 0 ? (
-        <section aria-labelledby="cp-check">
-          <Label id="cp-check">{t('ez.checkNow', { n: alerts.length })}</Label>
-          <ul className="ez-stack ez-list">
-            {alerts.map((a) => (
-              <li key={`${a.kind}-${a.agentId}`}>
-                <Notice
-                  tone={ALERT_TONE[a.kind]}
-                  glyph={a.kind === 'context' ? 'err' : undefined}
-                  title={
-                    <>
-                      <b>{a.name}</b> {t(ALERT_TAIL[a.kind])}
-                    </>
-                  }
-                  sub={a.text}
-                  action={
-                    <button type="button" className="btn sm" onClick={() => select(a.agentId)} aria-label={t('ez.viewX', { name: a.name })}>
-                      {t('ez.view')}
-                    </button>
-                  }
-                />
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : (
-        <div className="ez-row">
-          <StatusPill tone="done">{t('ez.allGood')}</StatusPill>
-        </div>
-      )}
+              {alerts.length > 0 ? (
+                <section aria-labelledby="cp-check">
+                  <Label id="cp-check">{t('ez.checkNow', { n: alerts.length })}</Label>
+                  <ul className="ez-stack ez-list">
+                    {alerts.map((a) => (
+                      <li key={`${a.kind}-${a.agentId}`}>
+                        <Notice
+                          tone={ALERT_TONE[a.kind]}
+                          glyph={a.kind === 'context' ? 'err' : undefined}
+                          title={
+                            <>
+                              <b>{a.name}</b> {t(ALERT_TAIL[a.kind])}
+                            </>
+                          }
+                          sub={a.text}
+                          action={
+                            <button type="button" className="btn sm" onClick={() => select(a.agentId)} aria-label={t('ez.viewX', { name: a.name })}>
+                              {t('ez.view')}
+                            </button>
+                          }
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : (
+                <div className="ez-row">
+                  <StatusPill tone="done">{t('ez.allGood')}</StatusPill>
+                </div>
+              )}
 
-      {groups.length > 0 && (
-        <section aria-labelledby="cp-team">
-          <Label id="cp-team">{t('ez.team', { n: live })}</Label>
-          <ul className="ez-card ez-groups">
-            {groups.map((g) => (
-              <li key={g.key} className="ez-row">
-                <StatusDot tone={g.key} />
-                <span className="ez-group-name">
-                  {t(GROUP_LABEL[g.key])} <b>{g.names.length}</b>
-                </span>
-                <span className="ez-grow ez-ell ez-dim ez-right" title={g.names.join(', ')}>
-                  {g.names.join(', ')}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+              {groups.length > 0 && (
+                <section aria-labelledby="cp-team">
+                  <Label id="cp-team">{t('ez.team', { n: live })}</Label>
+                  <ul className="ez-card ez-groups">
+                    {groups.map((g) => (
+                      <li key={g.key} className="ez-row">
+                        <StatusDot tone={g.key} />
+                        <span className="ez-group-name">
+                          {t(GROUP_LABEL[g.key])} <b>{g.names.length}</b>
+                        </span>
+                        <span className="ez-grow ez-ell ez-dim ez-right" title={g.names.join(', ')}>
+                          {g.names.join(', ')}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
 
-      <div className="ez-card ez-row ez-today">
-        <div className="ez-grow">
-          <div className="ez-dim">{t('ez.today')}</div>
-          <div className="ez-strong">
-            {t('ez.todayLine', { tokens: compact(totals.tokensIn + totals.tokensOut), cost: priced ? formatUsd(totals.costToday) : t('ez.noCost') })}
-          </div>
-        </div>
-        <button type="button" className="btn sm quiet" onClick={() => setView('dashboard')}>
-          {t('ez.toDashboard')}
-        </button>
-      </div>
-
-      <More screen="control" end title={t('ez.moreControl')}>
-        <Section title={t('cp.mainUsage')}>
-          <UsageGrid agent={main} now={now} />
-          {(u?.model || u?.firstTs !== undefined || herdr) && (
-            <KV
-              items={[
-                ...(u?.model ? ([[t('team.model'), u.model]] as [string, React.ReactNode][]) : []),
-                ...(u?.firstTs !== undefined ? ([[t('usage.session'), t('usage.sessionValue', { d: formatDuration(now - u.firstTs), n: u.turns })]] as [string, React.ReactNode][]) : []),
-                ...(herdr ? ([['herdr', herdr]] as [string, React.ReactNode][]) : []),
-              ]}
-            />
-          )}
-        </Section>
-        <Section title={t('usage.resources')}>
-          <ResourceStat r={main.resources} />
-        </Section>
-        <WorkSection agent={main} now={now} title={t('cp.mainWork')} />
-
-        <Section title={officeName ? t('cp.officeNamed', { name: officeName }) : t('tab.office')} className="cp-summary">
-          <div className="sum-grid">
-            <div className="stat">
-              <span className="stat-num">{totals.agents}</span>
-              <span className="stat-unit">{t('cp.agents')}</span>
-              <div className="stat-sub">
-                {t('cp.workingWaiting', { n: totals.working })} <span className={totals.waiting ? 'warn-text' : ''}>{totals.waiting}</span>
+              <div className="ez-card ez-row ez-today">
+                <div className="ez-grow">
+                  <div className="ez-dim">{t('ez.today')}</div>
+                  <div className="ez-strong">
+                    {t('ez.todayLine', { tokens: compact(totals.tokensIn + totals.tokensOut), cost: priced ? formatUsd(totals.costToday) : t('ez.noCost') })}
+                  </div>
+                </div>
+                <button type="button" className="btn sm quiet" onClick={() => setView('dashboard')}>
+                  {t('ez.toDashboard')}
+                </button>
               </div>
+            </>
+          ),
+          activity: (
+            <div className="cp-log">
+              <RecentLog log={main.log} now={now} limit={ACTIVITY_LIMIT} />
             </div>
-            <div className="stat" title={t('cp.inOut', { in: totals.tokensIn.toLocaleString(locale()), out: totals.tokensOut.toLocaleString(locale()) })}>
-              <span className="stat-num">{compact(totals.tokensIn + totals.tokensOut)}</span>
-              <span className="stat-unit">{t('team.tokens')}</span>
-              <div className="stat-sub">{t('cp.output', { n: compact(totals.tokensOut) })}</div>
-            </div>
-            <div className="stat" title={`${costTip()}${totals.unpriced > 0 ? ` ${t('cp.unpricedExcl', { n: totals.unpriced })}.` : ''}`}>
-              <span className="stat-num">{formatUsd(totals.costToday)}</span>
-              <span className="stat-unit">{t('cp.todayEst')}</span>
-              <div className="stat-sub">
-                {t('cp.total', { usd: formatUsd(totals.costUsd) })}
-                {totals.unpriced > 0 && `, ${t('cp.unpricedExcl', { n: totals.unpriced })}`}
+          ),
+          settings: (
+            <>
+              <Section title={t('cp.mainUsage')}>
+                <UsageGrid agent={main} now={now} />
+                {(u?.model || u?.firstTs !== undefined || herdr) && (
+                  <KV
+                    items={[
+                      ...(u?.model ? ([[t('team.model'), u.model]] as [string, React.ReactNode][]) : []),
+                      ...(u?.firstTs !== undefined ? ([[t('usage.session'), t('usage.sessionValue', { d: formatDuration(now - u.firstTs), n: u.turns })]] as [string, React.ReactNode][]) : []),
+                      ...(herdr ? ([['herdr', herdr]] as [string, React.ReactNode][]) : []),
+                    ]}
+                  />
+                )}
+              </Section>
+              <Section title={t('usage.resources')}>
+                <ResourceStat r={main.resources} />
+              </Section>
+              <WorkSection agent={main} now={now} title={t('cp.mainWork')} />
+
+              <Section title={officeName ? t('cp.officeNamed', { name: officeName }) : t('tab.office')} className="cp-summary">
+                <div className="sum-grid">
+                  <div className="stat">
+                    <span className="stat-num">{totals.agents}</span>
+                    <span className="stat-unit">{t('cp.agents')}</span>
+                    <div className="stat-sub">
+                      {t('cp.workingWaiting', { n: totals.working })} <span className={totals.waiting ? 'warn-text' : ''}>{totals.waiting}</span>
+                    </div>
+                  </div>
+                  <div className="stat" title={t('cp.inOut', { in: totals.tokensIn.toLocaleString(locale()), out: totals.tokensOut.toLocaleString(locale()) })}>
+                    <span className="stat-num">{compact(totals.tokensIn + totals.tokensOut)}</span>
+                    <span className="stat-unit">{t('team.tokens')}</span>
+                    <div className="stat-sub">{t('cp.output', { n: compact(totals.tokensOut) })}</div>
+                  </div>
+                  <div className="stat" title={`${costTip()}${totals.unpriced > 0 ? ` ${t('cp.unpricedExcl', { n: totals.unpriced })}.` : ''}`}>
+                    <span className="stat-num">{formatUsd(totals.costToday)}</span>
+                    <span className="stat-unit">{t('cp.todayEst')}</span>
+                    <div className="stat-sub">
+                      {t('cp.total', { usd: formatUsd(totals.costUsd) })}
+                      {totals.unpriced > 0 && `, ${t('cp.unpricedExcl', { n: totals.unpriced })}`}
+                    </div>
+                  </div>
+                  <div className="stat" title={t('cp.aiCpuTip')}>
+                    <span className="stat-num">{sys ? cpuCores(sys.aiProcs.cpu) : '—'}</span>
+                    <span className="stat-unit">{t('cp.aiCores')}</span>
+                    <div className="stat-sub">
+                      {sys ? t('cp.aiMem', { gb: (sys.aiProcs.rssMb / 1024).toFixed(1), pct: Math.round((memUsed ?? 0) * 100) }) : t('cp.measuring')}
+                    </div>
+                  </div>
+                </div>
+                <p className="building">
+                  {t('cp.building', { agents: building.agents, working: building.working, tokens: compact(building.tokensIn + building.tokensOut), today: formatUsd(building.costToday), total: formatUsd(building.costUsd) })}
+                </p>
+              </Section>
+
+              <Section title={t('cp.team', { n: rows.length })} className="cp-team">
+                <Team rows={rows} mainId={agentId} now={now} onOpen={(id) => select(id)} />
+              </Section>
+
+              <div className="panel-actions">
+                {pinned === agentId ? (
+                  <button className="btn ghost sm" onClick={() => setMainPinned(null)}>
+                    {t('cp.unpin')}
+                  </button>
+                ) : (
+                  <span className="note">{t('cp.autoMain')}</span>
+                )}
               </div>
-            </div>
-            <div className="stat" title={t('cp.aiCpuTip')}>
-              <span className="stat-num">{sys ? cpuCores(sys.aiProcs.cpu) : '—'}</span>
-              <span className="stat-unit">{t('cp.aiCores')}</span>
-              <div className="stat-sub">
-                {sys ? t('cp.aiMem', { gb: (sys.aiProcs.rssMb / 1024).toFixed(1), pct: Math.round((memUsed ?? 0) * 100) }) : t('cp.measuring')}
-              </div>
-            </div>
-          </div>
-          <p className="building">
-            {t('cp.building', { agents: building.agents, working: building.working, tokens: compact(building.tokensIn + building.tokensOut), today: formatUsd(building.costToday), total: formatUsd(building.costUsd) })}
-          </p>
-        </Section>
-
-        <Section title={t('cp.team', { n: rows.length })} className="cp-team">
-          <Team rows={rows} mainId={agentId} now={now} onOpen={(id) => select(id)} />
-        </Section>
-
-        <Section title={t('cp.mainLog')} className="cp-log">
-          <RecentLog log={main.log} now={now} limit={15} />
-        </Section>
-
-        <div className="panel-actions">
-          {pinned === agentId ? (
-            <button className="btn ghost sm" onClick={() => setMainPinned(null)}>
-              {t('cp.unpin')}
-            </button>
-          ) : (
-            <span className="note">{t('cp.autoMain')}</span>
-          )}
-        </div>
-      </More>
+            </>
+          ),
+        }}
+      </PanelTabs>
     </ResizablePanel>
   );
 }
