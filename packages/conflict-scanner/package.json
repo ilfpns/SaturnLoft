@@ -1,0 +1,22 @@
+{
+  "name": "@oma/conflict-scanner",
+  "version": "0.4.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@oma/harness-core": "workspace:*",
+    "@oma/harness-runtime": "workspace:*",
+    "@oma/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0",
+    "vitest": "^5.1.2"
+  }
+}

@@ -8,7 +8,9 @@
   "scripts": {
     "dev": "node scripts/banner.mjs && concurrently -n server,web -c blue,green \"pnpm --filter @oma/server dev\" \"pnpm --filter @oma/web dev\"",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test"
+    "test": "pnpm -r test",
+    "typecheck:harness": "pnpm --filter @oma/harness-core --filter @oma/harness-runtime --filter @oma/conflict-scanner typecheck",
+    "test:harness": "pnpm --filter @oma/harness-core --filter @oma/harness-runtime --filter @oma/conflict-scanner test"
   },
   "devDependencies": {
     "concurrently": "^10.1.0",

@@ -1,0 +1,13 @@
+{
+  "name": "@oma/oma-skill",
+  "version": "0.4.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "description": "/oma-agent Claude Code skill source (oma-agent/SKILL.md). The server serves and installs it (/api/skills); the saturnloft CLI build copies it into dist/skill/.",
+  "files": [
+    "oma-agent"
+  ],
+  "exports": {
+    "./oma-agent/SKILL.md": "./oma-agent/SKILL.md"
+  }
+}

@@ -1,6 +1,6 @@
 import { readdir } from 'node:fs/promises';
 import type { RoleDef, Task } from '@oma/shared';
-import { OMA_DIR } from '../oma/config.ts';
+import { OMA_DIR } from '@oma/harness-core';
 
 const INTEGRATION = 'oma/integration';
 

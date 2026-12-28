@@ -5,7 +5,7 @@ import type { Harness, HarnessContext } from '../harness/types.ts';
 import type { CsrfGuard } from './actions.ts';
 import { msg } from '@oma/shared';
 import { errBody, omaError } from '../harness/oma/service.ts';
-import { noopHarness } from '../harness/noop.ts';
+import { noopHarness } from '@oma/harness-runtime';
 
 const STATUSES: readonly TaskStatus[] = ['pending', 'running', 'done', 'failed'];
 

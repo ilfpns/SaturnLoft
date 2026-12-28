@@ -1,7 +1,7 @@
 import { isOpenConflict, isWriteRole, koText, msg, TRUST_PENDING_MESSAGE, type Conflict, type Msg, type PaneStartPlan, type PaneStartResult, type RoleDef } from '@oma/shared';
 import { isRecord } from '../../adapters/summary.ts';
-import { HerdrCallError, type HerdrExec } from '../runtime/dispatcher.ts';
-import { OMA_DIR } from './config.ts';
+import { OMA_DIR } from '@oma/harness-core';
+import { HerdrCallError, type HerdrExec } from '@oma/harness-runtime';
 import { omaError, type OmaError } from './service.ts';
 
 /**

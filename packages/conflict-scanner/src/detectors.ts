@@ -1,8 +1,7 @@
 import { resolve, sep } from 'node:path';
 import { dayKey, isMsg, msg, textOf, type AgentState, type Msg, type MsgParam, type RoleDef } from '@oma/shared';
-import { checkPrefix, prefixTakenBy } from '../oma/prefix.ts';
-import { isRoleAgent } from '../runtime/assign.ts';
-import { worktreesRoot } from '../runtime/worktree.ts';
+import { checkPrefix, isRoleAgent, prefixTakenBy } from '@oma/harness-core';
+import { worktreesRoot } from '@oma/harness-runtime';
 import { analyzeHook } from './hookScope.ts';
 import type { Detector, DocFile, Effect, Finding, ScanPane, ScanWorld, SettingsFile } from './types.ts';
 

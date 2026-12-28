@@ -2,7 +2,7 @@ import { hostname } from 'node:os';
 import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { HarnessLock } from '@oma/shared';
-import { OMA_DIR } from './config.ts';
+import { OMA_DIR } from '@oma/harness-core';
 
 /** `.oma/lock`: 이 저장소의 하네스를 지금 어느 프로세스가 맡고 있는지. 죽은 pid의 잠금은 회수한다 */
 

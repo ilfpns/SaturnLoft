@@ -45,6 +45,8 @@ jobs:
           git config --global init.defaultBranch main
 
       - run: pnpm install --frozen-lockfile
+      # every workspace package: apps/web, server, shared, ee, cli and the harness packages
+      # (harness-core, harness-runtime, conflict-scanner — incl. the import-boundary test, docs/harness/README.md)
       - run: pnpm -r typecheck
       - run: pnpm -r test
       - run: pnpm --filter @oma/web build

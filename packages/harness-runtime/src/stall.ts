@@ -1,5 +1,5 @@
 import { DEFAULT_STALL, type AgentState, type HarnessStall } from '@oma/shared';
-import type { HerdrStatus } from '../../adapters/herdr.ts';
+import type { HerdrStatus } from '@oma/harness-core';
 
 const MIN = 60_000;
 

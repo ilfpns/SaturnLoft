@@ -252,14 +252,91 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1))
 
+  packages/conflict-scanner:
+    dependencies:
+      '@oma/harness-core':
+        specifier: workspace:*
+        version: link:../harness-core
+      '@oma/harness-runtime':
+        specifier: workspace:*
+        version: link:../harness-runtime
+      '@oma/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
+      typescript:
+        specifier: ^5.9.0
+        version: 5.9.3
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1))
+
+  packages/harness-core:
+    dependencies:
+      '@oma/shared':
+        specifier: workspace:*
+        version: link:../shared
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
+      typescript:
+        specifier: ^5.9.0
+        version: 5.9.3
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1))
+
+  packages/harness-runtime:
+    dependencies:
+      '@oma/harness-core':
+        specifier: workspace:*
+        version: link:../harness-core
+      '@oma/shared':
+        specifier: workspace:*
+        version: link:../shared
+      chokidar:
+        specifier: ^6.0.1
+        version: 6.0.1
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
+      typescript:
+        specifier: ^5.9.0
+        version: 5.9.3
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1))
+
+  packages/oma-skill: {}
+
   packages/server:
     dependencies:
       '@fastify/websocket':
         specifier: ^11.3.8
         version: 11.3.8
+      '@oma/conflict-scanner':
+        specifier: workspace:*
+        version: link:../conflict-scanner
       '@oma/ee':
         specifier: workspace:*
         version: link:../../ee
+      '@oma/harness-core':
+        specifier: workspace:*
+        version: link:../harness-core
+      '@oma/harness-runtime':
+        specifier: workspace:*
+        version: link:../harness-runtime
+      '@oma/oma-skill':
+        specifier: workspace:*
+        version: link:../oma-skill
       '@oma/shared':
         specifier: workspace:*
         version: link:../shared
@@ -269,9 +346,6 @@ importers:
       fastify:
         specifier: ^5.12.10
         version: 5.12.10
-      yaml:
-        specifier: ^2.9.1
-        version: 2.9.1
     devDependencies:
       '@types/node':
         specifier: ^24.0.0

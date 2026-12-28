@@ -1,10 +1,10 @@
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { noopHarness } from '@oma/harness-runtime';
 import type { Harness } from './types.ts';
-import { noopHarness } from './noop.ts';
 
 export type { Harness, HarnessContext } from './types.ts';
-export { noopHarness } from './noop.ts';
+export { noopHarness };
 
 function isHarness(v: unknown): v is Harness {
   return typeof v === 'object' && v !== null && typeof (v as Harness).plan === 'function' && typeof (v as Harness).id === 'string';

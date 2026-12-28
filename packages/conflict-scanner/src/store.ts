@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { CONFLICT_ITEMS, type Conflict } from '@oma/shared';
-import { OMA_DIR } from '../oma/config.ts';
+import { OMA_DIR } from '@oma/harness-core';
 import type { Finding } from './types.ts';
 import { koText, msg } from '@oma/shared';
 
