@@ -1256,6 +1256,8 @@ export const ko: Record<keyof typeof en, string> = {
   'shell.zoomIn': "확대",
   'shell.zoomOut': "축소",
   'blk.waitMe': "내 답 기다림",
+  'blk.leadWorking': "일 나누는 중",
+  'blk.queued': "대기",
   'blk.merge': "합치기",
   'blk.mergeWord': "승인 대기 {n}",
   'blk.goal': "목표",

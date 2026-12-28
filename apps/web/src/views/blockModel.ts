@@ -39,10 +39,14 @@ export interface Block {
   agent?: Pick<AgentState, 'id' | 'name' | 'source' | 'status'>;
   name: string;
   tone: Tone;
-  /** 상태 단어 (블록 aria-label·보조 줄) */
+  /** 상태 단어 (블록 aria-label·보조 줄). 리더는 "일 나누는 중", 차례를 기다리는 작업은 "대기" */
   word: string;
-  /** 보조 줄: "도구 이름 · 역할/작업" (작업이 없으면 상태 단어) */
+  /** 보조 줄 앞부분: 맡은 작업 / 역할 (말줄임은 이 부분만, brief-13 f3) */
+  task?: string;
+  /** 보조 줄: "작업 · 상태 단어" (작업이 없으면 상태 단어) */
   sub: string;
+  /** 보조 줄 툴팁: "도구 이름 · 작업 · 상태 단어" */
+  tip: string;
   /** kind = agent: connector kind (badge at the bottom-right, brief-15 §3-2) */
   connKind?: ConnKind;
   lead: boolean;
@@ -57,12 +61,14 @@ export interface Wire {
   id: string;
   from: string;
   to: string;
-  /** 출발 블록 상태 */
+  /** 출발 블록 상태 (선 색) */
   tone: Tone;
-  /** 일이 오가는 중 (출발 블록이 작업·생각·대기) → 점선 + 흐름 */
+  /** 일이 오가는 중 (출발 블록이 작업·생각·대기) → 출발 블록 색 점선 + 흐름 */
   live: boolean;
-  /** 막힌 블록으로 이어진다 → 빨강 실선 */
+  /** 출발 블록이 막혔다 → 빨강 실선 (brief-13 f3: 막힌 블록에서 나가는 선) */
   blocked: boolean;
+  /** 막힌 블록으로 들어간다 → 화살촉만 빨강 */
+  toErr: boolean;
   /** 리더 → 팀원 선에만: 지금 맡긴 작업 이름 (말줄임) */
   label?: string;
 }
@@ -91,6 +97,49 @@ export const ellipsize = (s: string, max = WIRE_LABEL_MAX): string => (s.length 
 export function blockWord(status: AgentKind): string {
   return status === 'waiting-user' ? t('blk.waitMe') : STATUS_LABELS[status];
 }
+
+const BUSY = new Set<AgentKind>(['thinking', 'tool', 'writing']);
+const RESTING = new Set<AgentKind>(['idle', 'online', 'done']);
+
+/**
+ * 보조 줄 상태 단어 (brief-13 f3): 일하는 리더 = "일 나누는 중", 쉬는 팀원에게 차례를 기다리는 작업이 있으면 "대기",
+ * 그 밖에는 블록 상태 단어
+ */
+export function blockLineWord(status: AgentKind, opts: { lead?: boolean; queued?: boolean } = {}): string {
+  if (opts.lead && BUSY.has(status)) return t('blk.leadWorking');
+  if (opts.queued && RESTING.has(status)) return t('blk.queued');
+  return blockWord(status);
+}
+
+export const WIRE_IDLE = 'rgb(255 255 255 / 16%)';
+
+/**
+ * 선 모양 (brief-13 수정 §1): 색은 출발 블록 상태를 따른다. 막힘 → 빨강 실선, 일하는 중(작업·생각·대기) → 출발 블록 색 점선(흐름),
+ * 쉼·끝 → 회색 실선. 막힌 블록으로 들어가는 선은 화살촉만 빨강
+ */
+export function wireStyle(w: Pick<Wire, 'tone' | 'live' | 'blocked' | 'toErr'>): { color: string; dashed: boolean; arrow: string } {
+  const base = w.blocked ? { color: 'var(--st-err)', dashed: false } : w.live ? { color: `var(--st-${w.tone})`, dashed: true } : { color: WIRE_IDLE, dashed: false };
+  return { ...base, arrow: w.toErr ? 'var(--st-err)' : base.color };
+}
+
+/** 블록 안 픽셀 별 (11×10칸, f3): 줄마다 칠한 칸 구간 [시작, 끝] */
+export const BLOCK_STAR_ROWS: readonly (readonly (readonly [number, number])[])[] = [
+  [[5, 5]],
+  [[4, 6]],
+  [[4, 6]],
+  [[0, 10]],
+  [[1, 9]],
+  [[2, 8]],
+  [[2, 8]],
+  [[1, 4], [6, 9]],
+  [[1, 3], [7, 9]],
+  [[0, 1], [9, 10]],
+];
+/** 별 가운데 하이라이트 눈 2개 (칸 좌표) */
+export const BLOCK_STAR_EYES: readonly (readonly [number, number])[] = [
+  [4, 4],
+  [6, 4],
+];
 
 /** 작업이 끝난 것으로 보나 (진행률) */
 const finished = (task: Task) => task.status === 'done' || task.status === 'skipped';
@@ -183,9 +232,10 @@ export function buildBlocks(input: BlockInput): BlockGraph {
   const toneOfId = new Map<string, Tone>(live.map((a) => [a.id, toneOf(a.status)]));
   const blocks: Block[] = live.map((a) => {
     const tone = toneOf(a.status);
-    const word = blockWord(a.status);
     const mine = input.tasks.filter((x) => x.assignee === a.id && OPEN_TASK.has(x.status)).sort((x, y) => Number(y.status === 'running') - Number(x.status === 'running'))[0];
     const doing = a.id === lead ? t('ez.roleLead') : (mine?.title ?? harnessTaskTitle(a.meta?.harnessTask) ?? (typeof a.meta?.role === 'string' ? a.meta.role : undefined));
+    const word = blockLineWord(a.status, { lead: a.id === lead, queued: !!mine && mine.status !== 'running' });
+    const sub = doing ? `${doing} · ${word}` : word;
     return {
       id: a.id,
       kind: 'agent',
@@ -193,7 +243,9 @@ export function buildBlocks(input: BlockInput): BlockGraph {
       name: a.name,
       tone,
       word,
-      sub: `${sourceName(a.source)} · ${doing ? ellipsize(doing, 18) : word}`,
+      ...(doing ? { task: doing } : {}),
+      sub,
+      tip: `${sourceName(a.source)} · ${sub}`,
       connKind: agentKind(a),
       lead: a.id === lead,
       depth: depth.get(a.id) ?? 0,
@@ -210,6 +262,7 @@ export function buildBlocks(input: BlockInput): BlockGraph {
       tone: 'wait',
       word: t('blk.mergeWord', { n: input.gatesPending }),
       sub: t('blk.mergeWord', { n: input.gatesPending }),
+      tip: t('blk.mergeWord', { n: input.gatesPending }),
       lead: false,
       depth: maxDepth + 1,
       row: 0,
@@ -274,7 +327,7 @@ export function buildBlocks(input: BlockInput): BlockGraph {
 
   const wires: Wire[] = [...pairs.values()].map((p) => {
     const tone = toneOfId.get(p.from) ?? 'rest';
-    const wire: Wire = { id: `${p.from}->${p.to}`, from: p.from, to: p.to, tone, live: LIVE_TONES.has(tone), blocked: toneOfId.get(p.to) === 'err' };
+    const wire: Wire = { id: `${p.from}->${p.to}`, from: p.from, to: p.to, tone, live: LIVE_TONES.has(tone), blocked: tone === 'err', toErr: toneOfId.get(p.to) === 'err' };
     if (p.label && p.from === lead) wire.label = ellipsize(p.label);
     return wire;
   });

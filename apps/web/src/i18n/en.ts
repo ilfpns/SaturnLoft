@@ -1255,6 +1255,8 @@ export const en = {
   'shell.zoomIn': "Zoom in",
   'shell.zoomOut': "Zoom out",
   'blk.waitMe': "Waiting for me",
+  'blk.leadWorking': "Splitting work",
+  'blk.queued': "Idle",
   'blk.merge': "Merge",
   'blk.mergeWord': "{n, plural, one {# approval waiting} other {# approvals waiting}}",
   'blk.goal': "Goal",
