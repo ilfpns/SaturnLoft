@@ -8,6 +8,7 @@ import type { AgentState, Task } from '@oma/shared';
 import { repoSummary } from '../repo.ts';
 import { openConflictCount } from '../harness.ts';
 import { t } from '../i18n/index.ts';
+import { ZoomBar } from '../components/shell/ZoomBar.tsx';
 
 /** 방 분위기 숫자: 이 오피스의 일하는/대기 수와 작업 진행, 건물 전체 활동량과 연결된 source 수 */
 export function ambientFor(all: Record<string, AgentState>, scoped: Record<string, AgentState>, tasks: readonly Task[]): Ambient {
@@ -53,6 +54,7 @@ export function OfficeView({ active }: { active: boolean }) {
   const fitBox = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<OfficeScene | null>(null);
   const [targets, setTargets] = useState<A11yTarget[]>([]);
+  const [zoomPct, setZoomPct] = useState(100);
   const selected = useStore((s) => s.selectedAgentId);
 
   useEffect(() => {
@@ -114,6 +116,15 @@ export function OfficeView({ active }: { active: boolean }) {
     sceneRef.current?.setActive(active);
   }, [active]);
 
+  // 맞춤 배율은 화면 크기에 따라 바뀐다 → 도구 막대 % 다시 읽기
+  useEffect(() => {
+    const el = fitBox.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => requestAnimationFrame(() => sceneRef.current && setZoomPct(sceneRef.current.zoomPercent())));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   // 캔버스는 언제나 전체 폭 (떠 있는 유리 패널 뒤로 정거장이 비친다, brief-9). 정거장은 패널을 뺀 폭(.office-fit)
   // 가운데에 놓인다 — 폭은 ResizablePanel이 CSS 변수(--panel-inset)로 직접 바꾸고 ResizeObserver가 다시 배치 → 드래그 중 React 리렌더 없음
   const style = { visibility: active ? 'visible' : 'hidden' } as const;
@@ -127,6 +138,8 @@ export function OfficeView({ active }: { active: boolean }) {
     <>
       <div ref={fitBox} className="office-fit" aria-hidden />
       <div ref={host} className="office" style={style} />
+      {/* 정거장 가장자리에 우주와 같은 성운 빛 (brief-13 §3-6, mix-blend-mode: screen) */}
+      <div className="office-nebula" style={style} aria-hidden />
       {/* 키보드·스크린 리더용: 캔버스의 오브젝트·책상 위에 겹친 투명 버튼 (마우스는 캔버스가 받는다) */}
       <div className="office-a11y" style={style} role="group" aria-label={t('tab.office')}>
         {targets.map((t) => (
@@ -147,6 +160,14 @@ export function OfficeView({ active }: { active: boolean }) {
           />
         ))}
       </div>
+      {active && (
+        <ZoomBar
+          percent={zoomPct}
+          onFit={() => sceneRef.current && setZoomPct(sceneRef.current.zoomFit())}
+          onIn={() => sceneRef.current && setZoomPct(sceneRef.current.zoomBy(1))}
+          onOut={() => sceneRef.current && setZoomPct(sceneRef.current.zoomBy(-1))}
+        />
+      )}
     </>
   );
 }

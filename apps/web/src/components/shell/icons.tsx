@@ -1,0 +1,66 @@
+import saturn32 from '../../assets/brand/saturn-32.svg?raw';
+
+/** 셸 선 아이콘 (18px, currentColor 선). 직접 그린 단순 도형 */
+const PATHS = {
+  lobby: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+  office: 'M3 6h18v13H3zM3 10h18M8 6V4h8v2',
+  dashboard: 'M4 6h16M4 12h16M4 18h10',
+  graph: 'M6 7a2 2 0 1 0 0-.01M18 7a2 2 0 1 0 0-.01M12 18a2 2 0 1 0 0-.01M7.5 8.5l3.2 7.6M16.5 8.5l-3.2 7.6M8 7h8',
+  connections: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4',
+  help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17.2v.1',
+  globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.7 3.6 5.7 3.6 9s-1.1 6.3-3.6 9c-2.5-2.7-3.6-5.7-3.6-9S9.5 5.7 12 3z',
+  settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1',
+  menu: 'M4 7h16M4 12h16M4 17h16',
+  plus: 'M12 5v14M5 12h14',
+  minus: 'M5 12h14',
+  fit: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+  chevronUp: 'M6 15l6-6 6 6',
+  chevronDown: 'M6 9l6 6 6-6',
+  close: 'M6 6l12 12M18 6L6 18',
+  git: 'M6 3v12M18 9a3 3 0 1 0 0-.01M6 21a3 3 0 1 0 0-.01M18 12c0 4-6 3-11 7',
+} as const;
+
+export type IconName = keyof typeof PATHS;
+
+export function Icon({ name, size = 18, className = '' }: { name: IconName; size?: number; className?: string }) {
+  return (
+    <svg className={`sh-icon ${className}`.trim()} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d={PATHS[name]} />
+    </svg>
+  );
+}
+
+/** 앱 로고 (saturn-32, 디자인 확정 에셋). anim = 위아래로 떠오르며 기울고 색이 은은히 바뀐다 (reduced-motion이면 정지, CSS) */
+export function LogoMark({ size = 26, anim = false }: { size?: number; anim?: boolean }) {
+  if (!anim) return <span className="logo-mark" style={{ width: size, height: size }} aria-hidden="true" dangerouslySetInnerHTML={{ __html: saturn32 }} />;
+  // 색 바뀜은 초록 복사본의 opacity로 (움직임 규칙: transform·opacity만)
+  return (
+    <span className="logo-mark logo-anim" style={{ width: size, height: size }} aria-hidden="true">
+      <span className="logo-base" dangerouslySetInnerHTML={{ __html: saturn32 }} />
+      <span className="logo-glint" dangerouslySetInnerHTML={{ __html: saturn32 }} />
+    </span>
+  );
+}
+
+/** saturn-32를 몸통 / 고리로 나눈 path (brief-13 §3-8, 합치면 원본과 같다) */
+const LOGO_PLANET = 'M13 7h6v1h-6zM11 8h10v1h-10zM10 9h12v1h-12zM9 10h14v1h-14zM8 11h16v1h-16zM8 12h16v1h-16zM7 13h18v1h-18zM7 14h17v1h-17zM7 15h16v1h-16zM7 16h14v1h-14zM7 17h13v1h-13zM7 18h11v1h-11zM8 19h7v1h-7zM8 20h4v1h-4z';
+const LOGO_RING = 'M24 8h4v1h-4zM23 9h7v1h-7zM26 10h4v1h-4zM27 11h3v1h-3zM27 12h2v1h-2zM26 13h3v1h-3zM25 14h3v1h-3zM24 15h2v1h-2zM23 16h2v1h-2zM4 17h2v1h-2zM21 17h3v1h-3zM3 18h3v1h-3zM20 18h2v1h-2zM24 18h1v1h-1zM3 19h2v1h-2zM18 19h2v1h-2zM22 19h2v1h-2zM2 20h3v1h-3zM15 20h3v1h-3zM20 20h4v1h-4zM2 21h4v1h-4zM12 21h4v1h-4zM18 21h5v1h-5zM2 22h11v1h-11zM16 22h6v1h-6zM4 23h4v1h-4zM13 23h8v1h-8zM13 24h6v1h-6z';
+const RING_MASK = `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' shape-rendering='crispEdges'><path d='${LOGO_RING}'/></svg>`)}")`;
+
+/**
+ * 왼쪽 메뉴 맨 위 로고: 호버하면 고리가 흐르는 우주 그라데이션으로 바뀌고 로고가 살짝 기울며 빛난다 (§3-8).
+ * 그라데이션은 고리 모양 마스크 안에서 transform으로만 흐른다. reduced-motion이면 색만 바뀐다 (CSS)
+ */
+export function RailLogo({ size = 26 }: { size?: number }) {
+  return (
+    <span className="rail-logo" style={{ width: size, height: size }} aria-hidden="true">
+      <svg viewBox="0 0 32 32" shapeRendering="crispEdges" width={size} height={size}>
+        <path className="rl-planet" d={LOGO_PLANET} />
+        <path className="rl-ring" d={LOGO_RING} />
+      </svg>
+      <span className="rl-cosmic" style={{ WebkitMaskImage: RING_MASK, maskImage: RING_MASK }}>
+        <span className="rl-flow" />
+      </span>
+    </span>
+  );
+}

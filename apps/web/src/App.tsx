@@ -1,6 +1,8 @@
 import { Suspense, useEffect, useState } from 'react';
 import { useStore, type View } from './store.ts';
-import { TopBar } from './components/TopBar.tsx';
+import { Head, Rail } from './components/shell/Shell.tsx';
+import { Starfield } from './components/shell/Starfield.tsx';
+import { ActivityBar, LogView } from './components/shell/ActivityLog.tsx';
 import { SidePanel } from './components/SidePanel.tsx';
 import { ControlPanel } from './components/ControlPanel.tsx';
 import { RepoPanel } from './components/RepoPanel.tsx';
@@ -24,6 +26,7 @@ const routes = {
   graph: retryableLazy(() => import('./views/TaskGraph.tsx').then((m) => ({ default: m.TaskGraph }))),
   connections: retryableLazy(() => import('./views/Connections.tsx').then((m) => ({ default: m.Connections }))),
   lobby: retryableLazy(() => import('./views/Lobby.tsx').then((m) => ({ default: m.Lobby }))),
+  block: retryableLazy(() => import('./views/BlockView.tsx').then((m) => ({ default: m.BlockView }))),
 };
 const PRELOAD_DELAY_MS = 1500;
 
@@ -100,6 +103,7 @@ function AppMain() {
   const selected = useStore((s) => s.selectedAgentId);
   const officeId = useStore((s) => s.officeId);
   const repoOpen = useStore((s) => s.repoOpen);
+  const officeMode = useStore((s) => s.officeMode);
   // 메인 에이전트는 오피스마다 따로
   const mainId = useStore((s) => pickMainAgent(s.officeId ? agentsInOffice(s.agents, s.officeId) : s.agents, s.mainPinned));
   const disconnected = useDisconnected();
@@ -242,30 +246,38 @@ function AppMain() {
   const Dashboard = routes.dashboard.get();
   const TaskGraph = routes.graph.get();
   const Connections = routes.connections.get();
+  const BlockView = routes.block.get();
+  const onOffice = view === 'office';
   return (
-    <div className="app">
-      <TopBar />
-      {disconnected && <DisconnectedBanner onReconnect={reconnectNow} />}
+    <div className={`app shell view-${view} ${onOffice ? `mode-${officeMode}` : ''} ${panel ? 'has-panel' : ''}`}>
+      <Starfield />
       <main className="main">
-        {/* 오피스는 다른 뷰로 가도 내리지 않는다 (Pixi 재초기화 방지) */}
-        <OfficeView active={view === 'office'} />
-        <RouteBoundary connected={connected} onRetry={retryRoutes} resetKey={view}>
+        {/* 오피스는 다른 뷰로 가도 내리지 않는다 (Pixi 재초기화 방지). 블록·기록 보기 동안은 멈춘다 */}
+        <OfficeView active={onOffice && officeMode === 'office'} />
+        <RouteBoundary connected={connected} onRetry={retryRoutes} resetKey={`${view}:${officeMode}`}>
           <Suspense fallback={<div className="view" />}>
+            {onOffice && officeMode === 'block' && <BlockView />}
             {view === 'lobby' && <Lobby />}
             {view === 'dashboard' && <Dashboard />}
             {view === 'graph' && <TaskGraph />}
             {view === 'connections' && <Connections />}
           </Suspense>
         </RouteBoundary>
+        {onOffice && officeMode === 'log' && <LogView />}
+        {onOffice && officeMode !== 'log' && <ActivityBar />}
         {/* 오른쪽 패널: 닫을 때 비켜 사라지고, 열린 채 바꾸면 내용만 바뀐다 (brief-12). 다른 뷰로 가면 바로 내린다 */}
-        <Presence value={panel} animateExit={view === 'office'} swapKey={(p) => `${p.kind}:${p.id}`}>
+        <Presence value={panel} animateExit={onOffice} swapKey={(p) => `${p.kind}:${p.id}`}>
           {(p) => (p.kind === 'control' ? <ControlPanel agentId={p.id} officeId={p.officeId} /> : p.kind === 'side' ? <SidePanel agentId={p.id} /> : <RepoPanel officeId={p.id} />)}
         </Presence>
         {/* 연결된 AI가 없으면 정거장 그림 위 가운데에 환영 카드 */}
-        {view === 'office' && empty && <EmptyState overlay />}
+        {onOffice && empty && <EmptyState overlay />}
         {/* 끊긴 동안: 마지막 데이터를 그대로 두고 어둡게 덮는다 (클릭은 통과) */}
         {disconnected && <div className="disconnected-dim" aria-hidden />}
       </main>
+      {/* 떠 있는 유리 셸: 왼쪽 메뉴 + 머리 줄 (brief-13 §3-1) */}
+      <Rail />
+      <Head />
+      {disconnected && <DisconnectedBanner onReconnect={reconnectNow} />}
       <ShortcutHelp />
       <VersionBanner />
       <Notice />

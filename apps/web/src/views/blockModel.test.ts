@@ -1,0 +1,136 @@
+import { describe, expect, it } from 'vitest';
+import type { AgentKind, AgentState, Task } from '@oma/shared';
+import { BLOCK_COL_W, BLOCK_MAX_ROWS, BLOCK_SUB_W, blockGoal, buildBlocks, ellipsize, MERGE_ID, treeGroups, wirePath, WIRE_LABEL_MAX } from './blockModel.ts';
+import { filterActivity, officeActivity } from '../activity.ts';
+import { officeInitials } from '../components/shell/OfficePicker.tsx';
+import { starPoints, STAR_COUNT } from '../components/shell/Starfield.tsx';
+
+const agent = (id: string, status: AgentKind, extra: Partial<AgentState> = {}): AgentState => ({ id, name: id, source: 'webhook', status, lastTs: 1000, tokens: { in: 0, out: 0 }, log: [], ...extra });
+const task = (id: string, assignee: string, status: Task['status'], deps: string[] = [], extra: Partial<Task> = {}): Task => ({ id, title: `T ${id}`, deps, assignee, status, office: 'o', ...extra });
+
+const team = () => ({
+  lead: agent('lead', 'thinking'),
+  api: agent('api', 'tool'),
+  ui: agent('ui', 'writing'),
+  db: agent('db', 'waiting-user'),
+  test: agent('test', 'error'),
+  rev: agent('rev', 'idle'),
+});
+
+describe('buildBlocks', () => {
+  it('lead → direct tasks with labels, deps hand off between members, depth columns', () => {
+    const agents = team();
+    const tasks = [task('a', 'api', 'running'), task('b', 'ui', 'running'), task('c', 'db', 'queued'), task('t', 'test', 'running', ['a', 'b', 'c']), task('r', 'rev', 'queued', ['t'])];
+    const g = buildBlocks({ agents, tasks, mainId: 'lead', gatesPending: 0 });
+    const ids = g.wires.map((w) => w.id).sort();
+    expect(ids).toEqual(['api->test', 'db->test', 'lead->api', 'lead->db', 'lead->ui', 'test->rev', 'ui->test'].sort());
+    const depth = Object.fromEntries(g.blocks.map((b) => [b.id, b.depth]));
+    expect(depth).toEqual({ lead: 0, api: 1, ui: 1, db: 1, test: 2, rev: 3 });
+    expect(g.blocks.find((b) => b.id === 'test')!.x).toBe(2 * BLOCK_COL_W);
+    // 리더 선에만 작업 이름
+    expect(g.wires.find((w) => w.id === 'lead->api')!.label).toBe('T a');
+    expect(g.wires.find((w) => w.id === 'api->test')!.label).toBeUndefined();
+    expect(g.blocks.find((b) => b.id === 'lead')!.lead).toBe(true);
+  });
+
+  it('wire style: live from working/thinking/waiting, blocked into a stuck block', () => {
+    const agents = team();
+    const tasks = [task('a', 'api', 'running'), task('t', 'test', 'running', ['a']), task('r', 'rev', 'queued', ['t'])];
+    const g = buildBlocks({ agents, tasks, mainId: 'lead', gatesPending: 0 });
+    const w = Object.fromEntries(g.wires.map((x) => [x.id, x]));
+    expect(w['lead->api']).toMatchObject({ live: true, blocked: false, tone: 'think' });
+    expect(w['api->test']).toMatchObject({ live: true, blocked: true });
+    expect(w['test->rev']).toMatchObject({ live: false, blocked: false, tone: 'err' });
+  });
+
+  it('merge block after sinks when gates are pending; offline agents are not drawn', () => {
+    const agents = { ...team(), gone: agent('gone', 'offline') };
+    const tasks = [task('a', 'api', 'running'), task('t', 'test', 'done', ['a'])];
+    const g = buildBlocks({ agents, tasks, mainId: 'lead', gatesPending: 2 });
+    expect(g.blocks.some((b) => b.id === 'gone')).toBe(false);
+    const merge = g.blocks.find((b) => b.id === MERGE_ID)!;
+    expect(merge.kind).toBe('merge');
+    expect(merge.depth).toBe(Math.max(...g.blocks.filter((b) => b.kind === 'agent').map((b) => b.depth)) + 1);
+    expect(g.wires.filter((w) => w.to === MERGE_ID).map((w) => w.from)).toEqual(['test']);
+  });
+
+  it('members without wires sit next to the lead; cycles terminate', () => {
+    const agents = team();
+    const tasks = [task('x', 'api', 'running', ['y']), task('y', 'ui', 'running', ['x'])];
+    const g = buildBlocks({ agents, tasks, mainId: 'lead', gatesPending: 0 });
+    expect(g.blocks.find((b) => b.id === 'rev')!.depth).toBe(1);
+    expect(g.blocks.length).toBe(6);
+  });
+
+  it('status words and aria text', () => {
+    const g = buildBlocks({ agents: team(), tasks: [], mainId: undefined, gatesPending: 0 });
+    expect(g.blocks.find((b) => b.id === 'db')!.word).toMatch(/me|내 답/);
+    expect(g.wires).toEqual([]);
+    expect(g.goal).toBeUndefined();
+  });
+});
+
+describe('block layout', () => {
+  it('wraps a tall column into sub-columns and shifts later columns', () => {
+    const agents: Record<string, AgentState> = { lead: agent('lead', 'thinking') };
+    for (let i = 0; i < 14; i++) agents[`m${i}`] = agent(`m${i}`, 'idle');
+    const g = buildBlocks({ agents, tasks: [], mainId: 'lead', gatesPending: 1 });
+    const members = g.blocks.filter((b) => b.depth === 1);
+    expect(new Set(members.map((b) => b.x)).size).toBe(Math.ceil(14 / BLOCK_MAX_ROWS));
+    expect(Math.max(...members.map((b) => b.y))).toBeLessThan(BLOCK_MAX_ROWS * 160);
+    const merge = g.blocks.find((b) => b.id === MERGE_ID)!;
+    expect(merge.x).toBe(BLOCK_COL_W + 2 * BLOCK_SUB_W + BLOCK_COL_W);
+    expect(g.width).toBe(merge.x + 96);
+  });
+});
+
+describe('block helpers', () => {
+  it('goal chip prefers the newest task with a goal, ignores review tasks', () => {
+    const tasks = [task('a', 'x', 'done', [], { goal: 'Coupons', createdAt: 1 }), task('b', 'x', 'running', [], { createdAt: 2 }), task('rv', 'x', 'queued', [], { reviewOf: 'a', createdAt: 3 })];
+    expect(blockGoal(tasks)).toEqual({ title: 'Coupons', done: 1, total: 2 });
+  });
+  it('ellipsize to the wire label max', () => {
+    expect(ellipsize('x'.repeat(30))).toHaveLength(WIRE_LABEL_MAX);
+    expect(ellipsize('short')).toBe('short');
+  });
+  it('wire path runs from the right port to the left port', () => {
+    const p = wirePath({ x: 0, y: 0 }, { x: 260, y: 160 });
+    expect(p.d.startsWith('M102 48 C')).toBe(true);
+    expect(p.end).toEqual({ x: 252, y: 208 });
+  });
+  it('tree groups exclude main and offline', () => {
+    const g = treeGroups({ ...team(), gone: agent('gone', 'offline') }, 'lead');
+    expect(g.map((x) => x.agents.map((a) => a.id).sort())).toEqual([['db', 'test'], ['api', 'ui'], ['rev']]);
+  });
+});
+
+describe('activity', () => {
+  it('merges agent logs and events newest first without duplicates; skips meta events', () => {
+    const a = agent('a', 'tool', { log: [{ agentId: 'a', source: 'webhook', kind: 'tool', detail: 'edit', ts: 10 }] });
+    const rows = officeActivity({ a }, [
+      { agentId: 'a', source: 'webhook', kind: 'tool', detail: 'edit', ts: 10 },
+      { agentId: 'a', source: 'webhook', kind: 'waiting-user', detail: 'ok?', ts: 20 },
+      { agentId: 'a', source: 'webhook', kind: 'idle', ts: 30, mode: 'meta' },
+      { agentId: 'other', source: 'webhook', kind: 'tool', ts: 40 },
+    ]);
+    expect(rows.map((r) => [r.ts, r.text])).toEqual([
+      [20, 'ok?'],
+      [10, 'edit'],
+    ]);
+    expect(filterActivity(rows, null, 'attention').map((r) => r.ts)).toEqual([20]);
+    expect(filterActivity(rows, 'a', 'working').map((r) => r.ts)).toEqual([10]);
+  });
+});
+
+describe('shell helpers', () => {
+  it('office initials', () => {
+    expect(officeInitials('acme-shop')).toBe('AS');
+    expect(officeInitials('notes')).toBe('NO');
+  });
+  it('stars are deterministic for a size', () => {
+    const a = starPoints(1440, 900);
+    expect(a).toHaveLength(STAR_COUNT);
+    expect(starPoints(1440, 900)).toEqual(a);
+    expect(a.every((p) => p.x >= 0 && p.x <= 1440 && p.y >= 0 && p.y <= 900)).toBe(true);
+  });
+});
