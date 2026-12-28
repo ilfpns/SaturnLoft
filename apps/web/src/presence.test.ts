@@ -136,7 +136,9 @@ describe('motion CSS (brief-12)', () => {
       const props = [...body.matchAll(/([\w-]+)\s*:/g)].map((m) => m[1]);
       // stroke-dashoffset: 블록 보기 선 흐름 (brief-13 §3-3, SVG 점선만 — 배치 변화 없음)
       for (const p of props) expect(['opacity', 'transform', 'background-color', ...(name === 'wire-flow' ? ['stroke-dashoffset'] : [])], `${name}: ${p}`).toContain(p);
-      expect(body, name).not.toMatch(/blur|scale\(1\.[0-9]|scale\([2-9]/); // 오버슈트·블러 없음
+      // 오버슈트·블러 없음. 예외: 확인 필요 숫자 칩이 새 항목 때 한 번 1.15로 커졌다 돌아온다 (brief-19, 400ms·반복 없음)
+      if (name !== 'attn-bump') expect(body, name).not.toMatch(/blur|scale\(1\.[0-9]|scale\([2-9]/);
+      else expect(body, name).not.toMatch(/blur|scale\(1\.[2-9]|scale\([2-9]/);
     }
   });
 

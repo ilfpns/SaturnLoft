@@ -12,7 +12,7 @@ import { useServerInfo } from '../hooks.ts';
 import { ApiKeyDialog, ApiKeyList, useApiKeys, type PresetId } from './ApiKeys.tsx';
 import { License } from './License.tsx';
 import { ConnTagChip, KindTile, kindName } from '../components/Kind.tsx';
-import { CONN_KINDS, matchesKind, REQUEST_CONNECTOR_URL, SOON, SOON_VERSION, sourceStatusKind, sourceTags, unusedPresets, type KindFilter, type ReadyPreset } from '../connectors.ts';
+import { CONN_KINDS, matchesKind, REQUEST_CONNECTOR_URL, SOON, sourceStatusKind, sourceTags, unusedPresets, type KindFilter, type ReadyPreset } from '../connectors.ts';
 import { detailText, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 
@@ -76,8 +76,11 @@ export function failedKeys(list: readonly ConnectionInfo[], agents: Record<strin
   });
 }
 
-/** API 키 카드가 연결됨인가: 키가 있고, 확인이 실패한 키가 하나도 없을 때만 (qa-8 P1-2) */
-export const apiKeysConnected = (list: readonly ConnectionInfo[], agents: Record<string, AgentState>): boolean => list.length > 0 && failedKeys(list, agents).length === 0;
+/**
+ * API 키 카드가 연결됨인가: 확인이 실패하지 않은 키가 하나라도 있을 때 (qa-8 P1-2 — 실패한 키만 있으면 연결됨이 아니다).
+ * 실패한 키 하나가 잘 되는 다른 키를 가리지 않는다 (qa-10 P2-1): 연결됨 카드 안에 실패한 키를 따로 보여 준다
+ */
+export const apiKeysConnected = (list: readonly ConnectionInfo[], agents: Record<string, AgentState>): boolean => list.length > failedKeys(list, agents).length;
 
 /** 이 source 카드에 해당하는 에이전트 source 값 */
 const AGENT_SOURCE_OF: Record<string, string> = { 'api-key': 'api' };
@@ -249,6 +252,16 @@ export function Connections() {
                       {nameRow(s.id, info.title, <span className="cx-ok">{t('cx.connectedWord')}</span>)}
                       <div className="ez-sub cx-indent">{connectedLine(s, n)}</div>
                       {infoLine(s) && <div className="ez-dim cx-indent">{infoLine(s)}</div>}
+                      {s.id === 'api-key' && failed.length > 0 && (
+                        <>
+                          {failed.map((k) => (
+                            <div key={k.id} className="ez-sub err-text cx-indent">
+                              {t('ez.keyFailedWhy', { name: k.name, reason: k.reason })}
+                            </div>
+                          ))}
+                          <div className="ez-row cx-actions cx-indent">{action(s)}</div>
+                        </>
+                      )}
                       {s.id === 'herdr' && <div className="cx-indent">{harnessLink}</div>}
                     </div>
                   );
@@ -311,7 +324,7 @@ export function Connections() {
           )}
           {soon.length > 0 && (
             <section>
-              <Label>{t('cx.soon', { v: SOON_VERSION })}</Label>
+              <Label>{t('cx.soon')}</Label>
               <ul className="cx-soon">
                 {soon.map((x) => (
                   <li key={x.name} className="cx-soon-chip" tabIndex={0} title={t('tag.soonTip')}>

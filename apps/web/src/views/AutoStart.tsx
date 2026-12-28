@@ -172,6 +172,7 @@ export function AutoStartDialog({ officeId, onClose, onStarted, onToast }: { off
                       {t('roles.permMode')} <code>{i.permissionMode}</code> — {t('auto.permNormal')}
                     </div>
                   )}
+                  {i.kind === 'codex' && <div className="small warn-text">{t('auto.codexReady')}</div>}
                   <pre className="modal-pre role-cmd">{msgText(i.commandMsg, i.command)}</pre>
                 </li>
               ))}

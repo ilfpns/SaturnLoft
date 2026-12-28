@@ -119,7 +119,6 @@ export interface SoonItem {
   /** multiplexers we will only watch */
   observe?: boolean;
 }
-export const SOON_VERSION = 'v0.5';
 export const SOON: readonly SoonItem[] = [
   { name: 'Cursor', kind: 'ide' },
   { name: 'OpenCode', kind: 'cli' },

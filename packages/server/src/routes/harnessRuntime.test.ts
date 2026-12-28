@@ -170,6 +170,12 @@ describe('gate routes (H4)', () => {
     expect(ok.statusCode).toBe(200);
     expect(ok.json()).toMatchObject({ status: 'approved', reason: 'pushed' });
     expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/gates/nope/approve`, headers: H, payload: {} })).statusCode).toBe(404);
+    // 이미 정한 게이트(409): 그냥은 409, ?soft=1은 200 { refused } (qa-11 P2-D, 콘솔 오류 없이)
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/gates/${gate.id}/approve`, headers: H, payload: {} })).statusCode).toBe(409);
+    const soft = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/gates/${gate.id}/approve?soft=1`, headers: H, payload: {} });
+    expect(soft.statusCode).toBe(200);
+    expect(soft.json<{ refused: { error: string; errorMsg?: { code: string } } }>().refused.errorMsg?.code).toBe('gate.alreadyApproved');
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/gates/nope/approve?soft=1`, headers: H, payload: {} })).statusCode).toBe(404);
   });
 });
 

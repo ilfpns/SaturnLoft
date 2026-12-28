@@ -177,8 +177,11 @@ export function createGate(officeId: string, kind: Exclude<GateKind, 'merge-main
   return postJson(officeUrl(officeId, '/gates'), { kind });
 }
 
-export function approveGate(officeId: string, gateId: string, note?: string): Promise<Gate> {
-  return postJson(officeUrl(officeId, `/gates/${encodeURIComponent(gateId)}/approve`), note ? { note } : {});
+/** 승인. 거절된 main 머지(409)는 서버가 200 { refused }로 돌려준다(콘솔 오류 없이) → 여기서 ApiError(409)로 던진다 (qa-11 P2-D) */
+export async function approveGate(officeId: string, gateId: string, note?: string): Promise<Gate> {
+  const r = await postJson<Gate | { refused: { error?: string; errorMsg?: Msg } }>(officeUrl(officeId, `/gates/${encodeURIComponent(gateId)}/approve?soft=1`), note ? { note } : {});
+  if ('refused' in r) throw new ApiError(errorText(r.refused, 409), 409, r.refused.errorMsg?.code);
+  return r;
 }
 
 export function rejectGate(officeId: string, gateId: string, reason: string): Promise<Gate> {

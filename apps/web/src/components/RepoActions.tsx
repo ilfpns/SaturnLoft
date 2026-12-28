@@ -310,9 +310,10 @@ export function Modal({ title, onClose, children, danger, head }: { title: strin
   useEscLayer(onClose);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
-    // 처음 포커스: 입력칸 → 주 버튼 → (아직 불러오는 중이라 아무것도 없으면) 상자 자체 — 포커스가 뒤에 남지 않게 (qa-8 P2-2)
+    // 처음 포커스: 입력칸 → 주 버튼 → (아직 불러오는 중이라 아무것도 없으면) 상자 자체 — 포커스가 뒤에 남지 않게 (qa-8 P2-2).
+    // 비활성 요소는 포커스를 받지 못한다 (불러오는 동안 꺼진 "시작" 버튼 → 포커스가 BODY에 남던 문제, qa-10 P2-5)
     const el = box.current;
-    (el?.querySelector<HTMLElement>('input, textarea, select, button.primary') ?? el)?.focus();
+    (el?.querySelector<HTMLElement>(':is(input, textarea, select, button.primary):not(:disabled)') ?? el)?.focus();
     // Tab은 맨 위 대화 상자 안에서만 돈다 (aria-modal). 포커스가 상자 밖(BODY 등)에 있어도 상자로 데려온다
     const onKey = (e: KeyboardEvent) => {
       const boxes = document.querySelectorAll('.modal');
