@@ -22,6 +22,7 @@
   if (demo && !reduce && !saveData) {
     const v = makeVideo('hero-v');
     v.preload = 'auto';
+    v.width = 1320; v.height = 760; // CSS px size of the 2x (2640×1520) recording; object-fit in styles.css keeps it 1:1 at 1440
     let onScreen = true;
     const load = (base) => {
       if (!base || v.dataset.base === base) return;
