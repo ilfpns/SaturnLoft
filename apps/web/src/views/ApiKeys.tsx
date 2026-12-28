@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { keyOptional, type AgentState, type ConnectionInfo, type Msg, type Provider } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { guardedFetch } from '../api.ts';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
 import { Modal } from '../components/RepoActions.tsx';
-import { AgentPill, Label, More, Seg } from '../components/ui.tsx';
+import { AgentPill, Label, More } from '../components/ui.tsx';
+import { ConnTagChip, KindTile } from '../components/Kind.tsx';
 import { detailText, msgText, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 
@@ -17,13 +18,6 @@ const PROVIDER_LABELS: Record<Provider, string> = {
   gemini: 'Google Gemini',
 };
 
-const MODEL_HINT: Record<Provider, string> = {
-  anthropic: 'claude-sonnet-4-5',
-  openai: 'gpt-4o-mini',
-  'openai-compatible': 'served-model-name',
-  gemini: 'gemini-2.5-flash',
-};
-
 const KEY_HINT: Record<Provider, string> = {
   anthropic: 'sk-ant-…',
   openai: 'sk-…',
@@ -31,40 +25,90 @@ const KEY_HINT: Record<Provider, string> = {
   gemini: 'AIza…',
 };
 
-/** 서비스 고르기: Anthropic / OpenAI / 기타(OpenAI 호환 프리셋 · Gemini) */
-type Service = 'anthropic' | 'openai' | 'other';
-const serviceOf = (p: Provider): Service => (p === 'anthropic' || p === 'openai' ? p : 'other');
-
-/** "기타" 프리셋. OpenAI 호환 서버는 주소만 다르다 (로컬 주소면 키 없이도 저장된다 — keyOptional) */
-type PresetId = 'lmstudio' | 'llamacpp' | 'vllm' | 'openrouter' | 'groq' | 'custom' | 'gemini';
-interface Preset {
+/**
+ * Where to connect (brief-15 §3-5): cloud services vs servers on this computer.
+ * OpenAI-compatible servers differ only by address (a loopback address saves without a key — keyOptional).
+ * `model` = default model (empty = the user types it: local servers name models their own way)
+ */
+export type PresetId = 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'groq' | 'lmstudio' | 'llamacpp' | 'vllm' | 'custom';
+export interface KeyPreset {
   id: PresetId;
   provider: Provider;
+  group: 'cloud' | 'local';
   label: string;
   baseUrl: string;
+  model: string;
   modelHint: string;
+  /** address field shown up front (otherwise under Advanced) */
+  showBase: boolean;
 }
-const OPENAI_PRESETS: readonly Preset[] = [
-  { id: 'lmstudio', provider: 'openai-compatible', label: 'LM Studio', baseUrl: 'http://127.0.0.1:1234/v1', modelHint: 'qwen2.5-7b-instruct' },
-  { id: 'llamacpp', provider: 'openai-compatible', label: 'llama.cpp server', baseUrl: 'http://127.0.0.1:8080/v1', modelHint: 'local-model' },
-  { id: 'vllm', provider: 'openai-compatible', label: 'vLLM', baseUrl: 'http://127.0.0.1:8000/v1', modelHint: 'served-model-name' },
-  { id: 'openrouter', provider: 'openai-compatible', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', modelHint: 'openai/gpt-4o-mini' },
-  { id: 'groq', provider: 'openai-compatible', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', modelHint: 'llama-3.3-70b-versatile' },
+export const KEY_PRESETS: readonly KeyPreset[] = [
+  { id: 'openai', provider: 'openai', group: 'cloud', label: 'OpenAI', baseUrl: '', model: 'gpt-4o-mini', modelHint: 'gpt-4o-mini', showBase: false },
+  { id: 'anthropic', provider: 'anthropic', group: 'cloud', label: 'Anthropic', baseUrl: '', model: 'claude-sonnet-4-5', modelHint: 'claude-sonnet-4-5', showBase: false },
+  { id: 'gemini', provider: 'gemini', group: 'cloud', label: 'Gemini', baseUrl: '', model: 'gemini-2.5-flash', modelHint: 'gemini-2.5-flash', showBase: false },
+  { id: 'openrouter', provider: 'openai-compatible', group: 'cloud', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini', modelHint: 'openai/gpt-4o-mini', showBase: true },
+  { id: 'groq', provider: 'openai-compatible', group: 'cloud', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile', modelHint: 'llama-3.3-70b-versatile', showBase: true },
+  { id: 'lmstudio', provider: 'openai-compatible', group: 'local', label: 'LM Studio', baseUrl: 'http://localhost:1234/v1', model: '', modelHint: 'qwen2.5-7b-instruct', showBase: true },
+  { id: 'llamacpp', provider: 'openai-compatible', group: 'local', label: 'llama.cpp', baseUrl: 'http://localhost:8080/v1', model: '', modelHint: 'local-model', showBase: true },
+  { id: 'vllm', provider: 'openai-compatible', group: 'local', label: 'vLLM', baseUrl: 'http://localhost:8000/v1', model: '', modelHint: 'served-model-name', showBase: true },
   {
     id: 'custom',
     provider: 'openai-compatible',
+    group: 'local',
     get label() {
-      return t('keys.presetCustom');
+      return t('pk.custom');
     },
     baseUrl: '',
-    modelHint: MODEL_HINT['openai-compatible'],
+    model: '',
+    modelHint: 'served-model-name',
+    showBase: true,
   },
 ];
-const GEMINI_PRESET: Preset = { id: 'gemini', provider: 'gemini', label: 'Google Gemini', baseUrl: '', modelHint: MODEL_HINT.gemini };
-const PRESETS: readonly Preset[] = [...OPENAI_PRESETS, GEMINI_PRESET];
-const presetOf = (id: PresetId): Preset => PRESETS.find((p) => p.id === id) ?? GEMINI_PRESET;
+export const presetOf = (id: PresetId): KeyPreset => KEY_PRESETS.find((p) => p.id === id) ?? KEY_PRESETS[0]!;
 
-const EMPTY = { provider: 'anthropic' as Provider, preset: 'lmstudio' as PresetId, name: '', apiKey: '', baseUrl: '', model: '' };
+/** Card sub line: cloud = "Key required (· …)", local = default address (mono) */
+function presetSub(p: KeyPreset): string {
+  if (p.id === 'openrouter') return t('pk.manyModels');
+  if (p.id === 'groq') return t('pk.fast');
+  if (p.group === 'cloud') return t('pk.keyRequired');
+  if (p.id === 'custom') return t('pk.customSub');
+  return p.baseUrl.replace(/^https?:\/\//, '').replace(/\/v1$/, '');
+}
+
+/** Default name for a preset ("LM Studio (this computer)") */
+export const presetName = (p: KeyPreset): string => (p.group === 'local' && p.id !== 'custom' ? t('pk.nameDefault', { name: p.label }) : p.id === 'custom' ? '' : p.label);
+
+/** Form fields after picking a preset — name follows the preset until the user types one */
+export function applyPreset(form: KeyForm, id: PresetId): KeyForm {
+  const p = presetOf(id);
+  return { ...form, preset: id, provider: p.provider, baseUrl: p.baseUrl, name: form.nameTouched ? form.name : presetName(p) };
+}
+
+export interface KeyForm {
+  preset: PresetId;
+  provider: Provider;
+  name: string;
+  nameTouched: boolean;
+  apiKey: string;
+  baseUrl: string;
+  model: string;
+}
+const emptyForm = (id: PresetId): KeyForm => applyPreset({ preset: id, provider: 'openai', name: '', nameTouched: false, apiKey: '', baseUrl: '', model: '' }, id);
+
+/** Request body + whether it can be sent (pure, tested) */
+export function keyRequest(form: KeyForm): { body: Record<string, string>; ok: boolean } {
+  const p = presetOf(form.preset);
+  const model = form.model.trim() || p.model;
+  const baseUrl = form.baseUrl.trim();
+  const keyOpt = keyOptional({ provider: form.provider, baseUrl });
+  const body: Record<string, string> = { provider: form.provider, name: form.name.trim(), apiKey: form.apiKey.trim(), model };
+  if (form.provider === 'openai-compatible' || baseUrl) body.baseUrl = baseUrl;
+  const ok = !!body.name && (keyOpt || !!body.apiKey) && !!model && (form.provider !== 'openai-compatible' || !!baseUrl);
+  return { body, ok };
+}
+
+/** "localhost:1234" for the "make sure it's running" hint */
+const shortHost = (baseUrl: string): string => baseUrl.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
 
 /** 등록된 키 목록 (마스킹만) — 키는 서버로 한 번 보내고 다시 받아오지 않는다 */
 export function useApiKeys(): { list: ConnectionInfo[]; load: () => Promise<void> } {
@@ -83,39 +127,85 @@ export function useApiKeys(): { list: ConnectionInfo[]; load: () => Promise<void
   return { list, load };
 }
 
+/** Preset cards as one radiogroup: arrows move focus, Space/Enter picks (brief-15 §3-5) */
+function PresetPicker({ value, onPick }: { value: PresetId; onPick: (id: PresetId) => void }) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const onKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    refs.current[(i + step + KEY_PRESETS.length) % KEY_PRESETS.length]?.focus();
+  };
+  const group = (g: 'cloud' | 'local') => (
+    <div className="pk-group">
+      <div className="pk-label" id={`pk-${g}`}>
+        <KindTile kind={g} size={16} />
+        {t(g === 'cloud' ? 'pk.cloud' : 'pk.local')}
+      </div>
+      <div className={`pk-grid pk-${g}`} role="group" aria-labelledby={`pk-${g}`}>
+        {KEY_PRESETS.map((p, i) => {
+          if (p.group !== g) return null;
+          const on = p.id === value;
+          return (
+            <button
+              key={p.id}
+              ref={(el) => {
+                refs.current[i] = el;
+              }}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              tabIndex={on ? 0 : -1}
+              className={`pk-card ${on ? 'on' : ''}`}
+              onClick={() => onPick(p.id)}
+              onKeyDown={(e) => onKey(e, i)}
+            >
+              <span className="pk-top">
+                <b>{p.label}</b>
+                {p.group === 'local' && p.id !== 'custom' && <ConnTagChip tag="nokey" />}
+              </span>
+              <span className={`pk-sub ${p.group === 'local' && p.id !== 'custom' ? 'mono-sm' : ''}`}>{presetSub(p)}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+  return (
+    <div className="pk" role="radiogroup" aria-label={t('pk.where')}>
+      {group('cloud')}
+      {group('local')}
+    </div>
+  );
+}
+
 /**
- * API 키 추가 창 (brief-10 §3-13): 서비스 → 이름 → 키 → (모델·Base URL) → 저장 위치 안내 → 취소 / 저장.
+ * API 키 추가 창 (brief-15 §3-5, brief-10 §3-13 대체): 연결할 곳 고르기 → 이름 → 주소 → 키 → 고급 → 저장 위치 안내 → 취소 / 저장.
  * 저장 로직은 그대로 (POST /api/connections → 연결 확인 결과를 알려 준다)
  */
-export function ApiKeyDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (msg: { text: string; ok: boolean }) => void }) {
-  const [form, setForm] = useState(EMPTY);
+export function ApiKeyDialog({ onClose, onSaved, initialPreset = 'openai' }: { onClose: () => void; onSaved: (msg: { text: string; ok: boolean }) => void; initialPreset?: PresetId }) {
+  const [form, setForm] = useState<KeyForm>(() => emptyForm(initialPreset));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const service = serviceOf(form.provider);
-  const needsBase = form.provider === 'openai-compatible';
+  const preset = presetOf(form.preset);
+  const local = preset.group === 'local';
   /** 로컬 OpenAI 호환 서버(LM Studio · llama.cpp …)는 키 없이 저장된다 */
   const keyOpt = keyOptional({ provider: form.provider, baseUrl: form.baseUrl.trim() });
-  /** 모델 기본값 (OpenAI 호환은 서버마다 달라 직접 입력) */
-  const defaultModel = needsBase ? '' : MODEL_HINT[form.provider];
-  const modelHint = service === 'other' ? presetOf(form.preset).modelHint : MODEL_HINT[form.provider];
-  const pickPreset = (id: PresetId) => {
-    const p = presetOf(id);
-    setForm({ ...form, preset: id, provider: p.provider, baseUrl: p.baseUrl });
-  };
+  const req = keyRequest(form);
 
   const submit = async () => {
     setBusy(true);
     setError(null);
     try {
-      const body: Record<string, string> = { provider: form.provider, name: form.name, apiKey: form.apiKey, model: form.model.trim() || defaultModel };
-      if (form.provider === 'openai-compatible' || form.baseUrl.trim()) body.baseUrl = form.baseUrl;
-      const res = await guardedFetch('/api/connections', { method: 'POST', body });
+      const res = await guardedFetch('/api/connections', { method: 'POST', body: req.body });
       const json = (await res.json()) as { error?: string; errorMsg?: Msg; ping?: { ok: boolean; message: string } };
       if (!res.ok) {
         setError(json.error !== undefined ? msgText(json.errorMsg, json.error) : `HTTP ${res.status}`);
         return;
       }
-      onSaved({ text: json.ping?.ok ? t('keys.savedOk') : t('keys.savedFail', { message: detailText(json.ping?.message) ?? '?' }), ok: !!json.ping?.ok });
+      // 로컬 서버가 꺼져 있으면 쉬운 말로: "LM Studio가 켜져 있는지 확인하세요 (localhost:1234)"
+      const why = local && form.baseUrl.trim() ? t('pk.running', { name: preset.id === 'custom' ? shortHost(form.baseUrl.trim()) : preset.label, host: shortHost(form.baseUrl.trim()) }) : (detailText(json.ping?.message) ?? '?');
+      onSaved({ text: json.ping?.ok ? t('keys.savedOk') : t('keys.savedFail', { message: why }), ok: !!json.ping?.ok });
       onClose();
     } catch {
       setError(t('keys.noServer'));
@@ -124,19 +214,24 @@ export function ApiKeyDialog({ onClose, onSaved }: { onClose: () => void; onSave
     }
   };
 
-  const canSubmit = form.name.trim() && (keyOpt || form.apiKey.trim()) && (form.model.trim() || defaultModel) && (!needsBase || form.baseUrl.trim());
+  // 기본 모델이 있으면 모델은 고급으로 (로컬 서버·직접 입력은 모델 이름이 서버마다 달라 앞에 둔다)
+  const modelUpFront = !preset.model;
   const modelField = (
     <label className="ez-field">
       <Label>{t('team.model')}</Label>
-      <input className="input" placeholder={modelHint} value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} />
+      <input className="input mono-input" placeholder={preset.modelHint} value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} />
     </label>
   );
   const baseField = (
     <label className="ez-field">
-      <Label>Base URL</Label>
-      <input className="input" placeholder={needsBase ? 'http://localhost:8000/v1' : ''} value={form.baseUrl} onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} />
+      <Label>{t('pk.address')}</Label>
+      <span className="pk-input">
+        <input className="input mono-input" placeholder="http://localhost:8000/v1" value={form.baseUrl} onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} />
+        {preset.showBase && <span className="pk-input-note">{t('pk.editable')}</span>}
+      </span>
     </label>
   );
+  const keyPh = keyOpt ? (preset.id === 'custom' ? t('pk.keyEmptyCustom') : t('pk.keyEmpty', { name: preset.label })) : KEY_HINT[form.provider];
 
   return (
     <Modal title={t('ez.keyAdd')} onClose={onClose}>
@@ -144,73 +239,46 @@ export function ApiKeyDialog({ onClose, onSaved }: { onClose: () => void; onSave
         className="ez-form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (canSubmit && !busy) void submit();
+          if (req.ok && !busy) void submit();
         }}
       >
-        <div>
-          <Label>{t('keys.provider')}</Label>
-          <Seg<Service>
-            full
-            label={t('keys.provider')}
-            value={service}
-            onChange={(s) => {
-              if (s === 'other') pickPreset(form.preset);
-              // 프리셋 주소가 Anthropic/OpenAI 연결에 따라가지 않게 비운다
-              else setForm({ ...form, provider: s, baseUrl: '' });
-            }}
-            items={[
-              { value: 'anthropic', label: 'Anthropic' },
-              { value: 'openai', label: 'OpenAI' },
-              { value: 'other', label: t('ez.keyOther') },
-            ]}
-          />
-          {service === 'other' && (
-            <select className="select ez-mt" value={form.preset} onChange={(e) => pickPreset(e.target.value as PresetId)} aria-label={t('keys.provider')}>
-              <optgroup label={t('keys.openaiCompat')}>
-                {OPENAI_PRESETS.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label}
-                  </option>
-                ))}
-              </optgroup>
-              <option value={GEMINI_PRESET.id}>{GEMINI_PRESET.label}</option>
-            </select>
+        <p className="ez-sub">{t('pk.intro')}</p>
+        <PresetPicker value={form.preset} onPick={(id) => setForm(applyPreset(form, id))} />
+        <div className="pk-fields">
+          <label className="ez-field">
+            <Label>
+              {t('team.name')} <span className="lbl-note">({t('ez.keyNameNote')})</span>
+            </Label>
+            <input className="input" placeholder={t('keys.namePh')} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value, nameTouched: true })} />
+          </label>
+          {preset.showBase && baseField}
+          <label className="ez-field">
+            <Label>
+              {t('keys.key')}
+              {keyOpt && <span className="lbl-note"> ({t('keys.keyOptional')})</span>}
+            </Label>
+            <span className="pk-input">
+              <input className="input" type="password" autoComplete="off" placeholder={keyPh} value={form.apiKey} onChange={(e) => setForm({ ...form, apiKey: e.target.value })} />
+              {keyOpt && <ConnTagChip tag="nokey" />}
+            </span>
+          </label>
+          {modelUpFront && modelField}
+          {(!modelUpFront || !preset.showBase) && (
+            <More screen="apikey-advanced" title={preset.showBase ? t('pk.advanced') : t('pk.advancedAddr')}>
+              <div className="ez-form">
+                {!modelUpFront && modelField}
+                {!preset.showBase && baseField}
+              </div>
+            </More>
           )}
         </div>
-        <label className="ez-field">
-          <Label>
-            {t('team.name')} <span className="lbl-note">({t('ez.keyNameNote')})</span>
-          </Label>
-          <input className="input" placeholder={t('keys.namePh')} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-        </label>
-        <label className="ez-field">
-          <Label>
-            {t('keys.key')}
-            {keyOpt && <span className="lbl-note"> ({t('keys.keyOptional')})</span>}
-          </Label>
-          <input className="input" type="password" autoComplete="off" placeholder={KEY_HINT[form.provider]} value={form.apiKey} onChange={(e) => setForm({ ...form, apiKey: e.target.value })} />
-        </label>
-        {/* 서비스 · 이름 · 키 3칸. 모델은 기본값이 있어 고급으로 접는다 (OpenAI 호환은 모델·주소가 필수라 그대로) */}
-        {needsBase ? (
-          <>
-            {modelField}
-            {baseField}
-          </>
-        ) : (
-          <More screen="apikey-advanced" title={t('ez.keyAdvanced')}>
-            <div className="ez-form">
-              {modelField}
-              {baseField}
-            </div>
-          </More>
-        )}
         <p className="ez-sub">🔒 {tRich('ez.keyWhere')}</p>
         {error && <p className="note err-text">{error}</p>}
         <footer className="modal-foot">
           <button type="button" className="btn quiet" onClick={onClose}>
             {t('common.cancel')}
           </button>
-          <button className="btn primary" type="submit" disabled={!canSubmit || busy}>
+          <button className="btn primary" type="submit" disabled={!req.ok || busy}>
             {busy ? t('common.checking') : t('keys.save')}
           </button>
         </footer>

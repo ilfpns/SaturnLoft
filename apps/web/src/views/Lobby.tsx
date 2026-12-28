@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
+import { KindTile, kindName } from '../components/Kind.tsx';
+import { kindsOf } from '../connectors.ts';
 import type { AgentState } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { buildOffices, type OfficeSummary } from '../offices.ts';
@@ -212,6 +214,21 @@ function MiniOffice({ office, agents }: { office: OfficeSummary; agents: Record<
   return <canvas ref={ref} className="mini" width={MINI_W} height={MINI_H} style={{ width: MINI_W * MINI_SCALE, height: MINI_H * MINI_SCALE }} />;
 }
 
+/** 오피스 안 도구 종류: 작은 기호 줄 (최대 4개 + "+N", brief-15 §3-2) */
+function OfficeKinds({ ids, agents }: { ids: readonly string[]; agents: Record<string, AgentState> }) {
+  const { shown, more } = kindsOf(ids.flatMap((id) => (agents[id] ? [agents[id]] : [])));
+  if (!shown.length) return null;
+  const label = shown.map(kindName).join(', ');
+  return (
+    <div className="ez-office-kinds" role="img" aria-label={label} title={label}>
+      {shown.map((k) => (
+        <KindTile key={k} kind={k} size={16} />
+      ))}
+      {more > 0 && <span className="ez-dim">+{more}</span>}
+    </div>
+  );
+}
+
 /** 로비: 건물 안의 오피스(작업)들을 방 카드로 보여 주고, 누르면 그 오피스로 들어간다 */
 export function Lobby() {
   const agents = useStore((s) => s.agents);
@@ -241,6 +258,7 @@ export function Lobby() {
                   <b className="ez-grow ez-ell ez-office-name">{o.name}</b>
                   <span className="ez-dim">{t('ez.peopleN', { n: o.total })}</span>
                 </div>
+                <OfficeKinds ids={o.agentIds} agents={agents} />
                 <div className="ez-row ez-wrap">
                   {o.waiting > 0 && <StatusPill tone="wait">{t('ez.nWaiting', { n: o.waiting })}</StatusPill>}
                   {o.errors > 0 && <StatusPill tone="err">{t('ez.nStuck', { n: o.errors })}</StatusPill>}

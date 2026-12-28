@@ -19,6 +19,8 @@ import { Popover } from '../components/Menu.tsx';
 import { Label, Seg } from '../components/ui.tsx';
 import { DASH_EXTRA_COLUMNS, DASH_VIEW_KEY, DEFAULT_DASH_VIEW, isDashView, toggleColumn, usePref, type DashColumn, type DashView } from '../prefs.ts';
 import type { DashFilter } from '../store.ts';
+import { agentKind, CONN_KINDS, matchesKind, type ConnKind, type KindFilter } from '../connectors.ts';
+import { kindName } from '../components/Kind.tsx';
 
 export const SEARCH_ID = 'dash-search';
 
@@ -44,6 +46,9 @@ function ViewSettings({
   sources,
   sourceFilter,
   setSourceFilter,
+  kinds,
+  kindFilter,
+  setKindFilter,
 }: {
   view: DashView;
   onChange: (v: DashView) => void;
@@ -53,8 +58,11 @@ function ViewSettings({
   sources: AgentSource[];
   sourceFilter: AgentSource | '';
   setSourceFilter: (v: AgentSource | '') => void;
+  kinds: ConnKind[];
+  kindFilter: KindFilter;
+  setKindFilter: (v: KindFilter) => void;
 }) {
-  const filtered = !!officeFilter || !!sourceFilter;
+  const filtered = !!officeFilter || !!sourceFilter || kindFilter !== 'all';
   return (
     <Popover label={<>{t('dash.viewSettings')}{filtered && <span className="pop-badge" aria-label={t('dash.filtered')} />}</>} panelLabel={t('dash.viewSettings')}>
       <div className="vs">
@@ -90,6 +98,18 @@ function ViewSettings({
             ))}
           </select>
         )}
+        {kinds.length > 1 && (
+          <select className="select" value={kindFilter} onChange={(e) => setKindFilter(e.target.value as KindFilter)} aria-label={t('kind.filter')}>
+            <option value="all">
+              {t('kind.filter')}: {t('kind.all')}
+            </option>
+            {kinds.map((k) => (
+              <option key={k} value={k}>
+                {kindName(k)}
+              </option>
+            ))}
+          </select>
+        )}
         <button type="button" className="link-btn vs-reset" onClick={() => onChange(DEFAULT_DASH_VIEW)}>
           {t('dash.vsReset')}
         </button>
@@ -117,6 +137,7 @@ export function Dashboard() {
   const [query, setQuery] = useState('');
   const [officeFilter, setOfficeFilter] = useState('');
   const [sourceFilter, setSourceFilter] = useState<AgentSource | ''>('');
+  const [kindFilter, setKindFilter] = useState<KindFilter>('all');
   const [logAgent, setLogAgent] = useState('');
   const [view, setViewPref] = usePref<DashView>(DASH_VIEW_KEY, DEFAULT_DASH_VIEW, isDashView);
   const filter = useStore((s) => s.dashFilter);
@@ -129,10 +150,14 @@ export function Dashboard() {
     return [...m.entries()].sort((x, y) => x[1].localeCompare(y[1]));
   }, [all]);
   const sources = useMemo(() => presentSources(all), [all]);
+  const kinds = useMemo(() => {
+    const present = new Set(all.map((a) => agentKind(a)));
+    return CONN_KINDS.filter((k) => present.has(k));
+  }, [all]);
   // 오피스·출처 필터는 KPI와 표에, 검색은 표에만
   const scoped = useMemo(
-    () => all.filter((a) => (!officeFilter || officeOf(a).id === officeFilter) && (!sourceFilter || a.source === sourceFilter)),
-    [all, officeFilter, sourceFilter],
+    () => all.filter((a) => (!officeFilter || officeOf(a).id === officeFilter) && (!sourceFilter || a.source === sourceFilter) && matchesKind(kindFilter, agentKind(a))),
+    [all, officeFilter, sourceFilter, kindFilter],
   );
   const searched = useMemo(() => scoped.filter((a) => matchesQuery(a, query)), [scoped, query]);
   const counts = useMemo(() => dashFilterCounts(searched), [searched]);
@@ -189,6 +214,7 @@ export function Dashboard() {
     setQuery('');
     setOfficeFilter('');
     setSourceFilter('');
+    setKindFilter('all');
     setFilter('all');
   };
   const scopeName = officeFilter ? offices.find(([id]) => id === officeFilter)?.[1] : undefined;
@@ -219,6 +245,9 @@ export function Dashboard() {
           sources={sources}
           sourceFilter={sourceFilter}
           setSourceFilter={setSourceFilter}
+          kinds={kinds}
+          kindFilter={kindFilter}
+          setKindFilter={setKindFilter}
         />
       </header>
 

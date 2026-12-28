@@ -2159,8 +2159,10 @@ table.agents2 {
 }
 .col-name .nm {
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
   white-space: nowrap;
 }
 .col-name .sub {
@@ -8419,4 +8421,339 @@ button.tb-card:focus-visible {
 .toast.err::before {
   --c: var(--st-err);
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%23e67262' shape-rendering='crispEdges'%3E%3Crect x='7' y='3' width='2' height='7'/%3E%3Crect x='7' y='12' width='2' height='2'/%3E%3C/svg%3E") center / 18px 18px no-repeat, var(--tile-bg);
+}
+
+/* ─── 커넥터 표시 (brief-15) ───────────────────────────────── */
+/* 종류 타일: 종류 색(--k) — 상태 색 타일과 같은 자리에 두지 않는다 */
+.kind-tile {
+  width: var(--s, 18px);
+  height: var(--s, 18px);
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border-radius: calc(var(--s, 18px) * 0.3);
+  color: var(--k);
+  background: radial-gradient(circle at 30% 22%, color-mix(in srgb, var(--k) 26%, #1b1f38), #0a0c18 75%);
+  border: 1px solid color-mix(in srgb, var(--k) 42%, transparent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--k) 22%, transparent), inset 0 1px 0 rgb(255 255 255 / 12%);
+  vertical-align: middle;
+}
+.kind-tile > svg {
+  width: 70%;
+  height: 70%;
+}
+/* 태그: 높이 19, 반경 999, 10.5px 700 */
+.conn-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font: 700 10.5px/1 var(--sans, inherit);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  flex: none;
+}
+.conn-tag > svg {
+  width: 11px;
+  height: 11px;
+}
+.conn-tag-beta {
+  color: #dccbff;
+  border: 1px dashed rgb(210 180 255 / 60%);
+  background: rgb(210 180 255 / 6%);
+}
+.conn-tag-observe {
+  color: #cfd5e2;
+  border: 1px solid rgb(185 192 208 / 40%);
+  background: rgb(185 192 208 / 6%);
+}
+.conn-tag-soon {
+  color: #8d93a3;
+  border: 1px solid rgb(255 255 255 / 12%);
+}
+.conn-tag-nokey {
+  color: #bdf0b9;
+  border: 1px solid rgb(111 207 106 / 35%);
+  background: rgb(111 207 106 / 6%);
+}
+.conn-tag-harness {
+  color: #cfe0d2;
+  border: 1px solid rgb(156 184 159 / 45%);
+  background: rgb(156 184 159 / 6%);
+}
+
+/* 연결 화면: 종류 필터 · 4묶음 */
+.segc.cx-filter {
+  flex-wrap: wrap;
+  align-self: flex-start;
+  max-width: 100%;
+}
+.segc.cx-filter > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.card.ez-src.cx-beta {
+  border-style: dashed;
+  border-color: rgb(210 180 255 / 30%);
+}
+.card.ez-src.cx-on {
+  gap: 2px;
+}
+.cx-indent {
+  padding-left: 40px;
+}
+.cx-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #b8efb4;
+  white-space: nowrap;
+}
+.cx-ok::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 0 8px var(--primary);
+}
+.cx-actions {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cx-soon {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cx-soon-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  background: var(--glass-card);
+  border: 1px solid var(--glass-card-edge);
+  opacity: 0.75;
+  font-size: 13px;
+  cursor: help;
+}
+.cx-soon-chip:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.card.cx-request {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  border-style: dashed;
+}
+.cx-request .btn {
+  text-decoration: none;
+}
+.cx-request-plus {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 1px dashed rgb(255 255 255 / 25%);
+  color: var(--muted);
+  font-size: 18px;
+}
+.hx-see-conn {
+  align-self: flex-start;
+  margin-top: 6px;
+}
+
+/* API 키 추가: 프리셋 고르기 (클라우드 5열 / 내 컴퓨터 4열) */
+.pk {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pk-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--dim);
+  letter-spacing: 0.04em;
+}
+.pk-grid {
+  display: grid;
+  gap: 8px;
+}
+.pk-grid.pk-cloud {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.pk-grid.pk-local {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.pk-card {
+  font: inherit;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--glass-card);
+  border: 1px solid var(--glass-card-edge);
+  color: var(--text);
+  cursor: pointer;
+}
+.pk-card:hover {
+  border-color: rgb(255 255 255 / 22%);
+}
+.pk-card.on {
+  border-color: rgb(111 207 106 / 60%);
+  background: rgb(111 207 106 / 7%);
+}
+.pk-card:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.pk-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pk-top b {
+  font-size: 13px;
+}
+.pk-sub {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.pk-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-top: 1px solid var(--glass-card-edge);
+  padding-top: 14px;
+}
+.pk-input {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.pk-input > .input {
+  flex: 1;
+  padding-right: 110px;
+}
+.pk-input > .pk-input-note,
+.pk-input > .conn-tag {
+  position: absolute;
+  right: 10px;
+  pointer-events: none;
+}
+.pk-input-note {
+  font-size: 12px;
+  color: var(--muted);
+}
+.input.mono-input {
+  font-family: var(--mono, ui-monospace, Menlo, monospace);
+}
+@media (max-width: 700px) {
+  .pk-grid.pk-cloud,
+  .pk-grid.pk-local {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* 패널 머리 이름 줄: [종류 18] 도구 이름 · 오피스 [BETA] */
+.ez-src-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  margin-top: 2px;
+}
+/* 블록: 오른쪽 아래 = 종류 20px (오른쪽 위는 상태 자리) */
+.blk-kind {
+  position: absolute;
+  right: -8px;
+  bottom: -8px;
+}
+.blk-sub {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+}
+.blk-sub .conn-tag {
+  height: 16px;
+  padding: 0 5px;
+  font-size: 9.5px;
+}
+/* 로비 카드: 오피스 안 도구 종류 기호 줄 */
+.ez-office-kinds {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+/* 오피스: 책상 hover 툴팁 [종류] 도구 이름 */
+.desk-tip {
+  position: absolute;
+  z-index: 6;
+  transform: translate(-50%, calc(-100% - 6px));
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px 4px 5px;
+  border-radius: 9px;
+  background: rgb(9 11 24 / 86%);
+  border: 1px solid rgb(180 190 255 / 14%);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.cx-head {
+  align-items: flex-start;
+}
+.cx-head > .kind-tile {
+  margin-top: 1px;
+}
+.cx-name {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding-top: 5px;
+}
+.cx-name > b {
+  max-width: 100%;
+}
+.cx-head > :last-child:not(.cx-name) {
+  padding-top: 6px;
+  white-space: nowrap;
+}
+.cx-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+/* 프리셋 카드 5열이 들어가게 키 추가 창만 넓게 (시안 640) */
+.modal:has(.pk) {
+  width: min(640px, 100%);
 }

@@ -12,6 +12,8 @@ import { WorkSection } from './WorkSection.tsx';
 import { CopyButton } from './CopyButton.tsx';
 import { CopyText, HarnessTaskLine, KV, RecentLog, ResourceStat, Section, UsageGrid } from './panel/parts.tsx';
 import { PanelTabs } from './panel/PanelTabs.tsx';
+import { ConnTagChip, KindTile, kindName } from './Kind.tsx';
+import { agentKind, BETA_SOURCES } from '../connectors.ts';
 import { AgentPill, Label, Notice, toneOf } from './ui.tsx';
 import { detailText, locale, officeLabel, t } from '../i18n/index.ts';
 
@@ -29,8 +31,12 @@ export function EzPanelHead({ agent, kicker, onClose }: { agent: AgentState; kic
           {agent.name}
         </h2>
         {!kicker && (
-          <div className="ez-dim ez-ell">
-            {sourceName(agent.source)} · {office}
+          <div className="ez-dim ez-src-line">
+            <KindTile kind={agentKind(agent)} size={18} label={kindName(agentKind(agent))} />
+            <span className="ez-ell">
+              {sourceName(agent.source)} · {office}
+            </span>
+            {BETA_SOURCES.has(agent.source) && <ConnTagChip tag="beta" />}
           </div>
         )}
       </div>

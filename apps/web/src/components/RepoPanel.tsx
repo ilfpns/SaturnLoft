@@ -645,6 +645,7 @@ export function RepoPanel({ officeId }: { officeId: string }) {
 
   useEffect(() => {
     if (focus) setTab(tabOf(focus.tab));
+    if (focus?.harness) setHarnessOpen(true);
   }, [focus]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

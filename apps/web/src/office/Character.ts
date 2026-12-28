@@ -44,6 +44,8 @@ export class DeskView {
     readonly vacant = !agentId,
     /** 화면 코드 모양 시드 */
     private readonly seed = slot.index * 31 + 7,
+    /** pointer over / out of this desk (office tooltip: kind + tool name, brief-15 §3-2) */
+    onHover?: (id: string | null) => void,
   ) {
     const m = DESK_GEOM.monitor;
     this.glow = glowSprite(m.x + m.w / 2, m.y + m.h / 2 + 4, 34, 0xffffff, 0);
@@ -63,6 +65,10 @@ export class DeskView {
       this.front.cursor = 'pointer';
       this.front.hitArea = new Rectangle(h.x, h.y, h.w, h.h);
       this.front.on('pointertap', () => onSelect(agentId));
+      if (onHover) {
+        this.front.on('pointerover', () => onHover(agentId));
+        this.front.on('pointerout', () => onHover(null));
+      }
     }
   }
 

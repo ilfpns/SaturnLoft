@@ -49,6 +49,8 @@ export interface RepoFocus {
   tab: RepoTab;
   path?: string;
   sha?: string;
+  /** open the harness setup dialog (Connections → herdr "Set up the harness →") */
+  harness?: boolean;
 }
 
 export interface Data {
