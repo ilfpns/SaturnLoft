@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { normalizeTypedCode, type RemoteInterface, REMOTE_WS_PENDING, REMOTE_WS_REVOKED, REMOTE_WS_UNAUTHORIZED, type AgentState } from '@oma/shared';
 import { byteCapacity, dataCapacity, encodeQr, qrPath } from './qr.ts';
-import { allowedView, cleanName, defaultPhoneName, isApiRequest, isPairPath, isRemoteHost, isTailscaleIp, NAME_MAX, phaseForClose, REASON_KEYS } from './mode.ts';
+import { allowedView, cleanName, defaultPhoneName, isApiRequest, isPairPath, isRemoteHost, isTailscaleIp, NAME_MAX, phaseForClose, REASON_KEYS, REMOTE_WS_OFF, useRemoteSession } from './mode.ts';
 import { codeFromHash, sasDisplay, stateForError, typedDisplay } from './PairPage.tsx';
 import { RemoteApiError } from './api.ts';
 import { mmss } from './status.ts';
@@ -10,7 +10,7 @@ import { homeModel } from './RemoteHome.tsx';
 import { ko } from '../i18n/ko.ts';
 import { en } from '../i18n/en.ts';
 import { t } from '../i18n/index.ts';
-import { defaultPick, ifaceLabel } from './PhoneAccess.tsx';
+import { defaultPick, optionTitle } from './PhoneAccess.tsx';
 
 const fingerprint = (m: boolean[][]) =>
   createHash('sha256')
@@ -87,6 +87,17 @@ describe('remote mode detection', () => {
     expect(phaseForClose(REMOTE_WS_PENDING)).toBe('pending');
     expect(phaseForClose(1006)).toBeUndefined();
     expect(phaseForClose(1000)).toBeUndefined();
+  });
+
+  it('4503 = phone access off on the laptop: keep the token, retry, say "off" until data arrives (sec-16 S16-4)', () => {
+    expect(REMOTE_WS_OFF).toBe(4503);
+    expect(phaseForClose(REMOTE_WS_OFF)).toBeUndefined();
+    const s = useRemoteSession.getState();
+    s.setOff(true);
+    expect(useRemoteSession.getState().off).toBe(true);
+    s.markSynced();
+    expect(useRemoteSession.getState().off).toBe(false);
+    expect(useRemoteSession.getState().syncedAt).not.toBeNull();
   });
 
   it('views: the phone never opens settings, connections or the task graph; the laptop has no phone home', () => {
@@ -188,10 +199,16 @@ describe('network picker (bridge100 bug)', () => {
     expect(defaultPick([bridge], '')).toBe('');
   });
 
-  it('labels networks for humans', () => {
-    expect(ifaceLabel(wifi)).toBe(`${t('ph.wifi')} · 192.168.1.79`);
-    expect(ifaceLabel(wired)).toBe(`${t('ph.ethernet')} · 10.0.1.7`);
-    expect(ifaceLabel(ts)).toBe(`${t('ph.tailscale')} · 100.90.1.1`);
-    expect(ifaceLabel(bridge)).toBe('bridge100 · 192.168.64.1');
+  it('names the options in plain words — no interface name or address up front (brief-22 §3-8)', () => {
+    expect(optionTitle(wifi, true)).toBe(t('ph.thisWifi'));
+    expect(optionTitle({ ...wifi, ssid: 'Home_5G' } as RemoteInterface, true)).toBe(`${t('ph.thisWifi')} · Home_5G`);
+    expect(optionTitle(wifi, false)).toBe(t('ph.thisWifiPc'));
+    expect(optionTitle(wired, true)).toBe(t('ph.thisWired'));
+    expect(optionTitle(ts, true)).toBe(t('ph.tailscale'));
+    // the two primary options never read the same
+    expect(optionTitle(ts, true)).not.toBe(optionTitle(wifi, true));
+    for (const i of [wifi, wired, ts]) expect(optionTitle(i, true)).not.toMatch(/en0|enp|utun|bridge|\d+\.\d+/);
+    // "other" networks only show under the folded group, by name
+    expect(optionTitle(bridge, true)).toBe('bridge100');
   });
 });
