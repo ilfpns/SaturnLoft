@@ -1,5 +1,5 @@
 import { parse, stringify } from 'yaml';
-import { koText, msg, type Msg, type RoleDef, type RoleFileInfo, type RoleGitPerm, type RoleIssue, type RoleKind } from '@oma/shared';
+import { koText, msg, RUNNER_PREFS, type Msg, type RoleDef, type RoleFileInfo, type RoleGitPerm, type RoleIssue, type RoleKind, type RunnerPref } from '@oma/shared';
 
 /**
  * 역할 파일 `.oma/roles/<name>.md` = YAML frontmatter + 마크다운 본문 (plan-2 §2.1).
@@ -10,7 +10,7 @@ const KINDS: readonly RoleKind[] = ['claude', 'codex'];
 /** v2에서 작업자로 쓸 종류 */
 const LATER_KINDS = ['api', 'ollama'];
 const GIT_PERMS: readonly RoleGitPerm[] = ['none', 'read', 'write'];
-const KNOWN = new Set(['name', 'kind', 'model', 'prefer', 'orchestrator', 'permissions', 'context', 'lang', 'result']);
+const KNOWN = new Set(['name', 'kind', 'model', 'prefer', 'orchestrator', 'permissions', 'context', 'lang', 'result', 'runner']);
 export const ROLE_NAME_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 
 export const DEFAULT_CONTEXT = { clearAt: 50, keepForFollowUp: true } as const;
@@ -132,6 +132,13 @@ export function parseRole(text: string, opts: ParseRoleOptions = {}): { role?: R
 
   const lang = optStr('lang') ?? opts.defaultLang ?? 'en';
   const result = optStr('result');
+  // 러너 (D51): 없으면 auto
+  const runnerRaw = optStr('runner');
+  let runner: RunnerPref | undefined;
+  if (runnerRaw !== undefined) {
+    if (RUNNER_PREFS.includes(runnerRaw as RunnerPref)) runner = runnerRaw as RunnerPref;
+    else err('runner', msg('rv.runner', { value: runnerRaw }));
+  }
 
   const extra: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(fm)) if (!KNOWN.has(k)) extra[k] = v;
@@ -141,6 +148,7 @@ export function parseRole(text: string, opts: ParseRoleOptions = {}): { role?: R
   if (model) role.model = model;
   if (prefer) role.prefer = prefer;
   if (result) role.result = result;
+  if (runner && runner !== 'auto') role.runner = runner;
   return { role, issues };
 }
 
@@ -154,6 +162,7 @@ export function serializeRole(role: RoleDef): string {
   fm.context = { clearAt: role.context.clearAt, keepForFollowUp: role.context.keepForFollowUp };
   fm.lang = role.lang;
   if (role.result) fm.result = role.result;
+  if (role.runner && role.runner !== 'auto') fm.runner = role.runner;
   for (const [k, v] of Object.entries(role.extra)) if (!(k in fm)) fm[k] = v;
   const body = role.body.endsWith('\n') ? role.body : `${role.body}\n`;
   return `---\n${stringify(fm, { lineWidth: 0 })}---\n${body}`;

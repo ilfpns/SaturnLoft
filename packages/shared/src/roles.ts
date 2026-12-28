@@ -1,5 +1,5 @@
 import { SRV_KO, type Msg } from './messages.ts';
-import type { RoleDef, RoleFileInfo, RoleGitPerm, RoleIssue, RoleKind } from './harness.ts';
+import type { RoleDef, RoleFileInfo, RoleGitPerm, RoleIssue, RoleKind, RunnerPref } from './harness.ts';
 
 /** 하네스 "역할" 탭 (plan-2 §2.3, §9.1): 역할 폼·pane 띄우기·`/oma-agent` 스킬 설치 */
 
@@ -14,6 +14,8 @@ export interface RoleDraft {
   context: { clearAt: number; keepForFollowUp: boolean };
   lang: string;
   result?: string;
+  /** 없으면 auto */
+  runner?: RunnerPref;
   body: string;
 }
 
@@ -184,6 +186,7 @@ export function roleToDraft(r: RoleDef): RoleDraft {
   if (r.model) d.model = r.model;
   if (r.prefer) d.prefer = r.prefer;
   if (r.result) d.result = r.result;
+  if (r.runner) d.runner = r.runner;
   return d;
 }
 
