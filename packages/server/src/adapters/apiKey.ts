@@ -1,4 +1,4 @@
-import { koText, msg, type AgentEvent, type Msg } from '@oma/shared';
+import { isLoopbackBaseUrl, koText, msg, type AgentEvent, type Msg } from '@oma/shared';
 import type { Adapter } from './types.ts';
 import type { Connection, ConnectionStore } from '../connections.ts';
 import { isRecord } from './summary.ts';
@@ -15,6 +15,9 @@ const COMPLETE_TIMEOUT_MS = 120_000;
 const MAX_TOKENS = 1024;
 
 export const apiAgentId = (c: Pick<Connection, 'id'>) => `api:${c.id}`;
+
+/** Agent meta for a key: provider · model, plus `local` when it points at this computer (web shows the "local model" kind) */
+const keyMeta = (c: Connection): Record<string, unknown> => ({ provider: c.provider, model: c.model, ...(isLoopbackBaseUrl(c.baseUrl) ? { local: true } : {}) });
 
 export interface PingResult {
   ok: boolean;
@@ -71,7 +74,7 @@ function pingEvent(c: Connection, r: PingResult, ts: number): AgentEvent {
     kind: r.ok ? 'idle' : 'error',
     detail: r.ok ? c.model : r.message,
     ts,
-    meta: { provider: c.provider, model: c.model },
+    meta: keyMeta(c),
   };
 }
 
@@ -136,7 +139,7 @@ export class LlmClient {
     const c = await this.store.get(connectionId);
     if (!c) throw new LlmError(msg('llm.notFound', { id: connectionId }));
     const agentId = apiAgentId(c);
-    const base = { agentId, source: 'api' as const, name: c.name, meta: { provider: c.provider, model: c.model } };
+    const base = { agentId, source: 'api' as const, name: c.name, meta: keyMeta(c) };
     this.emit({ ...base, kind: 'thinking', detail: c.model, ts: this.now() });
     try {
       const { text, tokens } = await this.call(c, prompt);

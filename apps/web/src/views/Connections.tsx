@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import type { AgentState, ConnectionInfo, SourceStatus } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { guardedFetch } from '../api.ts';
 import { BackBar } from '../components/BackBar.tsx';
 import { CopyButton } from '../components/CopyButton.tsx';
 import { HERDR_URL } from '../components/HerdrStatus.tsx';
-import { Label, More, Notice, StatusPill } from '../components/ui.tsx';
+import { Label, More, Notice, Seg, StatusPill } from '../components/ui.tsx';
 import { hooksLive } from '../easy.ts';
 import { agentEventFields, claudeHookSnippet, pageServerPort, serverOrigin, webhookCurlExample } from './hookSnippet.ts';
 import { useServerInfo } from '../hooks.ts';
-import { ApiKeyDialog, ApiKeyList, useApiKeys } from './ApiKeys.tsx';
+import { ApiKeyDialog, ApiKeyList, useApiKeys, type PresetId } from './ApiKeys.tsx';
 import { License } from './License.tsx';
+import { ConnTagChip, KindTile, kindName } from '../components/Kind.tsx';
+import { CONN_KINDS, matchesKind, REQUEST_CONNECTOR_URL, SOON, SOON_VERSION, sourceStatusKind, sourceTags, unusedPresets, type KindFilter, type ReadyPreset } from '../connectors.ts';
 import { detailText, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 
@@ -36,13 +38,24 @@ const sourceInfo = (): Record<string, { title: string; desc: string; tip?: strin
   webhook: { title: t('src.webhook'), desc: t('src.webhookDesc'), tip: t('src.webhookTip') },
 });
 
-/** 카드에 덧붙일 한 줄 (어댑터별 info) */
-function infoLine(s: SourceStatus): string | undefined {
+/** 연결됨 카드의 한 줄 ("에이전트 4명", "모델 2개 실행 중", "pane 3개") */
+function connectedLine(s: SourceStatus, n: number): string {
   const info = s.info ?? {};
   if (s.id === 'herdr' && typeof info.panes === 'number') return t('src.panes', { n: info.panes });
+  if (s.id === 'ollama' && typeof info.models === 'number') return t('cx.modelsRunning', { n: info.models });
+  if (s.id === 'api-key') return t('ez.keysN', { n });
+  return t('ez.agentsN', { n });
+}
+
+/** 카드에 덧붙일 개발자용 한 줄 (Ollama 주소) */
+function infoLine(s: SourceStatus): string | undefined {
+  const info = s.info ?? {};
   if (s.id === 'ollama' && typeof info.host === 'string') return t('src.ollamaModels', { host: info.host, n: String(info.models ?? 0) });
   return undefined;
 }
+
+/** "연결할 수 있어요" 프리셋 카드의 한 줄 */
+const presetDesc = (id: ReadyPreset): string => t(`cx.${id}Desc`);
 
 /** 연결됨 = 찾았고 돌고 있다 (brief-10 §3-15: Detected·Running → 연결됨) */
 export const isConnected = (s: SourceStatus): boolean => s.detected && s.running;
@@ -74,7 +87,13 @@ export function Connections() {
   const [sources, setSources] = useState<SourceStatus[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [keyOpen, setKeyOpen] = useState(false);
+  /** 열린 키 추가 창의 처음 프리셋 (null = 닫힘) */
+  const [keyOpen, setKeyOpenRaw] = useState<PresetId | null>(null);
+  const setKeyOpen = (open: boolean | PresetId) => setKeyOpenRaw(open === true ? 'openai' : open === false ? null : open);
+  const [kind, setKind] = useState<KindFilter>('all');
+  const setView = useStore((s) => s.setView);
+  const setRepoOpen = useStore((s) => s.setRepoOpen);
+  const officeId = useStore((s) => s.officeId ?? s.lastOfficeId);
   const [keyMsg, setKeyMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [code, setCode] = useState(false);
   const [rechecking, setRechecking] = useState(false);
@@ -137,9 +156,43 @@ export function Connections() {
       void load();
     }
   };
-  const on = all.filter(connected);
-  const off = all.filter((s) => !connected(s));
-
+  const byKind = (s: SourceStatus) => matchesKind(kind, sourceStatusKind(s.id));
+  const on = all.filter(connected).filter(byKind);
+  const off = all.filter((s) => !connected(s)).filter(byKind);
+  // 찾기 결과가 오기 전에는 프리셋·곧 지원도 숨긴다 (연결된 것이 아래로 밀려 보이지 않게)
+  const presets = sources === null ? [] : unusedPresets(keys.list).filter((p) => matchesKind(kind, p.kind));
+  const soon = sources === null ? [] : SOON.filter((x) => matchesKind(kind, x.kind));
+  /** 하네스 설정 ① 단계로 (오피스가 있으면 저장소 패널에서 하네스 창을 연다) */
+  const openHarness = () => {
+    if (!officeId) return setView('lobby');
+    useStore.getState().enterOffice(officeId);
+    setRepoOpen(true, { tab: 'overview', harness: true });
+  };
+  const harnessLink = (
+    <button type="button" className="btn sm quiet" onClick={openHarness}>
+      {t('cx.setupHarness')}
+    </button>
+  );
+  /** 카드 머리: [종류 30] 이름 ··· 오른쪽(상태). 태그는 이름 아래 줄 (좁은 카드에서 겹치지 않게) */
+  const nameRow = (id: string, title: string, right?: ReactNode) => {
+    const tags = sourceTags(id);
+    return (
+      <div className="ez-row cx-head">
+        <KindTile kind={sourceStatusKind(id)} size={30} label={kindName(sourceStatusKind(id))} />
+        <div className="ez-grow cx-name">
+          <b>{title}</b>
+          {tags.length > 0 && (
+            <span className="cx-tags">
+              {tags.map((tg) => (
+                <ConnTagChip key={tg} tag={tg} />
+              ))}
+            </span>
+          )}
+        </div>
+        {right}
+      </div>
+    );
+  };
   const action = (s: SourceStatus) => {
     if (s.id === 'api-key' && failed.length)
       return (
@@ -176,40 +229,43 @@ export function Connections() {
       <div className="ez-conn">
         <div className="ez-conn-main">
           {sources === null && !error && <p className="muted">{t('common.checking')}</p>}
+          <Seg<KindFilter>
+            className="cx-filter"
+            label={t('kind.filter')}
+            value={kind}
+            onChange={setKind}
+            items={[{ value: 'all', label: t('kind.all') }, ...CONN_KINDS.map((k) => ({ value: k, label: kindName(k), icon: <KindTile kind={k} size={16} /> }))]}
+          />
+          {sources !== null && on.length === 0 && off.length === 0 && presets.length === 0 && soon.length === 0 && <p className="ez-sub">{t('cx.empty')}</p>}
           {on.length > 0 && (
             <section>
-              <Label>{t('ez.connOn', { n: on.length })}</Label>
+              <Label>{t('cx.connected', { n: on.length })}</Label>
               <div className="ez-src-grid">
                 {on.map((s) => {
                   const info = sourceInfo()[s.id] ?? { title: s.id, desc: '' };
                   const n = s.id === 'api-key' ? keys.list.length : countBySource(s.id);
                   return (
-                    <div key={s.id} className="card ez-src" title={info.tip}>
-                      <div className="ez-row">
-                        <b className="ez-grow">{info.title}</b>
-                        <StatusPill tone="done">{t('src.detected')}</StatusPill>
-                      </div>
-                      <div className="ez-sub">{s.id === 'api-key' ? t('ez.keysN', { n }) : t('ez.agentsN', { n })}</div>
-                      {infoLine(s) && <div className="ez-dim">{infoLine(s)}</div>}
+                    <div key={s.id} className={`card ez-src cx-on ${sourceTags(s.id).includes('beta') ? 'cx-beta' : ''}`} title={info.tip}>
+                      {nameRow(s.id, info.title, <span className="cx-ok">{t('cx.connectedWord')}</span>)}
+                      <div className="ez-sub cx-indent">{connectedLine(s, n)}</div>
+                      {infoLine(s) && <div className="ez-dim cx-indent">{infoLine(s)}</div>}
+                      {s.id === 'herdr' && <div className="cx-indent">{harnessLink}</div>}
                     </div>
                   );
                 })}
               </div>
             </section>
           )}
-          {off.length > 0 && (
+          {off.length + presets.length > 0 && (
             <section>
-              <Label>{t('ez.connOff', { n: off.length })}</Label>
+              <Label>{t('cx.ready', { n: off.length + presets.length })}</Label>
               <div className="ez-src-grid">
                 {off.map((s) => {
                   const info = sourceInfo()[s.id] ?? { title: s.id, desc: '' };
                   const keyFail = s.id === 'api-key' && failed.length > 0;
                   return (
-                    <div key={s.id} className="card ez-src" title={info.tip}>
-                      <div className="ez-row">
-                        <b className="ez-grow">{info.title}</b>
-                        {keyFail ? <StatusPill tone="err">{t('ez.keyFailed')}</StatusPill> : <span className="ez-dim">{missingWord(s)}</span>}
-                      </div>
+                    <div key={s.id} className={`card ez-src ${sourceTags(s.id).includes('beta') ? 'cx-beta' : ''}`} title={info.tip}>
+                      {nameRow(s.id, info.title, keyFail ? <StatusPill tone="err">{t('ez.keyFailed')}</StatusPill> : <span className="ez-dim">{missingWord(s)}</span>)}
                       {keyFail ? (
                         <>
                           {failed.map((k) => (
@@ -222,13 +278,64 @@ export function Connections() {
                       ) : (
                         <div className="ez-sub">{info.desc}</div>
                       )}
-                      <div>{action(s)}</div>
+                      <div className="ez-row cx-actions">
+                        {action(s)}
+                        {s.id === 'herdr' && harnessLink}
+                      </div>
                     </div>
                   );
                 })}
+                {presets.map((p) => (
+                  <div key={p.id} className="card ez-src">
+                    <div className="ez-row cx-head">
+                      <KindTile kind={p.kind} size={30} label={kindName(p.kind)} />
+                      <div className="ez-grow cx-name">
+                        <b className="ez-ell">{p.name}</b>
+                        {p.kind === 'local' && (
+                          <span className="cx-tags">
+                            <ConnTagChip tag="nokey" />
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="ez-sub">{presetDesc(p.id)}</div>
+                    <div>
+                      <button type="button" className="btn sm" onClick={() => setKeyOpen(p.id)}>
+                        {t('ez.keyAddShort')}
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
             </section>
           )}
+          {soon.length > 0 && (
+            <section>
+              <Label>{t('cx.soon', { v: SOON_VERSION })}</Label>
+              <ul className="cx-soon">
+                {soon.map((x) => (
+                  <li key={x.name} className="cx-soon-chip" tabIndex={0} title={t('tag.soonTip')}>
+                    <KindTile kind={x.kind} size={20} label={kindName(x.kind)} />
+                    <span>{x.name}</span>
+                    {x.observe && <ConnTagChip tag="observe" />}
+                    <ConnTagChip tag="soon" />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          <div className="card cx-request">
+            <span className="cx-request-plus" aria-hidden>
+              +
+            </span>
+            <div className="ez-grow">
+              <b>{t('cx.requestTitle')}</b>
+              <div className="ez-sub">{t('cx.requestBody')}</div>
+            </div>
+            <a className="btn primary" href={REQUEST_CONNECTOR_URL} target="_blank" rel="noopener noreferrer">
+              {t('cx.request')} ↗
+            </a>
+          </div>
 
           <More screen="connections-keys" title={t('ez.keysMore', { n: keys.list.length })}>
             <ApiKeyList list={keys.list} agents={agents} onChanged={() => void keys.load()} />
@@ -330,6 +437,7 @@ export function Connections() {
 
       {keyOpen && (
         <ApiKeyDialog
+          initialPreset={keyOpen}
           onClose={() => setKeyOpen(false)}
           onSaved={(m) => {
             setKeyMsg(m);

@@ -92,6 +92,8 @@ export interface SceneCallbacks {
   onRepo?: () => void;
   /** 키보드용 버튼 자리가 바뀌었을 때 (캔버스 위 투명 버튼 레이어) */
   onTargets?: (targets: A11yTarget[]) => void;
+  /** pointer over a desk (null = left) — the view shows a "[kind] tool name" tooltip */
+  onHover?: (agentId: string | null) => void;
 }
 
 /** 오브젝트를 눌렀을 때 갈 곳: 뷰 또는 저장소 패널 */
@@ -604,7 +606,7 @@ export class OfficeScene {
     offlineIds.forEach((id, i) => this.outsideOf.set(id, i));
     for (const slot of st.desks) {
       const o = ordered[slot.index];
-      const view = new DeskView(slot, o?.id ?? null, onSelect, !o || o.offline, (o ? hashString(o.id) : slot.index * 31) % 997);
+      const view = new DeskView(slot, o?.id ?? null, onSelect, !o || o.offline, (o ? hashString(o.id) : slot.index * 31) % 997, (id) => this.cb.onHover?.(id));
       this.chairLayer.addChild(view.back);
       this.deskLayer.addChild(view.front);
       this.deskList.push(view);

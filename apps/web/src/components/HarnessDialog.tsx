@@ -7,6 +7,7 @@ import { Modal } from './RepoActions.tsx';
 import { getLang, msgText, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 import { HerdrRequirement, useHerdrCheck } from './HerdrStatus.tsx';
+import { useStore } from '../store.ts';
 
 /**
  * 오피스 하네스 (H1): 아직 `.oma/`가 없으면 3단계 설정 (소개·herdr 확인 → 팀 고르기 → 확인, brief-10 §3-11) → 만든 파일 목록, 있으면 읽기 전용 역할 목록.
@@ -126,6 +127,16 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
             <p className="hx-about-body">{tRich('hx.aboutBody')}</p>
             <p className="hx-about-dim">{tRich('hx.intro')}</p>
             <HerdrRequirement check={herdr.check} busy={herdr.busy} onRecheck={() => void herdr.recheck()} inlineRecheck={false} />
+            <button
+              type="button"
+              className="link-btn hx-see-conn"
+              onClick={() => {
+                onClose();
+                useStore.getState().setView('connections');
+              }}
+            >
+              {t('cx.seeInConnections')}
+            </button>
           </>
         )}
 

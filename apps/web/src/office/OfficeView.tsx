@@ -9,6 +9,9 @@ import { repoSummary } from '../repo.ts';
 import { openConflictCount } from '../harness.ts';
 import { t } from '../i18n/index.ts';
 import { ZoomBar } from '../components/shell/ZoomBar.tsx';
+import { ConnTagChip, KindTile } from '../components/Kind.tsx';
+import { agentKind, BETA_SOURCES } from '../connectors.ts';
+import { sourceName } from '../easy.ts';
 
 /** 방 분위기 숫자: 이 오피스의 일하는/대기 수와 작업 진행, 건물 전체 활동량과 연결된 source 수 */
 export function ambientFor(all: Record<string, AgentState>, scoped: Record<string, AgentState>, tasks: readonly Task[]): Ambient {
@@ -49,12 +52,27 @@ function waitForFont(): Promise<void> {
   ]);
 }
 
+/** Desk hover tooltip: "[kind] tool name" above the desk (nameplate stays the status square) */
+function DeskTip({ agent, target }: { agent: AgentState; target: A11yTarget | undefined }) {
+  if (!target) return null;
+  const kind = agentKind(agent);
+  return (
+    <div className="desk-tip" style={{ left: target.x + target.w / 2, top: target.y }} aria-hidden>
+      <KindTile kind={kind} size={16} />
+      <span>{sourceName(agent.source)}</span>
+      {BETA_SOURCES.has(agent.source) && <ConnTagChip tag="beta" />}
+    </div>
+  );
+}
+
 export function OfficeView({ active }: { active: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const fitBox = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<OfficeScene | null>(null);
   const [targets, setTargets] = useState<A11yTarget[]>([]);
   const [zoomPct, setZoomPct] = useState(100);
+  const [hover, setHover] = useState<string | null>(null);
+  const hoverAgent = useStore((s) => (hover ? s.agents[hover] : undefined));
   const selected = useStore((s) => s.selectedAgentId);
 
   useEffect(() => {
@@ -65,6 +83,7 @@ export function OfficeView({ active }: { active: boolean }) {
       onView: (v) => setView(v),
       onRepo: () => setRepoOpen(true),
       onTargets: setTargets,
+      onHover: setHover,
     }, fitBox.current ?? undefined);
     sceneRef.current = scene;
     let unsub: (() => void) | undefined;
@@ -160,6 +179,7 @@ export function OfficeView({ active }: { active: boolean }) {
           />
         ))}
       </div>
+      {active && hoverAgent && <DeskTip agent={hoverAgent} target={targets.find((x) => x.agentId === hoverAgent.id)} />}
       {active && (
         <ZoomBar
           percent={zoomPct}

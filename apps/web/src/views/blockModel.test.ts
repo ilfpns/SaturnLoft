@@ -18,6 +18,16 @@ const team = () => ({
 });
 
 describe('buildBlocks', () => {
+  it('blocks carry the connector kind and the tool name in the sub line (brief-15 §3-2)', () => {
+    const agents = { lead: agent('lead', 'thinking', { source: 'claude-code' }), api: agent('api', 'tool', { source: 'api', meta: { local: true } }) };
+    const g = buildBlocks({ agents, tasks: [task('a', 'api', 'running')], mainId: 'lead', gatesPending: 0 });
+    const by = Object.fromEntries(g.blocks.map((b) => [b.id, b]));
+    expect(by.lead!.connKind).toBe('cli');
+    expect(by.lead!.sub.startsWith('Claude Code · ')).toBe(true);
+    expect(by.api!.connKind).toBe('local');
+    expect(by.api!.sub).toContain('T a');
+  });
+
   it('lead → direct tasks with labels, deps hand off between members, depth columns', () => {
     const agents = team();
     const tasks = [task('a', 'api', 'running'), task('b', 'ui', 'running'), task('c', 'db', 'queued'), task('t', 'test', 'running', ['a', 'b', 'c']), task('r', 'rev', 'queued', ['t'])];

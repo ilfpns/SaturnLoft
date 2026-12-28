@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { KindTile, kindName } from '../../components/Kind.tsx';
+import { agentKind } from '../../connectors.ts';
 import { costToday, type AgentState, type RepoState } from '@oma/shared';
 import { useStore } from '../../store.ts';
 import { CI_LABEL, repoSummary, workSummary } from '../../repo.ts';
@@ -57,7 +59,10 @@ function Row({ a, now, onOpen, index, cols }: { a: AgentState; now: number; onOp
         <AgentPill status={a.status} />
       </td>
       <td className="col-name" title={`${a.id} · ${a.source}`}>
-        <div className="nm">{a.name}</div>
+        <div className="nm">
+          <KindTile kind={agentKind(a)} size={16} label={kindName(agentKind(a))} />
+          <span className="ez-ell">{a.name}</span>
+        </div>
       </td>
       <td className="col-doing" title={detailText(a.detail)}>
         {a.detail ? <span className="doing">{detailText(a.detail)}</span> : <span className="muted">—</span>}

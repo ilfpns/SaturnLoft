@@ -135,6 +135,16 @@ describe('ping', () => {
     expect(events[0]).toMatchObject({ kind: 'error', detail: 'HTTP 403' });
     expect(JSON.stringify(events)).not.toContain('SECRET');
   });
+
+  it('marks a key on this computer as local in the agent meta (web shows the local-model kind)', async () => {
+    const store = new ConnectionStore(join(dir, 'c.json'));
+    const lm = await store.add({ provider: 'openai-compatible', name: 'LM Studio', apiKey: '', model: 'qwen', baseUrl: 'http://localhost:1234/v1' });
+    await store.add({ provider: 'openai-compatible', name: 'Groq', apiKey: KEY, model: 'llama', baseUrl: 'https://api.groq.com/openai/v1' });
+    const events: AgentEvent[] = [];
+    await new ApiKeyAdapter(store, { fetch: fakeFetch(200).fn, now: () => 5 }).start((e) => events.push(e));
+    expect(events.find((e) => e.agentId === `api:${lm.id}`)?.meta).toEqual({ provider: 'openai-compatible', model: 'qwen', local: true });
+    expect(events.find((e) => e.name === 'Groq')?.meta).toEqual({ provider: 'openai-compatible', model: 'llama' });
+  });
 });
 
 describe('LlmClient.complete (mocked)', () => {

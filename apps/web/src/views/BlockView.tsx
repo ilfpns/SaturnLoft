@@ -11,6 +11,9 @@ import { StatusDot, toneOf, type Tone } from '../components/ui.tsx';
 import { HarnessDialog } from '../components/HarnessDialog.tsx';
 import { Icon, LogoMark } from '../components/shell/icons.tsx';
 import { ZoomBar } from '../components/shell/ZoomBar.tsx';
+import { ConnTagChip, KindTile, kindName } from '../components/Kind.tsx';
+import { agentKind, BETA_SOURCES } from '../connectors.ts';
+import { sourceName } from '../easy.ts';
 import { buildBlocks, treeGroups, wirePath, type Block, type BlockGraph, type TreeGroupKey } from './blockModel.ts';
 
 /**
@@ -134,14 +137,16 @@ function BlockNode({ block, selected, onOpen }: { block: Block; selected: boolea
         <span className="blk-tile" aria-hidden="true">
           <StatusDot tone={block.tone} />
         </span>
+        {block.connKind && <KindTile kind={block.connKind} size={20} className="blk-kind" />}
         {!block.lead && <span className="blk-port in" aria-hidden="true" />}
         <span className="blk-port out" aria-hidden="true" />
       </button>
       <div className="blk-name ez-ell" title={block.name}>
         {block.name}
       </div>
-      <div className="blk-sub ez-ell" title={block.sub}>
-        {block.sub}
+      <div className="blk-sub" title={block.sub}>
+        <span className="ez-ell">{block.sub}</span>
+        {block.agent && BETA_SOURCES.has(block.agent.source) && <ConnTagChip tag="beta" />}
       </div>
     </div>
   );
@@ -215,6 +220,7 @@ function TreeView({ agents, mainId, onHarness }: { agents: Record<string, AgentS
         <span className="tree-card-text">
           <span className="tree-card-name">
             <b className="ez-ell">{a.name}</b>
+            <KindTile kind={agentKind(a)} size={16} label={`${kindName(agentKind(a))} · ${sourceName(a.source)}`} />
             {wide && <span className="tree-main-tag">♛ {t('team.main')}</span>}
           </span>
           <span className="tree-card-sub ez-ell">{line(a)}</span>

@@ -3,6 +3,8 @@ import { toneOf, type Tone } from '../components/ui.tsx';
 import { STATUS_LABELS } from '../office/palette.ts';
 import { harnessTaskTitle } from '../meta.ts';
 import { t } from '../i18n/index.ts';
+import { sourceName } from '../easy.ts';
+import { agentKind, type ConnKind } from '../connectors.ts';
 
 /**
  * 오피스 "블록 보기" (brief-13 §3-3, 순수 함수): 에이전트 = 블록, "누가 누구에게 일을 넘기는지" = 선.
@@ -39,8 +41,10 @@ export interface Block {
   tone: Tone;
   /** 상태 단어 (블록 aria-label·보조 줄) */
   word: string;
-  /** 보조 줄: "역할/작업 · 상태 단어" */
+  /** 보조 줄: "도구 이름 · 역할/작업" (작업이 없으면 상태 단어) */
   sub: string;
+  /** kind = agent: connector kind (badge at the bottom-right, brief-15 §3-2) */
+  connKind?: ConnKind;
   lead: boolean;
   depth: number;
   row: number;
@@ -189,7 +193,8 @@ export function buildBlocks(input: BlockInput): BlockGraph {
       name: a.name,
       tone,
       word,
-      sub: doing ? `${ellipsize(doing, 22)} · ${word}` : word,
+      sub: `${sourceName(a.source)} · ${doing ? ellipsize(doing, 18) : word}`,
+      connKind: agentKind(a),
       lead: a.id === lead,
       depth: depth.get(a.id) ?? 0,
       row: 0,

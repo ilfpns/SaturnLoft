@@ -175,6 +175,8 @@ export interface SegItem<V extends string> {
   value: V;
   label: string;
   count?: number;
+  /** small decorative icon before the label (e.g. kind glyph) */
+  icon?: ReactNode;
 }
 
 /**
@@ -199,6 +201,7 @@ export function Seg<V extends string>({ items, value, onChange, label, full = fa
         const on = it.value === value;
         return (
           <button key={it.value} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} className={on ? 'on' : ''} onClick={() => onChange(it.value)}>
+            {it.icon}
             {it.label}
             {it.count !== undefined && <span className="segc-n"> {it.count}</span>}
           </button>
