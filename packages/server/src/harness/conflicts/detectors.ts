@@ -403,7 +403,9 @@ const inMainTree = (cwd: string | undefined, root: string) => {
 export const detectShared: Detector = coded((w) => {
   const out: FindingIn[] = [];
   const wt = !!w.runtime?.worktrees;
-  const occupied = (key: string, who: MsgParam, where: MsgParam, held: MsgParam) => {
+  /** 다른 도구 때문에 기다리는 쓰기 작업 수 (U3 둘째 줄) */
+  const heldN = (w.runtime?.tasks ?? []).filter((t) => t.status === 'queued' && t.attention === 'conflict-hold').length;
+  const occupied = (key: string, who: MsgParam, where: MsgParam, held: MsgParam, longWhere: MsgParam = where) => {
     const reason = msg('task.conflictHold', { who, where });
     out.push({
       key,
@@ -422,8 +424,8 @@ export const detectShared: Detector = coded((w) => {
         item: 'shared',
         severity: 'unresolvable',
         code: 'U3',
-        what: msg('cf.shared.longWhat', { who, where, min: Math.round((w.now - since) / 60_000) }),
-        with: msg('cf.shared.longWith', { held }),
+        what: msg('cf.shared.longWhat', { who, where: longWhere, min: Math.round((w.now - since) / 60_000) }),
+        with: heldN > 0 ? msg('cf.shared.longWith', { n: heldN }) : msg('cf.shared.longWithAny'),
         fix: [msg('cf.shared.fixDone'), msg('cf.shared.fixMove'), msg('cf.shared.fixSkip')],
         actions: [{ id: 'skip-held', label: msg('cf.shared.skipAction') }],
       });
@@ -432,7 +434,7 @@ export const detectShared: Detector = coded((w) => {
   for (const p of w.panes ?? []) {
     if (ours(p.name, w.prefix) || (p.agent !== 'claude' && p.agent !== 'codex') || !inMainTree(p.cwd, w.root)) continue;
     const who = p.name ? msg('cf.shared.herdrWho', { name: p.name }) : msg('cf.shared.unnamedWho', { agent: p.agent });
-    occupied(`shared:main-tree:${p.name ?? p.agentId ?? '?'}`, who, msg('cf.shared.mainTree', { path: p.cwd ?? '' }), msg('cf.shared.writeTask'));
+    occupied(`shared:main-tree:${p.name ?? p.agentId ?? '?'}`, who, msg('cf.shared.mainTree', { path: p.cwd ?? '' }), msg('cf.shared.writeTask'), msg('cf.shared.mainFolder'));
   }
   // 하네스 브랜치(`oma/*`)를 다른 곳에서 체크아웃
   const mine = worktreesRoot(w.root) + sep;

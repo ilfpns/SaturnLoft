@@ -201,7 +201,7 @@ describe('GitActions on a fixture repo', () => {
     await run(a, { kind: 'branch', name: 'feat/empty' });
     const pe = await preview(a, { kind: 'push' });
     expect(pe).toMatchObject({ command: 'git push -u origin feat/empty:feat/empty', target: { setUpstream: true }, commits: [] });
-    expect(pe.summary).toContain('브랜치를 원격에 올려요');
+    expect(pe.summary).toContain('feat/empty 브랜치를 origin에 올려요');
     expect(await a.execute(OFFICE, { token: pe.token })).toMatchObject({ ok: true });
     expect(sh(root, 'rev-parse', '--abbrev-ref', '@{u}').trim()).toBe('origin/feat/empty');
     // 올린 뒤엔 다시 보낼 커밋이 없다
