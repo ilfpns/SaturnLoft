@@ -28,6 +28,7 @@ export const SRV_KO = {
   'task.budgetStop': '오늘 {today} / 예산 {limit} — 새 배정 중지 (내일 또는 예산을 올리면 재개)',
   'task.agentListFailed': 'herdr agent list 실패',
   'task.roleFileMissing': '역할 파일 없음: {role}',
+  'task.runnerUnavailable': '{runner} 러너는 아직 쓸 수 없어요 — 역할의 러너를 auto 또는 herdr로 바꾸세요',
   'task.noRole': '역할이 정해지지 않음',
   'task.promptFailed': 'herdr agent prompt 실패: {message}',
   'task.stalledWorking': '{name}: {elapsed} 동안 이벤트 없음 (working)',
@@ -71,6 +72,7 @@ export const SRV_KO = {
   'attn.gate-failed': '게이트 불통과',
   'attn.role-error': '역할 설정 오류',
   'attn.conflict-hold': '충돌로 보류',
+  'attn.runner-unavailable': '러너를 쓸 수 없음',
 
   // ─── worktree / merge reasons ───
   'wt.dirty': '{path}에 커밋 안 된 변경 {n}개가 있습니다 ({branch}) — 정리하거나 커밋한 뒤 다시 실행하세요',
@@ -359,6 +361,7 @@ export const SRV_KO = {
   'rv.kindLater': "kind '{kind}'는 v2에서 지원합니다 (지금은 claude | codex)",
   'rv.kindUnknown': "알 수 없는 kind '{kind}' (claude | codex)",
   'rv.prefer': "prefer는 claude | codex여야 합니다 ('{value}')",
+  'rv.runner': "runner는 auto | herdr | headless | mcp여야 합니다 ('{value}')",
   'rv.permissions': 'permissions는 write/git/paths 항목이어야 합니다',
   'rv.permGit': "permissions.git는 none | read | write여야 합니다 ('{value}')",
   'rv.permPaths': 'permissions.paths는 glob 문자열 목록이어야 합니다',

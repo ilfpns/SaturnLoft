@@ -6,6 +6,12 @@ import type { HarnessBudget, HarnessLimit } from './task.ts';
 export type RoleKind = 'claude' | 'codex';
 export type RoleGitPerm = 'none' | 'read' | 'write';
 
+/** Task를 실행시키는 방식 (plan-5 §6.2, D50): herdr pane / Task마다 프로세스(headless) / 사용자 세션이 MCP로 가져감 */
+export type RunnerId = 'herdr' | 'headless' | 'mcp';
+/** 역할 파일 `runner:` (D51). auto = 연결된 MCP 세션 → herdr → headless */
+export type RunnerPref = 'auto' | RunnerId;
+export const RUNNER_PREFS: readonly RunnerPref[] = ['auto', 'herdr', 'headless', 'mcp'];
+
 /** `.oma/roles/<name>.md`의 frontmatter (+ 본문). 기본값이 채워진 상태 */
 export interface RoleDef {
   /** herdr 이름 = <접두사>-<name> */
@@ -23,6 +29,8 @@ export interface RoleDef {
   lang: string;
   /** 결과 파일에 반드시 들어갈 항목 */
   result?: string;
+  /** 실행 방식 (D51). 없으면 auto */
+  runner?: RunnerPref;
   /** 모르는 frontmatter 키 (그대로 보존) */
   extra: Record<string, unknown>;
   /** frontmatter 뒤 마크다운 본문 */

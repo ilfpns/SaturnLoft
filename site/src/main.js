@@ -20,6 +20,7 @@ const KO = {
   "hero.title": "<span class=\"dim\">{{NAME}}.</span> AI 에이전트가|일하는 모습을 보세요.",
   "dock.tag": "실시간 · 에이전트 7 · 대기 1",
   "works.label": "함께 쓰는 도구",
+  'works.more': '+{n}개 더', 'wp.cli': 'CLI 에이전트', 'wp.local': '로컬 모델', 'wp.cloud': '클라우드 API', 'wp.mux': '터미널 멀티플렉서', 'wp.hook': '그 밖에', 'wp.req': '커넥터 요청하기 ↗',
   "feat.eyebrow": "기능",
   "feat.title": "<span class=\"dim\">모든 에이전트를</span>|한 오피스에서.",
   "priv.eyebrow": "개인정보 보호",
@@ -63,6 +64,7 @@ const ZH = {
   "hero.title": "<span class=\"dim\">{{NAME}}.</span> 看你的|AI 智能体工作。",
   "dock.tag": "实时 · 7 个智能体 · 1 个等待中",
   "works.label": "支持",
+  'works.more': '另外 {n} 个', 'wp.cli': 'CLI 代理', 'wp.local': '本地模型', 'wp.cloud': '云 API', 'wp.mux': '终端复用器', 'wp.hook': '其他', 'wp.req': '申请新的连接器 ↗',
   "feat.eyebrow": "功能",
   "feat.title": "<span class=\"dim\">所有智能体，</span>|一个办公室。",
   "priv.eyebrow": "隐私",
@@ -104,6 +106,7 @@ const JA = {
   "hero.title": "<span class=\"dim\">{{NAME}}.</span> AI エージェントが|働く姿を見よう。",
   "dock.tag": "ライブ · エージェント 7 · 待機 1",
   "works.label": "対応ツール",
+  'works.more': 'ほか {n} 件', 'wp.cli': 'CLI エージェント', 'wp.local': 'ローカルモデル', 'wp.cloud': 'クラウド API', 'wp.mux': 'ターミナルマルチプレクサ', 'wp.hook': 'その他', 'wp.req': 'コネクタをリクエスト ↗',
   "feat.eyebrow": "機能",
   "feat.title": "<span class=\"dim\">すべてのエージェントを</span>|ひとつのオフィスに。",
   "priv.eyebrow": "プライバシー",
@@ -127,7 +130,7 @@ const JA = {
   'perk.3.d': '開発者3人以下のチーム',
 };
 // EN is the HTML itself; keys that only appear after a state change are added here.
-const EN = { 'team.cta': 'Reserve early-bird pricing', 'team.soon': 'Reserve early-bird pricing — coming soon' };
+const EN = { 'team.cta': 'Reserve early-bird pricing', 'team.soon': 'Reserve early-bird pricing — coming soon', 'works.more': '+{n} more' };
 const DICT = { en: EN, ko: KO, zh: ZH, ja: JA };
 const HTML_LANG = { en: 'en', ko: 'ko', zh: 'zh-Hans', ja: 'ja' };
 const COPIED = { en: 'Copied', ko: '복사됨', zh: '已复制', ja: 'コピーしました' };
@@ -142,7 +145,9 @@ document.querySelectorAll('[data-i18n]').forEach((el) => { if (!(el.dataset.i18n
 document.querySelectorAll('[data-i18n-alt]').forEach((el) => { EN[el.dataset.i18nAlt] = el.alt; });
 // '|' marks a phrase break: each part becomes <span class="br"> (block on wide screens, inline on narrow ones; see styles.css)
 const JOIN = { en: ' ', ko: ' ', zh: '', ja: '' };
-const t = (key) => { const v = DICT[lang][key] ?? EN[key]; return typeof v === 'string' && v.includes('|') ? v.split('|').map((p) => `<span class="br">${p}</span>`).join(JOIN[lang]) : v; };
+// "+N more" on the Works with row: N = connectors in the popover that aren't in the row (marked data-x in index.html)
+const MORE_N = String(document.querySelectorAll('#works-pop [data-x]').length);
+const t = (key) => { let v = DICT[lang][key] ?? EN[key]; if (typeof v === 'string') v = v.replace('{n}', MORE_N); return typeof v === 'string' && v.includes('|') ? v.split('|').map((p) => `<span class="br">${p}</span>`).join(JOIN[lang]) : v; };
 
 // early-bird form: the URL lives only in the button's data-form-url; empty → non-clickable "coming soon"
 const formUrl = (reserve.dataset.formUrl || '').trim();
@@ -209,6 +214,26 @@ if (menu) {
   });
   document.addEventListener('click', (e) => { if (!menu.contains(e.target)) close(false); });
   window.matchMedia('(min-width: 960px)').addEventListener('change', (e) => { if (e.matches) close(false); });
+}
+
+// "Works with" popover (brief-15 3-6): click / tap / Enter / Space toggles and pins it; a mouse hover opens it until the pointer leaves.
+// Closes on Esc (focus back to the pill), a click outside, or keyboard focus leaving the pill + popover.
+const more = document.getElementById('works-more');
+const pop = document.getElementById('works-pop');
+if (more && pop) {
+  let pinned = false;
+  let timer = 0;
+  const inside = (n) => !!n && (more.contains(n) || pop.contains(n));
+  const open = (pin) => { clearTimeout(timer); if (pin) pinned = true; if (!pop.hidden) return; pop.hidden = false; more.setAttribute('aria-expanded', 'true'); };
+  const close = (refocus) => { clearTimeout(timer); pinned = false; if (pop.hidden) return; pop.hidden = true; more.setAttribute('aria-expanded', 'false'); if (refocus) more.focus(); };
+  more.addEventListener('click', () => { if (pop.hidden || !pinned) open(true); else close(false); });
+  [more, pop].forEach((el) => {
+    el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { if (pop.hidden) open(false); else clearTimeout(timer); } });
+    el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && !pinned) { clearTimeout(timer); timer = setTimeout(() => close(false), 220); } });
+    el.addEventListener('focusout', (e) => { if (e.relatedTarget && !inside(e.relatedTarget)) close(false); }); // null = a click on blank space (handled below)
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden) { e.preventDefault(); close(inside(document.activeElement)); } });
+  document.addEventListener('click', (e) => { if (!inside(e.target)) close(false); });
 }
 
 // English unless the visitor picked a language before (saved choice); the browser language isn't followed
