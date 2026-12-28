@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLang } from '../i18n/index.ts';
 import type { AgentKind, AgentState, Task } from '@oma/shared';
-import { BLOCK_COL_W, BLOCK_MAX_ROWS, BLOCK_STAR_EYES, BLOCK_STAR_ROWS, BLOCK_SUB_W, blockGoal, blockLineWord, buildBlocks, ellipsize, MERGE_ID, TREE, TREE_ROW_MIN_W, treeGroups, treeLayout, treeLinks, WIRE_IDLE, wirePath, wireStyle, WIRE_LABEL_MAX, type Box } from './blockModel.ts';
+import { BLOCK_COL_W, BLOCK_MAX_ROWS, BLOCK_STAR_EYES, BLOCK_STAR_ROWS, BLOCK_SUB_W, blockGoal, blockLineWord, buildBlocks, ellipsize, fitTask, TASK_MIN_CHARS, MERGE_ID, TREE, TREE_ROW_MIN_W, treeGroups, treeLayout, treeLinks, WIRE_IDLE, wirePath, wireStyle, WIRE_LABEL_MAX, type Box } from './blockModel.ts';
 import { filterActivity, officeActivity } from '../activity.ts';
 import { officeInitials } from '../components/shell/OfficePicker.tsx';
 import { starPoints, STAR_COUNT } from '../components/shell/Starfield.tsx';
@@ -261,5 +261,29 @@ describe('tree layout (no-harness office, brief-13 §3-5)', () => {
   it('no root (webhook-only office) or no groups → no lines', () => {
     expect(treeLinks(undefined, row, 'row')).toBe('');
     expect(treeLinks(root, [], 'row')).toBe('');
+  });
+});
+
+describe('fitTask (block sub-line task, tight ellipsis)', () => {
+  // 글자당 7px, "…"도 7px
+  const w = (s: string) => Array.from(s).length * 7;
+  it('keeps text that fits', () => {
+    expect(fitTask('Add cart', 56, w)).toBe('Add cart');
+  });
+  it('cuts to the longest prefix + ellipsis that fits, no trailing space before the ellipsis', () => {
+    const out = fitTask('Add cart total', 70, w);
+    expect(w(out)).toBeLessThanOrEqual(70);
+    expect(out).toBe('Add cart…');
+    expect(fitTask('Add cart total', 63, w)).toBe('Add cart…'); // "Add cart" + … = 9 → 63
+    expect(fitTask('Add cart total', 56, w)).toBe('Add car…');
+  });
+  it('never goes below the minimum characters (status word wins the rest)', () => {
+    expect(fitTask('Refactor the checkout', 10, w)).toBe(`${'Refactor the checkout'.slice(0, TASK_MIN_CHARS)}…`);
+  });
+  it('leaves short text alone even if it overflows', () => {
+    expect(fitTask('Fix', 7, w)).toBe('Fix');
+  });
+  it('counts code points, not UTF-16 units', () => {
+    expect(fitTask('🚀🚀🚀🚀🚀🚀🚀🚀', 49, w)).toBe('🚀🚀🚀🚀🚀🚀…');
   });
 });

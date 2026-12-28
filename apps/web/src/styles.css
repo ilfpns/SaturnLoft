@@ -8473,10 +8473,26 @@ button.tb-card:focus-visible {
   .log-row .log-act {
     display: none;
   }
+  /* 패널 = 화면 전체 시트. .main(z 1)이 쌓임 맥락이라 패널 z만 올리면 머리 줄(z 50) 아래에 깔린다
+     → 패널이 떠 있는 동안(닫는 움직임 포함)만 .main을 머리 줄 위로 (서랍·알림·대화 상자보다는 아래) */
+  .shell .main:has(> .side) {
+    z-index: 51;
+  }
   .shell .side {
     inset: 0 !important;
     max-width: none;
     z-index: 55;
+  }
+  /* 저장된 폭(--panel-w)이 inset보다 앞서 왼쪽에 320px로 붙지 않게 — 화면 폭 전체, 폭 조절 없음 */
+  .shell .side.resizable {
+    width: auto;
+  }
+  .shell .side .resize-handle {
+    display: none;
+  }
+  /* 화면 전체라 왼쪽 2px 테두리(≤899)가 화면 끝 줄로만 남는다 */
+  .shell .side::before {
+    box-shadow: none;
   }
   /* 목표 칩: 말줄임 대신 두 줄 */
   .block-tools {

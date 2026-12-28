@@ -93,6 +93,29 @@ const OPEN_TASK = new Set<Task['status']>(['pending', 'queued', 'running']);
 
 export const ellipsize = (s: string, max = WIRE_LABEL_MAX): string => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 
+/** 블록 보조 줄 작업 글자: 줄여도 이만큼(글자)은 남긴다 */
+export const TASK_MIN_CHARS = 6;
+/**
+ * "작업 · 상태" 줄의 작업 부분을 폭(px)에 맞춰 직접 자른다 — CSS 말줄임은 글자 경계에서 멈춰
+ * 상자 끝에 빈칸이 남고 " · 상태"가 떨어져 보인다. 잘린 글자 + "…"는 상자 폭이 내용과 같아 딱 붙는다.
+ * 상태 단어가 먼저: 폭이 모자라면 작업만 줄이되 min글자 + "…"보다는 짧게 하지 않는다.
+ */
+export function fitTask(text: string, max: number, measure: (s: string) => number, min = TASK_MIN_CHARS): string {
+  const chars = Array.from(text);
+  if (chars.length <= min || measure(text) <= max) return text;
+  const cut = (n: number) => `${chars.slice(0, n).join('').trimEnd()}…`;
+  let lo = min;
+  let hi = chars.length - 1;
+  if (measure(cut(lo)) > max) return cut(lo);
+  // 맞는 가장 긴 n (cut(lo)는 맞는다)
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (measure(cut(mid)) <= max) lo = mid;
+    else hi = mid - 1;
+  }
+  return cut(lo);
+}
+
 /** 블록 상태 단어: 기다림은 "내 답 기다림" (블록은 사람 중심) */
 export function blockWord(status: AgentKind): string {
   return status === 'waiting-user' ? t('blk.waitMe') : STATUS_LABELS[status];

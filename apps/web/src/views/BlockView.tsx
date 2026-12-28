@@ -14,7 +14,7 @@ import { ZoomBar } from '../components/shell/ZoomBar.tsx';
 import { ConnTagChip, KindTile, kindName } from '../components/Kind.tsx';
 import { agentKind, BETA_SOURCES } from '../connectors.ts';
 import { sourceName } from '../easy.ts';
-import { BLOCK_STAR_EYES, BLOCK_STAR_ROWS, BLOCK_V_TEXT_H, buildBlocks, TREE, treeGroups, treeLayout, treeLinks, wirePath, wireStyle, type Block, type BlockGraph, type Box, type TreeGroupKey, type TreeLayout } from './blockModel.ts';
+import { BLOCK_STAR_EYES, BLOCK_STAR_ROWS, BLOCK_V_TEXT_H, buildBlocks, fitTask, TREE, treeGroups, treeLayout, treeLinks, wirePath, wireStyle, type Block, type BlockGraph, type Box, type TreeGroupKey, type TreeLayout } from './blockModel.ts';
 
 /**
  * 오피스 "블록 보기" (brief-13 §3-3, 시안 n8n 프레임 3): 점 격자 우주 위 블록 + 곡선 선.
@@ -155,6 +155,57 @@ function subTip(block: Block): string {
   return kind && !block.tip.startsWith(`${kind} ·`) ? `${block.tip} (${kind})` : block.tip;
 }
 
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+/** 글자 폭 재기 (캔버스 한 장을 같이 쓴다). 캔버스가 없으면(테스트) null */
+function textMeasurer(font: string): ((s: string) => number) | null {
+  if (measureCtx === undefined) measureCtx = typeof document === 'undefined' ? null : (document.createElement('canvas').getContext('2d') ?? null);
+  const ctx = measureCtx;
+  if (!ctx) return null;
+  ctx.font = font;
+  return (s) => ctx.measureText(s).width;
+}
+
+/**
+ * 보조 줄의 작업 부분: 남는 폭(줄 폭 − 상태 단어·꼬리표)에 맞춰 글자를 직접 잘라 "…" 바로 뒤에 " · 상태"가 붙게.
+ * 잴 수 없으면 CSS 말줄임(ez-ell)이 그대로 맡는다.
+ */
+function BlockTask({ text }: { text: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [shown, setShown] = useState(text);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const line = el?.parentElement;
+    if (!el || !line) return;
+    const fit = () => {
+      const measure = textMeasurer(getComputedStyle(el).font);
+      if (!measure) return setShown(text);
+      let rest = line.clientWidth;
+      for (const sib of line.children) {
+        if (sib === el) continue;
+        const cs = getComputedStyle(sib);
+        // 확대·축소(transform) 전 레이아웃 폭으로 — clientWidth와 같은 단위
+        rest -= (sib as HTMLElement).offsetWidth + parseFloat(cs.marginLeft) + parseFloat(cs.marginRight);
+      }
+      // 캔버스와 DOM 글자 폭의 소수점 차이 여유 1px
+      setShown(rest > 0 ? fitTask(text, rest - 1, measure) : text);
+    };
+    fit();
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
+    ro?.observe(line);
+    let live = true;
+    void document.fonts?.ready.then(() => live && fit());
+    return () => {
+      live = false;
+      ro?.disconnect();
+    };
+  }, [text]);
+  return (
+    <span ref={ref} className="blk-task ez-ell">
+      {shown}
+    </span>
+  );
+}
+
 /** 블록 안 납작한 상태색 픽셀 별 (f3): 칸마다 사각형, 가운데 하이라이트 눈 2개, crispEdges */
 function BlockStar() {
   const c = BLOCK_STAR_CELL;
@@ -194,7 +245,7 @@ function BlockNode({ block, selected, onOpen }: { block: Block; selected: boolea
         {/* "작업 · 상태 단어": 작업 부분만 말줄임 (brief-13 f3) */}
         {block.task ? (
           <>
-            <span className="blk-task ez-ell">{block.task}</span>
+            <BlockTask text={block.task} />
             <span className="blk-word">· {block.word}</span>
           </>
         ) : (
