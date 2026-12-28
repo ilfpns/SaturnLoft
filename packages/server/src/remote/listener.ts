@@ -2,6 +2,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import websocket from '@fastify/websocket';
 import type { WebSocket } from 'ws';
 import {
+  REMOTE_WS_OFF,
   REMOTE_WS_PENDING,
   REMOTE_WS_REVOKED,
   REMOTE_WS_UNAUTHORIZED,
@@ -269,7 +270,7 @@ export class RemoteListener {
 
   private drop(ws: WebSocket, code: number): void {
     this.clients.delete(ws);
-    ws.close(code, code === REMOTE_WS_REVOKED ? 'revoked' : 'expired');
+    ws.close(code, code === REMOTE_WS_REVOKED ? 'revoked' : code === REMOTE_WS_OFF ? 'off' : 'expired');
   }
 
   /** Every frame re-checks the device (revoke/expiry take effect on the next message at the latest) */
@@ -285,8 +286,9 @@ export class RemoteListener {
     for (const [ws, d] of this.clients) if (d === id) this.drop(ws, REMOTE_WS_REVOKED);
   }
 
-  closeAll(): void {
-    for (const ws of [...this.clients.keys()]) this.drop(ws, REMOTE_WS_REVOKED);
+  /** Drop every phone socket: 4410 for revoke-all, 4503 when the listener goes off (tokens stay valid) */
+  closeAll(code: typeof REMOTE_WS_REVOKED | typeof REMOTE_WS_OFF): void {
+    for (const ws of [...this.clients.keys()]) this.drop(ws, code);
   }
 
   /** Listen on host:port (host = bind; tests map it to loopback). Returns the real port */
@@ -299,11 +301,11 @@ export class RemoteListener {
     return real;
   }
 
-  /** Kill switch: every socket dropped (4410), listener closed */
+  /** Off (kill switch, idle-off, network change): every socket dropped with 4503 (not a revocation), listener closed */
   async close(): Promise<void> {
     clearInterval(this.sweep);
     this.off?.();
-    this.closeAll();
+    this.closeAll(REMOTE_WS_OFF);
     await this.app.close();
   }
 }

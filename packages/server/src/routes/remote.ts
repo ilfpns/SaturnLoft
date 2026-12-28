@@ -17,7 +17,7 @@ export function registerRemoteRoutes(app: FastifyInstance, remote: RemoteManager
 
   app.get('/api/remote', async () => remote.status());
   app.put('/api/remote', g, async (req, reply) => send(reply, await remote.update(req.body)));
-  app.get('/api/remote/interfaces', async () => ({ interfaces: remote.interfaces() }));
+  app.get('/api/remote/interfaces', async () => ({ interfaces: await remote.interfaces() }));
   app.post('/api/remote/pairing', g, async (_req, reply) => {
     reply.header('cache-control', 'no-store');
     return send(reply, remote.createPairing());
