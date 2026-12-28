@@ -47,6 +47,11 @@ describe('role form ↔ parser', () => {
     expect(v2.ok).toBe(false);
     expect(v2.issues[0]!.message).toContain('v2');
   });
+  it('issues carry message codes so the EN UI shows English (qa-8 P2-1)', () => {
+    expect(previewRole(draft({ name: 'Bad Name' }), { files: [] }).issues).toContainEqual(expect.objectContaining({ field: 'name', messageMsg: { code: 'rv.nameFormat' } }));
+    const dup = previewRole(draft({ name: 'dev' }), { files: files(presets()) });
+    expect(dup.issues).toContainEqual({ field: 'name', message: "역할 'dev'이(가) 이미 있습니다 — 편집하거나 다른 이름을 쓰세요", messageMsg: { code: 'rv.exists', params: { name: 'dev' } }, severity: 'error' });
+  });
   it('lang defaults to the worker language when empty', () => {
     const p = previewRole({ ...draft(), lang: '' }, { files: [], defaultLang: 'ko' });
     expect(parseRole(p.text).role!.lang).toBe('ko');

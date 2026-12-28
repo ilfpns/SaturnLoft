@@ -58,16 +58,13 @@ export function ResizablePanel({ kind, className, label, children }: { kind: Pan
     [setPanelInset],
   );
 
-  // 열리면 제목으로 포커스, 닫히면(닫기 애니메이션 시작 때) 연 버튼(캔버스 위 버튼·표 줄 등)으로 되돌린다
+  // 열리면 패널 자체(tabindex -1, 테두리 없음)로 포커스 — 제목에 초점 테두리가 생기지 않게.
+  // 닫히면(닫기 애니메이션 시작 때) 연 버튼(캔버스 위 버튼·표 줄 등)으로 되돌린다
   const restoreFocus = useRef<(() => void) | null>(null);
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     const el = aside.current;
-    const heading = el?.querySelector<HTMLElement>('h2, h1, h3');
-    if (heading) {
-      if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1;
-      heading.focus({ preventScroll: true });
-    }
+    el?.focus({ preventScroll: true });
     const restore = () => {
       restoreFocus.current = null;
       // 다른 곳으로 이미 포커스가 갔으면(입력 등) 건드리지 않는다
@@ -123,6 +120,7 @@ export function ResizablePanel({ kind, className, label, children }: { kind: Pan
   return (
     <aside
       ref={aside}
+      tabIndex={-1}
       className={`${className} resizable`}
       style={{ '--panel-w': `${width}px` } as CSSProperties}
       aria-label={label}

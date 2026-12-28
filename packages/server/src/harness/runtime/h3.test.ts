@@ -167,7 +167,7 @@ describe('stall & budget', () => {
     const base = { version: 1, prefix: 'h', testCommand: '', dailyBudgetUsd: null, lang: { user: 'ko', worker: 'en' } };
     expect(validateConfig(base)).not.toHaveProperty('stall');
     expect(validateConfig({ ...base, stall: { workingSilentMin: 5, blockedMin: 2 } })).toMatchObject({ stall: { workingSilentMin: 5, blockedMin: 2 } });
-    expect(typeof validateConfig({ ...base, stall: { workingSilentMin: 0, blockedMin: 2 } })).toBe('string');
+    expect(validateConfig({ ...base, stall: { workingSilentMin: 0, blockedMin: 2 } })).toEqual({ code: 'cfg.stall' });
   });
 });
 

@@ -10,15 +10,22 @@ import {
   equipKind,
   equipLayout,
   equipRows,
+  equipSlots,
   equipWave,
   fishAt,
   fishCount,
   fuelCellCount,
   LOCKER_PITCH,
+  LOW_MIN_H,
   lockerCount,
+  palletCount,
   RestZoneView,
+  SLOT_H,
   TANK_PITCH,
   tankCount,
+  TANK_H,
+  tankTop,
+  TANK_W,
   warnAlpha,
 } from './rest.ts';
 
@@ -95,7 +102,8 @@ describe('station equipment under the rest zone (brief-11 A)', () => {
 
   it('repeat counts follow the width (no stretching)', () => {
     expect([174, 352, 530].map(lockerCount)).toEqual([5, 12, 19]);
-    expect([174, 352, 530].map(tankCount)).toEqual([2, 6, 9]);
+    expect([174, 352, 530].map(tankCount)).toEqual([3, 6, 9]);
+    expect([174, 352, 530].map(palletCount)).toEqual([2, 4, 5]);
     expect([174, 352, 530].map(fuelCellCount)).toEqual([5, 18, 32]);
     expect([174, 352].map(benchLength)).toEqual([96, 194]);
     // mock width 180: 6 lockers, 3 tanks, 5 fuel cells
@@ -104,10 +112,11 @@ describe('station equipment under the rest zone (brief-11 A)', () => {
 
   it('every layout is centred with side margins ≥ 6 and fixed pitches', () => {
     for (const w of [174, 352, 530])
-      for (let row = 0; row < 4; row++) {
+      for (let row = 0; row < 5; row++) {
         const r = { x: 100, y: 300, w, h: 68 };
-        const L = equipLayout(r, row);
-        expect(L).toEqual(equipLayout(r, row));
+        const kind = row === 4 ? 'crates' : undefined;
+        const L = equipLayout(r, row, kind);
+        expect(L).toEqual(equipLayout(r, row, kind));
         const left = L.left - r.x;
         const right = r.x + r.w - L.right;
         expect(left).toBeGreaterThanOrEqual(6);
@@ -116,7 +125,55 @@ describe('station equipment under the rest zone (brief-11 A)', () => {
         const pitch = { lockers: LOCKER_PITCH, cargo: CELL_PITCH, tanks: TANK_PITCH }[L.kind as 'lockers'];
         if (pitch) for (let i = 1; i < L.xs.length; i++) expect(L.xs[i]! - L.xs[i - 1]!).toBe(pitch);
         if (L.kind === 'bench') expect(L.xs).toHaveLength(2);
+        if (L.kind === 'crates') for (let i = 1; i < L.xs.length; i++) expect(L.xs[i]! - L.xs[i - 1]!).toBe(90);
       }
+  });
+
+  it('life-support tanks: mock size 36×28 on the floor line, 3 on one module like the mock', () => {
+    const r = { x: 102, y: 400, w: 174, h: 68 };
+    const L = equipLayout(r, 2);
+    expect(L.kind).toBe('tanks');
+    expect(L.xs).toHaveLength(3);
+    expect([TANK_W, TANK_H]).toEqual([36, 28]);
+    // same floor as lockers / bench (slot bottom − 8), pipes hang off the tank top, all inside the slot
+    expect(tankTop(r) + TANK_H).toBe(r.y + r.h - 8);
+    expect(tankTop(r) - 22).toBeGreaterThanOrEqual(r.y);
+    const span = L.xs[L.xs.length - 1]! + TANK_W - L.xs[0]!;
+    expect(L.xs[0]! - r.x).toBeGreaterThanOrEqual(6);
+    expect(r.x + r.w - (L.xs[0]! + span)).toBeGreaterThanOrEqual(6);
+  });
+
+  it('full-height rows keep their slots and rotation', () => {
+    const shelves = [0, 1, 2, 3, 4, 5].map((i) => ({ x: 102, y: 321 + i * 69, w: 174, h: 68 }));
+    expect(equipSlots(shelves).map((s) => [s.r.y, s.r.h, s.kind])).toEqual(shelves.map((r, i) => [r.y, 68, equipKind(i)]));
+  });
+
+  it('a leftover gap shorter than one slot: low cargo crates only, nothing under 40, never squashed lockers', () => {
+    const row = (y: number, h: number) => ({ x: 102, y, w: 174, h });
+    // one short gap (12 agents, 3 desk rows)
+    expect(equipSlots([row(321, 30)])).toEqual([]);
+    expect(equipSlots([row(321, 39)])).toEqual([]);
+    expect(equipSlots([row(321, 40)])).toEqual([{ r: row(321, 40), row: 0, kind: 'crates' }]);
+    expect(equipSlots([row(321, 57)]).map((s) => s.kind)).toEqual(['crates']);
+    // two 57-tall rows → one full slot + 45 left → crates
+    const two = equipSlots([row(321, 57), row(378, 57)]);
+    expect(two.map((s) => [s.r.y, s.r.h, s.kind])).toEqual([
+      [321, SLOT_H, 'lockers'],
+      [390, 45, 'crates'],
+    ]);
+    // five 67-tall rows (gap 1) → four full slots + 63 left
+    const five = equipSlots([0, 1, 2, 3, 4].map((i) => row(321 + i * 67, 67)));
+    expect(five.map((s) => s.kind)).toEqual(['lockers', 'cargo', 'tanks', 'bench', 'crates']);
+    for (const s of [...two, ...five]) {
+      if (s.kind !== 'crates') expect(s.r.h).toBe(SLOT_H);
+      else expect(s.r.h).toBeGreaterThanOrEqual(LOW_MIN_H);
+    }
+    // module slots on one row merge first, the crates row spans both
+    const wide = equipSlots([row(321, 50), { x: 280, y: 321, w: 174, h: 50 }]);
+    expect(wide).toEqual([{ r: { x: 102, y: 321, w: 352, h: 50 }, row: 0, kind: 'crates' }]);
+    // the crates sit on the same floor as the other kinds and are never clipped (top crate dropped)
+    const L = equipLayout(wide[0]!.r, 0, 'crates');
+    expect(L.xs).toHaveLength(palletCount(352));
   });
 
   it('motion: lights pulse 1 ↔ 0.55, liquid and gauges move ±1 px; all still under reduced motion', () => {

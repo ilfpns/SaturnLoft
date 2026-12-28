@@ -6,8 +6,9 @@ import { useEscLayer } from '../escape.ts';
 import { GHOST_CLASS, useExitGhost } from '../presence.ts';
 import { relTime } from '../time.ts';
 import { ApiError, draftCommit, executeAction, fetchActionInfo, previewAction, setAutoFetch } from '../api.ts';
-import { ACTION_LABEL, availability, DELEGATE_PRESETS, delegateText, isDirty, prDefaults, stagedCount, withTrailer, type DelegatePreset } from '../repoActions.ts';
+import { ACTION_LABEL, availability, CONFIRM_QUESTION, CONFIRM_UNDO, DELEGATE_PRESETS, delegateText, isDirty, prDefaults, stagedCount, withTrailer, type DelegatePreset } from '../repoActions.ts';
 import { touchedBy } from '../repo.ts';
+import { trapTab } from '../focusTrap.ts';
 import { StarIcon } from './StarIcon.tsx';
 import { StatusBadge } from './panel/parts.tsx';
 import { detailText, locale, msgText, t } from '../i18n/index.ts';
@@ -309,8 +310,19 @@ export function Modal({ title, onClose, children, danger, head }: { title: strin
   useEscLayer(onClose);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
-    box.current?.querySelector<HTMLElement>('input, textarea, select, button.primary')?.focus();
-    return () => prev?.focus?.();
+    // 처음 포커스: 입력칸 → 주 버튼 → (아직 불러오는 중이라 아무것도 없으면) 상자 자체 — 포커스가 뒤에 남지 않게 (qa-8 P2-2)
+    const el = box.current;
+    (el?.querySelector<HTMLElement>('input, textarea, select, button.primary') ?? el)?.focus();
+    // Tab은 맨 위 대화 상자 안에서만 돈다 (aria-modal). 포커스가 상자 밖(BODY 등)에 있어도 상자로 데려온다
+    const onKey = (e: KeyboardEvent) => {
+      const boxes = document.querySelectorAll('.modal');
+      if (el && boxes[boxes.length - 1] === el) trapTab(el, e);
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      prev?.focus?.();
+    };
   }, []);
   return createPortal(
     <div
@@ -328,6 +340,7 @@ export function Modal({ title, onClose, children, danger, head }: { title: strin
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        tabIndex={-1}
       >
         <header className="modal-head">
           <h3>{title}</h3>
@@ -357,7 +370,7 @@ function ConfirmDialog({ preview, ctl }: { preview: GitActionPreview; ctl: Actio
   const need = preview.confirmText;
   const ready = need === undefined || typed === need;
   const tg = preview.target;
-  const title = t('ra.confirmTitle', { action: ACTION_LABEL[preview.kind] });
+  const title = CONFIRM_QUESTION[preview.kind];
   const action = preview.kind === 'commit' ? t('ra.doCommit') : preview.kind === 'push' ? t('ra.doPush') : preview.kind === 'pr' ? t('act.pr') : t('ra.run');
   return (
     <Modal title={title} onClose={close} danger={need !== undefined}>
@@ -441,6 +454,8 @@ function ConfirmDialog({ preview, ctl }: { preview: GitActionPreview; ctl: Actio
       <p className="modal-cmd mono-sm" title={t('ra.command')}>
         $ {msgText(preview.commandMsg, preview.command)}
       </p>
+      {/* 되돌릴 수 있는지 (기본 브랜치 경고 상자가 이미 말하면 생략) */}
+      {need === undefined && <p className="ez-dim confirm-note">{CONFIRM_UNDO[preview.kind]}</p>}
       <footer className="modal-foot">
         <button type="button" className="btn ghost" onClick={close}>
           {t('common.cancel')}

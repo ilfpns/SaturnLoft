@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { formatMsg, interpolate, type Conflict, type ConflictAction, type Msg } from '@oma/shared';
+import { formatMsg, interpolate, isMsg, type Conflict, type ConflictAction, type Msg } from '@oma/shared';
 import { en, enSrv } from './en.ts';
 import { ko, koSrv } from './ko.ts';
 
@@ -121,10 +121,19 @@ function parseOptions(tpl: string, from: number): { options: Map<string, string>
   }
 }
 
-/** 서버 메시지 코드 → 지금 언어. Msg가 없으면 예전 문자열(한국어) 그대로 */
+/** 서버 메시지 코드 → 지금 언어. Msg가 없으면 예전 문자열(한국어) 그대로. 영어 문구의 `{n, plural, …}`도 고른다 */
 export function msgText(m: Msg | undefined, fallback?: string): string {
   if (!m) return fallback ?? '';
-  return formatMsg(m, (code) => SRV[lang][code]);
+  return formatSrv(m);
+}
+
+function formatSrv(m: Msg): string {
+  const tpl = SRV[lang][m.code];
+  if (tpl === undefined) return formatMsg(m, (code) => SRV[lang][code]);
+  if (!m.params) return tpl;
+  const flat: Params = {};
+  for (const [k, v] of Object.entries(m.params)) flat[k] = isMsg(v) ? formatSrv(v) : v;
+  return interpolate(plural(tpl, flat, locale()), flat);
 }
 
 /** 그 언어로 쓴 언어 이름 (토글 라벨) */

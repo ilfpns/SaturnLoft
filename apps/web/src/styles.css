@@ -2581,9 +2581,14 @@ table.agents2 {
   color: var(--p-text);
   font-size: 14px;
 }
-.side.resizable :is(button, a, [tabindex]):focus-visible {
+.side.resizable :is(button, a, [tabindex]:not([tabindex='-1'])):focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
+}
+/* 열릴 때 포커스를 받는 패널 자체 · 스크립트로만 포커스하는 요소는 테두리 없음 */
+.side.resizable:focus,
+.side.resizable [tabindex='-1']:focus {
+  outline: none;
 }
 .sr-only {
   position: absolute;
@@ -3984,6 +3989,11 @@ table.branches {
   place-items: center;
   padding: 16px;
 }
+/* 불러오는 중이라 포커스할 칸이 없을 때 상자 자체가 포커스를 받는다 (tabindex=-1) — 테두리는 그리지 않는다 */
+.modal:focus {
+  outline: none;
+}
+
 .modal {
   --p-text: var(--text);
   --p-text-2: #c9cdda;

@@ -1,5 +1,5 @@
 import { parse, stringify } from 'yaml';
-import type { RoleDef, RoleFileInfo, RoleGitPerm, RoleIssue, RoleKind } from '@oma/shared';
+import { koText, msg, type Msg, type RoleDef, type RoleFileInfo, type RoleGitPerm, type RoleIssue, type RoleKind } from '@oma/shared';
 
 /**
  * 역할 파일 `.oma/roles/<name>.md` = YAML frontmatter + 마크다운 본문 (plan-2 §2.1).
@@ -16,6 +16,9 @@ export const ROLE_NAME_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 export const DEFAULT_CONTEXT = { clearAt: 50, keepForFollowUp: true } as const;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** 문제 하나: 한국어 message(호환) + 메시지 코드 (웹은 지금 언어로 그린다) */
+export const roleIssue = (field: string, m: Msg, severity: RoleIssue['severity']): RoleIssue => ({ field, message: koText(m), messageMsg: m, severity });
 
 /** `---\n…\n---\n본문` 분리. frontmatter가 없으면 null */
 export function splitFrontmatter(text: string): { yaml: string; body: string } | null {
@@ -35,42 +38,42 @@ export interface ParseRoleOptions {
 /** 역할 파일 텍스트 → RoleDef + 문제 목록. error가 하나라도 있으면 role은 없다 */
 export function parseRole(text: string, opts: ParseRoleOptions = {}): { role?: RoleDef; issues: RoleIssue[] } {
   const issues: RoleIssue[] = [];
-  const err = (field: string, message: string) => issues.push({ field, message, severity: 'error' });
-  const warn = (field: string, message: string) => issues.push({ field, message, severity: 'warning' });
+  const err = (field: string, m: Msg) => issues.push(roleIssue(field, m, 'error'));
+  const warn = (field: string, m: Msg) => issues.push(roleIssue(field, m, 'warning'));
 
   const parts = splitFrontmatter(text);
   if (!parts) {
-    err('', 'frontmatter(--- … ---)가 없습니다');
+    err('', msg('rv.noFrontmatter'));
     return { issues };
   }
   let fm: unknown;
   try {
     fm = parse(parts.yaml) ?? {};
   } catch (e) {
-    err('', `YAML을 읽지 못했습니다: ${(e as Error).message.split('\n')[0]}`);
+    err('', msg('rv.yaml', { error: (e as Error).message.split('\n')[0] ?? '' }));
     return { issues };
   }
   if (!isObj(fm)) {
-    err('', 'frontmatter는 키: 값 형식이어야 합니다');
+    err('', msg('rv.notMap'));
     return { issues };
   }
 
   const name = typeof fm.name === 'string' ? fm.name.trim() : '';
-  if (!name) err('name', 'name이 필요합니다');
-  else if (!ROLE_NAME_RE.test(name)) err('name', 'name은 영문 소문자·숫자·하이픈만 쓸 수 있습니다');
-  if (name && opts.file && opts.file.replace(/\.md$/, '') !== name) warn('name', `파일 이름(${opts.file})과 name(${name})이 다릅니다`);
+  if (!name) err('name', msg('val.required', { field: 'name' }));
+  else if (!ROLE_NAME_RE.test(name)) err('name', msg('rv.nameFormat'));
+  if (name && opts.file && opts.file.replace(/\.md$/, '') !== name) warn('name', msg('rv.fileNameMismatch', { file: opts.file, name }));
 
   let kind: RoleKind = 'claude';
-  if (fm.kind === undefined) err('kind', 'kind가 필요합니다 (claude | codex)');
-  else if (LATER_KINDS.includes(String(fm.kind))) err('kind', `kind '${String(fm.kind)}'는 v2에서 지원합니다 (지금은 claude | codex)`);
-  else if (!KINDS.includes(fm.kind as RoleKind)) err('kind', `알 수 없는 kind '${String(fm.kind)}' (claude | codex)`);
+  if (fm.kind === undefined) err('kind', msg('rv.kindRequired'));
+  else if (LATER_KINDS.includes(String(fm.kind))) err('kind', msg('rv.kindLater', { kind: String(fm.kind) }));
+  else if (!KINDS.includes(fm.kind as RoleKind)) err('kind', msg('rv.kindUnknown', { kind: String(fm.kind) }));
   else kind = fm.kind as RoleKind;
 
   const optStr = (key: string): string | undefined => {
     const v = fm[key];
     if (v === undefined || v === null) return undefined;
     if (typeof v !== 'string') {
-      err(key, `${key}는 문자열이어야 합니다`);
+      err(key, msg('val.string', { field: key }));
       return undefined;
     }
     return v.trim() || undefined;
@@ -78,7 +81,7 @@ export function parseRole(text: string, opts: ParseRoleOptions = {}): { role?: R
   const optBool = (field: string, v: unknown, def: boolean): boolean => {
     if (v === undefined || v === null) return def;
     if (typeof v !== 'boolean') {
-      err(field, `${field}는 true/false여야 합니다`);
+      err(field, msg('val.bool', { field }));
       return def;
     }
     return v;
@@ -89,39 +92,39 @@ export function parseRole(text: string, opts: ParseRoleOptions = {}): { role?: R
   let prefer: RoleKind | undefined;
   if (preferRaw !== undefined) {
     if (KINDS.includes(preferRaw as RoleKind)) prefer = preferRaw as RoleKind;
-    else err('prefer', `prefer는 claude | codex여야 합니다 ('${preferRaw}')`);
+    else err('prefer', msg('rv.prefer', { value: preferRaw }));
   }
   const orchestrator = optBool('orchestrator', fm.orchestrator, false);
 
   // permissions
   const permissions: RoleDef['permissions'] = { write: false, git: 'none', paths: [] };
   if (fm.permissions !== undefined && fm.permissions !== null) {
-    if (!isObj(fm.permissions)) err('permissions', 'permissions는 write/git/paths 항목이어야 합니다');
+    if (!isObj(fm.permissions)) err('permissions', msg('rv.permissions'));
     else {
       const p = fm.permissions;
       permissions.write = optBool('permissions.write', p.write, false);
       if (p.git !== undefined && p.git !== null) {
         if (GIT_PERMS.includes(p.git as RoleGitPerm)) permissions.git = p.git as RoleGitPerm;
-        else err('permissions.git', `permissions.git는 none | read | write여야 합니다 ('${String(p.git)}')`);
+        else err('permissions.git', msg('rv.permGit', { value: String(p.git) }));
       }
       if (p.paths !== undefined && p.paths !== null) {
         if (Array.isArray(p.paths) && p.paths.every((x) => typeof x === 'string')) permissions.paths = p.paths as string[];
-        else err('permissions.paths', 'permissions.paths는 glob 문자열 목록이어야 합니다');
+        else err('permissions.paths', msg('rv.permPaths'));
       }
-      for (const k of Object.keys(p)) if (!['write', 'git', 'paths'].includes(k)) warn(`permissions.${k}`, `알 수 없는 항목 permissions.${k} (무시됨)`);
+      for (const k of Object.keys(p)) if (!['write', 'git', 'paths'].includes(k)) warn(`permissions.${k}`, msg('rv.unknownKey', { key: `permissions.${k}` }));
     }
   }
-  if (permissions.paths.length && !permissions.write) warn('permissions.paths', 'write: false라 paths는 쓰이지 않습니다');
+  if (permissions.paths.length && !permissions.write) warn('permissions.paths', msg('rv.pathsUnused'));
 
   // context
   const context: RoleDef['context'] = { ...DEFAULT_CONTEXT };
   if (fm.context !== undefined && fm.context !== null) {
-    if (!isObj(fm.context)) err('context', 'context는 clearAt/keepForFollowUp 항목이어야 합니다');
+    if (!isObj(fm.context)) err('context', msg('rv.context'));
     else {
       const c = fm.context;
       if (c.clearAt !== undefined && c.clearAt !== null) {
         if (typeof c.clearAt === 'number' && Number.isFinite(c.clearAt) && c.clearAt >= 0 && c.clearAt <= 100) context.clearAt = c.clearAt;
-        else err('context.clearAt', 'context.clearAt는 0~100 사이 숫자여야 합니다');
+        else err('context.clearAt', msg('rv.clearAt'));
       }
       context.keepForFollowUp = optBool('context.keepForFollowUp', c.keepForFollowUp, DEFAULT_CONTEXT.keepForFollowUp);
     }
@@ -166,12 +169,12 @@ export function checkOfficeRoles(files: readonly RoleFileInfo[]): RoleIssue[] {
   const roles = files.flatMap((f) => (f.role ? [f.role] : []));
   const out: RoleIssue[] = [];
   const orch = roles.filter((r) => r.orchestrator).map((r) => r.name);
-  if (orch.length > 1) out.push({ field: 'orchestrator', message: `orchestrator: true 역할이 ${orch.length}개입니다 (${orch.join(', ')}) — 오피스당 최대 1개`, severity: 'error' });
+  if (orch.length > 1) out.push(roleIssue('orchestrator', msg('rv.orchMany', { n: orch.length, list: orch.join(', ') }), 'error'));
   const seen = new Map<string, number>();
   for (const r of roles) seen.set(r.name, (seen.get(r.name) ?? 0) + 1);
-  for (const [name, n] of seen) if (n > 1) out.push({ field: 'name', message: `역할 이름 '${name}'이 ${n}개 파일에 있습니다`, severity: 'error' });
+  for (const [name, n] of seen) if (n > 1) out.push(roleIssue('name', msg('rv.nameDup', { name, n }), 'error'));
   const gitWrite = roles.filter((r) => r.permissions.git === 'write').map((r) => r.name);
   if (gitWrite.length > 1)
-    out.push({ field: 'permissions.git', message: `git: write 역할이 여럿입니다 (${gitWrite.join(', ')}) — 둘 다 유지하면 통합 머지가 경합할 수 있습니다`, severity: 'warning' });
+    out.push(roleIssue('permissions.git', msg('rv.gitWriteMany', { list: gitWrite.join(', ') }), 'warning'));
   return out;
 }

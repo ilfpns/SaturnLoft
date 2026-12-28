@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { CLAUDE_TRAILER, isProtectedBranch, type GithubPr, type RepoRemote, type RepoState } from '@oma/shared';
-import { availability, delegateText, isDirty, prDefaults, withTrailer } from './repoActions.ts';
+import { CLAUDE_TRAILER, isProtectedBranch, SRV_KO, type GitActionKind, type GithubPr, type RepoRemote, type RepoState } from '@oma/shared';
+import { availability, CONFIRM_QUESTION, CONFIRM_UNDO, delegateText, isDirty, prDefaults, withTrailer } from './repoActions.ts';
+import { setLang } from './i18n/index.ts';
+import { ko } from './i18n/ko.ts';
 
 const repo = (over: Partial<RepoState> = {}): RepoState => ({
   officeId: 'o1',
@@ -36,12 +38,12 @@ const github = (over: Partial<Extract<RepoRemote, { available: true }>> = {}): R
 describe('action availability (disabled reasons)', () => {
   it('commit needs staged files; push needs commits ahead', () => {
     const clean = availability(repo({ upstream: 'origin/feat/x', ahead: 0 }), null, null);
-    expect(clean.commit).toEqual({ ok: false, reason: '변경된 파일이 없습니다' });
+    expect(clean.commit).toEqual({ ok: false, reason: '변경된 파일이 없어요' });
     expect(clean.push.ok).toBe(false);
     expect(clean.push.reason).toContain('앞섬 0');
 
     const unstaged = availability(repo({ changes: [{ path: 'a', group: 'unstaged', status: 'M' }] }), null, null);
-    expect(unstaged.commit.reason).toContain('스테이징된 파일이 없습니다');
+    expect(unstaged.commit.reason).toContain('스테이징된 파일이 없어요');
 
     const ready = availability(repo({ changes: [{ path: 'a', group: 'staged', status: 'M' }], upstream: 'origin/feat/x', ahead: 2 }), null, null);
     expect(ready.commit.ok).toBe(true);
@@ -55,8 +57,8 @@ describe('action availability (disabled reasons)', () => {
   it('PR: GitHub only, not from the default branch, pushed first, no open PR', () => {
     expect(availability(repo(), null, null).pr.reason).toContain('GitHub');
     expect(availability(repo({ remote: github(), branch: 'main' }), null, null).pr.reason).toContain('기본 브랜치');
-    expect(availability(repo({ remote: github() }), null, null).pr.reason).toContain('push');
-    expect(availability(repo({ remote: github(), upstream: 'origin/feat/x', ahead: 1 }), null, null).pr.reason).toContain('push');
+    expect(availability(repo({ remote: github() }), null, null).pr.reason).toContain('원격에 올리세요');
+    expect(availability(repo({ remote: github(), upstream: 'origin/feat/x', ahead: 1 }), null, null).pr.reason).toContain('원격에 올리세요');
     const pr = { number: 3, state: 'OPEN' } as GithubPr;
     expect(availability(repo({ remote: github({ currentPr: pr }), upstream: 'origin/feat/x', ahead: 0 }), null, null).pr.reason).toContain('#3');
     expect(availability(repo({ remote: github(), upstream: 'origin/feat/x', ahead: 0 }), null, null).pr.ok).toBe(true);
@@ -66,7 +68,7 @@ describe('action availability (disabled reasons)', () => {
     expect(availability(repo(), null, null).delegate.ok).toBe(false);
     expect(availability(repo(), { log: [], autoFetch: false, gitAgent: { id: 'a', name: 'oma-git', status: 'idle' } }, null).delegate.ok).toBe(true);
     const busy = availability(repo(), null, 'push');
-    expect(Object.values(busy).every((a) => !a.ok && a.reason === '실행 중: 푸시')).toBe(true);
+    expect(Object.values(busy).every((a) => !a.ok && a.reason === '실행 중: 원격에 올리기')).toBe(true);
   });
 
   it('isDirty ignores untracked files; protected branches', () => {
@@ -99,5 +101,31 @@ describe('message helpers', () => {
     expect(prDefaults(r)).toEqual({ title: 'feat: second', body: '- feat: second\n- feat: first', base: 'main' });
     expect(delegateText('push', r)).toContain('/r');
     expect(delegateText('push', r)).toContain('force push는 하지 마세요');
+  });
+});
+
+describe('git confirm copy (qa-8 P2-4, brief-10 §3-17)', () => {
+  const kinds: GitActionKind[] = ['fetch', 'switch', 'branch', 'stage', 'unstage', 'commit', 'push', 'pr', 'delegate'];
+  it('every confirm title is a question and has an undo note, in both languages', () => {
+    for (const lang of ['en', 'ko'] as const) {
+      setLang(lang, false);
+      for (const k of kinds) {
+        expect(CONFIRM_QUESTION[k], `${lang} ${k}`).toMatch(/\?$/);
+        expect(CONFIRM_UNDO[k].length, `${lang} ${k}`).toBeGreaterThan(0);
+      }
+    }
+    setLang('ko', false);
+    expect(CONFIRM_QUESTION.push).toBe('원격에 올릴까요?');
+  });
+
+  it('KO git copy uses the polite 해요 tone and avoids the 로/으로 particle after a branch name', () => {
+    const git = [
+      ...Object.entries(ko).filter(([k]) => /^(ra|act|rp)\./.test(k)),
+      ...Object.entries(SRV_KO).filter(([k]) => k.startsWith('git.')),
+    ];
+    for (const [k, v] of git) {
+      expect(v, k).not.toMatch(/(합니다|습니다|입니다|됩니다|냅니다|뺍니다|듭니다)/);
+      expect(v, k).not.toMatch(/\{branch\}로/);
+    }
   });
 });

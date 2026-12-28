@@ -6,11 +6,11 @@ import { bugReportUrl, currentBrowser } from '../reportBug.ts';
 import { Modal } from './RepoActions.tsx';
 import { CopyButton } from './CopyButton.tsx';
 
-/** "Report a bug" → GitHub issue form in a new tab (prefilled: version, OS family, Node, browser). Works without the server */
+/** "Report a bug" → GitHub issue form in a new tab (prefilled: version, OS family, Node). Works without the server */
 export function ReportBugLink({ className }: { className?: string }) {
   const info = useServerInfo();
   return (
-    <a className={className} href={bugReportUrl(info, currentBrowser())} target="_blank" rel="noopener noreferrer">
+    <a className={className} href={bugReportUrl(info)} target="_blank" rel="noopener noreferrer">
       {t('bug.report')}
     </a>
   );

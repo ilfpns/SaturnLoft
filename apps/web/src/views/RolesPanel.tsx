@@ -26,7 +26,7 @@ function Issues({ list }: { list: readonly RoleIssue[] }) {
       {sortIssues(list).map((i, n) => (
         <li key={n} className={i.severity === 'error' ? 'err-text' : 'warn-text'}>
           {i.severity === 'error' ? t('ez.error') : t('roles.warning')}
-          {i.field ? ` · ${i.field}` : ''}: {i.message}
+          {i.field ? ` · ${i.field}` : ''}: {msgText(i.messageMsg, i.message)}
         </li>
       ))}
     </ul>
