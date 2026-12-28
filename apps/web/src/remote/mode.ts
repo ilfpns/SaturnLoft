@@ -182,6 +182,8 @@ export const REASON_KEYS = {
   'bad-origin': 'ph.err.generic',
   'method-not-allowed': 'ph.err.generic',
   'not-found': 'ph.err.generic',
+  'bad-path': 'ph.err.generic',
+  'too-large': 'ph.err.generic',
 } as const satisfies Record<RemoteErrorReason, string>;
 
 /** Phone name: printable, trimmed, ≤ 32 characters (server also strips control/bidi characters, sec-15 M8) */
