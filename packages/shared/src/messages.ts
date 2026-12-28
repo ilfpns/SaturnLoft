@@ -333,6 +333,8 @@ export const SRV_KO = {
   'pane.startFailed': '에이전트를 시작하지 못했습니다 (pane {pane}): {error}',
   'auto.starting': '{agent} 띄우는 중…',
   'auto.trustWait': '{agent} pane에서 기다리는 중: 폴더 신뢰 확인을 직접 승인하세요',
+  'auto.confirmWait': '{agent} pane에서 기다리는 중: 폴더 신뢰 확인을 직접 승인한 뒤 "에이전트 준비됨"을 누르세요',
+  'auto.notWaiting': '{agent}는 준비 확인을 기다리고 있지 않습니다',
   'auto.handshake': '{agent}에 하네스 연결 확인 중…',
   'auto.connected': '{agent} 연결됨',
   'auto.failed': '{agent}를 자동으로 띄우지 못했습니다: {error}',

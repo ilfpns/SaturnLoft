@@ -1,12 +1,11 @@
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { dayKey, emptyDay, trimDaily, type AgentEvent, type AgentUsage, type DailyUsage } from '@oma/shared';
 import type { Adapter } from './types.ts';
 import { isRecord, plainLine } from './summary.ts';
 import { DEFAULT_MAX_AGE_MS, emitFresh, lineTs, num, parseJsonLine } from './transcript.ts';
-import { parseFirstLine, readHead, Tailer } from './tailer.ts';
+import { parseFirstLine, readHead, readSmall, Tailer } from './tailer.ts';
 import { scanJsonl } from './claudeUsage.ts';
 
 /**
@@ -25,6 +24,9 @@ type Emit = (e: AgentEvent) => void;
 type Parsed = Pick<AgentEvent, 'ts' | 'kind'> & Partial<Pick<AgentEvent, 'detail'>>;
 
 const DETAIL_MAX = 80;
+/** `.project_root` is one path; `projects.json` maps paths → slugs */
+const PROJECT_ROOT_MAX = 4096;
+const PROJECTS_JSON_MAX = 1024 * 1024;
 /** 끝난 도구 호출 상태 (CoreToolCallStatus) — 전부 끝났으면 모델이 결과를 읽는 중 */
 const FINAL_TOOL = new Set(['success', 'error', 'cancelled']);
 
@@ -219,14 +221,11 @@ export class GeminiCliAdapter implements Adapter {
   private async projectRoot(slugDir: string): Promise<string | undefined> {
     if (this.roots.has(slugDir)) return this.roots.get(slugDir) ?? undefined;
     let found: string | undefined;
-    try {
-      found = (await readFile(join(slugDir, '.project_root'), 'utf8')).trim() || undefined;
-    } catch {
-      /* 옛 버전 또는 아직 안 씀 */
-    }
+    // regular files only, size-capped (a FIFO/device here would hang the adapter — sec-10 S10-1)
+    found = (await readSmall(join(slugDir, '.project_root'), PROJECT_ROOT_MAX))?.trim() || undefined; // 없음 = 옛 버전 또는 아직 안 씀
     if (!found) {
       try {
-        const reg: unknown = JSON.parse(await readFile(join(this.home, 'projects.json'), 'utf8'));
+        const reg: unknown = JSON.parse((await readSmall(join(this.home, 'projects.json'), PROJECTS_JSON_MAX)) ?? '');
         const slug = basename(slugDir);
         if (isRecord(reg) && isRecord(reg.projects)) found = Object.entries(reg.projects).find(([, v]) => v === slug)?.[0];
       } catch {

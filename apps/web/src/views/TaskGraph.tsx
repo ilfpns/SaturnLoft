@@ -390,7 +390,7 @@ export function TaskGraph() {
           {t('tg.roleErrors', { n: runtime.roleErrors.length, list: runtime.roleErrors.join(' · ') })}
         </div>
       ) : null}
-      {mode === 'harness' && officeId && <AutoStartBar officeId={officeId} status={autoStatus} now={now} onOffer={() => setAutoOpen(true)} onToast={(text, kind) => setToast({ text, kind })} />}
+      {mode === 'harness' && officeId && <AutoStartBar officeId={officeId} status={autoStatus} now={now} onOffer={() => setAutoOpen(true)} onToast={(text, kind) => setToast({ text, kind })} onChanged={reloadAuto} />}
       {mode === 'locked' && runtime?.lockedBy && (
         <div className="rt-warn" role="status">
           {t('tg.lockedBanner', { pid: runtime.lockedBy.pid, host: runtime.lockedBy.host })}

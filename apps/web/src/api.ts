@@ -249,6 +249,11 @@ export function focusAgentPane(officeId: string, agent: string): Promise<{ ok: t
   return postJson(officeUrl(officeId, '/autostart/focus'), { agent });
 }
 
+/** "에이전트 준비됨" (codex: 사용자가 신뢰 화면을 지난 뒤에만 핸드셰이크 — sec-10 S10-2) */
+export function confirmAgentReady(officeId: string, agent: string): Promise<AutoStartStatus> {
+  return postJson(officeUrl(officeId, '/autostart/ready'), { agent });
+}
+
 export function fetchSkill(): Promise<SkillStatus> {
   return getJson('/api/skills/oma-agent');
 }

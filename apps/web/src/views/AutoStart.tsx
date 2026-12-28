@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AutoStartAgent, AutoStartPlace, AutoStartPlan, AutoStartStatus } from '@oma/shared';
-import { fetchAutoStart, focusAgentPane, planAutoStart, runAutoStart } from '../api.ts';
+import { confirmAgentReady, fetchAutoStart, focusAgentPane, planAutoStart, runAutoStart } from '../api.ts';
 import { Modal } from '../components/RepoActions.tsx';
 import { Notice } from '../components/ui.tsx';
 import { labels, msgText, t } from '../i18n/index.ts';
@@ -54,9 +54,20 @@ export async function openPane(officeId: string, agent: string, onToast: Toast):
   }
 }
 
+/** "에이전트 준비됨": 그 pane이 신뢰 화면을 지났다고 사용자가 확인 → 서버가 핸드셰이크를 보낸다 */
+async function markReady(officeId: string, agent: string, onToast: Toast, onChanged: () => void): Promise<void> {
+  try {
+    await confirmAgentReady(officeId, agent);
+  } catch (e) {
+    onToast(t('auto.readyFailed', { error: (e as Error).message }), 'warn');
+  }
+  onChanged();
+}
+
 /** 작업 화면 위 "팀 에이전트" 띠: 띄우는 중·신뢰 대기·연결 확인·연결됨, 그리고 (동의 전이면) 띄우기 권유 */
-export function AutoStartBar({ officeId, status, now, onOffer, onToast }: { officeId: string; status: AutoStartStatus | null; now: number; onOffer: () => void; onToast: Toast }) {
+export function AutoStartBar({ officeId, status, now, onOffer, onToast, onChanged }: { officeId: string; status: AutoStartStatus | null; now: number; onOffer: () => void; onToast: Toast; onChanged?: () => void }) {
   const list = barAgents(status, now);
+  const [readying, setReadying] = useState<string | null>(null);
   const offer = shouldOffer(status);
   if (!list.length && !offer) return null;
   return (
@@ -79,11 +90,24 @@ export function AutoStartBar({ officeId, status, now, onOffer, onToast }: { offi
             <li key={a.agent} className={`autostart-row ${a.state}`}>
               <span className="mono-sm">{a.agent}</span>
               <span className={a.state === 'trust-pending' ? 'warn-text' : a.state === 'failed' ? 'err-text' : a.state === 'connected' ? 'ok-text' : 'muted'}>
-                {a.state === 'failed' ? msgText(a.messageMsg, a.message ?? STATE_LABEL.failed) : STATE_LABEL[a.state]}
+                {a.state === 'failed' ? msgText(a.messageMsg, a.message ?? STATE_LABEL.failed) : a.state === 'trust-pending' && a.confirm ? t('auto.st.confirm') : STATE_LABEL[a.state]}
               </span>
               {a.state === 'trust-pending' && (
                 <button className="btn sm" type="button" onClick={() => void openPane(officeId, a.agent, onToast)}>
                   {t('auto.openPane')}
+                </button>
+              )}
+              {a.state === 'trust-pending' && a.confirm && (
+                <button
+                  className="btn sm primary"
+                  type="button"
+                  disabled={readying === a.agent}
+                  onClick={() => {
+                    setReadying(a.agent);
+                    void markReady(officeId, a.agent, onToast, () => onChanged?.()).finally(() => setReadying(null));
+                  }}
+                >
+                  {t('auto.ready')}
                 </button>
               )}
             </li>

@@ -31,6 +31,7 @@ describe('auto-start model (D49)', () => {
     expect(focusTarget(task({ attention: 'agent-blocked', reasonMsg: { code: 'auto.trustWait', params: { agent: 'app-dev' } } }))).toBe('app-dev');
     expect(focusTarget(task({ status: 'running', attention: 'approval-waiting', assigneeName: 'app-git' }))).toBe('app-git');
     expect(focusTarget(task({ attention: 'agent-blocked', reasonMsg: { code: 'task.agentBlocked', params: { name: 'app-dev' } } }))).toBe('app-dev');
+    expect(focusTarget(task({ attention: 'agent-blocked', reasonMsg: { code: 'auto.confirmWait', params: { agent: 'app-cx' } } }))).toBe('app-cx');
     expect(focusTarget(task({ attention: 'no-agent-for-role' }))).toBeUndefined();
   });
   it('auto-opens once per office per session', () => {

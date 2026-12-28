@@ -13,6 +13,8 @@ import { isOmaError, omaError, type OmaError } from './service.ts';
  *   한 번에 최대 maxPanes개. 예산 멈춤·레이트리밋 중인 종류는 띄우지 않는다.
  * - 핸드셰이크: 준비되면 역할 파일로 만든 짧은 첫 메시지(누구인지, 역할 파일, 결과 형식)를 보내고, 받은 뒤 쉬면 "연결됨".
  *   연결 전에는 런타임이 그 담당에게 배정하지 않는다 (AutoStartPort.pending). 연결되면 런타임을 깨워 기다리던 Task를 보낸다.
+ * - codex: 핸드셰이크를 저절로 보내지 않는다 — 사용자가 "에이전트 준비됨"을 눌러야 (confirm, sec-10 S10-2).
+ *   herdr가 Codex의 폴더 신뢰 화면을 idle로 보고하면 핸드셰이크의 Enter가 신뢰를 승인할 수 있다 (확인되지 않음 → 클릭을 요구).
  */
 
 export interface AutoStartInfo {
@@ -96,6 +98,15 @@ export function placesFor(existingPanes: number | undefined, n: number): AutoSta
   return out;
 }
 
+/** 핸드셰이크 전에 사용자의 "에이전트 준비됨" 클릭이 필요한 종류 (sec-10 S10-2) */
+export const needsReadyClick = (kind: RoleDef['kind']): boolean => kind === 'codex';
+
+/** 사용자 클릭을 기다리는 신뢰 대기 (poll이 저절로 핸드셰이크하지 않는다) */
+const confirmWait = (base: AutoStartAgent): AutoStartAgent => {
+  const why = msg('auto.confirmWait', { agent: base.agent });
+  return { ...base, state: 'trust-pending', confirm: true, messageMsg: why, message: koText(why) };
+};
+
 /** lead(orchestrator) 먼저, 나머지는 역할 파일 순서 */
 const leadFirst = (roles: readonly RoleDef[]) => [...roles].sort((a, b) => Number(b.orchestrator) - Number(a.orchestrator));
 
@@ -103,6 +114,8 @@ export class AutoStarter {
   private readonly offices = new Map<string, OfficeState>();
   /** 띄우는 중인 오피스 (확인 요청이 겹쳐도 한 번만 — 비동기 읽기 전에 동기로 잡는다) */
   private readonly claimed = new Set<string>();
+  /** "에이전트 준비됨"을 처리 중인 담당 (두 번 눌러도 핸드셰이크는 한 번) */
+  private readonly readying = new Set<string>();
   private readonly maxPanes: number;
   private readonly now: () => number;
   private timer: NodeJS.Timeout | undefined;
@@ -333,10 +346,31 @@ export class AutoStarter {
   adopt(officeId: string, prefix: string, role: RoleDef, root: string, r: PaneStartResult): void {
     const o = this.office(officeId, prefix);
     const base: AutoStartAgent = { role: role.name, agent: r.agent, kind: role.kind, ...(r.paneId ? { paneId: r.paneId } : {}), state: 'starting', at: this.now() };
-    if (r.state === 'trust-pending') {
+    if (needsReadyClick(role.kind)) this.set(officeId, o, confirmWait(base));
+    else if (r.state === 'trust-pending') {
       this.set(officeId, o, { ...base, state: 'trust-pending', messageMsg: msg('auto.trustWait', { agent: r.agent }), message: koText(msg('auto.trustWait', { agent: r.agent })) });
       this.ensureTimer();
     } else void this.handshake(officeId, o, base, role, root);
+  }
+
+  /** "에이전트 준비됨" (codex 등 confirm 대기): 사용자가 그 pane이 준비됐다고 확인 → 핸드셰이크를 보낸다 */
+  async ready(officeId: string, body: unknown): Promise<AutoStartStatus | OmaError> {
+    if (!this.herdr) return omaError(503, msg('role.noHerdr'));
+    const agent = isRecord(body) && typeof body.agent === 'string' ? body.agent : '';
+    const info = await this.opts.info(officeId);
+    if (isOmaError(info)) return info;
+    if (!this.dispatcher(info.prefix).owns(agent) || !/^[a-z0-9][a-z0-9._-]*$/.test(agent)) return omaError(400, msg('auto.unknownAgent', { agent: agent.slice(0, 80) }));
+    const o = this.offices.get(officeId);
+    const a = o && o.prefix === info.prefix ? o.agents.get(agent) : undefined;
+    const role = a && info.roles.find((r) => r.name === a.role);
+    if (!o || !a || !role || a.state !== 'trust-pending' || !a.confirm || this.readying.has(`${officeId} ${agent}`)) return omaError(409, msg('auto.notWaiting', { agent }));
+    this.readying.add(`${officeId} ${agent}`);
+    try {
+      await this.handshake(officeId, o, a, role, info.root);
+    } finally {
+      this.readying.delete(`${officeId} ${agent}`);
+    }
+    return this.status(officeId);
   }
 
   // ─── 실행 ─────────────────────────
@@ -360,7 +394,10 @@ export class AutoStarter {
         }
         if (r.paneId) base.paneId = r.paneId;
         this.opts.log?.('harness autostart pane', { office: officeId, agent: it.agent, pane: r.paneId, state: r.state });
-        if (r.state === 'trust-pending') {
+        if (needsReadyClick(role.kind)) {
+          // codex: herdr 상태만 믿지 않는다 — 사용자가 신뢰 화면을 지나 "에이전트 준비됨"을 눌러야 핸드셰이크 (S10-2)
+          this.set(officeId, o, confirmWait(base));
+        } else if (r.state === 'trust-pending') {
           // 폴더 신뢰 화면: 사용자가 그 pane에서 직접 승인한다 (키를 보내지 않는다). 준비되면 poll이 핸드셰이크
           const why = msg('auto.trustWait', { agent: it.agent });
           this.set(officeId, o, { ...base, state: 'trust-pending', messageMsg: why, message: koText(why) });
@@ -378,9 +415,9 @@ export class AutoStarter {
     const sent = await d.prompt(base.agent, handshakeText({ agent: base.agent, role, root })).catch((e: Error) => ({ ok: false as const, blocked: false, message: e.message }));
     if (!sent.ok) {
       if (sent.blocked) {
-        // 아직 승인 화면 → 사용자가 답한 뒤 다시
+        // 아직 승인 화면 → 사용자가 답한 뒤 다시 (confirm이면 다시 클릭을 기다린다)
         const why = msg('auto.trustWait', { agent: base.agent });
-        this.set(officeId, o, { ...base, state: 'trust-pending', messageMsg: why, message: koText(why) });
+        this.set(officeId, o, base.confirm ? confirmWait(base) : { ...base, state: 'trust-pending', messageMsg: why, message: koText(why) });
       } else {
         const why = msg('auto.failed', { agent: base.agent, error: sent.message.slice(0, 200) });
         this.set(officeId, o, { ...base, state: 'failed', messageMsg: why, message: koText(why) });
@@ -391,7 +428,8 @@ export class AutoStarter {
     o.sentAt.set(base.agent, this.now());
     o.sawWork.delete(base.agent);
     const why = msg('auto.handshake', { agent: base.agent });
-    this.set(officeId, o, { ...base, state: 'handshake', messageMsg: why, message: koText(why) });
+    const { confirm: _confirm, ...rest } = base;
+    this.set(officeId, o, { ...rest, state: 'handshake', messageMsg: why, message: koText(why) });
     this.opts.log?.('harness handshake sent', { office: officeId, agent: base.agent });
     this.ensureTimer();
   }
@@ -404,14 +442,14 @@ export class AutoStarter {
   }
 
   private hasWaiting(): boolean {
-    for (const o of this.offices.values()) for (const a of o.agents.values()) if (a.state === 'trust-pending' || a.state === 'handshake') return true;
+    for (const o of this.offices.values()) for (const a of o.agents.values()) if (polled(a)) return true;
     return false;
   }
 
   /** 신뢰 대기 → 준비되면 핸드셰이크, 핸드셰이크 → 받고 쉬면 연결됨 */
   async poll(): Promise<void> {
     for (const [officeId, o] of this.offices) {
-      const waiting = [...o.agents.values()].filter((a) => a.state === 'trust-pending' || a.state === 'handshake');
+      const waiting = [...o.agents.values()].filter(polled);
       if (!waiting.length || o.running) continue;
       let live: HerdrPane[];
       try {
@@ -445,6 +483,9 @@ export class AutoStarter {
     if (!this.hasWaiting()) this.stop();
   }
 }
+
+/** poll이 지켜보는 담당 (confirm 대기는 사용자 클릭만 기다린다) */
+const polled = (a: AutoStartAgent): boolean => (a.state === 'trust-pending' && !a.confirm) || a.state === 'handshake';
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 

@@ -120,3 +120,25 @@ describe('readHead / parseFirstLine', () => {
     expect(await readHead(join(dir, 'missing'))).toBe('');
   });
 });
+
+describe('FIFOs / devices named like transcripts never block (sec-10 S10-1)', () => {
+  const mkfifo = async (p: string) => (await import('node:child_process')).execFileSync('mkfifo', [p]);
+  const unix = process.platform !== 'win32';
+
+  it.runIf(unix)('readHead / readSmall / scanJsonl return at once for a named pipe', async () => {
+    const { readSmall } = await import('./tailer.ts');
+    const { scanJsonl } = await import('./claudeUsage.ts');
+    const f = join(dir, 'pipe.jsonl');
+    await mkfifo(f);
+    expect(await readHead(f)).toBe('');
+    expect(await readSmall(f, 10)).toBeUndefined();
+    expect(await scanJsonl(f, () => undefined)).toBe(0);
+  }, 5_000);
+
+  it.runIf(unix)('a named pipe among the files does not hang start(); regular files still tail', async () => {
+    await mkfifo(join(dir, 'pipe.jsonl'));
+    await writeFile(join(dir, 'a.jsonl'), 'one\n');
+    await make().start();
+    await vi.waitFor(() => expect(lines()).toEqual(['one']));
+  }, 5_000);
+});

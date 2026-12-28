@@ -175,6 +175,7 @@ describe('autostart API (D49)', () => {
       ['PUT', `/api/offices/${OFFICE}/autostart`, { enabled: true }],
       ['POST', `/api/offices/${OFFICE}/autostart`, { always: true }],
       ['POST', `/api/offices/${OFFICE}/autostart/focus`, { agent: 'rdemo-dev' }],
+      ['POST', `/api/offices/${OFFICE}/autostart/ready`, { agent: 'rdemo-dev' }],
     ] as const) {
       expect((await app!.inject({ method, url, payload })).statusCode).toBe(403);
     }
@@ -186,5 +187,9 @@ describe('autostart API (D49)', () => {
     const foreign = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/autostart/focus`, headers: H, payload: { agent: 'oma-dev' } });
     expect(foreign.statusCode).toBe(400);
     expect(calls.some((c) => c[1] === 'focus')).toBe(false);
+    // 준비 확인을 기다리는 담당이 없으면 보내지 않는다
+    const notWaiting = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/autostart/ready`, headers: H, payload: { agent: 'rdemo-dev' } });
+    expect(notWaiting.statusCode).toBe(409);
+    expect(calls.some((c) => c[1] === 'prompt')).toBe(false);
   });
 });
