@@ -1,3 +1,5 @@
+import type { IncomingMessage } from 'node:http';
+import type { Duplex } from 'node:stream';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import websocket from '@fastify/websocket';
 import type { WebSocket } from 'ws';
@@ -22,6 +24,10 @@ import { remoteView } from './view.ts';
 /**
  * The phone listener (bind:port, B40 slice 1, view-only). Its own Fastify instance with its own gate — the 127.0.0.1
  * app, its origin set and CSRF guard are untouched, and this origin is never added to them (sec-15 M2).
+ * - Any '%' in the path is refused (400) before anything else: routing decodes it, so `/%61pi/agents` would land on
+ *   /api/agents. Auth/Origin decisions also use the MATCHED route pattern, never only the raw URL (qa-16 B1/B4/B5).
+ * - A refused WS upgrade (any non-101 answer) has its socket destroyed; off destroys every leftover upgrade socket
+ *   so closing never waits on a peer (qa-16 B2).
  * - Host must be exactly bind:port; a present Origin must be http://bind:port; the /ws upgrade must carry that Origin.
  * - No cookies, no CORS headers. Only GET, except POST /api/remote/pair → other methods 405.
  * - The remote API is exactly the routes REGISTERED here (M6): REMOTE_READ_ROUTES are answered by the local app
@@ -55,6 +61,8 @@ export const REMOTE_READ_ROUTES: readonly string[] = [
 export const REMOTE_PAIR = '/api/remote/pair';
 export const REMOTE_ME = '/api/remote/me';
 const AUTH_TIMEOUT_MS = 5_000;
+/** Off: phone sockets get this long to finish the 4503 close handshake before every upgrade socket is destroyed */
+const CLOSE_GRACE_MS = 500;
 const WINDOW_MS = 60_000;
 const PAIR_LIMIT = 5;
 const BAD_TOKEN_LIMIT = 20;
@@ -91,6 +99,8 @@ export interface RemoteListenerOptions {
   /** Home folder for remoteView (tests) */
   home?: string;
 }
+
+const isApi = (p: string | undefined): boolean => p !== undefined && (p === '/api' || p.startsWith('/api/'));
 
 const fail = (reply: FastifyReply, status: number, reason: RemoteErrorReason) => reply.code(status).header('cache-control', 'no-store').send({ error: reason, reason });
 
@@ -136,6 +146,9 @@ export class RemoteListener {
   private hostPort: string;
   private readonly clients = new Map<WebSocket, string>();
   private readonly deviceOf = new WeakMap<FastifyRequest, DeviceRecord>();
+  /** Raw socket of each upgrade request, and every upgrade socket still open (B2) */
+  private readonly upgradeOf = new WeakMap<IncomingMessage, Duplex>();
+  private readonly upgradeSockets = new Set<Duplex>();
   private readonly pairLimit: Limiter;
   private readonly badToken: Limiter;
   private off: (() => void) | undefined;
@@ -151,6 +164,12 @@ export class RemoteListener {
     this.app = Fastify({ logger: false, forceCloseConnections: true, bodyLimit: 1024, exposeHeadRoutes: false });
     this.app.addHook('onRoute', (r) => {
       for (const m of [r.method].flat()) this.routes.push(`${m} ${r.url}`);
+    });
+    // Registered before @fastify/websocket's own 'upgrade' listener (setup), so the socket is known when hooks run
+    this.app.server.on('upgrade', (raw: IncomingMessage, socket: Duplex) => {
+      this.upgradeOf.set(raw, socket);
+      this.upgradeSockets.add(socket);
+      socket.once('close', () => this.upgradeSockets.delete(socket));
     });
     // Expired/revoked devices lose their sockets within a minute even when nothing is broadcast
     this.sweep = setInterval(() => {
@@ -176,13 +195,17 @@ export class RemoteListener {
     const { app, opts } = this;
     app.removeContentTypeParser('text/plain');
     app.addHook('onRequest', async (req, reply) => {
+      const path = req.url.split('?')[0]!;
+      // the app never sends an encoded path; refusing it keeps the raw path and the routed path the same
+      if (path.includes('%')) return fail(reply, 400, 'bad-path');
       if (req.headers.host?.toLowerCase() !== this.hostPort) return fail(reply, 403, 'bad-host');
       const origin = req.headers.origin;
-      const path = req.url.split('?')[0]!;
+      /** Matched route pattern (undefined → not-found handler) */
+      const route = req.routeOptions.url;
       if (origin !== undefined && origin !== this.origin) return fail(reply, 403, 'bad-origin');
-      if (path === '/ws' && origin === undefined) return fail(reply, 403, 'bad-origin');
-      if (req.method !== 'GET' && !(req.method === 'POST' && path === REMOTE_PAIR)) return fail(reply, 405, 'method-not-allowed');
-      if (path === REMOTE_PAIR || !(path === '/api' || path.startsWith('/api/'))) return;
+      if ((path === '/ws' || route === '/ws') && origin === undefined) return fail(reply, 403, 'bad-origin');
+      if (req.method !== 'GET' && !(req.method === 'POST' && path === REMOTE_PAIR && route === REMOTE_PAIR)) return fail(reply, 405, 'method-not-allowed');
+      if (route === REMOTE_PAIR || !(isApi(path) || isApi(route))) return;
       if (this.badToken.blocked(req.ip)) return fail(reply, 429, 'rate-limited');
       const token = bearer(req);
       const device = token ? await opts.devices.authenticate(token) : undefined;
@@ -195,12 +218,21 @@ export class RemoteListener {
       void opts.devices.touch(device);
       if (device.status === 'approved') this.lastActive = this.now();
     });
+    // Second gate on the matched route: an /api route handler never runs without the device the onRequest gate found
+    app.addHook('preHandler', async (req, reply) => {
+      const route = req.routeOptions.url;
+      if (route === REMOTE_PAIR || !isApi(route)) return;
+      const device = this.deviceOf.get(req);
+      if (!device) return fail(reply, 401, 'unauthorized');
+      if (device.status !== 'approved' && route !== REMOTE_ME) return fail(reply, 403, 'pending');
+    });
     app.addHook('onSend', async (req, reply, payload) => {
-      const path = req.url.split('?')[0]!;
-      if (path === '/api' || path.startsWith('/api/')) reply.headers({ ...securityHeaders(false), 'cache-control': 'no-store' });
+      if (isApi(req.url.split('?')[0]) || isApi(req.routeOptions.url)) reply.headers({ ...securityHeaders(false), 'cache-control': 'no-store' });
       return payload;
     });
     app.addHook('onResponse', async (req, reply) => {
+      // answered without a 101 (refused, 404, 500…): nothing else closes an upgrade socket (B2)
+      this.upgradeOf.get(req.raw)?.destroy();
       const route = req.routeOptions.url ?? '(no route)';
       if (route === '/ws' || req.url.startsWith('/assets/')) return;
       void opts.log.append({ ts: this.now(), deviceId: this.deviceOf.get(req)?.id ?? '-', ip: req.ip, method: req.method, route, status: reply.statusCode });
@@ -218,7 +250,10 @@ export class RemoteListener {
       return { token: r.token, device: toDevice(r.device) };
     });
 
-    app.get(REMOTE_ME, async (req): Promise<RemoteMe> => ({ device: toDevice(this.deviceOf.get(req)!) }));
+    app.get(REMOTE_ME, async (req, reply): Promise<RemoteMe | FastifyReply> => {
+      const device = this.deviceOf.get(req);
+      return device ? { device: toDevice(device) } : fail(reply, 401, 'unauthorized');
+    });
 
     for (const route of REMOTE_READ_ROUTES) {
       app.get<{ Params: Record<string, string> }>(route, async (req, reply) => {
@@ -239,7 +274,13 @@ export class RemoteListener {
 
     app.get('/ws', { websocket: true }, (socket, req) => this.onSocket(socket, req.ip));
 
-    if (opts.webDir) registerStatic(app, opts.webDir);
+    // plain http on a LAN/Tailscale address: browsers ignore COOP there and log an error (B8)
+    if (opts.webDir) registerStatic(app, opts.webDir, { coop: false });
+    // 1 KB body limit: same JSON shape as every other refusal (qa-16 N6); anything else → Fastify's default handler
+    app.setErrorHandler((err: { statusCode?: number }, _req, reply) => {
+      if (err.statusCode === 413) return fail(reply, 413, 'too-large');
+      throw err;
+    });
     app.setNotFoundHandler((_req, reply) => fail(reply, 404, 'not-found'));
   }
 
@@ -327,6 +368,14 @@ export class RemoteListener {
     clearInterval(this.sweep);
     this.off?.();
     this.closeAll(REMOTE_WS_OFF);
-    await this.app.close();
+    // app.close() waits for every connection; an upgrade socket no handler owns would hold it forever (B2)
+    const force = setTimeout(() => {
+      for (const s of this.upgradeSockets) s.destroy();
+    }, CLOSE_GRACE_MS);
+    try {
+      await this.app.close();
+    } finally {
+      clearTimeout(force);
+    }
   }
 }

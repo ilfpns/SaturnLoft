@@ -1,5 +1,6 @@
 import { mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
+import { connect } from 'node:net';
 import type { NetworkInterfaceInfo } from 'node:os';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,6 +26,7 @@ import {
   type ServerMessage,
 } from '@oma/shared';
 import { buildApp } from '../app.ts';
+import { securityHeaders } from '../static.ts';
 import { ConnectionStore } from '../connections.ts';
 import type { RemoteManager } from './manager.ts';
 import { REMOTE_WS_MAX_PAYLOAD, type RemoteListener } from './listener.ts';
@@ -64,9 +66,10 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-async function build(config?: object) {
+async function build(config?: object, webDir?: string) {
   if (config) await writeFile(join(dir, 'config.json'), JSON.stringify(config));
   const r = await buildApp({
+    ...(webDir ? { webDir } : {}),
     connections: new ConnectionStore(join(dir, 'config.json')),
     actionRoutes: { sessionToken: TOKEN, origins: new Set([UI.origin]) },
     info: { port: 4317 },
@@ -591,12 +594,15 @@ describe('remote allowlist (M6)', () => {
       '/api/remote/log',
       '/api/remote/interfaces',
       '/api/agents/../session',
-      '/api/repos/%2e%2e%2fsession',
     ]) {
       const r = await rq(l, url, { token });
       expect(r.statusCode, url).toBe(404);
       expect(r.body, url).not.toContain(TOKEN);
     }
+    // any encoded path is refused before routing (qa-16 B1)
+    const enc = await rq(l, '/api/repos/%2e%2e%2fsession', { token });
+    expect(enc.statusCode).toBe(400);
+    expect(enc.body).not.toContain(TOKEN);
     for (const [method, url] of [
       ['POST', '/api/events'],
       ['POST', '/api/hooks/claude'],
@@ -832,5 +838,172 @@ describe('sec-16 hardening', () => {
     ws.send('x'.repeat(REMOTE_WS_MAX_PAYLOAD + 1));
     await vi.waitFor(() => expect(closed).toBe(1009));
     expect(msgs).toEqual([]);
+  });
+});
+
+describe('qa-16 fixes', () => {
+  const portOf = (l: RemoteListener) => Number(l.origin.split(':')[2]);
+  /**
+   * Raw HTTP/1.1 over loopback: the path goes on the wire byte for byte (inject/URL would normalise it).
+   * Resolves with the status line and whether the server closed the socket by itself within `waitMs`.
+   */
+  const raw = (l: RemoteListener, path: string, headers: Record<string, string> = {}, waitMs = 1000) =>
+    new Promise<{ status: number; body: string; closedByServer: boolean }>((resolve, reject) => {
+      const s = connect(portOf(l), '127.0.0.1');
+      let data = '';
+      const done = (closedByServer: boolean) => {
+        clearTimeout(timer);
+        s.destroy();
+        const status = Number(/^HTTP\/1\.1 (\d{3})/.exec(data)?.[1] ?? 0);
+        resolve({ status, body: data.split('\r\n\r\n').slice(1).join('\r\n\r\n'), closedByServer });
+      };
+      const timer = setTimeout(() => done(false), waitMs);
+      s.on('data', (d) => (data += d.toString()));
+      s.on('close', () => done(true));
+      s.on('error', reject);
+      const h = { host: `${LAN}:${portOf(l)}`, connection: 'close', ...headers };
+      s.write(`GET ${path} HTTP/1.1\r\n${Object.entries(h).map(([k, v]) => `${k}: ${v}`).join('\r\n')}\r\n\r\n`);
+    });
+  const upgrade = (origin?: string) => ({
+    connection: 'Upgrade',
+    upgrade: 'websocket',
+    'sec-websocket-version': '13',
+    'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
+    ...(origin ? { origin } : {}),
+  });
+
+  it('B1/B4/B5: encoded or non-canonical paths never skip auth, the /ws Origin check, or crash', async () => {
+    const a = await build();
+    const l = await enable(a);
+    const { token: pending } = await pairDevice(a, l, false);
+    const encoded = [
+      '/%61pi/agents',
+      '/%61%70%69/agents',
+      '/ap%69/agents',
+      '/%41PI/agents',
+      '/%61Pi/agents',
+      '/api/%61gents',
+      '/api%2fagents',
+      '/%2561pi/agents',
+      '/%61pi/info',
+      '/%61pi/remote/me',
+      '/%61pi/repos',
+      '/%61pi/agents/',
+      '/api/agents%2F',
+    ];
+    for (const p of encoded) {
+      const r = await raw(l, p);
+      expect([p, r.status, JSON.parse(r.body).reason]).toEqual([p, 400, 'bad-path']);
+      expect((await raw(l, p, { authorization: `Bearer ${pending}` })).status, p).toBe(400);
+    }
+    // non-canonical spellings: never the data (401 / 404 / 400), never a 5xx
+    for (const p of ['//api/agents', '/./api/agents', '/api/../api/agents', '/api/./agents', '/api/agents/', '/api//agents', '/API/agents', '/api/agents;x', '/api/remote/me/']) {
+      const r = await raw(l, p);
+      expect([400, 401, 404], `${p} ${r.status}`).toContain(r.status);
+      expect(r.body).not.toContain('"agents"');
+    }
+    // pending device: only /api/remote/me, however it is spelled
+    for (const p of ['/%61pi/agents', '//api/agents', '/./api/agents']) expect((await raw(l, p, { authorization: `Bearer ${pending}` })).status, p).not.toBe(200);
+    // B5: no 500 on /me without a device
+    expect((await raw(l, '/api/remote/me')).status).toBe(401);
+    // B4: encoded /ws is refused before the Origin-less upgrade could succeed
+    for (const p of ['/%77s', '/%77%73', '/w%73']) {
+      const r = await raw(l, p, upgrade());
+      expect([p, r.status, r.closedByServer]).toEqual([p, 400, true]);
+    }
+    expect((await raw(l, '/ws', upgrade())).status).toBe(403);
+    expect((await raw(l, '/ws', upgrade(l.origin))).status).toBe(101);
+  });
+
+  it('B2: a refused WS upgrade is closed by the server and never wedges the kill switch', async () => {
+    const a = await build();
+    const refusals: [string, Record<string, string>][] = [
+      ['/ws', upgrade()],
+      ['/ws', upgrade('http://evil.test')],
+      ['/ws', { ...upgrade(), host: '127.0.0.1:1' }],
+      ['/api/agents', upgrade()],
+      ['/%77s', upgrade()],
+      ['/nope/x', upgrade()],
+    ];
+    for (const [path, headers] of refusals) {
+      const l = await enable(a);
+      // keep-alive on the client side: only the server may close it
+      const r = await raw(l, path, { ...headers, connection: 'Upgrade' });
+      expect([path, r.status >= 400, r.closedByServer]).toEqual([path, true, true]);
+      const held = connect(portOf(l), '127.0.0.1');
+      await new Promise((res) => held.once('connect', res));
+      held.write(`GET /ws HTTP/1.1\r\nhost: ${LAN}:${portOf(l)}\r\nconnection: Upgrade\r\nupgrade: websocket\r\nsec-websocket-version: 13\r\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`);
+      held.on('error', () => undefined);
+      await new Promise((res) => setTimeout(res, 50));
+      const t0 = Date.now();
+      const off = await a.inject({ method: 'PUT', url: '/api/remote', headers: UI, payload: { enabled: false } });
+      expect(Date.now() - t0, path).toBeLessThan(1000);
+      expect(off.json<RemoteStatus>()).toEqual({ settings: expect.objectContaining({ enabled: false }), running: false });
+      held.destroy();
+    }
+  });
+
+  it('B2: even a socket nobody answers cannot hold off past the grace period; status is never paused-after-restart meanwhile', async () => {
+    const a = await build();
+    const l = await enable(a);
+    // an upgrade request that never finishes its headers: no hook runs, nothing answers it
+    const s = connect(portOf(l), '127.0.0.1');
+    await new Promise((res) => s.once('connect', res));
+    s.on('error', () => undefined);
+    s.write(`GET /ws HTTP/1.1\r\nhost: ${LAN}:${portOf(l)}\r\nconnection: Upgrade\r\nupgrade: websocket\r\n`);
+    // and one authenticated-looking upgrade that got its 101 but never closes
+    const s2 = connect(portOf(l), '127.0.0.1');
+    await new Promise((res) => s2.once('connect', res));
+    s2.on('error', () => undefined);
+    s2.write(`GET /ws HTTP/1.1\r\nhost: ${LAN}:${portOf(l)}\r\norigin: ${l.origin}\r\nconnection: Upgrade\r\nupgrade: websocket\r\nsec-websocket-version: 13\r\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`);
+    await new Promise((res) => setTimeout(res, 50));
+    const t0 = Date.now();
+    const pending = a.inject({ method: 'PUT', url: '/api/remote', headers: UI, payload: { enabled: false } });
+    const mid = (await a.inject({ method: 'GET', url: '/api/remote', headers: UI })).json<RemoteStatus>();
+    expect(mid.error).toBeUndefined();
+    expect((await pending).json<RemoteStatus>().running).toBe(false);
+    expect(Date.now() - t0).toBeLessThan(3500);
+    s.destroy();
+    s2.destroy();
+  });
+
+  it('B3: absolute paths outside home in free text become their last segment', () => {
+    const v = remoteView(
+      {
+        detail: 'edit /private/var/qa16/outside/path.ts and /Users/someone/secret/x.ts, see C:\\Users\\bob\\a.txt',
+        log: [{ text: 'read "/opt/tools/bin/run" (/Volumes/Data/proj/) /Users/alice/work/repo/a.ts' }],
+        keep: '/clear then http://127.0.0.1:4317/api/agents and src/a/b.ts ~/x',
+      },
+      '/Users/alice',
+    );
+    expect(v).toEqual({
+      detail: 'edit path.ts and x.ts, see a.txt',
+      log: [{ text: 'read "run" (proj) ~/work/repo/a.ts' }],
+      keep: '/clear then http://127.0.0.1:4317/api/agents and src/a/b.ts ~/x',
+    });
+  });
+
+  it('B8: the phone listener sends no COOP (plain http); the local app keeps it', async () => {
+    const web = join(dir, 'web');
+    await import('node:fs/promises').then((f) => f.mkdir(web));
+    await writeFile(join(web, 'index.html'), '<!doctype html><html></html>');
+    const a = await build(undefined, web);
+    const l = await enable(a);
+    const phone = await rq(l, '/pair');
+    expect(phone.statusCode).toBe(200);
+    expect(phone.headers['content-security-policy']).toBeDefined();
+    expect(phone.headers['cross-origin-opener-policy']).toBeUndefined();
+    expect(securityHeaders(true)['cross-origin-opener-policy']).toBe('same-origin');
+    const local = await a.inject({ method: 'GET', url: '/', headers: { host: '127.0.0.1:4317' } });
+    expect(local.headers['cross-origin-opener-policy']).toBe('same-origin');
+  });
+
+  it('N6: an oversized pair body gets the same JSON reason shape', async () => {
+    const a = await build();
+    const l = await enable(a);
+    const r = await rq(l, '/api/remote/pair', { method: 'POST', payload: { code: 'x', deviceName: 'p'.repeat(2000) } });
+    expect(r.statusCode).toBe(413);
+    expect(r.json()).toEqual({ error: 'too-large', reason: 'too-large' });
+    expect(r.headers['cache-control']).toBe('no-store');
   });
 });

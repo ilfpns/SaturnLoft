@@ -71,7 +71,11 @@ export type RemoteErrorReason =
   | 'bad-host'
   | 'bad-origin'
   | 'method-not-allowed'
-  | 'not-found';
+  | 'not-found'
+  /** Percent-encoded path on the phone listener (never sent by the app; refused before auth, qa-16 B1) */
+  | 'bad-path'
+  /** Request body over the 1 KB phone-listener limit */
+  | 'too-large';
 
 /** GET/PUT /api/remote */
 export interface RemoteStatus {

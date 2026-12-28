@@ -8,9 +8,9 @@ import { AboutMenu } from '../About.tsx';
 import { MenuButton, type MenuItem } from '../ui.tsx';
 import { Icon, RailLogo, type IconName } from './icons.tsx';
 import { OfficePicker } from './OfficePicker.tsx';
-import { REMOTE } from '../../remote/mode.ts';
+import { REASON_KEYS, REMOTE } from '../../remote/mode.ts';
 import { RemoteChip } from '../../remote/RemoteChrome.tsx';
-import { usePhoneStatus } from '../../remote/status.ts';
+import { pauseNeedsHint, phonePause, usePhoneStatus } from '../../remote/status.ts';
 
 /**
  * 앱 셸 (brief-13 §3-1): 왼쪽 떠 있는 유리 메뉴(rail) + 위 유리 머리 줄. 캔버스·페이지는 화면 전체에 깔리고 그 위에 뜬다.
@@ -211,6 +211,19 @@ export function Head() {
   const s = useStore.getState;
   const here = view === 'phone' ? t('ph.title') : (navItems().find((n) => n.view === view)?.label() ?? '');
   const phoneOn = usePhoneStatus((p) => !REMOTE && !!p.status?.running);
+  // paused after a restart / idle-off / network change: a toast once per reason + a header hint (b40-api, qa-16 N3)
+  const pause = usePhoneStatus((p) => (REMOTE ? null : phonePause(p.status)));
+  const pauseHint = usePhoneStatus((p) => !REMOTE && pauseNeedsHint(p.status));
+  const toldPause = useRef<string | null>(null);
+  useEffect(() => {
+    if (!pause) {
+      toldPause.current = null;
+      return;
+    }
+    if (toldPause.current === pause) return;
+    toldPause.current = pause;
+    if (useStore.getState().view !== 'phone') useStore.getState().notify(t(REASON_KEYS[pause]));
+  }, [pause]);
 
   const more: MenuItem[] = [
     { label: t('shell.help'), onClick: () => s().setHelpOpen(true) },
@@ -242,6 +255,12 @@ export function Head() {
           <button type="button" className="btn hb pa-head-on" onClick={() => s().setView('phone')} title={t('ph.headOnTitle')} aria-label={t('ph.headOn')}>
             <span className="pa-on-sq" aria-hidden />
             <span className="pa-head-text">{t('ph.headOn')}</span>
+          </button>
+        )}
+        {pauseHint && view !== 'phone' && (
+          <button type="button" className="btn hb pa-head-on paused" onClick={() => s().setView('phone')} title={t('ph.headPausedTitle')} aria-label={t('ph.headPaused')}>
+            <span className="pa-on-sq" aria-hidden />
+            <span className="pa-head-text">{t('ph.headPaused')}</span>
           </button>
         )}
         {/* 확인 필요: 모든 오피스의 대기 + 막힘 (0이면 숨김). 누르면 대시보드 "확인 필요" 필터 */}

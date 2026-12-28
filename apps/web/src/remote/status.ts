@@ -21,6 +21,20 @@ export const usePhoneStatus = create<PhoneStatusStore>((set) => ({
   },
 }));
 
+/** The server stopped listening by itself (not the user's kill switch) — the laptop says so outside Phone access too */
+export type PhonePause = 'paused-after-restart' | 'idle-off' | 'network-changed';
+const PAUSES = new Set<string>(['paused-after-restart', 'idle-off', 'network-changed'] satisfies PhonePause[]);
+
+export function phonePause(s: RemoteStatus | null): PhonePause | null {
+  return s && !s.running && s.error && PAUSES.has(s.error) ? (s.error as PhonePause) : null;
+}
+
+/** Header hint only while it is still saved as on and needs one click (idle-off also turns the setting off: toast only) */
+export const pauseNeedsHint = (s: RemoteStatus | null): boolean => {
+  const p = phonePause(s);
+  return !!p && p !== 'idle-off' && !!s?.settings.enabled;
+};
+
 const POLL_MS = 30_000;
 
 /** Poll while the laptop UI is open (the server can turn it off by itself: network change, 12 h idle) */
