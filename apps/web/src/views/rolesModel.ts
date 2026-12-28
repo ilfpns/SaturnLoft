@@ -1,4 +1,4 @@
-import { roleToDraft, type RoleDraft, type RoleIssue, type RoleRow } from '@oma/shared';
+import { HARNESS_DEFAULT_RESULT, roleToDraft, type RoleDraft, type RoleIssue, type RoleRow } from '@oma/shared';
 import { labels, t } from '../i18n/index.ts';
 
 /** 하네스 "역할" 탭 (순수 함수) */
@@ -14,7 +14,7 @@ export function emptyDraft(lang: string): RoleDraft {
     permissions: { write: false, git: 'none', paths: [] },
     context: { clearAt: 50, keepForFollowUp: true },
     lang,
-    result: '- Summary / Files changed / Verification / Risks',
+    result: HARNESS_DEFAULT_RESULT,
     body: roleBodyTemplate(),
   };
 }

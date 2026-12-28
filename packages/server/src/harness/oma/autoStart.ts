@@ -1,4 +1,4 @@
-import { AUTO_START_MAX_PANES, koText, msg, type AutoStartAgent, type AutoStartPlace, type AutoStartPlan, type AutoStartPlanItem, type AutoStartStatus, type Msg, type PaneStartResult, type RoleDef } from '@oma/shared';
+import { AUTO_START_MAX_PANES, koText, resultFormatText, msg, type AutoStartAgent, type AutoStartPlace, type AutoStartPlan, type AutoStartPlanItem, type AutoStartStatus, type Msg, type PaneStartResult, type RoleDef } from '@oma/shared';
 import { isRoleAgent, OMA_DIR, type HerdrPane } from '@oma/harness-core';
 import { HerdrDispatcher, TASKS_DIR, type AutoStartNote, type AutoStartPort, type HerdrExec } from '@oma/harness-runtime';
 import { agentStartArgv, commandMsg, showCommand, type PaneStarter } from './paneStart.ts';
@@ -79,8 +79,7 @@ export function handshakeText({ agent, role, root }: { agent: string; role: Role
       `[SaturnLoft harness] Hello ${agent}: you are the "${role.name}" role${role.orchestrator ? ' (lead)' : ''} of this repository (${root}).`,
       `Your role file is ${roleFile} — read it now and follow it. Permissions from it: ${perms.join('; ')}.`,
       `You are connected to SaturnLoft's harness. It will send you one line like "Read and do ${task}.md"; do exactly that task.`,
-      `Write each result to ${task}-result.md in two layers: a summary of at most 15 lines (status, changed, verify, risks, needs-decision, detail) and the long details in ${task}-detail.md.`,
-      `The last line of the result must be exactly "${role.name} done" or "${role.name} failed".`,
+      resultFormatText(`${task}-result.md`, role.name),
       `Do not start any work now. Reply with one line: "${agent} connected".`,
     ].join(' '),
   );

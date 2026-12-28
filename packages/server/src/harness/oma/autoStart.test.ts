@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { RoleDef } from '@oma/shared';
+import { resultFormatText, type RoleDef } from '@oma/shared';
 import { presetRoles } from '@oma/harness-core';
-import { HerdrCallError, type HerdrExec } from '@oma/harness-runtime';
+import { HerdrCallError, renderInstruction, type HerdrExec } from '@oma/harness-runtime';
 import { AutoStarter, handshakeText, placesFor, type AutoStartRuntimeView } from './autoStart.ts';
 import { PaneStarter } from './paneStart.ts';
 
@@ -206,7 +206,11 @@ describe('handshake text + focus', () => {
     expect(t).toContain('app-dev');
     expect(t).toContain(`${ROOT}/.oma/roles/dev.md`);
     expect(t).toContain('.oma/tasks/app-dev--<N>-result.md');
-    expect(t).toContain('-detail.md');
+    expect(t).toContain('.oma/tasks/app-dev--<N>-detail.md');
+    // 지시 파일(renderInstruction)과 같은 형식 문단 (D45)
+    expect(t).toContain(resultFormatText('.oma/tasks/app-dev--<N>-result.md', 'dev'));
+    const inst = renderInstruction({ task: { id: 't', title: 'T', deps: [], status: 'queued' }, role: dev, agentName: 'app-dev', workdir: ROOT, resultPath: '.oma/tasks/app-dev--4-result.md' });
+    expect(inst).toContain(resultFormatText('.oma/tasks/app-dev--4-result.md', 'dev'));
     expect(t).toContain('"dev done"');
     expect(t).toContain("SaturnLoft's harness");
     expect(t).not.toContain('sk-ant');
