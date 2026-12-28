@@ -163,12 +163,15 @@ function AppMain() {
     };
   }, []);
 
-  // 시작 오피스: 해시에 없으면 마지막으로 본 오피스 → 일하는 에이전트가 가장 많은 오피스 (하나뿐이면 그 오피스)
+  // 시작 오피스: 해시에 없으면 마지막으로 본 오피스 → 일하는 에이전트가 가장 많은 오피스 (하나뿐이면 그 오피스).
+  // #/graph로 새로고침해도 같은 규칙으로 오피스를 되살린다 — 보기는 그대로 (qa-10 N7: "오피스를 고르세요"로 떨어지지 않게)
   useEffect(() => {
     const pick = (s: ReturnType<typeof useStore.getState>) => {
-      if (s.view !== 'office' || s.officeId || Object.keys(s.agents).length === 0) return;
+      if ((s.view !== 'office' && s.view !== 'graph') || s.officeId || Object.keys(s.agents).length === 0) return;
       const start = pickStartOffice(buildOffices(s.agents, Date.now(), s.mainPinned), s.lastOfficeId);
-      if (start) s.enterOffice(start);
+      if (!start) return;
+      if (s.view === 'office') s.enterOffice(start);
+      else useStore.setState({ officeId: start });
     };
     pick(useStore.getState());
     return useStore.subscribe(pick);
@@ -272,7 +275,14 @@ function AppMain() {
   return (
     <div className={`app shell view-${view} ${onOffice ? `mode-${officeMode}` : ''} ${panel ? 'has-panel' : ''}${REMOTE ? ' remote' : ''}${REMOTE && disconnected ? ' rm-stale' : ''}`}>
       <Starfield />
-      <main className="main">
+      {/* 키보드: Tab 순서를 보이는 순서(메뉴 → 머리 줄 → 내용)대로, 맨 앞에 "내용으로 건너뛰기" (qa-10 P2-11) */}
+      <button type="button" className="skip-link" onClick={() => document.querySelector<HTMLElement>('main.main')?.focus()}>
+        {t('shell.skip')}
+      </button>
+      {/* 떠 있는 유리 셸: 왼쪽 메뉴 + 머리 줄 (brief-13 §3-1) */}
+      <Rail />
+      <Head />
+      <main className="main" tabIndex={-1}>
         {/* 오피스는 다른 뷰로 가도 내리지 않는다 (Pixi 재초기화 방지). 블록·기록 보기 동안은 멈춘다 */}
         <OfficeView active={onOffice && officeMode === 'office'} />
         <RouteBoundary connected={connected} onRetry={retryRoutes} resetKey={`${view}:${officeMode}`}>
@@ -297,9 +307,6 @@ function AppMain() {
         {/* 끊긴 동안: 마지막 데이터를 그대로 두고 어둡게 덮는다 (클릭은 통과) */}
         {disconnected && <div className="disconnected-dim" aria-hidden />}
       </main>
-      {/* 떠 있는 유리 셸: 왼쪽 메뉴 + 머리 줄 (brief-13 §3-1) */}
-      <Rail />
-      <Head />
       {disconnected && (REMOTE ? <RemoteUnreachable /> : <DisconnectedBanner onReconnect={reconnectNow} />)}
       {REMOTE && <RemoteTabs onAddHome={() => setAddHome(true)} />}
       {REMOTE && addHome && <AddHomeHint onClose={() => setAddHome(false)} />}

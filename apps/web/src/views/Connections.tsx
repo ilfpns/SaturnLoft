@@ -314,7 +314,7 @@ export function Connections() {
                     <div className="ez-sub">{presetDesc(p.id)}</div>
                     <div>
                       <button type="button" className="btn sm" onClick={() => setKeyOpen(p.id)}>
-                        {t('ez.keyAddShort')}
+                        {t(p.kind === 'local' ? 'ez.presetConnect' : 'ez.keyAddShort')}
                       </button>
                     </div>
                   </div>

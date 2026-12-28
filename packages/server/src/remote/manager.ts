@@ -57,6 +57,10 @@ const STOP_TIMEOUT_MS = 3_000;
 
 /** How long a `tailscale ip -4` answer is reused */
 const TS_CACHE_MS = 30_000;
+/** A failed `tailscale ip -4` (CLI missing / logged out) is not retried sooner than this */
+const TS_RETRY_MS = 5_000;
+/** How long a Wi-Fi name lookup is reused (sec-18 L1: GET /interfaces must not spawn processes per request) */
+const SSID_CACHE_MS = 10_000;
 
 export type RemoteResult<T> = T | { status: number; reason: RemoteErrorReason };
 export const isRemoteError = (r: unknown): r is { status: number; reason: RemoteErrorReason } =>
@@ -66,6 +70,11 @@ export class RemoteManager {
   readonly devices: DeviceStore;
   readonly log: AccessLog;
   private listener: RemoteListener | undefined;
+  /** In-flight / last failed Tailscale probe: concurrent callers share one exec, a failure is not retried at once (sec-18 L1) */
+  private tsProbe: Promise<void> | undefined;
+  private tsFailedAt: number | undefined;
+  /** Wi-Fi name per port: shared in-flight lookup, reused for SSID_CACHE_MS (sec-18 L1) */
+  private readonly ssidCache = new Map<string, { at: number; name: Promise<string | null> }>();
   private error: RemoteErrorReason | undefined;
   private checker: NodeJS.Timeout | undefined;
   private busy: Promise<unknown> = Promise.resolve();
@@ -106,9 +115,27 @@ export class RemoteManager {
   private async tailscale(map: InterfaceMap | undefined): Promise<ReadonlySet<string>> {
     if (!tailscaleCandidateIps(map).length) return new Set();
     if (this.ts && this.now() - this.ts.at < TS_CACHE_MS) return this.ts.ips;
-    const ips = await (this.opts.tailscaleIps ?? (() => tailscaleIps()))().catch(() => undefined);
-    if (ips?.length) this.ts = { at: this.now(), ips: new Set(ips) };
+    if (!this.tsProbe && !(this.tsFailedAt !== undefined && this.now() - this.tsFailedAt < TS_RETRY_MS)) {
+      this.tsProbe = (async () => {
+        const ips = await (this.opts.tailscaleIps ?? (() => tailscaleIps()))().catch(() => undefined);
+        if (ips?.length) {
+          this.ts = { at: this.now(), ips: new Set(ips) };
+          this.tsFailedAt = undefined;
+        } else this.tsFailedAt = this.now();
+      })().finally(() => (this.tsProbe = undefined));
+    }
+    await this.tsProbe;
     return this.ts?.ips ?? new Set();
+  }
+
+  /** Wi-Fi name of a port (cached; one lookup at a time per port) */
+  private ssid(name: string): Promise<string | null> {
+    const hit = this.ssidCache.get(name);
+    if (hit && this.now() - hit.at < SSID_CACHE_MS) return hit.name;
+    const lookup = this.opts.wifiSsid ?? ((n: string) => wifiSsid(n));
+    const entry = { at: this.now(), name: lookup(name).catch(() => null) };
+    this.ssidCache.set(name, entry);
+    return entry.name;
   }
 
   /** Current bind targets with this machine's Tailscale confirmation */
@@ -121,9 +148,8 @@ export class RemoteManager {
   async interfaces(): Promise<RemoteInterface[]> {
     const { map, ts } = await this.targets();
     const list = remoteInterfaces(map, ts);
-    const lookup = this.opts.wifiSsid ?? ((name: string) => wifiSsid(name));
     const names = [...new Set(list.filter((i) => i.kind === 'lan' && i.group === 'primary').map((i) => i.name))];
-    const ssids = new Map(await Promise.all(names.map(async (n) => [n, await lookup(n).catch(() => null)] as const)));
+    const ssids = new Map(await Promise.all(names.map(async (n) => [n, await this.ssid(n)] as const)));
     return list.map((i) => {
       const ssid = i.kind === 'lan' && i.group === 'primary' ? ssids.get(i.name) : undefined;
       return ssid ? { ...i, ssid } : i;
