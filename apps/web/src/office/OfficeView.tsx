@@ -157,8 +157,6 @@ export function OfficeView({ active }: { active: boolean }) {
     <>
       <div ref={fitBox} className="office-fit" aria-hidden />
       <div ref={host} className="office" style={style} />
-      {/* 정거장 가장자리에 우주와 같은 성운 빛 (brief-13 §3-6, mix-blend-mode: screen) */}
-      <div className="office-nebula" style={style} aria-hidden />
       {/* 키보드·스크린 리더용: 캔버스의 오브젝트·책상 위에 겹친 투명 버튼 (마우스는 캔버스가 받는다) */}
       <div className="office-a11y" style={style} role="group" aria-label={t('tab.office')}>
         {targets.map((t) => (

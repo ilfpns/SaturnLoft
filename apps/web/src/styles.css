@@ -24,12 +24,14 @@
   --accent: #f2c14e;
   --pixel: 'Silkscreen', system-ui, sans-serif;
   --sans: system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif;
-  /* 유리 표면 (brief-9): 패널·헤더·토스트 = --glass, 모달 = --glass-strong, 유리 안 카드 = --glass-card.
-     투명도 줄이기·backdrop-filter 미지원에서는 아래 '글래스' 절에서 불투명 값으로 바뀐다 */
+  /* 장비 표시판 글꼴 (오피스 이름·작은 라벨·숫자). Chrome은 ui-monospace를 모르므로 SF Mono·Menlo를 함께 적는다 */
+  --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  /* 표면 (brief-9 이름 그대로): 패널·헤더·토스트 = --glass, 모달 = --glass-strong, 판 안 카드 = --glass-card.
+     실제 값은 '앱 셸 · 우주 다크 테마' 절의 정거장 장비 값(불투명, 블러 없음, brief-20)이 덮는다 */
   --glass: rgb(16 20 34 / 58%);
   --glass-strong: rgb(14 18 30 / 72%);
   --glass-bar: rgb(10 12 22 / 72%);
-  --glass-blur: blur(22px) saturate(150%);
+  --glass-blur: none;
   --glass-edge: rgb(255 255 255 / 12%);
   --glass-hi: rgb(255 255 255 / 22%);
   --glass-card: rgb(255 255 255 / 4.5%);
@@ -312,9 +314,11 @@ body,
 }
 
 .close {
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-ctl);
+  background: #141822;
+  border: 0;
+  border-radius: 0;
+  clip-path: var(--hw-step-sm, none);
+  box-shadow: inset 0 0 0 2px #262b3b;
   color: var(--text);
   width: 28px;
   height: 28px;
@@ -324,7 +328,11 @@ body,
   flex: none;
 }
 .close:hover {
-  border-color: var(--muted);
+  background: #1a1f2c;
+}
+.close:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px #8fb2ff;
 }
 
 .facts {
@@ -497,10 +505,11 @@ body,
   border-radius: var(--radius-ctl);
   padding: 6px 10px;
 }
-/* 버튼 3종 (brief-7 P1-3): 기본 = 보조(투명 + 테두리), .primary = 주(초록, 화면당 하나), .btn-danger = 위험 */
+/* 버튼 3종 (brief-7 P1-3, 모양은 brief-20 §3-6 정거장 장비): 기본 = 보조(어두운 판 + 2px 테두리),
+   .primary = 주(흰 판 + bevel, 화면당 하나), .btn-danger = 위험. 모서리 0 + 2px 계단 모서리.
+   테두리는 안쪽 그림자로 그린다 (clip-path가 border 바깥을 자르지 않게 · 포커스 링과 같은 자리) */
 .btn {
   cursor: pointer;
-  background: transparent;
   min-height: 34px;
   padding: 0 12px;
   display: inline-flex;
@@ -508,10 +517,19 @@ body,
   justify-content: center;
   gap: 6px;
   white-space: nowrap;
+  border-color: transparent;
+  border-radius: 0;
+  clip-path: var(--hw-step-sm);
+  background: #141822;
+  box-shadow: inset 0 0 0 2px #262b3b;
+  transition:
+    background-color 120ms,
+    box-shadow 120ms;
 }
 .btn:hover:not(:disabled) {
-  border-color: var(--muted);
-  background: var(--hover);
+  border-color: transparent;
+  background: #1a1f2c;
+  box-shadow: inset 0 0 0 2px #343a4e;
 }
 .btn:disabled {
   opacity: 0.5;
@@ -519,6 +537,7 @@ body,
 }
 .btn.ghost {
   background: transparent;
+  box-shadow: none;
 }
 .input:focus,
 .select:focus {
@@ -807,7 +826,7 @@ table.fields {
 /* 실행 중 강조 */
 .task-node.running {
   border-color: #5b8def;
-  box-shadow: 0 0 0 1px #5b8def, 0 0 14px rgb(91 141 239 / 45%);
+  box-shadow: 0 0 0 1px #5b8def;
 }
 .task-node.selected {
   outline: 2px solid var(--primary);
@@ -1724,7 +1743,7 @@ table.team {
   color: var(--accent);
   background: #2b2413;
   border: 1px solid #8a6d24;
-  border-radius: 6px;
+  border-radius: 0;
   padding: 2px 8px;
   cursor: pointer;
   white-space: nowrap;
@@ -2541,7 +2560,7 @@ table.agents2 {
   color: var(--p-text-2);
   background: none;
   border: 1px solid var(--p-line);
-  border-radius: 6px;
+  border-radius: 0;
   padding: 0 6px;
   cursor: pointer;
 }
@@ -3728,25 +3747,38 @@ table.branches {
   min-height: 26px;
   padding: 0 8px;
 }
+/* 주 버튼 = 머리 줄 "일 맡기기"와 같은 흰 판 + bevel (초록은 상태 색 전용) */
 .btn.primary {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: var(--primary-ink);
+  background: #f4f5f8;
+  border-color: transparent;
+  color: #07080d;
   font-weight: 600;
+  box-shadow:
+    inset 2px 2px 0 #ffffff,
+    inset -2px -2px 0 #b4b9c6;
 }
 .btn.primary:hover:not(:disabled) {
-  background: #86da82;
-  border-color: #86da82;
+  background: #ffffff;
+  border-color: transparent;
+  box-shadow:
+    inset 2px 2px 0 #ffffff,
+    inset -2px -2px 0 #b4b9c6;
+}
+.btn.primary:active:not(:disabled) {
+  box-shadow:
+    inset 2px 2px 0 #b4b9c6,
+    inset -2px -2px 0 #ffffff;
 }
 .btn.btn-danger,
 .btn.btn-danger:hover:not(:disabled) {
-  background: transparent;
-  border-color: var(--danger);
-  color: var(--danger);
+  background: #1c1113;
+  border-color: transparent;
+  box-shadow: inset 0 0 0 2px var(--danger);
+  color: #f08a7a;
   font-weight: 600;
 }
 .btn.btn-danger:hover:not(:disabled) {
-  background: rgb(224 83 63 / 12%);
+  background: #2a1517;
 }
 .check {
   display: inline-flex;
@@ -4460,10 +4492,11 @@ table.branches {
   width: min(420px, 100%);
   box-sizing: border-box;
   padding: 28px;
-  background: rgba(15, 18, 32, 0.92);
-  border: 1px solid #2a3150;
-  border-radius: 14px;
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5);
+  background: var(--glass, #10131c);
+  border: 0;
+  border-radius: 0;
+  box-shadow: var(--glass-shadow);
+  clip-path: var(--hw-step);
   color: #eef0f6;
 }
 .empty-card-mark {
@@ -4495,21 +4528,29 @@ table.branches {
   gap: 16px;
   flex-wrap: wrap;
 }
+/* 주 버튼과 같은 흰 판 + bevel (brief-20 §3-6, 초록은 상태 색 전용) */
 .empty-card-primary {
   height: 34px;
   padding: 0 14px;
   border: 0;
-  border-radius: 8px;
-  background: #6fcf6a;
+  border-radius: 0;
+  clip-path: var(--hw-step-sm);
+  background: #f4f5f8;
   color: #07080d;
+  box-shadow:
+    inset 2px 2px 0 #ffffff,
+    inset -2px -2px 0 #b4b9c6;
   font: inherit;
   font-weight: 600;
   cursor: pointer;
 }
 .empty-card-primary:hover {
-  filter: brightness(1.08);
+  background: #ffffff;
 }
-.empty-card-primary:focus-visible,
+.empty-card-primary:focus-visible {
+  outline: none;
+  box-shadow: var(--hw-focus-ring);
+}
 .empty-card-link:focus-visible {
   outline: 2px solid #eef0f6;
   outline-offset: 2px;
@@ -4533,9 +4574,7 @@ table.branches {
   min-height: 44px;
   box-sizing: border-box;
   padding: 7px 18px;
-  background: rgb(224 83 63 / 16%);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
+  background: #2a1512;
   border-bottom: 1px solid rgb(224 83 63 / 45%);
   color: #eef0f6;
   font-size: 14px;
@@ -4553,7 +4592,7 @@ table.branches {
   place-items: center;
   width: 18px;
   height: 18px;
-  border-radius: 5px;
+  border-radius: 0;
   background: #e0533f;
   color: #07080d;
   font: 800 10px/1 var(--mono, ui-monospace, monospace);
@@ -4611,7 +4650,7 @@ table.branches {
   padding: 12px 14px;
   background: var(--surface-2);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 0;
   font-size: 14px;
 }
 .herdr-req-text {
@@ -4664,9 +4703,6 @@ table.branches {
   margin: 6px -24px -20px;
   padding: 12px 24px 20px;
   background: var(--glass-strong);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  border-radius: 0 0 var(--radius-modal) var(--radius-modal);
 }
 .hx-foot-note {
   margin: 0;
@@ -4734,24 +4770,23 @@ table.branches {
 }
 
 .office-btn {
-  border-radius: 9px;
+  border-radius: 0;
   background: var(--glass-card);
   border-color: var(--glass-card-edge);
 }
 .office-btn:hover {
-  border-color: rgb(255 255 255 / 22%);
+  border-color: #343a4e;
 }
 
-/* 팝오버: About·오피스 메뉴·좁은 화면 메뉴·단축키 도움말 */
+/* 팝오버: About·오피스 메뉴·좁은 화면 메뉴·단축키 도움말 — 금속 판 (테두리는 bevel이 그린다) */
 .about-pop,
 .office-menu,
 .help {
   background: var(--glass);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-edge);
-  border-radius: 14px;
+  border: 0;
+  border-radius: 0;
   box-shadow: var(--glass-shadow);
+  clip-path: var(--hw-step);
 }
 .help {
   background: var(--glass-strong);
@@ -4761,14 +4796,14 @@ table.branches {
   background: rgb(4 6 12 / 32%);
 }
 .office-menu li {
-  border-radius: 9px;
+  border-radius: 0;
 }
 .office-menu li:hover,
 .office-menu li.active {
-  background: rgb(255 255 255 / 7%);
+  background: #1a1f2c;
 }
 .about-btn {
-  border-radius: 9px;
+  border-radius: 0;
 }
 .about-btn:hover,
 .about-btn[aria-expanded='true'] {
@@ -4776,23 +4811,33 @@ table.branches {
   background: var(--glass-card);
 }
 .about-coffee {
-  border-radius: 10px;
+  border-radius: 0;
   border-color: var(--glass-card-edge);
   background: var(--glass-card);
 }
 
-/* 오른쪽 패널: 가장자리에서 떼어 떠 있게 (위·오른쪽·아래 12px, 반경 20) */
+/* 오른쪽 패널: 가장자리에서 떼어 떠 있게 (위·오른쪽·아래 --panel-gap).
+   금속 판(바탕·bevel·계단 모서리)은 ::before 한 겹에 — 패널 자체를 자르면 왼쪽 끝 크기 조절 핸들(left -4px)이 잘린다 */
 .side {
   top: var(--panel-gap);
   right: var(--panel-gap);
   bottom: var(--panel-gap);
   max-width: calc(100% - 2 * var(--panel-gap));
+  isolation: isolate;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.side::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   background: var(--glass);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-edge);
-  border-radius: var(--radius-panel);
   box-shadow: var(--glass-shadow);
+  clip-path: var(--hw-step);
+  pointer-events: none;
 }
 .side.resizable {
   --p-card: var(--glass-card);
@@ -4811,22 +4856,28 @@ table.branches {
 .side .close {
   width: 30px;
   height: 30px;
-  border-radius: 50%;
-  background: rgb(255 255 255 / 8%);
-  border-color: var(--glass-card-edge);
+  border-radius: 0;
+  clip-path: var(--hw-step-sm);
+  background: #141822;
+  border: 0;
+  box-shadow: inset 0 0 0 2px #262b3b;
   color: var(--muted);
   font-size: 16px;
 }
 .side .close:hover {
   color: var(--text);
-  border-color: rgb(255 255 255 / 22%);
+  background: #1a1f2c;
+}
+.side .close:focus-visible {
+  outline: none;
+  box-shadow: var(--hw-focus-ring);
 }
 .side .resize-handle {
   top: var(--radius-panel);
   bottom: var(--radius-panel);
 }
 .side .psec {
-  border-radius: 14px;
+  border-radius: 0;
   padding: 14px 16px;
 }
 .side .psec-title::before {
@@ -4837,7 +4888,7 @@ table.branches {
   --c: var(--accent);
   background: color-mix(in srgb, var(--c) 13%, transparent);
   border: 1px solid color-mix(in srgb, var(--c) 35%, transparent);
-  border-radius: 12px;
+  border-radius: 0;
   padding: 9px 12px;
   color: var(--text);
 }
@@ -4857,7 +4908,8 @@ button.palert:hover {
 /* 상태 배지: 알약 (상태색 18% / 테두리 45%) + 앞 타일 */
 .side .sbadge,
 .modal .sbadge {
-  border-radius: 999px;
+  clip-path: var(--hw-step-sm);
+  border-radius: 0;
   border-color: color-mix(in srgb, var(--c) 45%, transparent);
   background: color-mix(in srgb, var(--c) 18%, transparent);
   padding: 2px 11px 2px 4px;
@@ -4870,7 +4922,7 @@ button.palert:hover {
 }
 .side .sbadge-glyph,
 .modal .sbadge-glyph {
-  border-radius: 4px;
+  border-radius: 0;
   width: 16px;
   height: 16px;
   font-size: 11px;
@@ -4893,7 +4945,7 @@ button.palert:hover {
 }
 .side .tcard-btn {
   background: var(--glass-card);
-  border-radius: 12px;
+  border-radius: 0;
 }
 .side .tcard-btn:hover:not(:disabled) {
   background: rgb(255 255 255 / 7%);
@@ -4903,15 +4955,15 @@ button.palert:hover {
   border-color: color-mix(in srgb, var(--accent) 35%, transparent);
 }
 .side .act-toast {
-  background: rgb(24 28 42 / 94%);
+  background: #141822;
   border-color: var(--glass-card-edge);
-  border-radius: 12px;
+  border-radius: 0;
 }
 .side .composer {
-  border-radius: 12px;
+  border-radius: 0;
 }
 
-/* 모달: 옅은 덮개(블러 없음) + 진한 유리 */
+/* 모달: 옅은 덮개(블러 없음) + 금속 판 */
 .modal-back {
   background: rgb(4 6 12 / 32%);
 }
@@ -4923,29 +4975,28 @@ button.palert:hover {
   --p-card: var(--glass-card);
   --p-line: var(--glass-card-edge);
   background: var(--glass-strong);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-edge);
-  border-radius: var(--radius-modal);
+  border: 0;
+  border-radius: 0;
   box-shadow: var(--glass-shadow);
+  clip-path: var(--hw-step);
   padding: 22px 24px 20px;
   gap: 12px;
 }
 .modal-danger {
-  border-color: rgb(224 83 63 / 55%);
+  box-shadow: inset 0 0 0 2px rgb(224 83 63 / 70%), inset 2px 2px 0 2px var(--hw-hi), inset -2px -2px 0 2px var(--hw-lo);
 }
-/* 코드 블록은 유리가 아니라 움푹한 칸 그대로 (가독성) */
+/* 코드 블록은 움푹한 칸 그대로 (가독성) */
 .modal .modal-pre {
-  border-radius: 10px;
+  border-radius: 0;
 }
 .hx-steps li {
-  border-radius: 999px;
+  border-radius: 0;
   padding: 3px 10px;
   background: var(--glass-card);
   border-color: var(--glass-card-edge);
 }
 .hx-path {
-  border-radius: 8px;
+  border-radius: 0;
 }
 .hx-steps li.on {
   color: var(--text);
@@ -4953,18 +5004,17 @@ button.palert:hover {
   border-color: rgb(156 184 159 / 50%);
 }
 
-/* 토스트: 유리 + 앞 8px 상태 네모 (상태는 네모 색 + 글자, 테두리는 하나로) */
+/* 토스트: 금속 판 + 앞 상태 타일 (상태는 타일 색 + 글자, 테두리는 하나로) */
 .toast {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 11px 16px 11px 12px;
   background: var(--glass);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-edge);
-  border-radius: 14px;
+  border: 0;
+  border-radius: 0;
   box-shadow: var(--glass-shadow);
+  clip-path: var(--hw-step);
   color: var(--text);
 }
 .toast::before {
@@ -4972,7 +5022,7 @@ button.palert:hover {
   flex: none;
   width: 8px;
   height: 8px;
-  border-radius: 2px;
+  border-radius: 0;
   background: var(--muted);
 }
 .toast.ok,
@@ -5000,7 +5050,7 @@ button.palert:hover {
   height: 24px;
   margin-left: 4px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 0;
   background: transparent;
   color: var(--muted);
   font-size: 16px;
@@ -5009,68 +5059,51 @@ button.palert:hover {
 }
 .toast-close:hover {
   color: var(--text);
-  background: rgb(255 255 255 / 8%);
+  background: #1a1f2c;
 }
 .toast-close:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 1px;
+  outline: none;
+  box-shadow: var(--hw-focus-ring);
 }
 .version-banner {
   background: var(--glass);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  border-radius: 14px;
+  border-radius: 0;
   box-shadow: var(--glass-shadow);
+  clip-path: var(--hw-step);
 }
 
-/* 유리 위 버튼: 보조 = 옅은 흰 막 + 위 하이라이트, 주 = --primary 그대로 + 위 하이라이트만 */
-:is(.side, .modal, .help, .about-pop, .toast) .btn:not(.primary):not(.btn-danger) {
-  background: rgb(255 255 255 / 6%);
-  border-color: rgb(255 255 255 / 14%);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
-}
-:is(.side, .modal, .help, .about-pop, .toast) .btn:not(.primary):not(.btn-danger):hover:not(:disabled) {
-  background: rgb(255 255 255 / 11%);
-  border-color: rgb(255 255 255 / 24%);
-}
-:is(.side, .modal, .help, .about-pop, .toast) .btn {
-  border-radius: 10px;
-}
-:is(.side, .modal, .help, .about-pop, .toast) .btn.primary {
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%);
-}
-/* 비활성 주 버튼: 어두운 초록 + 어두운 글자는 읽기 어렵다 → 옅은 흰 막 + 흐린 글자 (fix-1 P2-2, 작업 화면 "보내기"도) */
-.btn.primary:disabled,
-:is(.side, .modal, .help, .about-pop, .toast) .btn.primary:disabled {
+/* 비활성 주 버튼: 어두운 판 + 흐린 글자 (머리 줄 "일 맡기기" 비활성과 같은 값, 비활성 요소는 WCAG 대비 예외) */
+.btn.primary:disabled {
   opacity: 1;
-  background: rgb(255 255 255 / 6%);
-  border-color: var(--glass-card-edge);
-  color: var(--muted);
-  box-shadow: none;
+  background: #232733;
+  border-color: transparent;
+  color: #6e7587;
+  box-shadow: inset 0 0 0 2px #2c3142;
+  cursor: not-allowed;
 }
 :is(.side, .modal) :is(.input, .select) {
-  border-radius: 10px;
+  border-radius: 0;
 }
 
-/* 대시보드·연결·작업 그래프 카드: 유리가 비칠 것이 없는 불투명 화면 — 바탕은 그대로, 반경·테두리·하이라이트만 맞춘다 */
+/* 대시보드·연결·작업 그래프 카드: 불투명 판 안 카드 — 모서리 0 + 1px 테두리 */
 .card,
 .kpi2,
 .office-card {
-  border-radius: 14px;
-  border-color: rgb(255 255 255 / 7%);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 5%);
+  border-radius: 0;
+  border-color: #1f2433;
+  box-shadow: none;
 }
 .office-card:hover {
-  border-color: rgb(255 255 255 / 22%);
+  border-color: #343a4e;
 }
 .office-card.current {
   border-color: var(--primary);
 }
 .office-card.attention {
-  box-shadow: inset 0 0 0 1px #8a6d24, inset 0 1px 0 rgb(255 255 255 / 5%);
+  box-shadow: inset 0 0 0 1px #8a6d24;
 }
 
-/* 좁은 화면: 패널은 화면에 붙는다 (유리는 유지) */
+/* 좁은 화면: 패널은 화면에 붙는다 — 계단 모서리 없이 왼쪽 2px 테두리만 */
 @media (max-width: 899px) {
   :root {
     --panel-gap: 0px;
@@ -5078,40 +5111,17 @@ button.palert:hover {
   .side {
     inset: 0 0 0 auto;
     max-width: 90%;
-    border-radius: 0;
-    border-width: 0 0 0 1px;
+  }
+  .side::before {
+    clip-path: none;
+    box-shadow: inset 2px 0 0 var(--hw-edge);
   }
   .side .resize-handle {
     top: 0;
     bottom: 0;
   }
 }
-
-/* 대체: 투명도 줄이기 / backdrop-filter 미지원 → 불투명 (블러 없음) */
-@media (prefers-reduced-transparency: reduce) {
-  :root {
-    --glass: #10141f;
-    --glass-strong: #10141f;
-    --glass-bar: #0d1019;
-    --glass-blur: none;
-  }
-  .modal-back,
-  .help-backdrop {
-    background: rgb(4 6 12 / 62%);
-  }
-}
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  :root {
-    --glass: #10141f;
-    --glass-strong: #10141f;
-    --glass-bar: #0d1019;
-    --glass-blur: none;
-  }
-  .modal-back,
-  .help-backdrop {
-    background: rgb(4 6 12 / 62%);
-  }
-}
+/* 투명도 줄이기·블러 미지원 대체는 없앴다: 표면이 처음부터 불투명이고 블러가 없다 (brief-20 §3-7) */
 
 /* ─── 쉬운 화면 공통 (brief-10 §3-1) ────────────────────────
    상태 알약·점·안내 줄·자세히·세그먼트·작은 제목·버튼 크기. 상태는 항상 색 + 글리프 + 단어. */
@@ -5128,25 +5138,26 @@ button.palert:hover {
 /* 버튼 크기: 기본 36 · .sm 30 · .lg 44 · 아이콘 32 원형 */
 .btn {
   min-height: 36px;
-  border-radius: 10px;
+  border-radius: 0;
 }
 .btn.sm {
   min-height: 30px;
   padding: 0 11px;
   font-size: 12.5px;
-  border-radius: 9px;
+  border-radius: 0;
 }
 .btn.lg {
   min-height: 44px;
   padding: 0 20px;
   font-size: 15px;
   font-weight: 600;
-  border-radius: 12px;
+  border-radius: 0;
 }
 .btn.block {
   width: 100%;
 }
 .btn.quiet {
+  box-shadow: none;
   border-color: transparent;
   background: transparent;
   color: var(--muted);
@@ -5160,35 +5171,41 @@ button.palert:hover {
   width: 32px;
   height: 32px;
   flex: none;
-  border-radius: 50%;
+  border-radius: 0;
+  clip-path: var(--hw-step-sm);
   display: inline-grid;
   place-items: center;
   padding: 0;
   font: inherit;
   font-size: 14px;
   color: var(--muted);
-  background: rgb(255 255 255 / 7%);
-  border: 1px solid var(--glass-card-edge);
+  background: #141822;
+  border: 0;
+  box-shadow: inset 0 0 0 2px #262b3b;
   cursor: pointer;
 }
 .icon-btn:hover {
   color: var(--text);
-  border-color: rgb(255 255 255 / 22%);
+  background: #1a1f2c;
 }
+/* 계단 모서리(clip-path)가 바깥 outline을 자른다 → 포커스는 안쪽 2px 링 (bevel 대신) */
 .icon-btn:focus-visible,
-.btn:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+.btn:focus-visible,
+.btn.primary:focus-visible,
+.btn.btn-danger:focus-visible {
+  outline: none;
+  box-shadow: var(--hw-focus-ring);
 }
 
 /* 상태 알약 (.st): 높이 28, 반경 999, 바탕 16% · 테두리 42% */
 .st {
+  clip-path: var(--hw-step-sm);
   display: inline-flex;
   align-items: center;
   gap: 7px;
   height: 28px;
   padding: 0 11px 0 7px;
-  border-radius: 999px;
+  border-radius: 0;
   font-size: 13px;
   font-weight: 600;
   line-height: 1;
@@ -5203,7 +5220,7 @@ button.palert:hover {
   height: 16px;
   flex: none;
   display: block;
-  border-radius: 5px;
+  border-radius: 0;
   background: var(--c);
 }
 .st.sm {
@@ -5214,12 +5231,13 @@ button.palert:hover {
 
 /* 상태 점 (.sdot): 18×18 글리프 타일 */
 .sdot {
+  clip-path: var(--hw-step-sm);
   display: inline-grid;
   place-items: center;
   flex: none;
   width: 18px;
   height: 18px;
-  border-radius: 5px;
+  border-radius: 0;
   background: var(--c);
   color: #07080d;
   font: 800 10px ui-monospace, Menlo, monospace;
@@ -5232,7 +5250,7 @@ button.palert:hover {
   align-items: center;
   gap: 12px;
   padding: 12px 14px;
-  border-radius: 14px;
+  border-radius: 0;
   background: color-mix(in srgb, var(--c) 11%, transparent);
   border: 1px solid color-mix(in srgb, var(--c) 36%, transparent);
 }
@@ -5263,7 +5281,7 @@ button.palert:hover {
 
 /* 자세히 (.more): 점선 테두리, 오른쪽 ⌄ (열리면 180°) */
 .more {
-  border-radius: 14px;
+  border-radius: 0;
   background: var(--glass-card);
   border: 1px dashed rgb(255 255 255 / 12%);
   color: var(--muted);
@@ -5277,7 +5295,7 @@ button.palert:hover {
   padding: 12px 16px;
   cursor: pointer;
   list-style: none;
-  border-radius: 14px;
+  border-radius: 0;
 }
 .more > summary::-webkit-details-marker {
   display: none;
@@ -5328,7 +5346,7 @@ button.palert:hover {
   display: inline-flex;
   padding: 3px;
   gap: 2px;
-  border-radius: 11px;
+  border-radius: 0;
   background: var(--glass-card);
   border: 1px solid var(--glass-card-edge);
 }
@@ -5337,7 +5355,7 @@ button.palert:hover {
   font-size: 13px;
   padding: 5px 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 0;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
@@ -5386,7 +5404,7 @@ button.palert:hover {
 .ez-card {
   background: var(--glass-card);
   border: 1px solid var(--glass-card-edge);
-  border-radius: 14px;
+  border-radius: 0;
   padding: 14px 16px;
 }
 .ez-stack {
@@ -5426,7 +5444,7 @@ button.palert:hover {
   gap: 6px;
   height: 28px;
   padding: 0 12px;
-  border-radius: 999px;
+  border-radius: 0;
   font: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -5483,7 +5501,7 @@ button.palert:hover {
   height: 26px;
   flex: none;
   margin-top: 3px;
-  border-radius: 8px;
+  border-radius: 0;
   display: inline-grid;
   place-items: center;
   background: rgb(255 255 255 / 6%);
@@ -5593,7 +5611,7 @@ button.palert:hover {
   color: var(--muted);
   font: 600 13px var(--sans);
   cursor: pointer;
-  border-radius: 8px 8px 0 0;
+  border-radius: 0;
 }
 .ez-tabs button:hover {
   color: var(--text);
@@ -5641,11 +5659,12 @@ button.palert:hover {
   margin: 0;
   padding: 6px;
   list-style: none;
-  /* 유리 위에 뜨는 메뉴 — 유리 2단 규칙(brief-9) 때문에 블러 없이 불투명 */
-  background: #141a2a;
-  border: 1px solid var(--glass-edge);
-  border-radius: 12px;
-  box-shadow: 0 16px 40px rgb(0 0 0 / 45%);
+  /* 판 위에 뜨는 메뉴 — 금속 판 (brief-20) */
+  background: var(--glass);
+  border: 0;
+  border-radius: 0;
+  box-shadow: var(--glass-shadow);
+  clip-path: var(--hw-step);
 }
 .ez-menu button {
   display: block;
@@ -5655,7 +5674,7 @@ button.palert:hover {
   font-size: 13.5px;
   padding: 7px 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 0;
   background: transparent;
   color: var(--text);
   cursor: pointer;
@@ -5684,7 +5703,7 @@ button.palert:hover {
   gap: 6px;
   height: 28px;
   padding: 0 11px;
-  border-radius: 9px;
+  border-radius: 0;
   background: var(--glass-card);
   border: 1px solid var(--glass-card-edge);
   font-size: 12.5px;
@@ -5705,7 +5724,7 @@ button.palert:hover {
 .gate-card.ez-gate,
 .gate-card.ez-conflict {
   border: 1px solid rgb(242 193 78 / 35%);
-  border-radius: 14px;
+  border-radius: 0;
   background: var(--glass-card);
   padding: 14px 16px;
   gap: 12px;
@@ -5775,7 +5794,7 @@ button.palert:hover {
   width: 26px;
   height: 26px;
   flex: none;
-  border-radius: 8px;
+  border-radius: 0;
   display: inline-grid;
   place-items: center;
   font-size: 14px;
@@ -5809,7 +5828,7 @@ button.palert:hover {
   align-items: center;
   height: 22px;
   padding: 0 8px;
-  border-radius: 7px;
+  border-radius: 0;
   background: rgb(255 255 255 / 5%);
   border: 1px solid var(--glass-card-edge);
   font-size: 11.5px;
@@ -5939,7 +5958,7 @@ button.palert:hover {
 .ez-field .input,
 .ez-form .select {
   height: 40px;
-  border-radius: 11px;
+  border-radius: 0;
 }
 .ez-mt {
   margin-top: 8px;
@@ -5961,7 +5980,7 @@ button.palert:hover {
 /* ─── 로비 카드 (brief-10 §3-18) ──────────────────────────── */
 .office-card.ez-office {
   padding: 12px;
-  border-radius: 16px;
+  border-radius: 0;
   gap: 0;
 }
 .office-card.ez-office.attention {
@@ -6010,7 +6029,7 @@ button.palert:hover {
   align-items: center;
   height: 24px;
   padding: 0 9px;
-  border-radius: 8px;
+  border-radius: 0;
   border: 1px solid var(--glass-card-edge);
   background: var(--glass-card);
   font: 600 12px ui-monospace, Menlo, monospace;
@@ -6027,7 +6046,7 @@ button.palert:hover {
   content: '';
   width: 18px;
   height: 18px;
-  border-radius: 5px;
+  border-radius: 0;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%2307080d' shape-rendering='crispEdges'%3E%3Crect x='6.5' y='6.5' width='3' height='3'/%3E%3C/svg%3E") center / 18px 18px no-repeat, var(--st-rest);
 }
 .toast.ok::before {
@@ -6069,11 +6088,10 @@ button.palert:hover {
   min-width: 240px;
   padding: 8px;
   background: var(--glass-strong);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-edge);
-  border-radius: 14px;
+  border: 0;
+  border-radius: 0;
   box-shadow: var(--glass-shadow);
+  clip-path: var(--hw-step);
 }
 .pop-panel.align-right {
   right: 0;
@@ -6100,7 +6118,7 @@ button.palert:hover {
   color: var(--text);
   background: transparent;
   border: 0;
-  border-radius: 9px;
+  border-radius: 0;
   cursor: pointer;
 }
 .pop-item:hover:not(:disabled),
@@ -6131,7 +6149,7 @@ button.palert:hover {
   margin-left: auto;
   min-width: 18px;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: 0;
   font-size: 11.5px;
   font-weight: 700;
   line-height: 18px;
@@ -6189,7 +6207,7 @@ button.palert:hover {
 .dash-search {
   width: 260px;
   height: 40px;
-  border-radius: 12px;
+  border-radius: 0;
 }
 .vs {
   display: flex;
@@ -6282,7 +6300,7 @@ button.palert:hover {
   border-bottom: 1px solid var(--line);
 }
 .ac-group:first-child .ac-grp {
-  border-radius: 16px 16px 0 0;
+  border-radius: 0;
 }
 .ac-list {
   list-style: none;
@@ -6349,7 +6367,7 @@ button.palert:hover {
 .dash-agents {
   background: var(--glass-card);
   border: 1px solid var(--glass-card-edge);
-  border-radius: 16px;
+  border-radius: 0;
   padding: 4px 8px;
 }
 .dash .agents2 td {
@@ -6380,7 +6398,7 @@ button.palert:hover {
   flex: 1;
   min-width: 0;
   height: 48px;
-  border-radius: 14px;
+  border-radius: 0;
   font-size: 15px;
   padding: 0 16px;
 }
@@ -6416,7 +6434,7 @@ button.palert:hover {
   min-width: 0;
   min-height: 0;
   padding: 12px;
-  border-radius: 16px;
+  border-radius: 0;
   background: rgb(255 255 255 / 2.5%);
   border: 1px solid rgb(255 255 255 / 6%);
 }
@@ -6452,7 +6470,7 @@ button.palert:hover {
   color: var(--text);
   background: #121726;
   border: 1px solid rgb(255 255 255 / 8%);
-  border-radius: 12px;
+  border-radius: 0;
 }
 button.tb-card {
   cursor: pointer;
@@ -6495,7 +6513,7 @@ button.tb-card:focus-visible {
   width: 100%;
   box-sizing: border-box;
   padding: 6px 8px;
-  border-radius: 9px;
+  border-radius: 0;
   font-size: 12.5px;
   color: color-mix(in srgb, var(--st-err) 70%, white);
   background: rgb(224 83 63 / 11%);
@@ -6544,8 +6562,6 @@ button.tb-card:focus-visible {
   gap: 14px;
   font-size: 13.5px;
   background: var(--glass-strong);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-edge);
   border-radius: var(--radius-panel);
   box-shadow: var(--glass-shadow);
@@ -6566,7 +6582,7 @@ button.tb-card:focus-visible {
   place-items: center;
   width: 26px;
   height: 26px;
-  border-radius: 8px;
+  border-radius: 0;
   background: rgb(255 255 255 / 6%);
 }
 .tl-steps {
@@ -6652,7 +6668,7 @@ button.tb-card:focus-visible {
   font-size: 14px;
   gap: 14px;
   padding: 14px 16px;
-  border-radius: 14px;
+  border-radius: 0;
   background: var(--glass-card);
   border: 1px solid var(--glass-card-edge);
   cursor: pointer;
@@ -6675,7 +6691,7 @@ button.tb-card:focus-visible {
   flex: none;
   width: 18px;
   height: 18px;
-  border-radius: 5px;
+  border-radius: 0;
   background: rgb(255 255 255 / 15%);
   color: #07080d;
   font: 800 11px ui-monospace, Menlo, monospace;
@@ -7024,12 +7040,10 @@ button.tb-card:focus-visible {
   flex-direction: column;
   gap: 4px;
   /* 셸 유리 카드 (안에 팝오버가 없어 블러를 요소에 직접 둔다) */
-  border-radius: 14px;
+  border-radius: 0;
   background: var(--glass);
   border: 1px solid var(--glass-card-edge);
   box-shadow: inset 0 1px 0 var(--glass-hi);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
 }
 .autostart-row {
   display: flex;
@@ -7057,20 +7071,42 @@ button.tb-card:focus-visible {
   color: #8fe0a4;
 }
 
-/* ─── 앱 셸 · 우주 다크 테마 (brief-13) ────────────────────────
-   캔버스·페이지는 화면 전체, 그 위에 떠 있는 유리: 왼쪽 메뉴(.rail) · 머리 줄(.head) · 기록 바(.logs) · 패널 · 도구 막대.
-   유리는 최대 2단(유리 → 안쪽 카드). 빛은 푸른~보랏빛 한 계열만. 대체(불투명·움직임 없음)는 이 절 맨 아래. */
+/* ─── 앱 셸 · 우주 다크 테마 (brief-13) + 정거장 장비 표면 (brief-20) ─────────────
+   캔버스·페이지는 화면 전체, 그 위에 떠 있는 불투명 금속 판: 왼쪽 메뉴(.rail) · 머리 줄(.head) · 기록 바(.logs) · 패널 · 도구 막대.
+   판 = 불투명 #10131c + 2px 테두리 + 위·왼쪽 하이라이트 / 아래·오른쪽 그림자 + 4px 계단 모서리(clip-path).
+   블러·그라데이션 테두리·성운 빛·glow 없음 (오피스 도트 그림과 같은 문법). 이름은 예전 토큰(--glass*) 그대로 쓴다. */
 :root {
-  --glass: rgb(9 11 24 / 50%);
-  --glass-strong: rgb(9 11 24 / 70%);
-  --glass-edge: rgb(255 255 255 / 6%);
-  --glass-hi: rgb(200 210 255 / 16%);
-  --glass-card: rgb(160 175 255 / 4%);
-  --glass-card-edge: rgb(180 190 255 / 9%);
-  --glass-shadow: inset 0 1px 0 var(--glass-hi), 0 0 0 1px rgb(0 0 0 / 30%), 0 24px 70px rgb(0 0 0 / 55%), 0 0 60px rgb(110 100 255 / 7%);
-  --node: rgb(12 14 28 / 84%);
+  --glass: #10131c;
+  --glass-strong: #10131c;
+  --glass-bar: #10131c;
+  --glass-blur: none;
+  --glass-edge: #262b3b;
+  --glass-hi: #323850;
+  /* 판 안쪽 카드 (최근 활동 등) */
+  --glass-card: #0c0e15;
+  --glass-card-edge: #1f2433;
+  --hw-edge: #262b3b;
+  --hw-hi: #323850;
+  --hw-lo: #0a0b11;
+  /* 2px 테두리 → 그 안 위·왼쪽 하이라이트 / 아래·오른쪽 그림자 (각 2px) */
+  --hw-bevel: inset 0 0 0 2px var(--hw-edge), inset 2px 2px 0 2px var(--hw-hi), inset -2px -2px 0 2px var(--hw-lo);
+  --glass-shadow: var(--hw-bevel);
+  /* 계단 모서리: 큰 판 4px(2px 두 단), 작은 요소 2px. 4px보다 크게 하지 않는다 */
+  --hw-step: polygon(4px 0, calc(100% - 4px) 0, calc(100% - 4px) 2px, calc(100% - 2px) 2px, calc(100% - 2px) 4px, 100% 4px, 100% calc(100% - 4px), calc(100% - 2px) calc(100% - 4px), calc(100% - 2px) calc(100% - 2px), calc(100% - 4px) calc(100% - 2px), calc(100% - 4px) 100%, 4px 100%, 4px calc(100% - 2px), 2px calc(100% - 2px), 2px calc(100% - 4px), 0 calc(100% - 4px), 0 4px, 2px 4px, 2px 2px, 4px 2px);
+  --hw-step-sm: polygon(2px 0, calc(100% - 2px) 0, 100% 2px, 100% calc(100% - 2px), calc(100% - 2px) 100%, 2px 100%, 0 calc(100% - 2px), 0 2px);
+  /* clip-path가 바깥 outline을 자르므로 계단 모서리 요소의 포커스는 안쪽 2px 링 */
+  --hw-focus: #8fb2ff;
+  --hw-focus-ring: inset 0 0 0 2px var(--hw-focus);
+  --radius-card: 0px;
+  --radius-ctl: 0px;
+  --radius-panel: 0px;
+  --radius-modal: 0px;
+  --node: #11141c;
   --space-0: #070816;
-  --bg: #05060d;
+  --bg: #05060b;
+  /* 흐린 글자·작은 라벨: 판(#10131c)·안쪽 카드·보조 버튼(#141822) 위에서 4.5:1 이상 (WCAG AA) */
+  --dim: #7c849c;
+  --label: #7c849c;
 }
 .shell {
   --gap: 10px;
@@ -7091,18 +7127,13 @@ button.tb-card:focus-visible {
   z-index: 1;
 }
 
-/* 우주 바탕: 세로 그라데이션 + 성운 4겹 + 점 격자, 위에 정적 별 캔버스 · 반짝이는 별 9개 */
+/* 우주 바탕: 단색 + 점 격자, 위에 정적 별 캔버스 · 반짝이는 별 9개 (성운 빛 없음, brief-20 §3-3) */
 .cosmos-bg {
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background:
-    radial-gradient(900px 520px at 82% 12%, rgb(118 84 232 / 26%), transparent 62%),
-    radial-gradient(700px 480px at 18% 92%, rgb(30 170 200 / 17%), transparent 64%),
-    radial-gradient(520px 360px at 55% 55%, rgb(214 92 170 / 9%), transparent 70%),
-    radial-gradient(1200px 700px at 50% 120%, rgb(60 70 180 / 18%), transparent 60%),
-    linear-gradient(180deg, #04050b 0%, #070816 55%, #05060d 100%);
+  background: var(--bg);
 }
 .cosmos-bg::after {
   content: '';
@@ -7118,79 +7149,38 @@ button.tb-card:focus-visible {
 }
 .twinkle {
   position: absolute;
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
+  /* 2×2 픽셀 점 — 빛 번짐 없음, 깜빡임(불투명도)만 */
+  width: 2px;
+  height: 2px;
   background: #fff;
-  box-shadow: 0 0 6px 2px rgb(190 205 255 / 70%);
-  animation: twinkle 3.2s ease-in-out infinite;
-}
-.twinkle::before,
-.twinkle::after {
-  content: '';
-  position: absolute;
-  left: 1px;
-  top: -4px;
-  width: 1px;
-  height: 11px;
-  background: linear-gradient(transparent, rgb(255 255 255 / 80%), transparent);
-}
-.twinkle::after {
-  transform: rotate(90deg);
+  animation: twinkle 3.2s steps(4, end) infinite;
 }
 @keyframes twinkle {
   0%,
   100% {
     opacity: 0.25;
-    transform: scale(0.65);
   }
   50% {
     opacity: 1;
-    transform: scale(1);
   }
 }
-/* 정거장 가장자리 성운 빛 (우주와 이어지게) */
-.office-nebula {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(700px 420px at 90% 0%, rgb(118 84 232 / 30%), transparent 65%),
-    radial-gradient(600px 380px at 0% 100%, rgb(30 170 200 / 22%), transparent 65%);
-  mix-blend-mode: screen;
-}
 
-/* 유리 + 얇은 빛 테두리: 블러는 ::after에 (요소 자체가 backdrop root가 되면 안의 팝오버가 뒤를 흐리지 못한다), 테두리 빛은 ::before 마스크 */
+/* 금속 판 (brief-20 §3-2): 바탕·테두리·bevel·계단 모서리는 ::after 한 겹에만 그린다.
+   요소 자체를 clip-path로 자르면 안에서 판 밖으로 나가는 메뉴(오피스 선택·… 메뉴·About)가 잘린다 */
 .glass-rim {
   position: relative;
   isolation: isolate;
-  border-radius: 14px;
-  box-shadow: var(--glass-shadow);
+  border-radius: 0;
 }
 .glass-rim::after {
   content: '';
   position: absolute;
   inset: 0;
   z-index: -1;
-  border-radius: inherit;
   background: var(--glass);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-}
-.glass-rim::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  border-radius: inherit;
-  padding: 1px;
+  box-shadow: var(--hw-bevel);
+  clip-path: var(--hw-step);
   pointer-events: none;
-  background: linear-gradient(135deg, rgb(175 195 255 / 50%), rgb(255 255 255 / 6%) 32%, rgb(255 255 255 / 2%) 62%, rgb(210 150 255 / 38%));
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#000 0 0) content-box exclude,
-    linear-gradient(#000 0 0);
 }
 
 /* ── 왼쪽 메뉴 ── */
@@ -7201,7 +7191,6 @@ button.tb-card:focus-visible {
   top: var(--gap);
   bottom: var(--gap);
   width: var(--rail-w);
-  border-radius: 18px;
   padding: 14px 10px;
   display: flex;
   flex-direction: column;
@@ -7214,15 +7203,12 @@ button.tb-card:focus-visible {
   padding: 4px 8px 14px;
   color: #eef0f6;
 }
-/* 로고 호버 (brief-13 §3-8): 고리 흰색 → 흐르는 우주 그라데이션(420ms 크로스페이드), 몸통 연보라, 기울기 + 빛 */
+/* 로고 호버 (brief-13 §3-8): 고리 흰색 → 흐르는 우주 그라데이션(420ms 크로스페이드), 몸통 연보라, 기울기 (빛 없음, brief-20) */
 .rail-logo {
   position: relative;
   display: inline-block;
   flex: none;
-  filter: drop-shadow(0 0 8px rgb(170 180 255 / 55%));
-  transition:
-    transform 500ms var(--ease-out),
-    filter 500ms var(--ease-out);
+  transition: transform 500ms var(--ease-out);
 }
 .rail-logo svg {
   display: block;
@@ -7253,7 +7239,6 @@ button.tb-card:focus-visible {
 }
 .rail-brand:hover .rail-logo {
   transform: rotate(-8deg) scale(1.06);
-  filter: drop-shadow(0 0 6px rgb(140 108 255 / 70%)) drop-shadow(0 0 14px rgb(95 212 230 / 35%));
 }
 .rail-brand:hover .rl-planet {
   fill: #e9e6ff;
@@ -7336,26 +7321,29 @@ button.tb-card:focus-visible {
   max-width: none;
   height: auto;
   padding: 8px 10px;
-  border-radius: 12px;
+  border-radius: 0;
   background: var(--glass-card);
-  border: 1px solid var(--glass-card-edge);
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--glass-card-edge);
   color: var(--text);
   text-align: left;
   font: inherit;
   cursor: pointer;
 }
 .rail .office-btn:hover {
-  border-color: rgb(200 210 255 / 22%);
+  background: #151925;
+  box-shadow: inset 0 0 0 1px #2c3244;
 }
 .rail .office-btn:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: var(--hw-focus-ring);
 }
 .office-tile {
   flex: none;
   width: 26px;
   height: 26px;
-  border-radius: 8px;
+  border-radius: 0;
+  clip-path: var(--hw-step-sm);
   display: grid;
   place-items: center;
   background: rgb(91 140 255 / 22%);
@@ -7377,7 +7365,8 @@ button.tb-card:focus-visible {
 }
 .office-btn-text small {
   color: var(--muted);
-  font-size: 11.5px;
+  font: 11px var(--mono);
+  letter-spacing: 0.02em;
 }
 .rail .office-btn .caret {
   color: var(--muted);
@@ -7405,7 +7394,7 @@ button.tb-card:focus-visible {
   height: 36px;
   padding: 0 10px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 0;
   background: none;
   color: #c9cede;
   font: inherit;
@@ -7415,17 +7404,21 @@ button.tb-card:focus-visible {
   white-space: nowrap;
 }
 .rail-item:hover {
-  background: rgb(255 255 255 / 5%);
+  background: #151925;
   color: var(--text);
 }
+/* 선택 = 바탕 + 왼쪽 3px 초록 막대 (색만으로 구분하지 않게 막대 모양이 함께) */
 .rail-item.on {
-  background: linear-gradient(90deg, rgb(140 150 255 / 16%), rgb(255 255 255 / 4%));
-  box-shadow: inset 0 1px 0 rgb(200 210 255 / 14%);
+  background: #1a1f2c;
+  box-shadow: inset 3px 0 0 #6fcf6a;
   color: var(--text);
 }
 .rail-item:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: -2px;
+  outline: none;
+  box-shadow: var(--hw-focus-ring);
+}
+.rail-item.on:focus-visible {
+  box-shadow: inset 3px 0 0 #6fcf6a, var(--hw-focus-ring);
 }
 .rail-item .sh-icon {
   flex: none;
@@ -7435,8 +7428,9 @@ button.tb-card:focus-visible {
   min-width: 20px;
   height: 20px;
   padding: 0 6px;
-  border-radius: 999px;
-  background: rgb(242 193 78 / 18%);
+  border-radius: 0;
+  clip-path: var(--hw-step-sm);
+  background: #2a2412;
   color: #ffd982;
   font-size: 11.5px;
   font-weight: 700;
@@ -7506,21 +7500,27 @@ button.tb-card:focus-visible {
 .crumb-dim {
   color: var(--muted);
 }
+/* 위치 표시(오피스 이름)·작은 라벨 = 장비 표시판 글꼴 (본문은 그대로) */
+.head .crumb {
+  font-family: var(--mono);
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
 .crumb b {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
 }
 .head-tabs {
   display: flex;
   padding: 3px;
-  border-radius: 11px;
-  background: rgb(0 0 0 / 22%);
-  border: 1px solid var(--glass-card-edge);
+  border-radius: 0;
+  background: #0a0c12;
+  box-shadow: inset 0 0 0 2px #1f2433;
 }
 .head-tabs button {
   padding: 5px 16px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 0;
   background: none;
   color: var(--muted);
   font: 600 13px var(--sans);
@@ -7530,14 +7530,19 @@ button.tb-card:focus-visible {
 .head-tabs button:hover {
   color: var(--text);
 }
+/* 선택 = 밝은 바탕 + 굵은 글자 + 아래 2px 초록 막대 */
 .head-tabs button.on {
-  background: linear-gradient(180deg, rgb(160 170 255 / 18%), rgb(255 255 255 / 6%));
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
+  background: #262c3e;
+  box-shadow: inset 0 -2px 0 #6fcf6a;
   color: var(--text);
+  font-weight: 700;
 }
 .head-tabs button:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: -2px;
+  outline: none;
+  box-shadow: var(--hw-focus-ring);
+}
+.head-tabs button.on:focus-visible {
+  box-shadow: inset 0 -2px 0 #6fcf6a, var(--hw-focus-ring);
 }
 .tab-short {
   display: none;
@@ -7711,7 +7716,7 @@ button.tb-card:focus-visible {
   min-width: 0;
 }
 .logs-toggle {
-  border-radius: 10px;
+  border-radius: 0;
 }
 .log-rows {
   list-style: none;
@@ -7728,11 +7733,11 @@ button.tb-card:focus-visible {
   align-items: center;
   min-height: 32px;
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: 0;
   font-size: 13px;
 }
 .log-row.hl {
-  background: rgb(255 255 255 / 7%);
+  background: #1a1f2c;
 }
 .log-t {
   color: var(--muted);
@@ -7760,7 +7765,6 @@ button.tb-card:focus-visible {
   bottom: var(--gap);
   display: flex;
   flex-direction: column;
-  border-radius: 16px;
   overflow: hidden;
 }
 .log-filters {
@@ -7777,21 +7781,27 @@ button.tb-card:focus-visible {
 .log-filters .chip {
   height: 28px;
   padding: 0 11px;
-  border-radius: 999px;
-  border: 1px solid var(--glass-card-edge);
-  background: rgb(255 255 255 / 4%);
+  border-radius: 0;
+  border: 0;
+  clip-path: var(--hw-step-sm);
+  background: #141822;
+  box-shadow: inset 0 0 0 2px #262b3b;
   color: #c9cede;
   font: 600 12.5px var(--sans);
   cursor: pointer;
 }
+.log-filters .chip:hover {
+  background: #1a1f2c;
+}
+/* 선택 = 밝은 바탕 + 아래 2px 초록 막대 (보기 탭과 같은 문법) */
 .log-filters .chip.on {
-  background: linear-gradient(180deg, rgb(160 170 255 / 18%), rgb(255 255 255 / 6%));
-  border-color: rgb(180 190 255 / 30%);
+  background: #262c3e;
+  box-shadow: inset 0 0 0 2px #333a50, inset 0 -2px 0 #6fcf6a;
   color: var(--text);
 }
 .log-filters .chip:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: var(--hw-focus-ring);
 }
 .log-full {
   flex: 1;
@@ -7808,10 +7818,10 @@ button.tb-card:focus-visible {
   transition: background-color 120ms;
 }
 .log-full .log-row:hover {
-  background: rgb(255 255 255 / 5%);
+  background: #151925;
 }
 .log-full .log-row.hl:hover {
-  background: rgb(255 255 255 / 9%);
+  background: #1f2534;
 }
 
 /* ── 도구 막대 (맞춤 · 확대 · 축소 · 배율) ── */
@@ -7824,17 +7834,21 @@ button.tb-card:focus-visible {
   align-items: center;
   gap: 2px;
   padding: 4px;
-  border-radius: 12px;
 }
 .zoombar .icon-btn {
   width: 30px;
   height: 30px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 0;
+  clip-path: var(--hw-step-sm);
   background: none;
 }
 .zoombar .icon-btn:hover {
-  background: rgb(255 255 255 / 7%);
+  background: #1a1f2c;
+}
+.zoombar .icon-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--hw-focus-ring);
 }
 .zoom-pct {
   min-width: 44px;
@@ -7890,8 +7904,11 @@ button.tb-card:focus-visible {
   top: var(--content-top);
   left: var(--content-left);
   right: var(--gap);
-  border: 1px solid rgb(224 83 63 / 45%);
-  border-radius: 12px;
+  border: 0;
+  border-radius: 0;
+  clip-path: var(--hw-step);
+  background: #2a1512;
+  box-shadow: inset 0 0 0 2px #7a3328;
 }
 
 /* ── 블록 보기 ── */
@@ -7929,19 +7946,20 @@ button.tb-card:focus-visible {
 .blk {
   position: absolute;
   width: 96px;
-  filter: drop-shadow(0 0 14px rgb(130 140 255 / 16%));
 }
+/* 블록 상자 (brief-20 §3-5): 모서리 0 + 안쪽 bevel, 상태 색 2px 테두리, glow 없음 */
 .blk-box {
+  --bevel: inset 2px 2px 0 rgb(255 255 255 / 7%), inset -2px -2px 0 rgb(0 0 0 / 45%);
   position: relative;
   width: 96px;
   height: 96px;
   display: grid;
   place-items: center;
   padding: 0;
-  border-radius: 14px;
-  background: var(--node);
+  border-radius: 0;
+  background: #11141c;
   border: 2px solid color-mix(in srgb, var(--c) 70%, transparent);
-  box-shadow: 0 6px 16px rgb(0 0 0 / 35%);
+  box-shadow: var(--bevel);
   color: var(--text);
   cursor: pointer;
 }
@@ -7949,31 +7967,43 @@ button.tb-card:focus-visible {
 .blk-done .blk-box {
   border-color: color-mix(in srgb, var(--c) 30%, transparent);
 }
-.blk-wait .blk-box {
-  box-shadow: 0 0 0 4px rgb(242 193 78 / 14%), 0 6px 16px rgb(0 0 0 / 35%);
+/* 기다림: glow 대신 테두리 2px ↔ 3px 깜빡임 (1.2s). 상자 크기는 그대로 — 더하는 1px는 안쪽 고리를 opacity로만 켜고 끈다 */
+.blk-wait .blk-box::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 1px var(--c);
+  opacity: 0;
+  pointer-events: none;
+  animation: blk-wait 1.2s steps(1, end) infinite;
+}
+@keyframes blk-wait {
+  50% {
+    opacity: 1;
+  }
 }
 .blk-err .blk-box {
   border-color: var(--st-err);
 }
 .blk.lead .blk-box {
-  box-shadow: 0 0 0 4px var(--space-0), 0 0 0 5px rgb(91 140 255 / 45%), 0 6px 16px rgb(0 0 0 / 35%);
+  outline: 1px solid rgb(91 140 255 / 55%);
+  outline-offset: 4px;
 }
 .blk.sel .blk-box {
   border-color: #fff;
-  box-shadow: 0 0 0 5px rgb(255 255 255 / 18%), 0 6px 16px rgb(0 0 0 / 35%);
+  outline: 2px solid rgb(255 255 255 / 35%);
+  outline-offset: 3px;
 }
 .blk-box:hover {
-  background: rgb(22 25 44 / 92%);
+  background: #171b26;
 }
-.blk-box:focus-visible {
-  outline: 2px solid var(--primary);
+.blk .blk-box:focus-visible {
+  outline: 2px solid var(--hw-focus);
   outline-offset: 5px;
 }
 .blk-star {
   display: block;
   image-rendering: pixelated;
-  /* 납작한 상태색 별 + 은은한 빛 (brief-13 수정 §4) */
-  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--c) 35%, transparent));
 }
 .blk-star-eye {
   fill: rgb(255 255 255 / 85%);
@@ -8001,9 +8031,11 @@ button.tb-card:focus-visible {
   transform: translateX(-50%);
   height: 20px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: 0;
+  clip-path: var(--hw-step-sm);
   background: #26314f;
-  border: 1px solid rgb(91 140 255 / 55%);
+  border: 0;
+  box-shadow: inset 0 0 0 1px rgb(91 140 255 / 55%);
   color: #cfd9ff;
   font: 700 11px var(--sans);
   display: flex;
@@ -8016,7 +8048,8 @@ button.tb-card:focus-visible {
   right: -8px;
 }
 .blk-tile .sdot {
-  border-radius: 5px;
+  border-radius: 0;
+  clip-path: var(--hw-step-sm);
 }
 .blk-port {
   position: absolute;
@@ -8059,7 +8092,6 @@ button.tb-card:focus-visible {
   fill: none;
   stroke-width: 2;
   stroke-linecap: round;
-  filter: drop-shadow(0 0 3px rgb(200 210 255 / 35%));
 }
 .blk-wires .wire.flow {
   animation: wire-flow 1.1s linear infinite;
@@ -8101,7 +8133,6 @@ button.tb-card:focus-visible {
   min-width: 0;
   height: 36px;
   padding: 0 6px 0 12px;
-  border-radius: 12px;
   font-size: 13px;
 }
 .goal-progress {
@@ -8110,22 +8141,35 @@ button.tb-card:focus-visible {
   gap: 6px;
   height: 24px;
   padding: 0 9px 0 4px;
-  border-radius: 8px;
-  background: rgb(255 255 255 / 6%);
+  border-radius: 0;
+  clip-path: var(--hw-step-sm);
+  background: var(--glass-card);
+  box-shadow: inset 0 0 0 1px var(--glass-card-edge);
   white-space: nowrap;
 }
 .goal-progress .sdot {
-  border-radius: 5px;
+  border-radius: 0;
 }
+/* 판(glass-rim) 버튼: 바탕·bevel은 ::after가 그린다 (z-index -1이라 요소 자체의 그림자를 덮는다 → 호버·포커스도 ::after에) */
 .add-agent {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   min-height: 36px;
-  border-radius: 12px;
+  border-radius: 0;
   border-color: transparent;
   background: none;
   flex: none;
+}
+.btn.add-agent:hover:not(:disabled) {
+  border-color: transparent;
+  background: none;
+}
+.add-agent:hover::after {
+  background: #151925;
+}
+.add-agent:focus-visible::after {
+  box-shadow: var(--hw-focus-ring);
 }
 
 /* 하네스 없는 오피스 (§3-5): 메인(고정 240×72) → 직각 선 → 상태별 묶음 3개 → 안내 카드.
@@ -8142,7 +8186,6 @@ button.tb-card:focus-visible {
   top: 0;
   pointer-events: none;
   overflow: visible;
-  filter: drop-shadow(0 0 3px rgb(200 210 255 / 35%));
 }
 .tree-lines path {
   fill: none;
@@ -8173,7 +8216,7 @@ button.tb-card:focus-visible {
 }
 .tree-group {
   padding: 14px 12px 12px;
-  border-radius: 16px;
+  border-radius: 0;
   background: var(--glass-card);
   border: 1px solid var(--glass-card-edge);
 }
@@ -8186,7 +8229,7 @@ button.tb-card:focus-visible {
   font-weight: 600;
 }
 .tree-group .sdot {
-  border-radius: 5px;
+  border-radius: 0;
 }
 .tree-list {
   display: grid;
@@ -8204,7 +8247,7 @@ button.tb-card:focus-visible {
   min-width: 0;
   min-height: 56px;
   padding: 8px 10px;
-  border-radius: 10px;
+  border-radius: 0;
   background: var(--node);
   border: 1px solid color-mix(in srgb, var(--c) 35%, transparent);
   color: var(--text);
@@ -8215,8 +8258,9 @@ button.tb-card:focus-visible {
 .tree-card:hover {
   border-color: color-mix(in srgb, var(--c) 60%, transparent);
 }
-.tree-card:focus-visible {
-  outline: 2px solid var(--primary);
+.tree-card:focus-visible,
+.tree-card.root:focus-visible {
+  outline: 2px solid var(--hw-focus);
   outline-offset: 2px;
 }
 .tree-card.sel {
@@ -8224,7 +8268,7 @@ button.tb-card:focus-visible {
 }
 .tree-card .sdot {
   margin-left: auto;
-  border-radius: 5px;
+  border-radius: 0;
 }
 .tree-card.root {
   flex: none;
@@ -8233,7 +8277,8 @@ button.tb-card:focus-visible {
   min-height: 0;
   padding: 0 14px;
   border: 2px solid rgb(91 140 255 / 70%);
-  box-shadow: 0 0 0 4px var(--space-0), 0 0 0 5px rgb(91 140 255 / 40%);
+  outline: 1px solid rgb(91 140 255 / 45%);
+  outline-offset: 4px;
 }
 .tree-card-text {
   display: flex;
@@ -8252,9 +8297,10 @@ button.tb-card:focus-visible {
   font-size: 12.5px;
 }
 .tree-main-tag {
+  clip-path: var(--hw-step-sm);
   flex: none;
   padding: 0 6px;
-  border-radius: 5px;
+  border-radius: 0;
   background: #26314f;
   color: #cfd9ff;
   font-size: 11px;
@@ -8266,7 +8312,7 @@ button.tb-card:focus-visible {
   width: min(640px, 100%);
   margin-top: 120px;
   padding: 14px 16px;
-  border-radius: 14px;
+  border-radius: 0;
   background: var(--glass-card);
   border: 1px solid var(--glass-card-edge);
 }
@@ -8288,7 +8334,7 @@ button.tb-card:focus-visible {
   flex: none;
   width: 44px;
   height: 44px;
-  border-radius: 12px;
+  border-radius: 0;
   display: grid;
   place-items: center;
   background: rgb(255 255 255 / 5%);
@@ -8372,7 +8418,7 @@ button.tb-card:focus-visible {
   }
   .head-menu {
     display: inline-grid;
-    border-radius: 10px;
+    border-radius: 0;
   }
   .head-right {
     grid-column: 3;
@@ -8480,11 +8526,16 @@ button.tb-card:focus-visible {
   }
 }
 
-/* 움직임 줄이기: 반짝임·선 흐름·로고 움직임 정지 (점선은 그대로) */
+/* 움직임 줄이기: 반짝임·기다림 깜빡임·선 흐름·로고 움직임 정지 (점선은 그대로) */
 @media (prefers-reduced-motion: reduce) {
   .twinkle {
     animation: none;
     opacity: 0.7;
+  }
+  /* 기다림 블록: 깜빡이지 않고 3px 테두리 고정 */
+  .blk-wait .blk-box::after {
+    animation: none;
+    opacity: 1;
   }
   .attn-n.bump {
     animation: none;
@@ -8507,34 +8558,17 @@ button.tb-card:focus-visible {
     transition: none !important;
   }
 }
-/* 투명도 줄이기 / backdrop-filter 미지원: 불투명 유리, 성운 빛 없음 */
-@media (prefers-reduced-transparency: reduce) {
-  :root {
-    --glass: #0c0f1d;
-    --glass-strong: #0c0f1d;
-    --glass-blur: none;
-  }
-  .office-nebula {
-    display: none;
-  }
-}
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  :root {
-    --glass: #0c0f1d;
-    --glass-strong: #0c0f1d;
-    --glass-blur: none;
-  }
-}
 
 /* ─── 상태 기호 타일 — 어두운 우주 타일 (brief-13 §3-7, brief-12 밝은 타일 대체) ───
    상태색을 머금은 어두운 원형 그라데이션 + 상태색 테두리·빛, 기호는 밝은 상태색 (모양·크기·좌표는 그대로) */
 .sdot,
 .st > .glyph,
 .toast::before {
-  --tile-bg: radial-gradient(circle at 30% 22%, color-mix(in srgb, var(--c) 40%, #1b1f38), color-mix(in srgb, var(--c) 16%, #090b16) 72%);
+  /* 단색 판 (빛·그라데이션 없음, brief-20) */
+  --tile-bg: linear-gradient(color-mix(in srgb, var(--c) 22%, #0c0e15), color-mix(in srgb, var(--c) 22%, #0c0e15));
   background: var(--tile-bg);
   /* 테두리 1px는 안쪽 그림자로 — 타일 크기(16·18px)와 기호 좌표가 그대로 */
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 55%, transparent), inset 0 1px 0 rgb(255 255 255 / 14%), 0 0 9px color-mix(in srgb, var(--c) 38%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 55%, transparent);
 }
 .sdot > .glyph,
 .st > .glyph {
@@ -8572,11 +8606,11 @@ button.tb-card:focus-visible {
   flex: none;
   display: inline-grid;
   place-items: center;
-  border-radius: calc(var(--s, 18px) * 0.3);
+  border-radius: 0;
+  clip-path: var(--hw-step-sm);
   color: var(--k);
-  background: radial-gradient(circle at 30% 22%, color-mix(in srgb, var(--k) 26%, #1b1f38), #0a0c18 75%);
+  background: color-mix(in srgb, var(--k) 16%, #0c0e15);
   border: 1px solid color-mix(in srgb, var(--k) 42%, transparent);
-  box-shadow: 0 0 10px color-mix(in srgb, var(--k) 22%, transparent), inset 0 1px 0 rgb(255 255 255 / 12%);
   vertical-align: middle;
 }
 .kind-tile > svg {
@@ -8585,12 +8619,13 @@ button.tb-card:focus-visible {
 }
 /* 태그: 높이 19, 반경 999, 10.5px 700 */
 .conn-tag {
+  clip-path: var(--hw-step-sm);
   display: inline-flex;
   align-items: center;
   gap: 5px;
   height: 19px;
   padding: 0 7px;
-  border-radius: 999px;
+  border-radius: 0;
   font: 700 10.5px/1 var(--sans, inherit);
   letter-spacing: 0.04em;
   white-space: nowrap;
@@ -8680,7 +8715,7 @@ button.tb-card:focus-visible {
   align-items: center;
   gap: 8px;
   padding: 7px 12px;
-  border-radius: 12px;
+  border-radius: 0;
   background: var(--glass-card);
   border: 1px solid var(--glass-card-edge);
   opacity: 0.75;
@@ -8708,7 +8743,7 @@ button.tb-card:focus-visible {
   flex: none;
   display: grid;
   place-items: center;
-  border-radius: 10px;
+  border-radius: 0;
   border: 1px dashed rgb(255 255 255 / 25%);
   color: var(--muted);
   font-size: 18px;
@@ -8752,7 +8787,7 @@ button.tb-card:focus-visible {
   gap: 3px;
   min-width: 0;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: 0;
   background: var(--glass-card);
   border: 1px solid var(--glass-card-edge);
   color: var(--text);
@@ -8871,7 +8906,7 @@ button.tb-card:focus-visible {
   align-items: center;
   gap: 6px;
   padding: 4px 9px 4px 5px;
-  border-radius: 9px;
+  border-radius: 0;
   background: rgb(9 11 24 / 86%);
   border: 1px solid rgb(180 190 255 / 14%);
   box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
