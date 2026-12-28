@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { formatMsg, interpolate, isMsg, type Conflict, type ConflictAction, type Msg } from '@oma/shared';
+import { formatMsg, interpolate, isMsg, SRV_KO, type Conflict, type ConflictAction, type Msg } from '@oma/shared';
 import { en, enSrv } from './en.ts';
 import { ko, koSrv } from './ko.ts';
 
@@ -124,6 +124,8 @@ function parseOptions(tpl: string, from: number): { options: Map<string, string>
 /** 서버 메시지 코드 → 지금 언어. Msg가 없으면 예전 문자열(한국어) 그대로. 영어 문구의 `{n, plural, …}`도 고른다 */
 export function msgText(m: Msg | undefined, fallback?: string): string {
   if (!m) return fallback ?? '';
+  // 모르는 코드(서버가 더 새 버전)면 코드 이름 대신 서버가 같이 보낸 문장 (qa-8 P2-6)
+  if (fallback && SRV[lang][m.code] === undefined && !(m.code in SRV_KO)) return fallback;
   return formatSrv(m);
 }
 

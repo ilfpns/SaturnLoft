@@ -24,6 +24,7 @@ import { Presence } from '../components/Presence.tsx';
 import { MenuButton, type MenuItem } from '../components/Menu.tsx';
 import { isTaskViewMode, TASK_VIEW_KEY, usePref, type TaskViewMode } from '../prefs.ts';
 import { TaskBoard } from './TaskBoard.tsx';
+import { TaskLoader } from '../taskLoad.ts';
 
 export const TASK_COLORS: Record<TaskStatus, number> = {
   pending: 0x8d8a83,
@@ -143,7 +144,6 @@ export function TaskGraph() {
   const taskFocus = useStore((s) => s.taskFocus);
   const clearTaskFocus = useStore((s) => s.clearTaskFocus);
   const now = useNow(15_000);
-  const connected = useStore((s) => s.connected);
   const [mode, setMode] = useState<Mode>('loading');
   const [goal, setGoal] = useState('');
   const [confirmClear, setConfirmClear] = useState(false);
@@ -168,36 +168,29 @@ export function TaskGraph() {
 
   // 이 오피스에 하네스 런타임이 있나 (있으면 목록을 받아 store에 채운다).
   // 런타임은 WS(snapshot·harness-runtime)로 알려지므로, 없는 오피스는 요청하지 않는다 (404 콘솔 오류 없이 외부 하네스 모드).
-  // 나중에 런타임이 생기면(하네스 만들기) hasRuntime이 바뀌어 다시 받는다
+  // 나중에 런타임이 생기면(하네스 만들기) hasRuntime이 바뀌어 다시 받는다.
+  // 끊긴 동안에는 요청하지 않고(마지막 목록을 읽기 전용으로), 다시 붙어 스냅샷이 오면 한 번 다시 받는다 (qa-8 P1-1)
   const hasRuntime = !!runtime;
-  // 끊긴 동안 열었으면(unreachable) 다시 연결될 때 다시 받는다 (그 밖의 연결 변화로는 다시 받지 않는다)
-  const retryKey = mode === 'unreachable' ? connected : null;
   const locked = runtime?.state === 'locked';
+  const snapshotSeq = useStore((s) => s.snapshotSeq);
+  const synced = useStore((s) => s.synced);
+  const loader = useMemo(
+    () =>
+      new TaskLoader({
+        fetchTasks: fetchOfficeTasks,
+        setMode,
+        loaded: (id, r) => {
+          apply({ type: 'harness-runtime', officeId: id, runtime: r.runtime });
+          for (const task of r.tasks) apply({ type: 'task', officeId: id, task });
+        },
+      }),
+    [apply],
+  );
+  useEffect(() => () => loader.stop(), [loader]);
+  useEffect(() => setSelectedId(null), [officeId]);
   useEffect(() => {
-    setSelectedId(null);
-    if (!officeId || !hasRuntime) {
-      setMode('legacy');
-      return;
-    }
-    if (locked) {
-      setMode('locked');
-      return;
-    }
-    let alive = true;
-    setMode('loading');
-    fetchOfficeTasks(officeId)
-      .then((r) => {
-        if (!alive) return;
-        apply({ type: 'harness-runtime', officeId, runtime: r.runtime });
-        for (const task of r.tasks) apply({ type: 'task', officeId, task });
-        setMode('harness');
-      })
-      // 서버가 답했는데 하네스가 없으면 외부 하네스 모드, 닿지 않으면(끊김) "하네스 없음"으로 바꾸지 않는다
-      .catch((e: unknown) => alive && setMode(e instanceof ApiError && e.status < 500 ? 'legacy' : 'unreachable'));
-    return () => {
-      alive = false;
-    };
-  }, [officeId, hasRuntime, locked, apply, retryKey]);
+    loader.sync({ officeId, hasRuntime, locked, connected: synced, snapshotSeq });
+  }, [loader, officeId, hasRuntime, locked, synced, snapshotSeq]);
 
   // 대시보드 "작업 그래프에서 보기": 목록을 받은 뒤 그 Task를 연다
   useEffect(() => {

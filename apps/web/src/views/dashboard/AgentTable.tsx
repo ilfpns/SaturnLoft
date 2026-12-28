@@ -225,7 +225,7 @@ export function AgentTable({ agents, now, onOpen, columns = [] }: { agents: Agen
 
   return (
     <div className="table-wrap">
-      <table className="agents2" aria-label={t('table.label')}>
+      <table className={`agents2${columns.length ? ' has-extra' : ''}`} aria-label={t('table.label')}>
         <thead>
           <tr aria-rowindex={1}>
             {COLUMNS.map((c) => (

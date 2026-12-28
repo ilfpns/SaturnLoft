@@ -147,4 +147,17 @@ describe('unknown server messages (B1)', () => {
     applyMsg({ type: 'snapshot', agents: [], tasks: [], version: '0.0.0+bbb2222' });
     expect(useStore.getState()).toMatchObject({ newVersion: true, serverVersion: '0.0.0+aaa1111' });
   });
+
+  it('synced turns on with the snapshot of a live connection and off on disconnect (qa-8 P1-1)', () => {
+    const { apply: applyMsg, setConnected } = useStore.getState();
+    setConnected(false);
+    expect(useStore.getState().synced).toBe(false);
+    setConnected(true);
+    expect(useStore.getState().synced).toBe(false); // 스냅샷 전
+    const seq = useStore.getState().snapshotSeq;
+    applyMsg({ type: 'snapshot', agents: [], tasks: [] });
+    expect(useStore.getState()).toMatchObject({ synced: true, snapshotSeq: seq + 1 });
+    setConnected(false);
+    expect(useStore.getState().synced).toBe(false);
+  });
 });

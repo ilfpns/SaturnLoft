@@ -2226,7 +2226,11 @@ kbd {
   .dash div.table-wrap {
     overflow-x: auto;
   }
+  /* 기본 4열은 좁아도 들어간다 (하는 일 열이 줄어든다) — 열을 더 켰을 때만 가로 스크롤 (qa-8 P2-5) */
   .dash table.agents2 {
+    min-width: 600px;
+  }
+  .dash table.agents2.has-extra {
     min-width: 860px;
   }
 }
@@ -6843,6 +6847,9 @@ button.tb-card:focus-visible {
 .rp-actions {
   display: flex;
   gap: 10px;
+}
+.rp-pull-hint {
+  margin: 6px 0 0;
 }
 .rp-actions > .pop {
   flex: none;

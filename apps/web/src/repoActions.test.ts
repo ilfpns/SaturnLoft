@@ -50,6 +50,9 @@ describe('action availability (disabled reasons)', () => {
     expect(ready.push.ok).toBe(true);
     // upstream이 없으면 새로 push (-u)
     expect(availability(repo(), null, null).push.ok).toBe(true);
+    // 갈라짐 (앞서고 뒤처짐): push는 거절되니 먼저 받아 합치기 (qa-8 P2-3)
+    const diverged = availability(repo({ upstream: 'origin/feat/x', ahead: 1, behind: 1 }), null, null);
+    expect(diverged.push).toEqual({ ok: false, reason: expect.stringContaining('git pull --rebase') });
     expect(availability(repo({ detached: true }), null, null).push.ok).toBe(false);
     expect(availability(repo({ remote: { provider: 'local' } }), null, null).fetch.reason).toContain('원격');
   });

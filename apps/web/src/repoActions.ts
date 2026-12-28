@@ -82,6 +82,8 @@ export function availability(repo: RepoState, info: GitActionsInfo | null, busy:
   if (repo.detached || !repo.branch) out.push = no(t('act.detachedSwitch'));
   else if (!hasRemote(repo)) out.push = no(t('act.noRemote'));
   else if (repo.upstream && !repo.ahead) out.push = no(t('act.nothingToPush'));
+  // 갈라짐: 원격이 앞서 있으면 push는 거절된다 — 먼저 받아 합치기
+  else if (repo.upstream && repo.behind) out.push = no(t('act.pullFirst'));
 
   const r = repo.remote;
   if (r.provider !== 'github') out.pr = no(t('act.noGithub'));
@@ -116,12 +118,12 @@ export function prDefaults(repo: RepoState): { title: string; body: string; base
   };
 }
 
-export type DelegatePreset = 'commit' | 'push' | 'pr' | 'free';
+export type DelegatePreset = 'commit' | 'push' | 'pull' | 'pr' | 'free';
 
-export const DELEGATE_PRESETS: { id: DelegatePreset; label: string }[] = (['commit', 'push', 'pr', 'free'] as const).map((id) => ({
+export const DELEGATE_PRESETS: { id: DelegatePreset; label: string }[] = (['commit', 'push', 'pull', 'pr', 'free'] as const).map((id) => ({
   id,
   get label() {
-    return id === 'pr' ? 'PR' : t(id === 'free' ? 'act.free' : id === 'commit' ? 'act.commit' : 'act.push');
+    return id === 'pr' ? 'PR' : t(id === 'free' ? 'act.free' : id === 'commit' ? 'act.commit' : id === 'pull' ? 'act.pull' : 'act.push');
   },
 }));
 
@@ -133,6 +135,8 @@ export function delegateText(preset: DelegatePreset, repo: RepoState): string {
       return t('del.commit', { where });
     case 'push':
       return t('del.push', { where });
+    case 'pull':
+      return t('del.pull', { where });
     case 'pr':
       return t('del.pr', { where, base: repo.defaultBranch ?? 'main' });
     case 'free':
@@ -140,12 +144,15 @@ export function delegateText(preset: DelegatePreset, repo: RepoState): string {
   }
 }
 
-/** Git 보드 추천 행동 (brief-10 §3-14): 바뀐 파일 → 커밋, 앞서 있음 → 올리기, 뒤처짐 → 가져오기, 깨끗 → 없음 */
-export type RecommendedAction = 'commit' | 'push' | 'fetch';
+/**
+ * Git 보드 추천 행동 (brief-10 §3-14): 바뀐 파일 → 커밋, 뒤처짐(갈라짐 포함) → 받아 합치기(pull, 앱에는 없어 git 에이전트에게 부탁),
+ * 앞서 있음 → 올리기, 깨끗 → 없음. 뒤처진 수는 이미 가져온 원격 기준이라 "가져오기"는 추천하지 않는다 (qa-8 P2-3)
+ */
+export type RecommendedAction = 'commit' | 'push' | 'pull';
 
 export function recommendedAction(repo: RepoState): RecommendedAction | null {
   if (repo.changes.length > 0) return 'commit';
+  if (!repo.detached && repo.branch && hasRemote(repo) && (repo.behind ?? 0) > 0) return 'pull';
   if (!repo.detached && repo.branch && hasRemote(repo) && (repo.ahead ?? 0) > 0) return 'push';
-  if (hasRemote(repo) && (repo.behind ?? 0) > 0) return 'fetch';
   return null;
 }

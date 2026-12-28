@@ -56,6 +56,8 @@ export interface AssignInput {
   busy: ReadonlySet<string>;
   /** 레이트리밋 쿨다운 중인 종류 */
   limitedKinds: ReadonlySet<string>;
+  /** herdr 이름 접두사 (담당 없음 문구에 실제 이름을 쓰려고) */
+  prefix?: string;
 }
 
 export type AssignResult = { ok: true; agent: Candidate; clearFirst: boolean } | { ok: false; attention: TaskAttention; reason: Msg };
@@ -67,13 +69,13 @@ const pct = (r: number) => `${Math.round(r * 100)}%`;
  * → 레이트리밋 종류 제외 → 컨텍스트 여유(80%↑는 다른 후보가 없을 때만, 정리 후) → prefer → 컨텍스트 적은 순 → 이름.
  * 재시도: failedOn이 하나면 그 담당에게 다시, avoid가 있으면 그 담당들을 뺀다 (남는 담당이 없으면 needs-human).
  */
-export function assign({ task, role, candidates: all, busy, limitedKinds }: AssignInput): AssignResult {
+export function assign({ task, role, candidates: all, busy, limitedKinds, prefix }: AssignInput): AssignResult {
   let list = [...all];
   if (task.pin) {
     list = list.filter((c) => c.name === task.pin);
     if (!list.length) return { ok: false, attention: 'no-agent-for-role', reason: msg('task.pinMissing', { pin: task.pin ?? '' }) };
   }
-  if (!list.length) return { ok: false, attention: 'no-agent-for-role', reason: msg('task.roleMissing', { role: role.name }) };
+  if (!list.length) return { ok: false, attention: 'no-agent-for-role', reason: msg('task.roleMissing', { role: role.name, name: prefix ? `${prefix}-${role.name}` : role.name }) };
 
   if (!task.pin) {
     const avoid = task.avoid ?? [];

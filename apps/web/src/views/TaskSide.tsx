@@ -68,7 +68,7 @@ export function TaskTimeline({ task }: { task: Task }) {
         <li key={st.id} className={`tl-step ${st.state}`} aria-current={st.state === 'current' ? 'step' : undefined}>
           <StatusDot tone={STEP_TONE[st.state]} glyph={STEP_GLYPH[st.state]} />
           <span className="tl-step-name">
-            {st.state === 'failed' ? STEP_FAILED[st.id] : STEP_LABEL[st.id]}
+            {st.state === 'failed' ? STEP_FAILED[st.id] : st.state === 'current' && st.id === 'work' ? t('tb.stWorking') : STEP_LABEL[st.id]}
             <span className="sr-only"> — {STEP_STATE[st.state]}</span>
           </span>
           {st.ts !== undefined && <span className="tl-step-ts">{hhmm(st.ts)}</span>}
