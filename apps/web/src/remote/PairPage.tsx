@@ -2,8 +2,10 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { normalizeTypedCode, REMOTE_TYPED_CODE_LEN } from '@oma/shared';
 import { RailLogo } from '../components/shell/icons.tsx';
 import { t, useLang } from '../i18n/index.ts';
+import { tRich } from '../i18n/rich.tsx';
 import { fetchMe, pairPhone, RemoteApiError } from './api.ts';
 import { ADD_HOME_KEY } from './RemoteChrome.tsx';
+import { PixelStar } from './PixelStar.tsx';
 import { cleanName, clearToken, defaultPhoneName, getToken, isIos, NAME_MAX, setToken, storageWorks } from './mode.ts';
 
 /**
@@ -131,115 +133,137 @@ export function PairPage() {
     }
   };
 
+  const ended = state === 'denied' || state === 'expired' || state === 'badname' || state === 'rate' || state === 'nostorage' || state === 'nocode' || state === 'failed';
+  const canRetry = typed.current && (state === 'expired' || state === 'badname' || state === 'rate' || state === 'denied' || state === 'failed');
+
+  /** Cancel while waiting: forget the pending token (the laptop drops it after 10 min) and start over with a typed code */
+  const cancel = () => {
+    clearToken();
+    typed.current = true;
+    setTypedCode('');
+    setSas(null);
+    setState('form');
+  };
+
   return (
-    <main className="pair-page">
-      <div className="pair-box">
-        <RailLogo size={48} />
-        <h1 className="pair-title">{t('pair.title')}</h1>
-        {(state === 'form' || state === 'sending') && (
-          <form className="pair-form" onSubmit={(e) => void submit(e)}>
-            {typed.current && (
-              <>
-                <label className="pair-label" htmlFor="pair-code">
-                  {t('pair.code')}
-                </label>
-                <input
-                  id="pair-code"
-                  className="input pair-input mono pair-code-input"
-                  value={typedCode}
-                  maxLength={REMOTE_TYPED_CODE_LEN + 2}
-                  placeholder="ABCD-2345"
-                  autoComplete="one-time-code"
-                  autoCapitalize="characters"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  onChange={(e) => setTypedCode(e.target.value.toUpperCase())}
-                  aria-invalid={!!codeErr}
-                  aria-describedby={codeErr ? 'pair-code-err' : 'pair-code-hint'}
-                />
-                {codeErr ? (
-                  <p id="pair-code-err" className="err-text">
-                    {codeErr}
-                  </p>
-                ) : (
-                  <p id="pair-code-hint" className="ez-dim pair-tip">
-                    {t('pair.codeHint')}
-                  </p>
-                )}
-              </>
-            )}
+    <main className={`pair-page ${state === 'form' || state === 'sending' ? 'is-form' : 'is-center'}`}>
+      {(state === 'form' || state === 'sending') && (
+        <form className="pair-form" onSubmit={(e) => void submit(e)}>
+          <div className="pair-top">
+            <RailLogo size={48} />
+            <h1 className="pair-title">{t('pair.title')}</h1>
+            <p className="pair-lead">{tRich('pair.lead')}</p>
+          </div>
+          {typed.current && (
+            <div className="pair-field">
+              <label className="pair-label" htmlFor="pair-code">
+                {t('pair.code')}
+              </label>
+              <input
+                id="pair-code"
+                className="input pair-input mono pair-code-input"
+                value={typedCode}
+                maxLength={REMOTE_TYPED_CODE_LEN + 2}
+                placeholder="ABCD-2345"
+                autoComplete="one-time-code"
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
+                onChange={(e) => setTypedCode(e.target.value.toUpperCase())}
+                aria-invalid={!!codeErr}
+                aria-describedby={codeErr ? 'pair-code-err' : 'pair-code-hint'}
+              />
+              {codeErr ? (
+                <p id="pair-code-err" className="err-text pair-help">
+                  {codeErr}
+                </p>
+              ) : (
+                <p id="pair-code-hint" className="pair-help">
+                  {t('pair.codeHint')}
+                </p>
+              )}
+            </div>
+          )}
+          <div className="pair-field">
             <label className="pair-label" htmlFor="pair-name">
               {t('pair.name')}
             </label>
-            <input id="pair-name" className="input pair-input" value={name} maxLength={NAME_MAX} autoComplete="off" onChange={(e) => setName(e.target.value)} aria-invalid={!!nameErr} aria-describedby={nameErr ? 'pair-name-err' : undefined} />
-            {nameErr && (
-              <p id="pair-name-err" className="err-text">
+            <input id="pair-name" className="input pair-input" value={name} maxLength={NAME_MAX} autoComplete="off" onChange={(e) => setName(e.target.value)} aria-invalid={!!nameErr} aria-describedby={nameErr ? 'pair-name-err' : 'pair-name-hint'} />
+            {nameErr ? (
+              <p id="pair-name-err" className="err-text pair-help">
                 {nameErr}
               </p>
-            )}
-            <button type="submit" className="btn primary pair-btn" disabled={state === 'sending'}>
-              {state === 'sending' ? t('pair.connecting') : t('pair.connect')}
-            </button>
-            {isIos(navigator.userAgent) && <p className="ez-dim pair-tip">{t('pair.iosFirst')}</p>}
-          </form>
-        )}
-        {state === 'waiting' && (
-          <div className="pair-wait" role="status">
-            <PixelStar />
-            <p className="pair-state">{t('pair.waiting')}</p>
-            <p className="ez-dim mono">{t('pair.waitingSub')}</p>
-            {sas && (
-              <div className="pair-sas">
-                <span className="mono pair-sas-code">{sasDisplay(sas)}</span>
-                <span className="ez-dim">{t('pair.sas')}</span>
-              </div>
+            ) : (
+              <p id="pair-name-hint" className="pair-help">
+                {t('pair.nameHint')}
+              </p>
             )}
           </div>
-        )}
-        {state === 'approved' && (
-          <p className="pair-state" role="status">
-            <span className="pair-glyph ok" aria-hidden>
-              ✓
-            </span>
-            {t('pair.approved')}
-          </p>
-        )}
-        {(state === 'denied' || state === 'expired' || state === 'badname' || state === 'rate' || state === 'nostorage' || state === 'nocode' || state === 'failed') && (
-          <div className="pair-end" role="alert">
-            <p className="pair-state">
-              <span className="pair-glyph err" aria-hidden>
-                !
+          {isIos(navigator.userAgent) && <p className="pair-help pair-tip">{t('pair.iosFirst')}</p>}
+          <button type="submit" className="btn primary pair-btn" disabled={state === 'sending'}>
+            {state === 'sending' ? t('pair.connecting') : t('pair.connect')}
+          </button>
+        </form>
+      )}
+      {state === 'waiting' && (
+        <div className="pair-box pair-wait" role="status">
+          <PixelStar tone="wait" />
+          <h1 className="pair-head">{t('pair.waiting')}</h1>
+          <ol className="pair-steps" aria-label={t('pair.steps')}>
+            {(['pair.step1', 'pair.step2'] as const).map((k, i) => (
+              <li key={k}>
+                <span className="pair-n mono" aria-hidden>
+                  {i + 1}
+                </span>
+                <span>{t(k)}</span>
+              </li>
+            ))}
+            <li>
+              <span className="pair-n mono" aria-hidden>
+                3
               </span>
-              {t(END_KEY[state])}
-            </p>
-            {state === 'denied' && <p className="ez-dim">{t('pair.deniedSub')}</p>}
-            {typed.current && (state === 'expired' || state === 'badname' || state === 'rate' || state === 'denied' || state === 'failed') && (
-              <button
-                type="button"
-                className="btn pair-btn"
-                onClick={() => {
-                  setTypedCode('');
-                  setState('form');
-                }}
-              >
-                {t('pair.retry')}
-              </button>
-            )}
-          </div>
-        )}
-      </div>
+              <span>{tRich('pair.step3', { name: cleanName(name) || defaultPhoneName(navigator.userAgent) })}</span>
+            </li>
+          </ol>
+          {sas && (
+            <div className="pair-sas">
+              <span className="pair-help">{t('pair.sas')}</span>
+              <span className="mono pair-sas-code">{sasDisplay(sas)}</span>
+            </div>
+          )}
+          <p className="pair-help">{t('pair.polling')}</p>
+          <button type="button" className="btn quiet pair-btn pair-ghost" onClick={cancel}>
+            {t('common.cancel')}
+          </button>
+        </div>
+      )}
+      {state === 'approved' && (
+        <div className="pair-box" role="status">
+          <PixelStar tone="ok" />
+          <h1 className="pair-head">{t('pair.approved')}</h1>
+        </div>
+      )}
+      {ended && (
+        <div className="pair-box pair-end" role="alert">
+          <PixelStar tone={state === 'denied' || state === 'failed' || state === 'nostorage' ? 'err' : 'wait'} />
+          <h1 className="pair-head">{t(END_KEY[state])}</h1>
+          {state === 'denied' && <p className="pair-sub">{t('pair.deniedSub')}</p>}
+          {canRetry && (
+            <button
+              type="button"
+              className="btn primary pair-btn"
+              onClick={() => {
+                setTypedCode('');
+                setState('form');
+              }}
+            >
+              {t('pair.retry')}
+            </button>
+          )}
+        </div>
+      )}
     </main>
   );
 }
 
 const END_KEY = { denied: 'pair.denied', expired: 'pair.expired', badname: 'pair.badName', rate: 'pair.rateLimited', nostorage: 'pair.noStorage', nocode: 'pair.noCode', failed: 'pair.failed' } as const;
-
-/** Waiting: a pixel star blinking in two frames (still under reduced motion) */
-function PixelStar() {
-  return (
-    <svg className="pair-star" width="48" height="48" viewBox="0 0 12 12" shapeRendering="crispEdges" aria-hidden="true">
-      <path className="ps-a" d="M5 1h2v3h3v2h-1v1h-1v2h1v2h-1v-1h-1v-1h-2v1h-1v1h-1v-2h1v-2h-1v-1h-1v-2h3z" fill="#eef0f6" />
-      <path className="ps-b" d="M5 4h2v2h-2z" fill="#f2c14e" />
-    </svg>
-  );
-}

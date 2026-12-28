@@ -1,6 +1,6 @@
 import type { ServerMessage } from '@oma/shared';
 import { useStore } from './store.ts';
-import { getToken, phaseForClose, REMOTE, revoked, useRemoteSession } from './remote/mode.ts';
+import { getToken, phaseForClose, REMOTE, REMOTE_WS_OFF, revoked, useRemoteSession } from './remote/mode.ts';
 import { usePhoneStatus } from './remote/status.ts';
 
 const MAX_DELAY = 10_000;
@@ -57,9 +57,11 @@ export function connectWs(url: string = defaultUrl()): () => void {
       if (stopped) return;
       if (REMOTE) {
         const phase = phaseForClose(e.code);
-        // revoked / expired / kill switch: stop retrying, the phone shows "pair again"
+        // revoked / denied / expired: stop retrying, the phone shows "pair again"
         if (phase === 'revoked') return revoked();
         if (phase === 'pending') useRemoteSession.getState().setPhase('pending');
+        // phone access off on the laptop: keep the token, say so, keep retrying (sec-16 S16-4)
+        if (e.code === REMOTE_WS_OFF) useRemoteSession.getState().setOff(true);
       }
       timer = setTimeout(open, backoffDelay(attempt++));
     };

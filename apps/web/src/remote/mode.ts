@@ -87,20 +87,32 @@ export function storageWorks(): boolean {
 /** ok = paired + approved · unpaired = no token · pending = not approved yet · revoked = 401/4401/4410 (token wiped) */
 export type RemotePhase = 'ok' | 'unpaired' | 'pending' | 'revoked';
 
+/**
+ * WS 4503 = phone access turned off on the laptop (kill switch, idle-off, network change). Not a revocation: the token
+ * stays valid and the phone keeps retrying (b40-api v3, sec-16 S16-4). Mirrors `REMOTE_WS_OFF` from dev-59 —
+ * switch to the shared constant once it is in `@oma/shared`.
+ */
+export const REMOTE_WS_OFF = 4503;
+
 interface RemoteSession {
   phase: RemotePhase;
   /** last time the WS was open (the "showing 18:40" line while unreachable) */
   syncedAt: number | null;
+  /** the last close was 4503 (phone access off on the laptop) — cleared when data arrives again */
+  off: boolean;
   setPhase: (p: RemotePhase) => void;
+  setOff: (off: boolean) => void;
   markSynced: () => void;
 }
 
 export const useRemoteSession = create<RemoteSession>((set) => ({
   phase: REMOTE && !getToken() ? 'unpaired' : 'ok',
   syncedAt: null,
+  off: false,
   setPhase: (phase) => set({ phase }),
+  setOff: (off) => set({ off }),
   // data arrived → approved (a pending phone that got approved while waiting)
-  markSynced: () => set((s) => ({ syncedAt: Date.now(), phase: s.phase === 'pending' ? 'ok' : s.phase })),
+  markSynced: () => set((s) => ({ syncedAt: Date.now(), off: false, phase: s.phase === 'pending' ? 'ok' : s.phase })),
 }));
 
 /** The laptop said this phone is no longer allowed → forget the token */
@@ -111,7 +123,8 @@ export function revoked(): void {
 
 /**
  * WS close code → what the phone shows (undefined = ordinary disconnect, retry with backoff).
- * 4401/4410 (revoked, denied, revoke-all, kill switch) → wipe the token, "pair again" (b40-api v2, sec-15 S3)
+ * 4401/4410 (revoked, denied, revoke-all) → wipe the token, "pair again" (b40-api v3, sec-15 S3).
+ * 4503 (listener off) is not here on purpose: keep the token and retry (see `REMOTE_WS_OFF`).
  */
 export function phaseForClose(code: number): RemotePhase | undefined {
   if (code === REMOTE_WS_UNAUTHORIZED || code === REMOTE_WS_REVOKED) return 'revoked';

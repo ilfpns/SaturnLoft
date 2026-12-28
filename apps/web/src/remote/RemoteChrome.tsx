@@ -1,38 +1,46 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { useStore, type View } from '../store.ts';
+import { useStore } from '../store.ts';
 import { useDisconnected } from '../hooks.ts';
-import { getLang, selfName, setLang, t, useLang } from '../i18n/index.ts';
+import { detailText, selfName, setLang, t, useLang } from '../i18n/index.ts';
 import { useEscLayer } from '../escape.ts';
 import { Icon, RailLogo, type IconName } from '../components/shell/icons.tsx';
+import { ConfirmModal } from '../components/ConfirmModal.tsx';
+import { StarIcon } from '../components/StarIcon.tsx';
+import { STATUS_LABELS } from '../office/palette.ts';
+import { pickMainAgent } from '../control.ts';
+import { agentsInOffice } from '../offices.ts';
 import { reconnectNow } from '../ws.ts';
-import { isIos, remoteTransport, useRemoteSession } from './mode.ts';
+import { clearToken, defaultPhoneName, isIos, remoteTransport, useRemoteSession } from './mode.ts';
+import { PixelStar } from './PixelStar.tsx';
 
 /**
- * Phone chrome in remote mode (brief-21 §3-1, slice-1 notes §3): the VIEW ONLY chip, the ≤599 bottom tab bar,
- * the "can't reach your laptop" strip, the full-screen "pair again" screen and the add-to-home hint.
+ * Phone chrome in remote mode (brief-21 §3-1, brief-22 §3-5): the view-only chip, the nav (≤599 bottom tabs,
+ * 600–1023 left rail), the More page, the office "picked agent" card, the "can't reach your laptop" card,
+ * the full-screen "pair again" screen and the add-to-home hint.
  */
 
-/** `VIEW ONLY · LAN` + eye glyph (head, every width) */
+/** `보기만` + eye glyph (head, every width). The network is in More › Connection */
 export function RemoteChip() {
   useLang();
   const net = remoteTransport() === 'tailscale' ? t('rm.tailscale') : t('rm.lan');
   return (
-    <span className="rm-chip-view mono" title={t('rm.viewOnlyTitle')}>
-      <Icon name="eye" size={14} />
-      <span>
-        {t('rm.viewOnly')} · {net}
-      </span>
+    <span className="rm-chip-view" title={`${t('rm.viewOnlyTitle')} · ${net}`}>
+      <Icon name="eye" size={16} />
+      <span>{t('rm.viewOnly')}</span>
     </span>
   );
 }
 
-// ─── ≤599 bottom tabs ────────────────────────────────────────
+// ─── nav: ≤599 bottom tabs · 600–1023 left rail (brief-22 §3-5 ⑧, §3-6) ───
 
-/** Slice 1 shows the view tabs only — Assign and Terminal (control) come with slice 2 and stay hidden */
-const TABS: { view: View; icon: IconName; label: () => string }[] = [
-  { view: 'home', icon: 'home', label: () => t('rm.home') },
-  { view: 'office', icon: 'office', label: () => t('tab.office') },
-  { view: 'dashboard', icon: 'dashboard', label: () => t('tab.dashboard') },
+type NavKey = 'home' | 'office' | 'dashboard' | 'more';
+
+/** Slice 1 = view only: four tabs. Assign and Terminal (control) come with slice 2 (brief-21) */
+const TABS: { key: NavKey; icon: IconName; label: () => string }[] = [
+  { key: 'home', icon: 'home', label: () => t('rm.home') },
+  { key: 'office', icon: 'office', label: () => t('tab.office') },
+  { key: 'dashboard', icon: 'dashboard', label: () => t('tab.dashboard') },
+  { key: 'more', icon: 'more', label: () => t('rm.moreTab') },
 ];
 
 export function RemoteTabs({ onAddHome }: { onAddHome: () => void }) {
@@ -41,76 +49,196 @@ export function RemoteTabs({ onAddHome }: { onAddHome: () => void }) {
   const [more, setMore] = useState(false);
   useLang();
   useEscLayer(() => setMore(false), { active: more });
-  const go = (v: View) => {
+  const go = (k: NavKey) => {
+    if (k === 'more') return setMore(true);
     setMore(false);
     const s = useStore.getState();
-    if (v === 'office' && officeId) s.enterOffice(officeId);
-    else s.setView(v);
+    if (k === 'office' && officeId) s.enterOffice(officeId);
+    else s.setView(k);
   };
+  const current: NavKey | null = more ? 'more' : view === 'home' || view === 'office' || view === 'dashboard' ? view : null;
   return (
     <>
-      {more && <div className="drawer-backdrop rm-more-back" onClick={() => setMore(false)} aria-hidden />}
-      {more && (
-        <div className="rm-more glass-rim" role="menu" aria-label={t('shell.more')}>
-          <button type="button" role="menuitem" className="rm-more-item" onClick={() => go('lobby')}>
-            <Icon name="lobby" />
-            {t('tab.lobby')}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="rm-more-item"
-            onClick={() => {
-              setMore(false);
-              onAddHome();
-            }}
-          >
-            <Icon name="plus" />
-            {t('rm.addHome')}
-          </button>
-          <button type="button" role="menuitem" className="rm-more-item" lang={getLang() === 'ko' ? 'en' : 'ko'} onClick={() => setLang(getLang() === 'ko' ? 'en' : 'ko')}>
-            <Icon name="globe" />
-            {selfName(getLang() === 'ko' ? 'en' : 'ko')}
-          </button>
-        </div>
-      )}
+      {more && <MorePage onClose={() => setMore(false)} onAddHome={onAddHome} />}
+      {!more && <RemotePick />}
       <nav className="rm-tabs" aria-label={t('shell.nav')}>
+        <span className="rm-tabs-logo" aria-hidden>
+          <RailLogo size={28} />
+        </span>
         {TABS.map((tab) => {
-          const on = view === tab.view;
+          const on = current === tab.key;
           return (
-            <button key={tab.view} type="button" className={`rm-tab ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} onClick={() => go(tab.view)}>
-              <Icon name={tab.icon} size={20} />
+            <button key={tab.key} type="button" className={`rm-tab ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} onClick={() => go(tab.key)}>
+              <Icon name={tab.icon} size={24} />
               <span>{tab.label()}</span>
             </button>
           );
         })}
-        <button type="button" className={`rm-tab ${more ? 'on' : ''}`} aria-expanded={more} aria-haspopup="menu" onClick={() => setMore((m) => !m)}>
-          <Icon name="more" size={20} />
-          <span>{t('shell.more')}</span>
-        </button>
       </nav>
     </>
   );
 }
 
-// ─── laptop unreachable (⑬) ──────────────────────────────────
+/** avatar star: 24 px in a 40 box (brief-22 §3-3), whole pixels */
+export const AV_CROP = { cell: 3, max: 24 };
+export const AV_CROP_SM = { cell: 2, max: 18 };
+
+// ─── office: the "picked agent" card under the picture (④) ───
+
+/** One card at the bottom of the phone office: the selected agent, else the office's main agent. Tap = the read-only sheet */
+function RemotePick() {
+  const view = useStore((s) => s.view);
+  const mode = useStore((s) => s.officeMode);
+  const selected = useStore((s) => s.selectedAgentId);
+  const agent = useStore((s) => {
+    if (s.view !== 'office' || !s.officeId) return undefined;
+    const here = agentsInOffice(s.agents, s.officeId);
+    const id = pickMainAgent(here, s.mainPinned);
+    // no lead in this office: the most recently active one
+    return id ? s.agents[id] : Object.values(here).filter((a) => a.status !== 'offline').sort((a, b) => b.lastTs - a.lastTs)[0];
+  });
+  useLang();
+  if (view !== 'office' || mode !== 'office' || selected || !agent) return null;
+  const detail = detailText(agent.detail);
+  return (
+    <button type="button" className="rm-pick" onClick={() => useStore.getState().select(agent.id)} aria-label={t('rm.openSheet', { name: agent.name })}>
+      <span className="rm-av">
+        <StarIcon agent={agent} crop={AV_CROP} />
+      </span>
+      <span className="rm-grow">
+        <span className="rm-name">{agent.name}</span>
+        <span className="rm-meta rm-clamp2">
+          {STATUS_LABELS[agent.status]}
+          {detail && ` · ${detail}`}
+        </span>
+      </span>
+      <span className="rm-chev" aria-hidden>
+        ›
+      </span>
+    </button>
+  );
+}
+
+// ─── More (⑦) ────────────────────────────────────────────────
+
+function MorePage({ onClose, onAddHome }: { onClose: () => void; onAddHome: () => void }) {
+  const version = useStore((s) => s.serverVersion);
+  const [forget, setForget] = useState(false);
+  const lang = useLang();
+  const other = lang === 'ko' ? 'en' : 'ko';
+  const net = remoteTransport() === 'tailscale' ? t('ph.tailscale') : t('rm.wifi');
+  return (
+    <section className="rm-page" aria-label={t('rm.moreTab')}>
+      <h1 className="rm-page-title">{t('rm.moreTab')}</h1>
+      <div className="rm-list">
+        <button
+          type="button"
+          className="rm-row"
+          onClick={() => {
+            onClose();
+            onAddHome();
+          }}
+        >
+          <span className="rm-row-main">{t('rm.addHome')}</span>
+          <span className="rm-meta">{t('rm.addHomeSub')}</span>
+          <span className="rm-chev" aria-hidden>
+            ›
+          </span>
+        </button>
+        <button type="button" className="rm-row" onClick={() => setLang(other)} aria-label={`${t('rm.lang')}: ${selfName(lang)} — ${selfName(other)}`}>
+          <span className="rm-row-main">{t('rm.lang')}</span>
+          <span className="rm-meta" lang={lang}>
+            {selfName(lang)}
+          </span>
+          <span className="rm-chev" aria-hidden>
+            ›
+          </span>
+        </button>
+        <div className="rm-row rm-row-static">
+          <span className="rm-row-main">{t('rm.connInfo')}</span>
+          <span className="rm-meta mono rm-ell">
+            {net} · {location.hostname}
+          </span>
+        </div>
+        <button
+          type="button"
+          className="rm-row"
+          onClick={() => {
+            onClose();
+            useStore.getState().setHelpOpen(true);
+          }}
+        >
+          <span className="rm-row-main">{t('shell.help')}</span>
+          <span className="rm-chev" aria-hidden>
+            ›
+          </span>
+        </button>
+      </div>
+      <div className="rm-list">
+        <button type="button" className="rm-row rm-danger" onClick={() => setForget(true)}>
+          <span className="rm-sq" aria-hidden />
+          <span className="rm-row-main">{t('rm.forget')}</span>
+        </button>
+      </div>
+      <p className="rm-meta rm-foot">{t('rm.footer', { v: version ?? '—', device: defaultPhoneName(navigator.userAgent) })}</p>
+      {forget && (
+        <ConfirmModal title={t('rm.forgetTitle')} confirmLabel={t('rm.forget')} onClose={() => setForget(false)} onConfirm={() => forgetThisPhone()}>
+          {t('rm.forgetBody')}
+        </ConfirmModal>
+      )}
+    </section>
+  );
+}
+
+/** The phone can't revoke itself (no remote write route in slice 1): forget the token here; the laptop can remove the device */
+function forgetThisPhone(): void {
+  clearToken();
+  useRemoteSession.getState().setPhase('unpaired');
+}
+
+// ─── laptop unreachable (⑥) ──────────────────────────────────
 
 const hhmm = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 
-export function RemoteUnreachable() {
+/**
+ * "! Disconnected · as of 18:40" card: on Home it sits inline above the greyed "last seen" content;
+ * on the other views it floats at the top (compact, no reasons). 4503 = phone access off on the laptop (token kept).
+ */
+export function UnreachableCard({ compact = false }: { compact?: boolean }) {
   const syncedAt = useRemoteSession((s) => s.syncedAt);
+  const off = useRemoteSession((s) => s.off);
   useLang();
   return (
-    <div className="rm-unreach" role="alert">
-      <span className="rm-unreach-glyph" aria-hidden>
-        !
-      </span>
-      <span className="ez-grow">{syncedAt ? t('rm.unreachable', { time: hhmm(syncedAt) }) : t('rm.unreachableNever')}</span>
-      <button type="button" className="btn sm" onClick={reconnectNow}>
+    <div className={`rm-unreach ${compact ? 'compact' : ''}`} role="alert">
+      <div className="rm-row-line">
+        <span className="rm-tag wait">
+          <i aria-hidden>!</i>
+          {t('rm.offline')}
+        </span>
+        {syncedAt && <span className="rm-meta rm-asof">{t('rm.asOf', { time: hhmm(syncedAt) })}</span>}
+      </div>
+      <p className="rm-body">{off ? t('rm.offTitle') : t('rm.cantReach')}</p>
+      {!compact &&
+        (off ? (
+          <p className="rm-meta">{t('rm.offWhy')}</p>
+        ) : (
+          <ul className="rm-meta rm-why">
+            <li>{t('rm.why1')}</li>
+            <li>{t('rm.why2')}</li>
+          </ul>
+        ))}
+      <button type="button" className="btn primary rm-wide" onClick={reconnectNow}>
         {t('rm.retry')}
       </button>
     </div>
   );
+}
+
+/** App-level slot: Home shows the card inline itself */
+export function RemoteUnreachable() {
+  const view = useStore((s) => s.view);
+  if (view === 'home') return null;
+  return <UnreachableCard compact />;
 }
 
 /** Greyscale the stale content while the laptop is unreachable (class on the shell) */
@@ -124,20 +252,20 @@ export function RemoteGate({ children }: { children: ReactNode }) {
   const phase = useRemoteSession((s) => s.phase);
   useLang();
   if (phase === 'ok') return <>{children}</>;
+  const title = phase === 'revoked' ? t('rm.revokedTitle') : phase === 'pending' ? t('pair.waiting') : t('rm.unpairedTitle');
   const text = phase === 'revoked' ? t('rm.revoked') : phase === 'pending' ? t('rm.pending') : t('rm.unpaired');
   return (
-    <main className="pair-page rm-gate">
-      <div className="pair-box">
-        <RailLogo size={48} />
-        <h1 className="pair-title">SaturnLoft</h1>
-        <p className="pair-state" role="status">
-          {phase !== 'pending' && (
-            <span className="pair-glyph err" aria-hidden>
-              !
-            </span>
-          )}
-          {text}
-        </p>
+    <main className="pair-page is-center rm-gate">
+      <div className="pair-box" role={phase === 'pending' ? 'status' : 'alert'}>
+        <PixelStar tone={phase === 'revoked' ? 'err' : 'wait'} />
+        {phase === 'revoked' && (
+          <span className="rm-tag err">
+            <i aria-hidden>!</i>
+            {t('rm.revokedTag')}
+          </span>
+        )}
+        <h1 className="pair-head">{title}</h1>
+        <p className="pair-sub">{text}</p>
         {/* the iOS home-screen app starts at / and can't open the QR link → type the code on /pair */}
         {phase !== 'pending' && (
           <a className="btn primary pair-btn" href="/pair">

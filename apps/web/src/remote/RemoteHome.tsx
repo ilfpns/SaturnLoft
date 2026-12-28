@@ -4,16 +4,19 @@ import { useStore } from '../store.ts';
 import { attentionItems, type AttentionItem } from '../views/dashModel.ts';
 import { WORKING_KINDS } from '../views/dashboardModel.ts';
 import { StarIcon } from '../components/StarIcon.tsx';
-import { Label, StatusPill } from '../components/ui.tsx';
-import { useNow } from '../hooks.ts';
-import { officeLabel, t } from '../i18n/index.ts';
-import { durationKo } from '../time.ts';
+import { Label } from '../components/ui.tsx';
+import { Icon } from '../components/shell/icons.tsx';
+import { STATUS_LABELS } from '../office/palette.ts';
+import { useDisconnected, useNow } from '../hooks.ts';
+import { detailText, officeLabel, t } from '../i18n/index.ts';
 import { ago } from './PhoneAccess.tsx';
+import { AV_CROP, AV_CROP_SM, UnreachableCard } from './RemoteChrome.tsx';
 
 /**
- * Phone home (remote mode, brief-21 ④ view-only): what needs you first —
- * waiting (amber, the question in mono) → approvals waiting → stuck (red) → who is working → today's cost.
- * No answer buttons in slice 1: one muted "answer on your laptop" line instead. A card opens the read-only agent sheet.
+ * Phone home (remote mode, brief-21 ④ → brief-22 ③): what needs you first —
+ * waiting (amber, the question in mono) → approvals waiting → stuck (red) → who is working (a list) → today's cost.
+ * No answer buttons in slice 1: the "view only, answer on your laptop" note shows once at the top, not per card.
+ * A card opens the read-only agent sheet. While the laptop is unreachable the card ⑥ sits on top and the rest greys out.
  */
 
 export interface HomeModel {
@@ -52,60 +55,92 @@ function open(a: AgentState) {
   s.select(a.id);
 }
 
+/** Status tag: glyph tile + word (never colour alone) */
+function Tag({ tone, glyph, children }: { tone: 'wait' | 'err'; glyph: string; children: string }) {
+  return (
+    <span className={`rm-tag ${tone}`}>
+      <i aria-hidden>{glyph}</i>
+      {children}
+    </span>
+  );
+}
+
 export function RemoteHome() {
   const agents = useStore((s) => s.agents);
   const runtimes = useStore((s) => s.runtimes);
   const now = useNow(10_000);
+  const stale = useDisconnected();
   const m = useMemo(() => homeModel(agents, runtimes), [agents, runtimes]);
   const needs = m.waiting.length + m.approvals.length + m.errors.length;
   const ratio = m.budget ? m.budget.todayUsd / m.budget.limitUsd : undefined;
+  const meta = (it: AttentionItem) => [it.since !== undefined ? ago(now - it.since) : undefined, officeLabel(it.office)].filter(Boolean).join(' · ');
 
   return (
-    <section className="view view-scroll rm-home">
+    <section className={`view view-scroll rm-home ${stale ? 'stale' : ''}`}>
+      {stale && (
+        <div className="rm-home-alert">
+          <UnreachableCard />
+        </div>
+      )}
       <div className="rm-col rm-col-needs">
+        {stale ? (
+          <Label>{t('rm.lastSeen')}</Label>
+        ) : (
+          <p className="rm-note">
+            <span className="rm-note-i" aria-hidden>
+              i
+            </span>
+            {t('rm.viewOnlyNote')}
+          </p>
+        )}
         <Label>{t('rm.needsYou', { n: needs })}</Label>
-        {needs === 0 && <p className="ez-dim rm-empty">{t('rm.nothing')}</p>}
+        {needs === 0 && <p className="rm-meta rm-empty">{t('rm.nothing')}</p>}
         {m.waiting.map((it) => (
           <button key={it.agent.id} type="button" className="rm-card rm-wait" onClick={() => open(it.agent)}>
             <span className="rm-card-head">
-              <StarIcon agent={it.agent} size={20} />
-              <span className="rm-card-name">
-                <b className="ez-ell">{it.agent.name}</b>
-                <span className="ez-dim ez-ell">
-                  {officeLabel(it.office)}
-                  {it.since !== undefined && ` · ${ago(now - it.since)}`}
-                </span>
+              <span className="rm-av wait">
+                <StarIcon agent={it.agent} crop={AV_CROP} />
               </span>
-              <StatusPill tone="wait">{t('att.waiting')}</StatusPill>
+              <span className="rm-grow">
+                <span className="rm-name">{it.agent.name}</span>
+                <span className="rm-meta rm-ell">{meta(it)}</span>
+              </span>
+              <Tag tone="wait" glyph="?">
+                {t('status.waitingShort')}
+              </Tag>
             </span>
             <span className="mono rm-question">{it.text}</span>
-            <span className="ez-dim rm-later">{t('rm.answerOnLaptop')}</span>
           </button>
         ))}
         {m.approvals.map((ap) => (
           <button key={ap.officeId} type="button" className="rm-card rm-wait" onClick={() => useStore.getState().enterOffice(ap.officeId)}>
             <span className="rm-card-head">
-              <span className="rm-card-name">
-                <b className="ez-ell">{t('shell.approvals', { n: ap.n })}</b>
-                <span className="ez-dim ez-ell">{officeLabel({ id: ap.officeId, name: ap.officeId.split('/').pop() ?? ap.officeId })}</span>
+              <span className="rm-av wait">
+                <Icon name="graph" size={22} />
               </span>
-              <StatusPill tone="wait">{t('att.waiting')}</StatusPill>
+              <span className="rm-grow">
+                <span className="rm-name">{t('rm.approvalsName', { n: ap.n })}</span>
+                <span className="rm-meta rm-ell">{officeLabel({ id: ap.officeId, name: ap.officeId.split('/').pop() ?? ap.officeId })}</span>
+              </span>
+              <Tag tone="wait" glyph="?">
+                {t('rm.approval')}
+              </Tag>
             </span>
-            <span className="ez-dim rm-later">{t('rm.answerOnLaptop')}</span>
           </button>
         ))}
         {m.errors.map((it) => (
           <button key={it.agent.id} type="button" className="rm-card rm-err" onClick={() => open(it.agent)}>
             <span className="rm-card-head">
-              <StarIcon agent={it.agent} size={20} />
-              <span className="rm-card-name">
-                <b className="ez-ell">{it.agent.name}</b>
-                <span className="ez-dim ez-ell">
-                  {officeLabel(it.office)}
-                  {it.since !== undefined && ` · ${t('time.ago', { d: durationKo(now - it.since) })}`}
-                </span>
+              <span className="rm-av err">
+                <StarIcon agent={it.agent} crop={AV_CROP} />
               </span>
-              <StatusPill tone="err">{t('rm.stuck')}</StatusPill>
+              <span className="rm-grow">
+                <span className="rm-name">{it.agent.name}</span>
+                <span className="rm-meta rm-ell">{meta(it)}</span>
+              </span>
+              <Tag tone="err" glyph="!">
+                {t('rm.stuck')}
+              </Tag>
             </span>
             <span className="mono rm-question">{it.text}</span>
           </button>
@@ -114,21 +149,26 @@ export function RemoteHome() {
       <div className="rm-col rm-col-rest">
         <Label>{t('rm.working', { n: m.working.length })}</Label>
         {m.working.length === 0 ? (
-          <p className="ez-dim rm-empty">{t('rm.noneWorking')}</p>
+          <p className="rm-meta rm-empty">{t('rm.noneWorking')}</p>
         ) : (
-          <div className="card rm-working">
+          <ul className="rm-list rm-working">
             {m.working.map((a) => (
-              <button key={a.id} type="button" className="rm-chip" onClick={() => open(a)}>
-                <StarIcon agent={a} size={18} />
-                <span className="ez-ell">{a.name}</span>
-              </button>
+              <li key={a.id}>
+                <button type="button" className="rm-row rm-row-agent" onClick={() => open(a)}>
+                  <span className="rm-av sm">
+                    <StarIcon agent={a} crop={AV_CROP_SM} />
+                  </span>
+                  <span className="rm-name rm-grow">{a.name}</span>
+                  <span className="rm-meta rm-now">{detailText(a.detail) ?? STATUS_LABELS[a.status]}</span>
+                </button>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
         <div className="card rm-cost">
-          <div className="ez-row">
-            <span className="ez-grow ez-dim">{t('rm.costToday')}</span>
-            <b className="mono">{m.budget ? `${usd(m.budget.todayUsd)} / ${usd(m.budget.limitUsd)}` : usd(m.costUsd)}</b>
+          <div className="rm-row-line">
+            <span className="rm-grow rm-meta">{t('rm.costToday')}</span>
+            <b className="mono rm-cost-n">{m.budget ? `${usd(m.budget.todayUsd)} / ${usd(m.budget.limitUsd)}` : usd(m.costUsd)}</b>
           </div>
           {ratio !== undefined && (
             <div className="rm-bar" role="img" aria-label={`${Math.round(ratio * 100)}%`}>
