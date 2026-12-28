@@ -14,7 +14,7 @@ import { ZoomBar } from '../components/shell/ZoomBar.tsx';
 import { ConnTagChip, KindTile, kindName } from '../components/Kind.tsx';
 import { agentKind, BETA_SOURCES } from '../connectors.ts';
 import { sourceName } from '../easy.ts';
-import { buildBlocks, TREE, treeGroups, treeLayout, treeLinks, wirePath, type Block, type BlockGraph, type Box, type TreeGroupKey, type TreeLayout } from './blockModel.ts';
+import { BLOCK_STAR_EYES, BLOCK_STAR_ROWS, buildBlocks, TREE, treeGroups, treeLayout, treeLinks, wirePath, wireStyle, type Block, type BlockGraph, type Box, type TreeGroupKey, type TreeLayout } from './blockModel.ts';
 
 /**
  * 오피스 "블록 보기" (brief-13 §3-3, 시안 n8n 프레임 3): 점 격자 우주 위 블록 + 곡선 선.
@@ -29,8 +29,8 @@ const ZOOM_STEP = 1.2;
 /** 맞춤 때 블록 둘레 여백 (화면 px) */
 const FIT_PAD = 48;
 const FIT_PAD_NARROW = 20;
-/** 블록 안 별 그림: 칸 6px(정수 배율), 잘라 낸 그림이 이 폭을 넘으면 칸을 줄인다 */
-const BLOCK_STAR = { cell: 6, max: 80 };
+/** 블록 안 별: 11×10칸, 칸 4px = 44px (블록 한 변의 46%, brief-13 수정 §4) */
+const BLOCK_STAR_CELL = 4;
 
 interface View {
   scale: number;
@@ -120,6 +120,21 @@ function usePanZoom(size: { w: number; h: number }, fitEl: React.RefObject<HTMLD
   return { view, fit, zoomAt, handlers };
 }
 
+/** 요소 아래 끝 (부모 기준 offsetTop + 높이, ResizeObserver). 좁은 화면 목표 칩 줄 아래에서 그래프를 시작한다 */
+function useBottom(ref: React.RefObject<HTMLElement | null>, active: boolean): number {
+  const [b, setB] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const read = () => setB(el.offsetTop + el.offsetHeight);
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref, active]);
+  return b;
+}
+
 /** 요소 폭 (ResizeObserver) */
 function useWidth(ref: React.RefObject<HTMLElement | null>): number {
   const [w, setW] = useState(0);
@@ -134,31 +149,57 @@ function useWidth(ref: React.RefObject<HTMLElement | null>): number {
   return w;
 }
 
+/** 보조 줄 툴팁: 도구 이름 · 작업 · 상태 (+ 연결 종류가 도구 이름과 다르면 괄호로) — 블록에서 뺀 종류 타일 대신 */
+function subTip(block: Block): string {
+  const kind = block.connKind && kindName(block.connKind);
+  return kind && !block.tip.startsWith(`${kind} ·`) ? `${block.tip} (${kind})` : block.tip;
+}
+
+/** 블록 안 납작한 상태색 픽셀 별 (f3): 칸마다 사각형, 가운데 하이라이트 눈 2개, crispEdges */
+function BlockStar() {
+  const c = BLOCK_STAR_CELL;
+  return (
+    <svg className="blk-star" width={11 * c} height={10 * c} viewBox="0 0 11 10" shapeRendering="crispEdges" aria-hidden="true">
+      {BLOCK_STAR_ROWS.map((spans, y) => spans.map(([from, to]) => <rect key={`${y}:${from}`} x={from} y={y} width={to - from + 1} height={1} fill="var(--c)" />))}
+      {BLOCK_STAR_EYES.map(([x, y]) => (
+        <rect key={`e${x}`} x={x} y={y} width={1} height={1} className="blk-star-eye" />
+      ))}
+    </svg>
+  );
+}
+
 /** 블록 하나: 96×96, 픽셀 별 + 오른쪽 위 상태 타일 + 아래 이름·보조 줄. 리더는 위 꼬리표와 이중 테두리 */
 function BlockNode({ block, selected, onOpen }: { block: Block; selected: boolean; onOpen: (b: Block) => void }) {
   // 별 그림은 오피스 별 요정을 잘라 정수 배율로 크게 (약 44px 몸통 + 위성), 둘레에 상태색 빛 (brief-13 리뷰 P1-1)
   const style = { left: block.x, top: block.y, '--c': toneVar(block.tone) } as CSSProperties;
   return (
     <div className={`blk ${block.lead ? 'lead' : ''} blk-${block.tone} ${block.kind === 'merge' ? 'merge' : ''} ${selected ? 'sel' : ''}`} style={style}>
-      <button type="button" className="blk-box" onClick={() => onOpen(block)} aria-label={`${block.name}, ${block.word}`} aria-pressed={block.kind === 'agent' ? selected : undefined}>
+      <button type="button" className="blk-box" onClick={() => onOpen(block)} aria-label={`${block.name}, ${block.tip}`} aria-pressed={block.kind === 'agent' ? selected : undefined}>
         {block.lead && (
           <span className="blk-lead" aria-hidden="true">
             ♛ {t('ez.roleLead')}
           </span>
         )}
-        {block.kind === 'merge' ? <Icon name="git" size={44} className="blk-git" /> : block.agent && <StarIcon agent={block.agent} master={block.lead} crop={BLOCK_STAR} />}
+        {block.kind === 'merge' ? <Icon name="git" size={44} className="blk-git" /> : block.agent && <BlockStar />}
         <span className="blk-tile" aria-hidden="true">
           <StatusDot tone={block.tone} />
         </span>
-        {block.connKind && <KindTile kind={block.connKind} size={20} className="blk-kind" />}
         {!block.lead && <span className="blk-port in" aria-hidden="true" />}
         <span className="blk-port out" aria-hidden="true" />
       </button>
       <div className="blk-name ez-ell" title={block.name}>
         {block.name}
       </div>
-      <div className="blk-sub" title={block.sub}>
-        <span className="ez-ell">{block.sub}</span>
+      <div className="blk-sub" title={subTip(block)}>
+        {/* "작업 · 상태 단어": 작업 부분만 말줄임 (brief-13 f3) */}
+        {block.task ? (
+          <>
+            <span className="blk-task ez-ell">{block.task}</span>
+            <span className="blk-word">· {block.word}</span>
+          </>
+        ) : (
+          <span className="ez-ell">{block.sub}</span>
+        )}
         {block.agent && BETA_SOURCES.has(block.agent.source) && <ConnTagChip tag="beta" />}
       </div>
     </div>
@@ -175,13 +216,13 @@ function Wires({ graph, vertical }: { graph: BlockGraph; vertical: boolean }) {
           const b = byId.get(w.to);
           if (!a || !b) return null;
           const p = wirePath(a, b, vertical);
-          const color = w.blocked ? 'var(--st-err)' : w.live ? toneVar(w.tone) : '#3a3f4c';
+          const { color, dashed, arrow: arrowColor } = wireStyle(w);
           const { x, y } = p.end;
           const arrow = vertical ? `M${x - 4.5} ${y - 7} L${x} ${y + 1} L${x + 4.5} ${y - 7}z` : `M${x - 7} ${y - 4.5} L${x + 1} ${y} L${x - 7} ${y + 4.5}z`;
           return (
             <g key={w.id}>
-              <path d={p.d} stroke={color} className={w.live && !w.blocked ? 'wire flow' : 'wire'} strokeDasharray={w.live && !w.blocked ? '6 5' : undefined} />
-              <path d={arrow} fill={color} />
+              <path d={p.d} stroke={color} className={dashed ? 'wire flow' : 'wire'} strokeDasharray={dashed ? '6 5' : undefined} />
+              <path d={arrow} fill={arrowColor} />
               {/* 위→아래: 연결점은 이름 줄 아래 (블록 옆 점 대신) */}
               {vertical && <circle cx={p.start.x} cy={p.start.y - 3} r={4} className="wire-port" />}
             </g>
@@ -329,6 +370,7 @@ export function BlockView() {
   const selected = useStore((s) => s.selectedAgentId);
   const [harnessOpen, setHarnessOpen] = useState(false);
   const fitEl = useRef<HTMLDivElement>(null);
+  const toolsRef = useRef<HTMLDivElement>(null);
   const narrow = useMedia('(max-width: 700px)');
 
   const agents = useMemo(() => (officeId ? agentsInOffice(allAgents, officeId) : {}), [allAgents, officeId]);
@@ -336,6 +378,7 @@ export function BlockView() {
   const tasks = useMemo(() => allTasks.filter((x) => x.office === officeId), [allTasks, officeId]);
   const graph = useMemo(() => buildBlocks({ agents, tasks, mainId, gatesPending: runtime?.gatesPending ?? 0, firstSeen, vertical: narrow }), [agents, tasks, mainId, runtime?.gatesPending, firstSeen, narrow]);
   const harness = useStore(selectHasHarness);
+  const toolsBottom = useBottom(toolsRef, harness);
   // 하네스 없는 나무: 맞춤 영역 폭에 맞춰 배치 (줄이지 않는다), 크기는 실제 요소에서 잰다
   const fitW = useWidth(fitEl);
   const treePad = narrow ? FIT_PAD_NARROW : FIT_PAD;
@@ -355,7 +398,7 @@ export function BlockView() {
   };
 
   return (
-    <div className={`block-view ${vertical ? 'vert' : ''}`} {...handlers}>
+    <div className={`block-view ${vertical ? 'vert' : ''}`} style={toolsBottom ? ({ '--tools-h': `${toolsBottom}px` } as CSSProperties) : undefined} {...handlers}>
       <div ref={fitEl} className="stage-fit" aria-hidden />
       <div className="block-layer" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}>
         {harness ? (
@@ -370,7 +413,7 @@ export function BlockView() {
         )}
       </div>
       {harness && (
-        <div className="block-tools">
+        <div ref={toolsRef} className="block-tools">
           {graph.goal ? (
             <div className="goal-chip glass-rim">
               <span className="muted">{t('blk.goal')}</span>

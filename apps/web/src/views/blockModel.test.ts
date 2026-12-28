@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setLang } from '../i18n/index.ts';
 import type { AgentKind, AgentState, Task } from '@oma/shared';
-import { BLOCK_COL_W, BLOCK_MAX_ROWS, BLOCK_SUB_W, blockGoal, buildBlocks, ellipsize, MERGE_ID, TREE, treeGroups, treeLayout, treeLinks, wirePath, WIRE_LABEL_MAX, type Box } from './blockModel.ts';
+import { BLOCK_COL_W, BLOCK_MAX_ROWS, BLOCK_STAR_EYES, BLOCK_STAR_ROWS, BLOCK_SUB_W, blockGoal, blockLineWord, buildBlocks, ellipsize, MERGE_ID, TREE, treeGroups, treeLayout, treeLinks, WIRE_IDLE, wirePath, wireStyle, WIRE_LABEL_MAX, type Box } from './blockModel.ts';
 import { filterActivity, officeActivity } from '../activity.ts';
 import { officeInitials } from '../components/shell/OfficePicker.tsx';
 import { starPoints, STAR_COUNT } from '../components/shell/Starfield.tsx';
@@ -18,14 +19,52 @@ const team = () => ({
 });
 
 describe('buildBlocks', () => {
-  it('blocks carry the connector kind and the tool name in the sub line (brief-15 §3-2)', () => {
+  afterEach(() => setLang('ko', false));
+
+  it('blocks carry the connector kind; the tool name is only in the tooltip, not the sub line (brief-13 fix §2)', () => {
     const agents = { lead: agent('lead', 'thinking', { source: 'claude-code' }), api: agent('api', 'tool', { source: 'api', meta: { local: true } }) };
     const g = buildBlocks({ agents, tasks: [task('a', 'api', 'running')], mainId: 'lead', gatesPending: 0 });
     const by = Object.fromEntries(g.blocks.map((b) => [b.id, b]));
     expect(by.lead!.connKind).toBe('cli');
-    expect(by.lead!.sub.startsWith('Claude Code · ')).toBe(true);
+    expect(by.lead!.sub).not.toContain('Claude Code');
+    expect(by.lead!.tip.startsWith('Claude Code · ')).toBe(true);
     expect(by.api!.connKind).toBe('local');
     expect(by.api!.sub).toContain('T a');
+  });
+
+  it('sub line = "<task> · <status word>", status word alone without a task, task kept whole (CSS truncates only the task)', () => {
+    setLang('en', false);
+    const long = 'Run the whole checkout regression suite';
+    const agents = { ...team(), idle: agent('idle', 'idle') };
+    const tasks = [task('a', 'api', 'running', [], { title: 'Apply coupon' }), task('b', 'ui', 'running', [], { title: long }), task('c', 'db', 'running', [], { title: 'Orders migration' }), task('t', 'test', 'running', ['a'], { title: 'Checks' }), task('r', 'rev', 'queued', ['t'], { title: 'Review' })];
+    const g = buildBlocks({ agents, tasks, mainId: 'lead', gatesPending: 0 });
+    const by = Object.fromEntries(g.blocks.map((b) => [b.id, b]));
+    expect(by.lead!.sub).toBe('Leader · Splitting work');
+    expect(by.api!.sub).toBe('Apply coupon · Working');
+    expect(by.ui!.task).toBe(long);
+    expect(by.ui!.word).toBe('Writing');
+    expect(by.db!.sub).toBe('Orders migration · Waiting for me');
+    expect(by.test!.sub).toBe('Checks · Stuck');
+    expect(by.rev!.sub).toBe('Review · Idle');
+    expect(by.idle!.task).toBeUndefined();
+    expect(by.idle!.sub).toBe('Resting');
+    for (const b of g.blocks) expect(b.sub).not.toContain('Webhook');
+    setLang('ko', false);
+    const ko = Object.fromEntries(buildBlocks({ agents, tasks, mainId: 'lead', gatesPending: 0 }).blocks.map((b) => [b.id, b.sub]));
+    expect(ko.lead).toBe('리더 · 일 나누는 중');
+    expect(ko.api).toBe('Apply coupon · 작업 중');
+    expect(ko.db).toBe('Orders migration · 내 답 기다림');
+    expect(ko.test).toBe('Checks · 막힘');
+    expect(ko.rev).toBe('Review · 대기');
+  });
+
+  it('line word rules: busy lead splits work, a resting member with a queued task waits', () => {
+    setLang('en', false);
+    expect(blockLineWord('thinking', { lead: true })).toBe('Splitting work');
+    expect(blockLineWord('idle', { lead: true })).toBe('Resting');
+    expect(blockLineWord('idle', { queued: true })).toBe('Idle');
+    expect(blockLineWord('tool', { queued: true })).toBe('Working');
+    expect(blockLineWord('error')).toBe('Stuck');
   });
 
   it('lead → direct tasks with labels, deps hand off between members, depth columns', () => {
@@ -43,14 +82,32 @@ describe('buildBlocks', () => {
     expect(g.blocks.find((b) => b.id === 'lead')!.lead).toBe(true);
   });
 
-  it('wire style: live from working/thinking/waiting, blocked into a stuck block', () => {
+  it('wire colour follows the source block (brief-13 fix §1): live → source colour dashed, stuck source → red solid, into stuck → arrowhead only', () => {
     const agents = team();
-    const tasks = [task('a', 'api', 'running'), task('t', 'test', 'running', ['a']), task('r', 'rev', 'queued', ['t'])];
-    const g = buildBlocks({ agents, tasks, mainId: 'lead', gatesPending: 0 });
+    const tasks = [task('a', 'api', 'running'), task('b', 'ui', 'running'), task('c', 'db', 'running'), task('t', 'test', 'running', ['a', 'b', 'c']), task('r', 'rev', 'queued', ['t'])];
+    const g = buildBlocks({ agents, tasks, mainId: 'lead', gatesPending: 1 });
     const w = Object.fromEntries(g.wires.map((x) => [x.id, x]));
-    expect(w['lead->api']).toMatchObject({ live: true, blocked: false, tone: 'think' });
-    expect(w['api->test']).toMatchObject({ live: true, blocked: true });
-    expect(w['test->rev']).toMatchObject({ live: false, blocked: false, tone: 'err' });
+    const st = (id: string) => wireStyle(w[id]!);
+    expect(w['lead->api']).toMatchObject({ live: true, blocked: false, toErr: false, tone: 'think' });
+    expect(st('lead->api')).toEqual({ color: 'var(--st-think)', dashed: true, arrow: 'var(--st-think)' });
+    // into the stuck test-runner: keeps the source colour and stays dashed, only the arrowhead is red
+    expect(w['api->test']).toMatchObject({ live: true, blocked: false, toErr: true });
+    expect(st('api->test')).toEqual({ color: 'var(--st-work)', dashed: true, arrow: 'var(--st-err)' });
+    expect(st('ui->test')).toEqual({ color: 'var(--st-work)', dashed: true, arrow: 'var(--st-err)' });
+    expect(st('db->test')).toEqual({ color: 'var(--st-wait)', dashed: true, arrow: 'var(--st-err)' });
+    // out of the stuck block: red solid
+    expect(w['test->rev']).toMatchObject({ live: false, blocked: true, tone: 'err' });
+    expect(st('test->rev')).toEqual({ color: 'var(--st-err)', dashed: false, arrow: 'var(--st-err)' });
+    // resting source: grey solid
+    expect(st(`rev->${MERGE_ID}`)).toEqual({ color: WIRE_IDLE, dashed: false, arrow: WIRE_IDLE });
+  });
+
+  it('block star: 11×10 pixel star, symmetric, eyes on filled cells', () => {
+    expect(BLOCK_STAR_ROWS).toHaveLength(10);
+    const filled = (x: number, y: number) => BLOCK_STAR_ROWS[y]!.some(([a, b]) => x >= a && x <= b);
+    for (let y = 0; y < 10; y++) for (let x = 0; x < 11; x++) expect(filled(x, y)).toBe(filled(10 - x, y));
+    expect(BLOCK_STAR_EYES).toHaveLength(2);
+    for (const [x, y] of BLOCK_STAR_EYES) expect(filled(x, y)).toBe(true);
   });
 
   it('merge block after sinks when gates are pending; offline agents are not drawn', () => {
