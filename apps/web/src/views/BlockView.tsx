@@ -183,11 +183,12 @@ function BlockTask({ text }: { text: string }) {
       for (const sib of line.children) {
         if (sib === el) continue;
         const cs = getComputedStyle(sib);
-        // 확대·축소(transform) 전 레이아웃 폭으로 — clientWidth와 같은 단위
-        rest -= (sib as HTMLElement).offsetWidth + parseFloat(cs.marginLeft) + parseFloat(cs.marginRight);
+        // 확대·축소(transform) 전 레이아웃 폭으로 — clientWidth와 같은 단위. 상태 단어가 줄어 있어도 원래 글자 폭으로 잰다
+        const box = sib as HTMLElement;
+        rest -= Math.max(box.offsetWidth, box.scrollWidth) + parseFloat(cs.marginLeft) + parseFloat(cs.marginRight);
       }
       // 캔버스와 DOM 글자 폭의 소수점 차이 여유 1px
-      setShown(rest > 0 ? fitTask(text, rest - 1, measure) : text);
+      setShown(fitTask(text, rest - 1, measure));
     };
     fit();
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;

@@ -277,11 +277,27 @@ describe('fitTask (block sub-line task, tight ellipsis)', () => {
     expect(fitTask('Add cart total', 63, w)).toBe('Add cart…'); // "Add cart" + … = 9 → 63
     expect(fitTask('Add cart total', 56, w)).toBe('Add car…');
   });
-  it('never goes below the minimum characters (status word wins the rest)', () => {
-    expect(fitTask('Refactor the checkout', 10, w)).toBe(`${'Refactor the checkout'.slice(0, TASK_MIN_CHARS)}…`);
+  it('keeps at least the minimum characters while min + ellipsis fits', () => {
+    expect(fitTask('Refactor the checkout', 49, w)).toBe(`${'Refactor the checkout'.slice(0, TASK_MIN_CHARS)}…`);
   });
-  it('leaves short text alone even if it overflows', () => {
-    expect(fitTask('Fix', 7, w)).toBe('Fix');
+  it('goes below the minimum when even min + ellipsis does not fit (qa-13 B2: never overflow the line)', () => {
+    // 줄 128px − "· Waiting for me" 같은 긴 상태 단어 → 작업 몫 30px
+    const out = fitTask('Refactor the checkout', 30, w);
+    expect(out).toBe('Ref…');
+    expect(w(out)).toBeLessThanOrEqual(30);
+    expect(fitTask('Refactor the checkout', 14, w)).toBe('R…');
+  });
+  it('only the ellipsis is left when not even one character fits', () => {
+    expect(fitTask('Refactor the checkout', 10, w)).toBe('…');
+    expect(fitTask('Fix', 7, w)).toBe('…');
+    expect(w(fitTask('Fix', 7, w))).toBeLessThanOrEqual(7);
+  });
+  it('short text that fits is left alone', () => {
+    expect(fitTask('Fix', 21, w)).toBe('Fix');
+  });
+  it('result never exceeds the width when anything fits at all', () => {
+    const text = 'Refactor the checkout cart totals module';
+    for (let max = 7; max <= 300; max++) expect(w(fitTask(text, max, w))).toBeLessThanOrEqual(max);
   });
   it('counts code points, not UTF-16 units', () => {
     expect(fitTask('🚀🚀🚀🚀🚀🚀🚀🚀', 49, w)).toBe('🚀🚀🚀🚀🚀🚀…');

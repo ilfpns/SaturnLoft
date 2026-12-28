@@ -98,22 +98,29 @@ export const TASK_MIN_CHARS = 6;
 /**
  * "작업 · 상태" 줄의 작업 부분을 폭(px)에 맞춰 직접 자른다 — CSS 말줄임은 글자 경계에서 멈춰
  * 상자 끝에 빈칸이 남고 " · 상태"가 떨어져 보인다. 잘린 글자 + "…"는 상자 폭이 내용과 같아 딱 붙는다.
- * 상태 단어가 먼저: 폭이 모자라면 작업만 줄이되 min글자 + "…"보다는 짧게 하지 않는다.
+ * 상태 단어가 먼저: 작업은 보통 min글자 + "…"까지만 줄이지만, 그래도 줄에 안 들어가면(qa-13 B2)
+ * min보다 더 줄이고(1글자 + "…"), 그마저 안 되면 "…"만 남긴다 — 줄 밖으로 넘치는 일은 없다.
  */
 export function fitTask(text: string, max: number, measure: (s: string) => number, min = TASK_MIN_CHARS): string {
+  if (measure(text) <= max) return text;
   const chars = Array.from(text);
-  if (chars.length <= min || measure(text) <= max) return text;
+  const top = chars.length - 1;
   const cut = (n: number) => `${chars.slice(0, n).join('').trimEnd()}…`;
-  let lo = min;
-  let hi = chars.length - 1;
-  if (measure(cut(lo)) > max) return cut(lo);
-  // 맞는 가장 긴 n (cut(lo)는 맞는다)
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2);
-    if (measure(cut(mid)) <= max) lo = mid;
-    else hi = mid - 1;
-  }
-  return cut(lo);
+  const fits = (n: number) => measure(cut(n)) <= max;
+  /** [lo, hi]에서 맞는 가장 긴 n (fits(lo)는 참) */
+  const longest = (lo: number, hi: number) => {
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (fits(mid)) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  };
+  if (top < 1) return '…';
+  const floor = Math.min(min, top);
+  if (fits(floor)) return cut(longest(floor, top));
+  if (fits(1)) return cut(longest(1, Math.max(1, floor - 1)));
+  return '…';
 }
 
 /** 블록 상태 단어: 기다림은 "내 답 기다림" (블록은 사람 중심) */

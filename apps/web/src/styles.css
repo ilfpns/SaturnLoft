@@ -8712,7 +8712,6 @@ button.tb-card:focus-visible {
   height: 7px;
   border-radius: 50%;
   background: var(--primary);
-  box-shadow: 0 0 8px var(--primary);
 }
 .cx-actions {
   flex-wrap: wrap;
@@ -8885,17 +8884,22 @@ button.tb-card:focus-visible {
 }
 /* "작업 · 상태 단어": 작업만 줄이고 상태 단어는 늘 보인다 */
 .blk-sub .blk-task {
-  /* 줄여도 작업 글자는 6자 + 말줄임까지는 남긴다 */
-  min-width: 7ch;
-  flex: 0 1 auto;
+  /* 몇 글자 남길지는 BlockView(fitTask)가 정한다 (보통 6자 + 말줄임, 줄이 모자라면 더 적게) — 여기서 최소 폭을 두면 줄 밖으로 넘친다 (qa-13 B2) */
+  min-width: 0;
+  /* 모자라면 작업이 먼저 줄어든다 */
+  flex: 0 1000 auto;
 }
 /* 말줄임 바로 뒤에 " · 상태" (사이 빈칸 없이 — flex gap 대신 좁은 여백) */
 .blk-sub:has(.blk-task) {
   gap: 0;
 }
 .blk-sub .blk-word {
-  flex: none;
+  /* 상태 단어가 먼저지만, 단어 혼자서도 줄보다 길면 마지막에 말줄임 — 줄 밖으로 넘치지 않게 */
+  flex: 0 1 auto;
+  min-width: 0;
   margin-left: 0.25em;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .blk-sub:has(.blk-task) .conn-tag {

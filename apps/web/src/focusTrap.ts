@@ -26,11 +26,28 @@ export function wrapTab(count: number, index: number, shift: boolean): number | 
   return null;
 }
 
-/** 상자 안의 Tab 대상 (보이는 것만. 크기를 잴 수 없는 환경이면 전부) */
-export function focusables(root: HTMLElement): HTMLElement[] {
-  const all = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !el.closest('[hidden], [inert]'));
-  const shown = all.filter((el) => el.getClientRects().length > 0);
+/** Tab 대상 판단에 쓰는 요소 모양 (테스트에서는 가짜 객체로) */
+export interface TabCandidate {
+  tabIndex: number;
+  closest(selector: string): unknown;
+  getClientRects(): { length: number };
+  checkVisibility?: (opts?: { visibilityProperty?: boolean }) => boolean;
+}
+
+/**
+ * Tab 순서에 실제로 드는 것만 (qa-13 B1): tabIndex −1(돌아가는 탭 묶음의 고르지 않은 탭·스크립트 전용 초점)은 뺀다 —
+ * 남겨 두면 마지막 칸이 그 탭으로 잡혀 진짜 마지막 칸에서 Tab이 상자 밖으로 나간다.
+ * 숨김·inert 안 · 크기 없음(display: none, 닫힌 details 안)·visibility: hidden도 뺀다. 크기를 잴 수 없는 환경이면 크기 조건만 건너뛴다.
+ */
+export function tabStops<T extends TabCandidate>(candidates: readonly T[]): T[] {
+  const all = candidates.filter((el) => el.tabIndex >= 0 && !el.closest('[hidden], [inert]'));
+  const shown = all.filter((el) => el.getClientRects().length > 0 && el.checkVisibility?.({ visibilityProperty: true }) !== false);
   return shown.length ? shown : all;
+}
+
+/** 상자 안의 Tab 대상 (문서 순서) */
+export function focusables(root: HTMLElement): HTMLElement[] {
+  return tabStops([...root.querySelectorAll<HTMLElement>(FOCUSABLE)]);
 }
 
 /** keydown(Tab) 처리: 상자 안에서 돌게 한다. 옮겼으면 true */
