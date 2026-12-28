@@ -474,6 +474,21 @@ function measureTyping() {
   });
 }
 
+// activity feed: how far the message stack scrolls up at rest (m3 newest; 0 unless the cell is narrow) and when "You" (m4)
+// and the lead reply (m5) arrive, so the newest message ends 12px above the composer at any width / language
+// (offsets ignore the running transform)
+const feed = document.querySelector('.feed');
+function measureFeed() {
+  if (!feed || reduce) return;
+  const stack = feed.querySelector('.stack'), composer = feed.querySelector('.composer');
+  const room = composer.offsetTop - stack.offsetTop - 12; // .stack is positioned, so message offsets are relative to it
+  for (const n of [3, 4, 5]) {
+    const m = feed.querySelector(`.m${n}`);
+    stack.style.setProperty(`--lift${n}`, `${Math.max(0, Math.ceil(m.offsetTop + m.getBoundingClientRect().height - room))}px`);
+  }
+}
+if (feed && 'ResizeObserver' in window) new ResizeObserver(measureFeed).observe(feed);
+
 // hero poster follows the language (KO render for ko, EN render for en/zh/ja); motion.js swaps the video on 'langchange'
 const poster = document.getElementById('hero-poster');
 const heroBase = (l) => { const d = document.getElementById('demo'); return d ? (l === 'ko' ? d.dataset.heroKo : d.dataset.heroEn) : ''; };
@@ -484,7 +499,7 @@ function setLang(l) {
   sel.value = lang;
   document.querySelectorAll('[data-i18n]').forEach((el) => { const v = t(el.dataset.i18n); if (el.innerHTML !== v) el.innerHTML = v; });
   if (poster) { const src = `${heroBase(lang)}.jpg`.replace('hero-demo', 'hero-poster'); if (!poster.src.endsWith(src)) poster.src = src; }
-  measureTyping();
+  measureTyping(); measureFeed();
   document.dispatchEvent(new CustomEvent('langchange', { detail: { lang, hero: heroBase(lang) } }));
   try { localStorage.setItem('lang', lang); } catch { /* storage blocked: choice lasts this visit only */ }
 }
@@ -574,4 +589,4 @@ if (reduce) document.querySelectorAll('.logo animateTransform').forEach((a) => a
 let saved = null;
 try { saved = localStorage.getItem('lang'); } catch { /* ignore */ }
 setLang(saved || 'en');
-if (document.fonts && document.fonts.ready) document.fonts.ready.then(measureTyping);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { measureTyping(); measureFeed(); });

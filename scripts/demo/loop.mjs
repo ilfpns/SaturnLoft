@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Pixel-exact seamless loops of the demo office for the landing page (hero + two feature rows).
+// Pixel-exact seamless loops of the demo office for the landing page (the install cell's office loop).
 //
-//   node scripts/demo/loop.mjs [--out scratch/loops] [--port 4618] [--web-port 5674] [--seconds 13] [--fps 25] [--only station-hero,feat-office] [--keep-frames]
+//   node scripts/demo/loop.mjs [--out scratch/loops] [--port 4618] [--web-port 5674] [--seconds 13] [--fps 25] [--only station-hero,station-hero-mobile] [--keep-frames]
 //
 // Unlike record.mjs (real-time playwright video at DPR 1), this freezes the page clock (playwright page.clock) and
 // steps it 1/fps at a time with a screenshot per step, so every frame is a whole-pixel render (3 or 4 px per art
@@ -45,8 +45,6 @@ const AGENTS = [
 const CLIPS = [
   { name: 'station-hero', w: 2806, h: 1110, dpr: 1.5, at: 'center', loop: [8, 12] },
   { name: 'station-hero-mobile', w: 1700, h: 1110, dpr: 1.5, at: [-8, -23], loop: [8, 12] },
-  { name: 'feat-office', w: 1100, h: 620, dpr: 1.5, at: [66, 109], loop: [4, 6] },
-  { name: 'feat-harness', w: 650, h: 340, dpr: 2, at: [72, 145], loop: [4, 6] },
 ];
 /** viewport (CSS px) per capture dpr: wide enough for the clip, narrow enough that the office stays at scale 2 */
 const VIEWPORT = { 1.5: { width: 1960, height: 900 }, 2: { width: 1600, height: 900 } };
