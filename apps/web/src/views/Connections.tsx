@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import type { AgentState, ConnectionInfo, SourceStatus } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { guardedFetch } from '../api.ts';
 import { BackBar } from '../components/BackBar.tsx';
 import { CopyButton } from '../components/CopyButton.tsx';
 import { HERDR_URL } from '../components/HerdrStatus.tsx';
-import { Label, More, Notice, StatusDot, StatusPill } from '../components/ui.tsx';
+import { Label, More, Notice, StatusPill } from '../components/ui.tsx';
 import { hooksLive } from '../easy.ts';
 import { agentEventFields, claudeHookSnippet, pageServerPort, serverOrigin, webhookCurlExample } from './hookSnippet.ts';
 import { useServerInfo } from '../hooks.ts';
@@ -169,7 +169,7 @@ export function Connections() {
       </BackBar>
 
       {error && <Notice tone="err" title={<b>{error}</b>} action={<button className="btn sm" onClick={() => void load()}>{t('common.retry')}</button>} />}
-      {keyMsg && <Notice tone={keyMsg.ok ? 'done' : 'wait'} glyph={keyMsg.ok ? '✓' : '!'} title={keyMsg.text} action={<button className="btn sm quiet" onClick={() => setKeyMsg(null)}>{t('common.close')}</button>} />}
+      {keyMsg && <Notice tone={keyMsg.ok ? 'done' : 'wait'} glyph={keyMsg.ok ? 'done' : 'err'} title={keyMsg.text} action={<button className="btn sm quiet" onClick={() => setKeyMsg(null)}>{t('common.close')}</button>} />}
 
       <div className="ez-conn">
         <div className="ez-conn-main">
@@ -287,7 +287,10 @@ export function Connections() {
               <p className="ez-sub">{t('ez.hookWhy')}</p>
               <ol className="ez-steps">
                 <li>
-                  <StatusDot tone="work" glyph="1" />
+                  {/* 단계 번호는 상태 기호가 아니라 글자 그대로 (1번만 지금 단계 색) */}
+                  <span className="sdot" style={{ '--c': 'var(--st-work)' } as CSSProperties} aria-hidden>
+                    1
+                  </span>
                   <span>{t('ez.hookStep1')}</span>
                 </li>
                 <li>

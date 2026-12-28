@@ -19,7 +19,8 @@ import { EmptyCard, EmptyState, HARNESS_README_URL } from '../components/EmptySt
 import { HerdrBanner, useLastHerdrCheck } from '../components/HerdrStatus.tsx';
 import { locale, msgText, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
-import { StatusPill, Seg } from '../components/ui.tsx';
+import { StatusPill, Seg, Toast as ToastView } from '../components/ui.tsx';
+import { Presence } from '../components/Presence.tsx';
 import { MenuButton, type MenuItem } from '../components/Menu.tsx';
 import { isTaskViewMode, TASK_VIEW_KEY, usePref, type TaskViewMode } from '../prefs.ts';
 import { TaskBoard } from './TaskBoard.tsx';
@@ -444,16 +445,18 @@ export function TaskGraph() {
             </ReactFlow>
           )}
         </div>
-        {mode === 'harness' && officeId && selected && (
-          <TaskSide
-            officeId={officeId}
-            task={selected}
-            tasks={tasks}
-            onClose={() => setSelectedId(null)}
-            onFiles={() => setFilesFor(selected.id)}
-            onToast={(text, kind) => setToast({ text, kind })}
-          />
-        )}
+        <Presence value={mode === 'harness' && officeId && selected ? { officeId, task: selected } : null}>
+          {(p) => (
+            <TaskSide
+              officeId={p.officeId}
+              task={p.task}
+              tasks={tasks}
+              onClose={() => setSelectedId(null)}
+              onFiles={() => setFilesFor(p.task.id)}
+              onToast={(text, kind) => setToast({ text, kind })}
+            />
+          )}
+        </Presence>
       </div>
 
       {rolesOpen && officeId && <RolesPanel officeId={officeId} onClose={() => setRolesOpen(false)} onToast={(text, kind) => setToast({ text, kind })} />}
@@ -471,7 +474,7 @@ export function TaskGraph() {
           {t('tg.clearBody', { n: tasks.length })}
         </ConfirmModal>
       )}
-      {toast && <div className={`toast ${toast.kind}`}>{toast.text}</div>}
+      <Presence value={toast}>{(tt) => <ToastView kind={tt.kind}>{tt.text}</ToastView>}</Presence>
     </section>
   );
 }

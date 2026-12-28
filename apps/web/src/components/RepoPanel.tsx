@@ -6,6 +6,7 @@ import { relTime } from '../time.ts';
 import { agentsInOffice } from '../offices.ts';
 import { fetchCommit, fetchDiff } from '../api.ts';
 import { CI_LABEL, commitAuthors, GH_INSTALL_URL, ghMissing, ghReasonText, commitGraph, foldDiff, GROUP_LABEL, groupChanges, parseDiff, repoSummary, touchedBy, type CiState, type DiffLine, type GraphRow } from '../repo.ts';
+import { GHOST_CLASS } from '../presence.ts';
 import { ResizablePanel } from './ResizablePanel.tsx';
 import { StarIcon } from './StarIcon.tsx';
 import { CopyText, KV, Section } from './panel/parts.tsx';
@@ -641,7 +642,7 @@ export function RepoPanel({ officeId }: { officeId: string }) {
   }, [focus]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && useStore.getState().view === 'office' && !document.querySelector('.modal-back')) setRepoOpen(false);
+      if (e.key === 'Escape' && useStore.getState().view === 'office' && !document.querySelector(`.modal-back:not(.${GHOST_CLASS})`)) setRepoOpen(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

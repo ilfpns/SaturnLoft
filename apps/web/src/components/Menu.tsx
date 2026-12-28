@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useEscLayer } from '../escape.ts';
+import { usePresence } from '../presence.ts';
 
 /**
  * 유리 팝오버·메뉴 (brief-10): 대시보드 "보기 설정", 작업 "하네스 ▾", Git 보드 "···".
@@ -23,7 +24,9 @@ function usePopover() {
     window.addEventListener('mousedown', onDown);
     return () => window.removeEventListener('mousedown', onDown);
   }, [open]);
-  return { open, setOpen, wrap, button, close };
+  // 닫을 때 짧게 사라진다 (brief-12 §3-4)
+  const presence = usePresence(open);
+  return { open, setOpen, wrap, button, close, presence };
 }
 
 /** 버튼 + 아래 유리 패널 (안에 무엇이든). 보기 설정처럼 체크 목록용 */
@@ -51,8 +54,8 @@ export function Popover({
       <button ref={p.button} type="button" className={className} aria-haspopup="dialog" aria-expanded={p.open} title={title} onClick={() => p.setOpen(!p.open)}>
         {label}
       </button>
-      {p.open && (
-        <div className={`pop-panel align-${align}`} role="dialog" aria-label={panelLabel}>
+      {p.presence.mounted && (
+        <div className={`pop-panel align-${align}`} role="dialog" aria-label={panelLabel} data-state={p.presence.state} onAnimationEnd={p.presence.onAnimationEnd} inert={!p.open}>
           {children}
         </div>
       )}
@@ -128,8 +131,17 @@ export function MenuButton({
       >
         {label}
       </button>
-      {p.open && (
-        <div className={`pop-panel pop-menu align-${align}`} role="menu" aria-label={ariaLabel} ref={list} onKeyDown={onKey}>
+      {p.presence.mounted && (
+        <div
+          className={`pop-panel pop-menu align-${align}`}
+          role="menu"
+          aria-label={ariaLabel}
+          ref={list}
+          onKeyDown={onKey}
+          data-state={p.presence.state}
+          onAnimationEnd={p.presence.onAnimationEnd}
+          inert={!p.open}
+        >
           {items.map((it) => (
             // 이름 = 보이는 글자, 설명(툴팁)·못 누르는 이유는 aria-describedby로 (qa-7 P2-3). 설명은 버튼 밖에 둬야 이름에 섞이지 않는다
             <Fragment key={it.id}>

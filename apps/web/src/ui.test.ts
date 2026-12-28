@@ -46,7 +46,7 @@ describe('StatusPill / StatusDot (colour + glyph + word)', () => {
   it('pill always carries the glyph tile and the word', () => {
     const out = html(createElement(StatusPill, { tone: 'wait', children: 'Waiting' }));
     expect(out).toContain('class="st st-wait"');
-    expect(out).toContain(`<i aria-hidden="true">${TONE_GLYPH.wait}</i>`);
+    expect(out).toContain(`<svg class="glyph g-${TONE_GLYPH.wait}"`);
     expect(out).toContain('Waiting');
     expect(out).toContain('--c:var(--st-wait)');
   });
