@@ -2,15 +2,22 @@ import { access, readFile } from 'node:fs/promises';
 import { isAbsolute, join, normalize, sep } from 'node:path';
 import type { AgentOffice, Gate, HarnessConfig, HarnessLock, HarnessRuntimeState, OfficeTasks, RoleDef, Task, TaskFiles } from '@oma/shared';
 import type { Harness, HarnessContext } from '../types.ts';
-import { configPath } from '../oma/config.ts';
-import { isOmaError, omaError, type OmaError } from '../oma/service.ts';
-import { HerdrDispatcher, type HerdrExec } from './dispatcher.ts';
-import { HarnessRuntime, type ConflictHolds, type HarnessAssignment, type HarnessRuntimeOptions } from './runtime.ts';
-import { TASKS_DIR } from './instruction.ts';
-import { RateLimits } from './rateLimit.ts';
-import type { GitPort } from './worktree.ts';
+import { configPath, isOmaError, omaError, type OmaError } from '@oma/harness-core';
+import {
+  acquireLock,
+  HarnessRuntime,
+  HerdrDispatcher,
+  RateLimits,
+  releaseLock,
+  TASKS_DIR,
+  type ConflictHolds,
+  type GitPort,
+  type HarnessAssignment,
+  type HarnessRuntimeOptions,
+  type HerdrExec,
+  type LockEnv,
+} from '@oma/harness-runtime';
 import { isRecord } from '../../adapters/summary.ts';
-import { acquireLock, releaseLock, type LockEnv } from '../oma/lock.ts';
 import { redactDeep, redactSecrets } from '../../redact.ts';
 import { msg } from '@oma/shared';
 

@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { appendFile, stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
+import { CommandFailed } from '@oma/harness-core';
 
 /**
  * git/gh 명령 화이트리스트.
@@ -158,16 +159,8 @@ export class CommandRejected extends Error {
   }
 }
 
-export class CommandFailed extends Error {
-  constructor(
-    message: string,
-    readonly code: string | number | undefined,
-    readonly stderr: string,
-    readonly stdout = '',
-  ) {
-    super(message);
-  }
-}
+// 런타임 패키지가 instanceof로 구분한다 → 클래스는 @oma/harness-core에 있다
+export { CommandFailed };
 
 export interface RunOptions {
   /** 저장소 최상위(오피스 경로). 절대 경로만 */

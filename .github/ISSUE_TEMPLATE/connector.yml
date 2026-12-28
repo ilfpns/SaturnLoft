@@ -1,0 +1,61 @@
+name: Request a connector
+description: Ask SaturnLoft to show another AI tool as a character in the office.
+title: "[connector] "
+labels: [area:app, connector-request]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > [!WARNING]
+        > **Never paste API keys, tokens, passwords or AI transcripts** into this issue — it is public.
+        > If you share a sample of a session/log file, strip the content and keep only its shape (field names, line format).
+  - type: input
+    id: tool
+    attributes:
+      label: Tool name
+      placeholder: e.g. Aider, Cursor, Gemini CLI
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Link
+      description: Homepage, repo or docs of the tool.
+      placeholder: https://
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How do you run it?
+      multiple: true
+      options:
+        - CLI (terminal)
+        - IDE / editor extension
+        - Desktop app
+        - Web app
+        - API / local server
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: storage
+    attributes:
+      label: Where does it store sessions or logs? (if known)
+      description: A path (e.g. `~/.toolname/sessions/*.jsonl`), a local HTTP endpoint, hooks it supports — anything SaturnLoft could read without changing the tool.
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      multiple: true
+      options:
+        - macOS
+        - Linux
+        - Windows
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: What you'd want to see for this tool (status, tokens, files touched…).

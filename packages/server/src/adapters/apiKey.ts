@@ -24,7 +24,13 @@ export interface PingResult {
   message: string;
 }
 
-/** 연결 확인 요청 (models 목록). 키는 헤더 또는(gemini) 쿼리에만 들어간다. */
+/** OpenAI 계열 인증 헤더. 로컬 서버(LM Studio 등)는 키가 비어 있을 수 있어 그때는 보내지 않는다 */
+const bearer = (c: Connection): Record<string, string> => (c.apiKey ? { authorization: `Bearer ${c.apiKey}` } : {});
+
+/** Gemini 인증 헤더. 키는 URL 쿼리(?key=)가 아니라 헤더로만 보낸다 (URL은 로그·오류에 섞이기 쉽다) */
+const geminiAuth = (c: Connection): Record<string, string> => ({ 'x-goog-api-key': c.apiKey });
+
+/** 연결 확인 요청 (models 목록). 키는 헤더에만 들어간다 — URL에는 절대 넣지 않는다. */
 export function pingRequest(c: Connection): { url: string; headers: Record<string, string> } {
   switch (c.provider) {
     case 'anthropic':
@@ -34,11 +40,15 @@ export function pingRequest(c: Connection): { url: string; headers: Record<strin
       };
     case 'openai':
     case 'openai-compatible':
-      return { url: `${c.baseUrl ?? OPENAI_BASE}/models`, headers: { authorization: `Bearer ${c.apiKey}` } };
+      return { url: `${c.baseUrl ?? OPENAI_BASE}/models`, headers: bearer(c) };
     case 'gemini':
-      return { url: `${c.baseUrl ?? GEMINI_BASE}/models?key=${encodeURIComponent(c.apiKey)}`, headers: {} };
+      return { url: `${c.baseUrl ?? GEMINI_BASE}/models`, headers: geminiAuth(c) };
   }
 }
+
+/** Gemini generateContent 주소. 모델 이름은 "models/…" 접두어가 있어도 받는다 */
+export const geminiGenerateUrl = (c: Connection): string =>
+  `${c.baseUrl ?? GEMINI_BASE}/models/${encodeURIComponent(c.model.replace(/^models\//, ''))}:generateContent`;
 
 export async function ping(c: Connection, fetchFn: FetchFn = fetch): Promise<PingResult> {
   const { url, headers } = pingRequest(c);
@@ -48,7 +58,7 @@ export async function ping(c: Connection, fetchFn: FetchFn = fetch): Promise<Pin
     if (res.ok) return { ok: true, status: res.status, message: '연결됨' };
     return { ok: false, status: res.status, message: `HTTP ${res.status}` };
   } catch {
-    // 오류 메시지에 URL(gemini는 키 포함)이 섞일 수 있어 원문을 쓰지 않는다
+    // 오류 원문에는 URL·호스트가 섞일 수 있어 쓰지 않는다
     return { ok: false, message: '연결 실패' };
   }
 }
@@ -163,7 +173,7 @@ export class LlmClient {
         method: 'POST',
         signal,
         redirect: 'error', // sec-7 S7-4: a redirect would re-send the key to whatever host Location names
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${c.apiKey}` },
+        headers: { 'content-type': 'application/json', ...bearer(c) },
         body: JSON.stringify({ model: c.model, messages: [{ role: 'user', content: prompt }] }),
       });
       if (!res.ok) throw new LlmHttpError(res.status);
@@ -174,6 +184,26 @@ export class LlmClient {
       return {
         text: typeof msg.content === 'string' ? msg.content : '',
         tokens: { in: Number(u.prompt_tokens) || 0, out: Number(u.completion_tokens) || 0 },
+      };
+    }
+    if (c.provider === 'gemini') {
+      const res = await this.fetchFn(geminiGenerateUrl(c), {
+        method: 'POST',
+        signal,
+        redirect: 'error', // sec-7 S7-4: a redirect would re-send the key to whatever host Location names
+        headers: { 'content-type': 'application/json', ...geminiAuth(c) },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }] }),
+      });
+      if (!res.ok) throw new LlmHttpError(res.status);
+      const json: unknown = await res.json();
+      const cand = isRecord(json) && Array.isArray(json.candidates) && isRecord(json.candidates[0]) ? json.candidates[0] : {};
+      const content = isRecord(cand.content) && Array.isArray(cand.content.parts) ? cand.content.parts : [];
+      // thinking 모델의 생각 요약(thought: true)은 답이 아니라 뺀다
+      const text = content.map((p) => (isRecord(p) && p.thought !== true && typeof p.text === 'string' ? p.text : '')).join('');
+      const u = isRecord(json) && isRecord(json.usageMetadata) ? json.usageMetadata : {};
+      return {
+        text,
+        tokens: { in: Number(u.promptTokenCount) || 0, out: (Number(u.candidatesTokenCount) || 0) + (Number(u.thoughtsTokenCount) || 0) },
       };
     }
     throw new LlmHttpError(0, msg('llm.unsupported', { provider: c.provider }));

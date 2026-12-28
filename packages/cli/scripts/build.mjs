@@ -16,7 +16,7 @@ rmSync(dist, { recursive: true, force: true });
 // 1. 웹 앱
 execFileSync('pnpm', ['--filter', '@oma/web', 'build'], { cwd: root, stdio: 'inherit' });
 cpSync(join(root, 'apps', 'web', 'dist'), join(dist, 'web'), { recursive: true });
-cpSync(join(root, 'skill', 'oma-agent', 'SKILL.md'), join(dist, 'skill', 'oma-agent', 'SKILL.md'));
+cpSync(join(root, 'packages', 'oma-skill', 'oma-agent', 'SKILL.md'), join(dist, 'skill', 'oma-agent', 'SKILL.md'));
 
 // 2. 서버·CLI 번들. 번들 안의 CJS 의존성(fastify 등)이 require를 쓰므로 ESM 파일에 require를 만들어 둔다
 const common = {
@@ -36,7 +36,7 @@ await build({
   outfile: join(dist, 'server.js'),
   external: ['bufferutil', 'utf-8-validate'],
   // /api/info·시작 배너는 CLI 패키지 버전을 그대로 쓴다 (server/src/version.ts)
-  // /oma-agent 스킬 원본은 번들 옆 dist/skill/ (server/src/harness/oma/skill.ts)
+  // /oma-agent 스킬 원본(packages/oma-skill)은 번들 옆 dist/skill/ (server/src/harness/oma/skill.ts)
   define: { __OMA_VERSION__: JSON.stringify(version), __OMA_SKILL_REL__: JSON.stringify('./skill/oma-agent/SKILL.md') },
   banner: { js: "import { createRequire as __omaCreateRequire } from 'node:module'; const require = __omaCreateRequire(import.meta.url);" },
 });
@@ -53,7 +53,12 @@ cpSync(join(root, 'LICENSE'), join(dist, 'LICENSE'));
 // ee/ 코드(라이선스 키 어댑터)는 server.js에 번들되지만 Elastic License 2.0이라 원문을 따로 싣는다
 cpSync(join(root, 'ee', 'LICENSE.txt'), join(dist, 'LICENSE-ee.txt'));
 const prod = JSON.parse(
-  execFileSync('pnpm', ['licenses', 'list', '--prod', '--json', '--filter', '@oma/web', '--filter', '@oma/server'], { cwd: root, encoding: 'utf8', maxBuffer: 64 << 20 }),
+  // 서버가 쓰는 워크스페이스 패키지(하네스)의 의존성은 pnpm이 따라 내려가지 않으므로 패키지마다 넣는다 (yaml 등)
+  execFileSync(
+    'pnpm',
+    ['licenses', 'list', '--prod', '--json', ...['@oma/web', '@oma/server', '@oma/harness-core', '@oma/harness-runtime', '@oma/conflict-scanner'].flatMap((p) => ['--filter', p])],
+    { cwd: root, encoding: 'utf8', maxBuffer: 64 << 20 },
+  ),
 );
 const entries = Object.values(prod)
   .flat()

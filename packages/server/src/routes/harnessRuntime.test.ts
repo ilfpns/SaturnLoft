@@ -10,7 +10,7 @@ import type { Bus } from '../bus.ts';
 import { ConnectionStore } from '../connections.ts';
 import { GitRunner } from '../git/exec.ts';
 import { OmaService } from '../harness/oma/service.ts';
-import { HerdrCallError, type HerdrExec } from '../harness/runtime/dispatcher.ts';
+import { HerdrCallError, type HerdrExec } from '@oma/harness-runtime';
 import type { HarnessRuntimes } from '../harness/runtime/runtimes.ts';
 
 // 임시 git 저장소 + 가짜 herdr. 사용자 저장소·herdr는 건드리지 않는다.

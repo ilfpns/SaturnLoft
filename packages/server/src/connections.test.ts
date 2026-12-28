@@ -80,6 +80,14 @@ describe('ConnectionStore', () => {
     expect(parseConnectionInput({ provider: 'openai', name: 'a', apiKey: '', model: 'm' })).toEqual({ code: 'val.required', params: { field: 'apiKey' } });
     expect(parseConnectionInput({ provider: 'openai-compatible', name: 'a', apiKey: 'k', model: 'm' })).toEqual({ code: 'conn.baseUrlRequired' });
     expect(parseConnectionInput({ provider: 'openai', name: 'a', apiKey: 'k', model: 'm', baseUrl: 'ftp://x' })).toEqual({ code: 'conn.baseUrlScheme' });
+    // key optional only for openai-compatible on loopback (LM Studio / llama.cpp presets)
+    for (const baseUrl of ['http://127.0.0.1:1234/v1', 'http://localhost:8080/v1', 'http://[::1]:8000/v1']) {
+      expect(parseConnectionInput({ provider: 'openai-compatible', name: 'a', apiKey: '', model: 'm', baseUrl })).toEqual({ provider: 'openai-compatible', name: 'a', apiKey: '', model: 'm', baseUrl });
+    }
+    for (const baseUrl of ['https://openrouter.ai/api/v1', 'http://127.0.0.1.evil.com/v1', 'http://192.168.0.2:1234/v1', 'http://localhost@evil.com/v1', 'http://localhost.evil.com/v1']) {
+      expect(parseConnectionInput({ provider: 'openai-compatible', name: 'a', apiKey: '', model: 'm', baseUrl })).toEqual({ code: 'val.required', params: { field: 'apiKey' } });
+    }
+    expect(parseConnectionInput({ provider: 'openai', name: 'a', apiKey: '', model: 'm', baseUrl: 'http://127.0.0.1:1234/v1' })).toEqual({ code: 'val.required', params: { field: 'apiKey' } });
     expect(parseConnectionInput({ provider: 'openai-compatible', name: 'a', apiKey: 'k', model: 'm', baseUrl: 'http://x/v1/' })).toEqual({
       provider: 'openai-compatible',
       name: 'a',
@@ -100,7 +108,10 @@ describe('ping', () => {
     });
     expect(pingRequest(conn('openai'))).toEqual({ url: 'https://api.openai.com/v1/models', headers: { authorization: `Bearer ${KEY}` } });
     expect(pingRequest(conn('openai-compatible', { baseUrl: 'http://localhost:8000/v1' })).url).toBe('http://localhost:8000/v1/models');
-    expect(pingRequest(conn('gemini')).url).toBe(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(KEY)}`);
+    // Gemini: key only in the x-goog-api-key header, never in the URL
+    expect(pingRequest(conn('gemini'))).toEqual({ url: 'https://generativelanguage.googleapis.com/v1beta/models', headers: { 'x-goog-api-key': KEY } });
+    // local OpenAI-compatible server without a key → no authorization header at all
+    expect(pingRequest(conn('openai-compatible', { apiKey: '', baseUrl: 'http://127.0.0.1:1234/v1' }))).toEqual({ url: 'http://127.0.0.1:1234/v1/models', headers: {} });
   });
 
   it('success → ok; HTTP error → status; network error → generic message without the key', async () => {
@@ -158,18 +169,64 @@ describe('LlmClient.complete (mocked)', () => {
   });
 });
 
+describe('LlmClient.complete — gemini (mocked)', () => {
+  it('posts generateContent with the key in x-goog-api-key (not the URL), skips thought parts, sums usage', async () => {
+    const store = new ConnectionStore(join(dir, 'c.json'));
+    const c = await store.add({ provider: 'gemini', name: 'G', apiKey: KEY, model: 'models/gemini-2.5-flash' });
+    const { fn, calls } = fakeFetch(200, {
+      candidates: [{ content: { role: 'model', parts: [{ text: 'hmm', thought: true }, { text: 'feat: ' }, { text: 'add x' }] } }],
+      usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 4, thoughtsTokenCount: 6 },
+    });
+    const events: AgentEvent[] = [];
+    expect(await new LlmClient(store, (e) => events.push(e), { fetch: fn }).complete(c.id, 'hi')).toBe('feat: add x');
+    expect(calls[0]!.url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent');
+    expect(calls[0]!.url).not.toContain('SECRET');
+    expect(calls[0]!.init!.headers).toMatchObject({ 'x-goog-api-key': KEY, 'content-type': 'application/json' });
+    expect(calls[0]!.init!.redirect).toBe('error');
+    expect(JSON.parse(String(calls[0]!.init!.body))).toEqual({ contents: [{ role: 'user', parts: [{ text: 'hi' }] }] });
+    expect(events.map((e) => e.kind)).toEqual(['thinking', 'done']);
+    expect(events[1]).toMatchObject({ agentId: `api:${c.id}`, tokens: { in: 20, out: 10 }, detail: 'feat: add x' });
+  });
+
+  it('gemini failures are redacted: no key in events or errors (HTTP + network)', async () => {
+    const store = new ConnectionStore(join(dir, 'c.json'));
+    const c = await store.add({ provider: 'gemini', name: 'G', apiKey: KEY, model: 'gemini-x' });
+    const events: AgentEvent[] = [];
+    const http = new LlmClient(store, (e) => events.push(e), { fetch: fakeFetch(403, { error: { message: `bad key ${KEY}` } }).fn });
+    await expect(http.complete(c.id, 'x')).rejects.toThrow(/^G: HTTP 403$/);
+    const net = new LlmClient(store, (e) => events.push(e), { fetch: failingFetch });
+    await expect(net.complete(c.id, 'x')).rejects.toThrow(/^G: 호출 실패$/);
+    expect(JSON.stringify(events)).not.toContain('SECRET');
+    expect(events.filter((e) => e.kind === 'error')).toHaveLength(2);
+    const p = await ping(c, failingFetch);
+    expect(JSON.stringify(p)).not.toContain('SECRET');
+  });
+
+  it('openai-compatible without a key sends no authorization header', async () => {
+    const store = new ConnectionStore(join(dir, 'c.json'));
+    const c = await store.add({ provider: 'openai-compatible', name: 'L', apiKey: '', model: 'local', baseUrl: 'http://127.0.0.1:1234/v1' });
+    const { fn, calls } = fakeFetch(200, { choices: [{ message: { content: 'ok' } }] });
+    expect(await new LlmClient(store, () => {}, { fetch: fn }).complete(c.id, 'x')).toBe('ok');
+    expect(calls[0]!.url).toBe('http://127.0.0.1:1234/v1/chat/completions');
+    expect(calls[0]!.init!.headers).toEqual({ 'content-type': 'application/json' });
+  });
+});
+
 describe('sec-7 S7-4: API-key fetches never follow redirects', () => {
   it('ping and complete pass redirect: error on every provider request', async () => {
     const store = new ConnectionStore(join(dir, 'c.json'));
     const a = await store.add({ provider: 'anthropic', name: 'A', apiKey: KEY, model: 'm' });
     const o = await store.add({ provider: 'openai', name: 'O', apiKey: KEY, model: 'm' });
+    const g = await store.add({ provider: 'gemini', name: 'G', apiKey: KEY, model: 'm' });
     const { fn, calls } = fakeFetch(200, {});
     await ping(a, fn);
     await ping(o, fn);
+    await ping(g, fn);
     const client = new LlmClient(store, () => {}, { fetch: fn });
     await client.complete(a.id, 'x');
     await client.complete(o.id, 'x');
-    expect(calls).toHaveLength(4);
+    await client.complete(g.id, 'x');
+    expect(calls).toHaveLength(6);
     for (const c of calls) expect(c.init?.redirect).toBe('error');
   });
 

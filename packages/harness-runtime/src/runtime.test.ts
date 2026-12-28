@@ -3,9 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HarnessConfig, RoleDef, Task } from '@oma/shared';
-import { Bus } from '../../bus.ts';
-import { noopHarness, type Harness, type HarnessContext } from '../index.ts';
-import type { LlmClient } from '../../adapters/apiKey.ts';
+import type { Harness, HarnessContext } from '@oma/harness-core';
+import { noopHarness } from './noop.ts';
 import { ForeignAgentError, HerdrCallError, HerdrDispatcher, herdrErrorCode, type HerdrExec } from './dispatcher.ts';
 import { instructionRel, maxInstructionN, promptText, renderInstruction, resultRel } from './instruction.ts';
 import { HarnessRuntime, defaultRole, readyTasks, type HarnessRuntimeOptions } from './runtime.ts';
@@ -50,10 +49,8 @@ function fakeHerdr() {
   return { agents, calls, exec };
 }
 
-const ctx = (): HarnessContext => {
-  const bus = new Bus();
-  return { bus, agents: () => [], llm: {} as LlmClient };
-};
+// 런타임은 bus·llm을 쓰지 않는다 (bus 구독은 서버의 HarnessRuntimes) → 서버의 Bus 대신 빈 버스
+const ctx = (): HarnessContext => ({ bus: { on: () => () => {} }, agents: () => [], llm: {} });
 
 let root: string;
 beforeEach(async () => {
