@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { LicenseProviderConfig } from '@oma/ee/license';
@@ -108,11 +108,16 @@ export class ConnectionStore {
     const dir = dirname(this.path);
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await chmod(dir, 0o700);
-    // 임시 파일에 0600으로 쓰고 바꿔치기 (중간에 죽어도 기존 파일이 깨지지 않게)
-    const tmp = `${this.path}.${process.pid}.tmp`;
-    await writeFile(tmp, `${JSON.stringify(cfg, null, 2)}\n`, { mode: 0o600 });
-    await chmod(tmp, 0o600);
-    await rename(tmp, this.path);
+    // 임시 파일에 0600으로 쓰고 바꿔치기 (중간에 죽어도 기존 파일이 깨지지 않게).
+    // Unique name + 'wx': created fresh with 0600 at open (never follows/reuses an existing file or symlink)
+    const tmp = `${this.path}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+    try {
+      await writeFile(tmp, `${JSON.stringify(cfg, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+      await rename(tmp, this.path);
+    } catch (err) {
+      await rm(tmp, { force: true }).catch(() => undefined);
+      throw err;
+    }
     this.cache = cfg;
   }
 

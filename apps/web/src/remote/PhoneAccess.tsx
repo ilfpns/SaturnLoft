@@ -11,7 +11,7 @@ import { durationKo } from '../time.ts';
 import { approveDevice, createPairing, fetchAccessLog, fetchDevices, fetchInterfaces, putRemote, removeDevice, revokeAll, RemoteApiError } from './api.ts';
 import { encodeQr, qrPath } from './qr.ts';
 import { mmss, usePhoneStatus } from './status.ts';
-import { sasDisplay } from './PairPage.tsx';
+import { sasDisplay, typedDisplay } from './PairPage.tsx';
 import { REASON_KEYS } from './mode.ts';
 
 /**
@@ -35,6 +35,19 @@ export function ago(ms: number): string {
 }
 
 const netName = (kind: RemoteInterface['kind'] | undefined) => (kind === 'tailscale' ? t('ph.tailscale') : t('ph.wifi'));
+
+/** Picker label: "Wi-Fi · 192.168.1.79" (Linux eth* or en[opsx]* = wired), "bridge100 · 192.168.64.1" for other networks */
+export function ifaceLabel(i: RemoteInterface): string {
+  const head = i.kind === 'tailscale' ? t('ph.tailscale') : i.group === 'other' ? i.name : /^(eth\d|en[opsx])/.test(i.name) ? t('ph.ethernet') : t('ph.wifi');
+  return `${head} · ${i.address}`;
+}
+
+/** Default choice: the saved bind unless it's an "other" network, else Tailscale, else the first Wi-Fi/Ethernet. Never an "other" one */
+export function defaultPick(list: RemoteInterface[], current: string): string {
+  const cur = list.find((i) => i.address === current);
+  if (cur && cur.group === 'primary') return cur.address;
+  return (list.find((i) => i.kind === 'tailscale') ?? list.find((i) => i.group === 'primary'))?.address ?? '';
+}
 
 export function PhoneAccess() {
   const status = usePhoneStatus((s) => s.status);
@@ -169,9 +182,11 @@ export function PhoneAccess() {
 function TurnOnDialog({ ifaces, current, busy, error, onCancel, onConfirm }: { ifaces: RemoteInterface[] | null; current: string; busy: boolean; error: string | null; onCancel: () => void; onConfirm: (address: string) => void }) {
   const list = ifaces ?? [];
   const tailscale = list.filter((i) => i.kind === 'tailscale');
-  const lan = list.filter((i) => i.kind === 'lan');
-  // Tailscale is the default whenever there is one (sec-15 M9)
-  const [pick, setPick] = useState<string>(() => list.find((i) => i.address === current)?.address ?? tailscale[0]?.address ?? lan[0]?.address ?? '');
+  const lan = list.filter((i) => i.kind === 'lan' && i.group === 'primary');
+  // bridges / VM / VPN nets: folded away, a phone usually can't reach them (macOS bridge100 bug)
+  const others = list.filter((i) => i.kind === 'lan' && i.group === 'other');
+  // Tailscale is the default whenever there is one (sec-15 M9); never preselect an "other" network
+  const [pick, setPick] = useState<string>(() => defaultPick(list, current));
   const [lanOk, setLanOk] = useState(false);
   const picked = list.find((i) => i.address === pick);
   const needsLanOk = picked?.kind === 'lan';
@@ -181,7 +196,7 @@ function TurnOnDialog({ ifaces, current, busy, error, onCancel, onConfirm }: { i
       <input type="radio" name="pa-net" value={i.address} checked={pick === i.address} onChange={() => setPick(i.address)} />
       <span className="pa-net-body">
         <span className="pa-net-head">
-          <b>{netName(i.kind)}</b>
+          <b>{ifaceLabel(i)}</b>
           {i.kind === 'tailscale' ? (
             <span className="ez-chip ez-chip-good">{t('ph.recommended')}</span>
           ) : (
@@ -193,7 +208,7 @@ function TurnOnDialog({ ifaces, current, busy, error, onCancel, onConfirm }: { i
             </span>
           )}
         </span>
-        <span className="ez-sub">{i.kind === 'tailscale' ? t('ph.tailscaleDesc') : t('ph.wifiDesc')}</span>
+        <span className="ez-sub">{i.kind === 'tailscale' ? t('ph.tailscaleDesc') : i.group === 'other' ? t('ph.otherDesc') : t('ph.wifiDesc')}</span>
         <span className="mono ez-dim">
           {i.address}:4318 · {i.name}
         </span>
@@ -223,7 +238,14 @@ function TurnOnDialog({ ifaces, current, busy, error, onCancel, onConfirm }: { i
           </div>
         )}
         {lan.map(card)}
-        {ifaces !== null && list.length === 0 && <Notice tone="wait" glyph="wait" title={t('ph.noInterfaces')} />}
+        {ifaces !== null && tailscale.length + lan.length === 0 && <Notice tone="wait" glyph="wait" title={t('ph.noInterfaces')} />}
+        {others.length > 0 && (
+          <details className="pa-others" open={others.some((i) => i.address === pick)}>
+            <summary>{t('ph.otherNets', { n: others.length })}</summary>
+            <p className="ez-dim">{t('ph.otherNote')}</p>
+            {others.map(card)}
+          </details>
+        )}
       </div>
       {needsLanOk && (
         <label className="pa-lan-ok">
@@ -300,6 +322,14 @@ function ConnectPhone({ onError }: { onError: (text: string) => void }) {
               {expired ? t('ph.expired') : t('ph.expiresIn', { t: mmss(left) })}
             </p>
             <p>{t('ph.scan')}</p>
+            {!expired && (
+              <div className="pa-typed">
+                <span className="ez-dim">{t('ph.orType')}</span>
+                <span className="mono pa-typed-code" aria-label={t('ph.typedLabel')}>
+                  {typedDisplay(pairing.typedCode)}
+                </span>
+              </div>
+            )}
             <p className="ez-dim">{t('ph.homeFirst')}</p>
             {!expired && (
               <div className="pa-url">

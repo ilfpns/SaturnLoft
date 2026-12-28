@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { normalizeTypedCode, REMOTE_TYPED_CODE_LEN } from '@oma/shared';
 import { RailLogo } from '../components/shell/icons.tsx';
 import { t, useLang } from '../i18n/index.ts';
 import { fetchMe, pairPhone, RemoteApiError } from './api.ts';
@@ -9,6 +10,8 @@ import { cleanName, clearToken, defaultPhoneName, getToken, isIos, NAME_MAX, set
  * Phone: /pair on the remote listener (brief-21 ②, slice-1 notes §2). The code comes from the URL fragment
  * (never sent to the server or logged) and is wiped from the address bar right away (sec-15 M8).
  * Name → Connect → "approve on your laptop" with the 6-digit check code (M3) → approved → the app.
+ * Without a fragment (e.g. the iOS home-screen app, which can't follow the QR link) the form also asks for the
+ * typed code shown under the QR on the laptop; after a failure the user can type a new one.
  */
 
 export type PairState = 'form' | 'sending' | 'waiting' | 'approved' | 'denied' | 'expired' | 'badname' | 'rate' | 'nostorage' | 'nocode' | 'failed';
@@ -31,6 +34,9 @@ export function stateForError(e: unknown): PairState {
   return 'failed';
 }
 
+/** "ABCD2345" → "ABCD-2345" (laptop display) */
+export const typedDisplay = (code: string): string => (code.length === REMOTE_TYPED_CODE_LEN ? `${code.slice(0, 4)}-${code.slice(4)}` : code);
+
 /** "482 915" — easier to compare at a glance */
 export const sasDisplay = (code: string): string => (/^\d{6}$/.test(code) ? `${code.slice(0, 3)} ${code.slice(3)}` : code);
 
@@ -44,13 +50,18 @@ function readCode(): string | null {
 export function PairPage() {
   useLang();
   const code = useRef<string | null>(null);
+  /** no code in the link → the user types it */
+  const typed = useRef(false);
   const [state, setState] = useState<PairState>(() => {
     code.current = readCode();
+    typed.current = !code.current;
     if (!storageWorks()) return 'nostorage';
     if (code.current) return 'form';
     // reopened after pairing (e.g. reload while waiting)
-    return getToken() ? 'waiting' : 'nocode';
+    return getToken() ? 'waiting' : 'form';
   });
+  const [typedCode, setTypedCode] = useState('');
+  const [codeErr, setCodeErr] = useState<string | null>(null);
   const [name, setName] = useState(() => defaultPhoneName(navigator.userAgent));
   const [nameErr, setNameErr] = useState<string | null>(null);
   /** the check digits come from the server (device.sas), same as on the laptop's approval card */
@@ -98,6 +109,11 @@ export function PairPage() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (typed.current) {
+      code.current = normalizeTypedCode(typedCode);
+      if (!code.current) return setCodeErr(t('pair.err.badCode'));
+      setCodeErr(null);
+    }
     const deviceName = cleanName(name);
     if (!deviceName) return setNameErr(t('ph.err.badName'));
     if (!code.current) return setState('nocode');
@@ -122,6 +138,36 @@ export function PairPage() {
         <h1 className="pair-title">{t('pair.title')}</h1>
         {(state === 'form' || state === 'sending') && (
           <form className="pair-form" onSubmit={(e) => void submit(e)}>
+            {typed.current && (
+              <>
+                <label className="pair-label" htmlFor="pair-code">
+                  {t('pair.code')}
+                </label>
+                <input
+                  id="pair-code"
+                  className="input pair-input mono pair-code-input"
+                  value={typedCode}
+                  maxLength={REMOTE_TYPED_CODE_LEN + 2}
+                  placeholder="ABCD-2345"
+                  autoComplete="one-time-code"
+                  autoCapitalize="characters"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  onChange={(e) => setTypedCode(e.target.value.toUpperCase())}
+                  aria-invalid={!!codeErr}
+                  aria-describedby={codeErr ? 'pair-code-err' : 'pair-code-hint'}
+                />
+                {codeErr ? (
+                  <p id="pair-code-err" className="err-text">
+                    {codeErr}
+                  </p>
+                ) : (
+                  <p id="pair-code-hint" className="ez-dim pair-tip">
+                    {t('pair.codeHint')}
+                  </p>
+                )}
+              </>
+            )}
             <label className="pair-label" htmlFor="pair-name">
               {t('pair.name')}
             </label>
@@ -167,6 +213,18 @@ export function PairPage() {
               {t(END_KEY[state])}
             </p>
             {state === 'denied' && <p className="ez-dim">{t('pair.deniedSub')}</p>}
+            {typed.current && (state === 'expired' || state === 'badname' || state === 'rate' || state === 'denied' || state === 'failed') && (
+              <button
+                type="button"
+                className="btn pair-btn"
+                onClick={() => {
+                  setTypedCode('');
+                  setState('form');
+                }}
+              >
+                {t('pair.retry')}
+              </button>
+            )}
           </div>
         )}
       </div>

@@ -7,6 +7,19 @@
 export const REMOTE_DEFAULT_PORT = 4318;
 /** Pairing code lifetime */
 export const REMOTE_PAIR_TTL_MS = 120_000;
+/**
+ * Typed pairing code (for the iOS home-screen app, which can't open the QR link itself): 8 chars from 30
+ * unambiguous symbols (no 0/O, 1/I/L, U) ≈ 39 bits. Same pairing as the QR code (presenting either burns both).
+ */
+export const REMOTE_TYPED_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
+export const REMOTE_TYPED_CODE_LEN = 8;
+/** User input → canonical typed code ("abcd-2345" → "ABCD2345"), or null when it can't be one */
+export function normalizeTypedCode(raw: string): string | null {
+  const c = raw.replace(/[\s-]/g, '').toUpperCase();
+  if (c.length !== REMOTE_TYPED_CODE_LEN) return null;
+  for (const ch of c) if (!REMOTE_TYPED_CODE_ALPHABET.includes(ch)) return null;
+  return c;
+}
 /** Device token idle expiry (since last use) */
 export const REMOTE_IDLE_MS = 30 * 86_400_000;
 /** Device token absolute expiry (since pairing) */
@@ -73,11 +86,21 @@ export interface RemoteInterface {
   name: string;
   address: string;
   kind: RemoteTransport;
+  /**
+   * primary = Tailscale or a Wi-Fi/Ethernet port (en*, eth*, wl*): offered and preselected.
+   * other = virtual/bridge/VPN-like (bridge*, vmnet*, vboxnet*, docker*, utun* without Tailscale, awdl*, llw*, ap*, …):
+   * still allowed, but folded under "Other networks" — a phone usually can't reach them (e.g. macOS bridge100 = VM/Internet Sharing).
+   */
+  group: RemoteInterfaceGroup;
 }
+
+export type RemoteInterfaceGroup = 'primary' | 'other';
 
 /** POST /api/remote/pairing */
 export interface RemotePairing {
   code: string;
+  /** Same pairing as a short code to type on /pair (REMOTE_TYPED_CODE_LEN chars, shown as "ABCD-2345") */
+  typedCode: string;
   /** http://bind:port/pair#c=<code> (fragment: never sent to the server or logged) */
   url: string;
   expiresAt: number;

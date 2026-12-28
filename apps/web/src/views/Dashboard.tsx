@@ -21,6 +21,7 @@ import { DASH_EXTRA_COLUMNS, DASH_VIEW_KEY, DEFAULT_DASH_VIEW, isDashView, toggl
 import type { DashFilter } from '../store.ts';
 import { agentKind, CONN_KINDS, matchesKind, type ConnKind, type KindFilter } from '../connectors.ts';
 import { kindName } from '../components/Kind.tsx';
+import { REMOTE } from '../remote/mode.ts';
 
 export const SEARCH_ID = 'dash-search';
 
@@ -278,12 +279,14 @@ export function Dashboard() {
                 sub={priced.length > 0 ? t('dash.kpiCostSub', { week: formatUsd(costs.costWeek), total: formatUsd(costs.costUsd) }) : t('dash.kpiNoPriced')}
                 title={`${costTip()}${top ? ` ${t('dash.kpiTop', { name: top.name, usd: formatUsd(top.usage!.costUsd) })}.` : ''} ${t('dash.kpiWeek')}`}
               />
-              <Kpi
-                label={t('dash.kpiProcs')}
-                value={sys ? t('dash.cpuCores', { n: cpuCores(sys.aiProcs.cpu) }) : '—'}
-                sub={sys ? t('dash.cpuSub', { pct: Math.round(sys.aiProcs.cpu), gb: (sys.aiProcs.rssMb / 1024).toFixed(1) }) : t('cp.measuring')}
-                title={t('cp.aiCpuTip')}
-              />
+              {!REMOTE && (
+                <Kpi
+                  label={t('dash.kpiProcs')}
+                  value={sys ? t('dash.cpuCores', { n: cpuCores(sys.aiProcs.cpu) }) : '—'}
+                  sub={sys ? t('dash.cpuSub', { pct: Math.round(sys.aiProcs.cpu), gb: (sys.aiProcs.rssMb / 1024).toFixed(1) }) : t('cp.measuring')}
+                  title={t('cp.aiCpuTip')}
+                />
+              )}
             </div>
           )}
 

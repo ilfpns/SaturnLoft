@@ -3,6 +3,7 @@ import type { AgentResources, AgentUsage, SystemStatus } from '@oma/shared';
 import { contextRatio, formatUsd, gaugeLevel } from '../control.ts';
 import { compact } from '../views/dashboardModel.ts';
 import { locale, t } from '../i18n/index.ts';
+import { REMOTE } from '../remote/mode.ts';
 
 export const costTip = (): string => t('cost.tip');
 
@@ -60,10 +61,11 @@ export function TokenBreakdown({ usage, fallback }: { usage: AgentUsage | undefi
   );
 }
 
-/** /api/system을 ms마다 읽는다 */
+/** /api/system을 ms마다 읽는다. Phone (remote mode): never — the remote listener doesn't serve it (404) */
 export function useSystem(ms = 10_000): SystemStatus | undefined {
   const [sys, setSys] = useState<SystemStatus>();
   useEffect(() => {
+    if (REMOTE) return;
     let alive = true;
     const load = async () => {
       try {

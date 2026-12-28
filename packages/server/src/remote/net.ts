@@ -1,5 +1,5 @@
 import { networkInterfaces, type NetworkInterfaceInfo } from 'node:os';
-import type { RemoteInterface, RemoteTransport } from '@oma/shared';
+import type { RemoteInterface, RemoteInterfaceGroup, RemoteTransport } from '@oma/shared';
 
 /**
  * Allowed bind targets for the phone listener: an IPv4 of this machine that is either
@@ -7,6 +7,8 @@ import type { RemoteInterface, RemoteTransport } from '@oma/shared';
  * Never 0.0.0.0, loopback, link-local or a public address.
  * 100.64/10 is also carrier-grade NAT (hotspots, some ISPs), so it counts as Tailscale only on a Tailscale
  * interface (macOS utun*, Linux tailscale*); anywhere else it is plain LAN (sec-15 M1).
+ * Only physical Wi-Fi/Ethernet ports (and Tailscale) are 'primary'; bridges, VM/container nets and other tunnels are
+ * 'other' (macOS bridge100 = VM/Internet Sharing at 192.168.64.1 — a phone can't reach it).
  */
 
 export type InterfaceMap = NodeJS.Dict<NetworkInterfaceInfo[]>;
@@ -36,17 +38,34 @@ export function isLanIp(ip: string): boolean {
   return o[0] === 10 || (o[0] === 172 && o[1] >= 16 && o[1] <= 31) || (o[0] === 192 && o[1] === 168);
 }
 
-/** Allowed bind targets present on this machine right now (Tailscale first) */
+/**
+ * Wi-Fi/Ethernet port names: macOS en<N>, Linux eth<N> / en[pso]… / enx… (predictable names) / wl… (wlan0, wlp2s0).
+ * Everything else (bridge*, vmnet*, vboxnet*, docker*, br-*, veth*, virbr*, utun* tun* wg* ppp* VPNs, awdl*, llw*, ap*, …) is 'other'.
+ */
+export function isPhysicalIface(name: string): boolean {
+  return /^en(\d+|[opsx]\w+)$/.test(name) || /^eth\d+$/.test(name) || /^wl\w+$/.test(name);
+}
+
+export function ifaceGroup(name: string, kind: RemoteTransport): RemoteInterfaceGroup {
+  return kind === 'tailscale' || isPhysicalIface(name) ? 'primary' : 'other';
+}
+
+const RANK = (i: RemoteInterface) => (i.kind === 'tailscale' ? 0 : i.group === 'primary' ? 1 : 2);
+
+/** Allowed bind targets present on this machine right now: Tailscale, then Wi-Fi/Ethernet (en0 before en1), then other */
 export function remoteInterfaces(ifaces: InterfaceMap = networkInterfaces()): RemoteInterface[] {
   const out: RemoteInterface[] = [];
   for (const [name, list] of Object.entries(ifaces)) {
     for (const i of list ?? []) {
       if (i.internal || i.family !== 'IPv4') continue;
-      if (isCgnatIp(i.address)) out.push({ name, address: i.address, kind: isTailscaleIface(name) ? 'tailscale' : 'lan' });
-      else if (isLanIp(i.address)) out.push({ name, address: i.address, kind: 'lan' });
+      let kind: RemoteTransport;
+      if (isCgnatIp(i.address)) kind = isTailscaleIface(name) ? 'tailscale' : 'lan';
+      else if (isLanIp(i.address)) kind = 'lan';
+      else continue;
+      out.push({ name, address: i.address, kind, group: ifaceGroup(name, kind) });
     }
   }
-  return out.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'tailscale' ? -1 : 1));
+  return out.sort((a, b) => RANK(a) - RANK(b) || a.name.localeCompare(b.name, 'en', { numeric: true }));
 }
 
 /** bind must be one of remoteInterfaces() (so 0.0.0.0, loopback and foreign addresses are refused). undefined = not allowed */

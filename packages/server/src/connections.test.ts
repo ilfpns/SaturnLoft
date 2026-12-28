@@ -1,6 +1,6 @@
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -49,6 +49,21 @@ describe('ConnectionStore', () => {
     expect(await again.remove(c.id)).toBe(true);
     expect(await again.remove(c.id)).toBe(false);
     expect((await stat(path)).mode & 0o777).toBe(0o600);
+  });
+
+  it('saves through a fresh unique temp file (wx, 0600): never writes through a planted temp path, leaves no temp files', async () => {
+    const path = join(dir, 'config.json');
+    // the old predictable temp name as a symlink to another file must not be followed
+    const victim = join(dir, 'victim.txt');
+    await writeFile(victim, 'keep');
+    await symlink(victim, `${path}.${process.pid}.tmp`);
+    const store = new ConnectionStore(path);
+    // concurrent saves don't collide on one temp name
+    await Promise.all([1, 2, 3].map((i) => store.add({ provider: 'openai', name: `o${i}`, apiKey: 'sk-1234567890abcd', model: 'gpt' })));
+    expect(await readFile(victim, 'utf8')).toBe('keep');
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    expect(JSON.parse(await readFile(path, 'utf8'))).toHaveProperty('connections');
+    expect((await readdir(dir)).filter((f) => f.endsWith('.tmp') && f !== `config.json.${process.pid}.tmp`)).toEqual([]);
   });
 
   it('missing file = no connections; OMA_CONFIG overrides the path', async () => {

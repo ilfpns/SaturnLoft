@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import {
@@ -6,6 +6,9 @@ import {
   REMOTE_MAX_AGE_MS,
   REMOTE_PAIR_TTL_MS,
   REMOTE_PENDING_MS,
+  REMOTE_TYPED_CODE_ALPHABET,
+  REMOTE_TYPED_CODE_LEN,
+  normalizeTypedCode,
   type RemoteDevice,
   type RemoteDeviceStatus,
   type RemoteRole,
@@ -14,8 +17,11 @@ import {
 
 /**
  * Paired phones (~/.oh-my-agents/devices.json, dir 0700, file 0600) + the one-time pairing code (memory only).
- * - Code: 128-bit random base64url, 120 s, at most one active (a new one replaces the old). Burned by the first
- *   pair request that presents it, success or failure (sec-15 M3) → at most one pending device per code.
+ * - Code: 128-bit random base64url (QR link), 120 s, at most one active (a new one replaces the old). Burned by the
+ *   first pair request that presents it, success or failure (sec-15 M3) → at most one pending device per code.
+ * - Typed code: the same pairing as 8 chars from 30 unambiguous symbols (~39 bits) for the iOS home-screen app.
+ *   Presenting either the QR code or the typed code burns both. Guessing is bounded by the 5/min/IP pair limit
+ *   within 120 s (see dev-58 result for the numbers); a hit still needs the user's SAS approval.
  * - Token: 256-bit random base64url, returned once at pairing; only its sha256 is stored.
  * - A new device is 'pending' until the user approves it in the local UI, comparing the 6-digit SAS shown on
  *   both screens plus the requester IP / user agent. Pending for 10 min → deleted (M4).
@@ -127,7 +133,8 @@ function isRecord(x: unknown): x is DeviceRecord {
 
 export class DeviceStore {
   private devices: DeviceRecord[] | undefined;
-  private code: { hash: Buffer; expiresAt: number } | undefined;
+  /** sha256 of the QR code and of the typed code (same pairing) */
+  private code: { hashes: [Buffer, Buffer]; expiresAt: number } | undefined;
   /** Hashes of codes already presented (until they would have expired) → 'code-used' */
   private burned = new Map<string, number>();
   private persisted = new Map<string, number>();
@@ -180,12 +187,15 @@ export class DeviceStore {
     await this.writing.catch(() => undefined);
   }
 
-  /** New one-time code (replaces any active one) */
-  createCode(): { code: string; expiresAt: number } {
+  /** New one-time code + its typed form (replaces any active one) */
+  createCode(): { code: string; typedCode: string; expiresAt: number } {
     const code = randomBytes(16).toString('base64url');
+    let typedCode = '';
+    // randomInt is uniform (no modulo bias)
+    for (let i = 0; i < REMOTE_TYPED_CODE_LEN; i++) typedCode += REMOTE_TYPED_CODE_ALPHABET[randomInt(REMOTE_TYPED_CODE_ALPHABET.length)];
     const expiresAt = this.now() + REMOTE_PAIR_TTL_MS;
-    this.code = { hash: sha256(code), expiresAt };
-    return { code, expiresAt };
+    this.code = { hashes: [sha256(code), sha256(typedCode)], expiresAt };
+    return { code, typedCode, expiresAt };
   }
 
   /** Drop the active code (listener stopped) */
@@ -201,12 +211,17 @@ export class DeviceStore {
     const t = this.now();
     for (const [h, exp] of this.burned) if (exp <= t) this.burned.delete(h);
     if (typeof code !== 'string' || !code || code.length > 64) return 'bad-code';
-    const h = sha256(code);
+    // a typed code may come with a dash/spaces or in lower case; a QR code (22 chars) never normalizes to 8
+    const h = sha256(normalizeTypedCode(code) ?? code);
     if (this.burned.has(h.toString('hex'))) return 'code-used';
     const active = this.code;
-    if (!active || active.expiresAt <= t || !timingSafeEqual(h, active.hash)) return 'bad-code';
+    if (!active || active.expiresAt <= t) return 'bad-code';
+    // compare both, always (constant time either way)
+    const hitQr = timingSafeEqual(h, active.hashes[0]);
+    const hitTyped = timingSafeEqual(h, active.hashes[1]);
+    if (!hitQr && !hitTyped) return 'bad-code';
     this.code = undefined;
-    this.burned.set(h.toString('hex'), active.expiresAt);
+    for (const x of active.hashes) this.burned.set(x.toString('hex'), active.expiresAt);
     const name = parseDeviceName(rawName);
     if (!name) return 'bad-name';
     const devices = await this.load();

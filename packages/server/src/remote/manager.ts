@@ -196,8 +196,8 @@ export class RemoteManager {
   createPairing(): RemoteResult<RemotePairing> {
     const l = this.listener;
     if (!l) return { status: 409, reason: 'not-running' };
-    const { code, expiresAt } = this.devices.createCode();
-    return { code, url: `${l.origin}/pair#c=${code}`, expiresAt };
+    const { code, typedCode, expiresAt } = this.devices.createCode();
+    return { code, typedCode, url: `${l.origin}/pair#c=${code}`, expiresAt };
   }
 
   async deviceList(): Promise<RemoteDevice[]> {

@@ -138,6 +138,12 @@ export function RemoteGate({ children }: { children: ReactNode }) {
           )}
           {text}
         </p>
+        {/* the iOS home-screen app starts at / and can't open the QR link → type the code on /pair */}
+        {phase !== 'pending' && (
+          <a className="btn primary pair-btn" href="/pair">
+            {t('rm.typeCode')}
+          </a>
+        )}
       </div>
     </main>
   );

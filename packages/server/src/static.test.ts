@@ -23,6 +23,7 @@ async function build(webDir?: (root: string) => string): Promise<FastifyInstance
   await writeFile(join(web, 'index.html'), '<!doctype html><title>SaturnLoft</title>');
   await writeFile(join(web, 'assets', 'app-abc.js'), 'console.log(1)');
   await writeFile(join(web, 'favicon.svg'), '<svg/>');
+  await writeFile(join(web, 'manifest.webmanifest'), '{}');
   await writeFile(join(dir, 'secret.txt'), 'nope');
   const built = await buildApp({
     connections: new ConnectionStore(join(dir, 'c.json')),
@@ -47,6 +48,7 @@ describe('static web build (CLI)', () => {
     expect(js.headers['content-type']).toBe('text/javascript; charset=utf-8');
     expect(js.headers['cache-control']).toContain('immutable');
     expect((await a.inject('/favicon.svg')).headers['content-type']).toBe('image/svg+xml');
+    expect((await a.inject('/manifest.webmanifest')).headers['content-type']).toBe('application/manifest+json');
     expect((await a.inject('/some/view')).body).toContain('SaturnLoft');
     expect((await a.inject('/missing.js')).statusCode).toBe(404);
   });

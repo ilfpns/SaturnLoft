@@ -16,6 +16,7 @@ import { PanelTabs } from './panel/PanelTabs.tsx';
 import { Label, Notice, StatusDot, StatusPill } from './ui.tsx';
 import { teamGroups } from '../easy.ts';
 import { locale, t } from '../i18n/index.ts';
+import { REMOTE } from '../remote/mode.ts';
 
 const COL_KEY = { name: 'team.name', status: 'team.status', model: 'team.model', context: 'team.context', tokens: 'team.tokens', cost: 'team.costToday', resources: 'team.resources' } as const satisfies Record<TeamCol, string>;
 const colLabel = (c: TeamCol) => t(COL_KEY[c]);
@@ -326,13 +327,15 @@ export function ControlPanel({ agentId, officeId }: { agentId: string; officeId:
                       {totals.unpriced > 0 && `, ${t('cp.unpricedExcl', { n: totals.unpriced })}`}
                     </div>
                   </div>
-                  <div className="stat" title={t('cp.aiCpuTip')}>
-                    <span className="stat-num">{sys ? cpuCores(sys.aiProcs.cpu) : '—'}</span>
-                    <span className="stat-unit">{t('cp.aiCores')}</span>
-                    <div className="stat-sub">
-                      {sys ? t('cp.aiMem', { gb: (sys.aiProcs.rssMb / 1024).toFixed(1), pct: Math.round((memUsed ?? 0) * 100) }) : t('cp.measuring')}
+                  {!REMOTE && (
+                    <div className="stat" title={t('cp.aiCpuTip')}>
+                      <span className="stat-num">{sys ? cpuCores(sys.aiProcs.cpu) : '—'}</span>
+                      <span className="stat-unit">{t('cp.aiCores')}</span>
+                      <div className="stat-sub">
+                        {sys ? t('cp.aiMem', { gb: (sys.aiProcs.rssMb / 1024).toFixed(1), pct: Math.round((memUsed ?? 0) * 100) }) : t('cp.measuring')}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
                 <p className="building">
                   {t('cp.building', { agents: building.agents, working: building.working, tokens: compact(building.tokensIn + building.tokensOut), today: formatUsd(building.costToday), total: formatUsd(building.costUsd) })}

@@ -1,14 +1,16 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { REMOTE_WS_PENDING, REMOTE_WS_REVOKED, REMOTE_WS_UNAUTHORIZED, type AgentState } from '@oma/shared';
+import { normalizeTypedCode, type RemoteInterface, REMOTE_WS_PENDING, REMOTE_WS_REVOKED, REMOTE_WS_UNAUTHORIZED, type AgentState } from '@oma/shared';
 import { byteCapacity, dataCapacity, encodeQr, qrPath } from './qr.ts';
 import { allowedView, cleanName, defaultPhoneName, isApiRequest, isPairPath, isRemoteHost, isTailscaleIp, NAME_MAX, phaseForClose, REASON_KEYS } from './mode.ts';
-import { codeFromHash, sasDisplay, stateForError } from './PairPage.tsx';
+import { codeFromHash, sasDisplay, stateForError, typedDisplay } from './PairPage.tsx';
 import { RemoteApiError } from './api.ts';
 import { mmss } from './status.ts';
 import { homeModel } from './RemoteHome.tsx';
 import { ko } from '../i18n/ko.ts';
 import { en } from '../i18n/en.ts';
+import { t } from '../i18n/index.ts';
+import { defaultPick, ifaceLabel } from './PhoneAccess.tsx';
 
 const fingerprint = (m: boolean[][]) =>
   createHash('sha256')
@@ -127,6 +129,10 @@ describe('pairing', () => {
   it('formats the check code and the countdown', () => {
     expect(sasDisplay('482915')).toBe('482 915');
     expect(sasDisplay('12')).toBe('12');
+    // typed code: shown with a dash, typed back in any case / with the dash
+    expect(typedDisplay('ABCD2345')).toBe('ABCD-2345');
+    expect(normalizeTypedCode(typedDisplay('ABCD2345').toLowerCase())).toBe('ABCD2345');
+    expect(normalizeTypedCode('ABCD-23')).toBeNull();
     expect(mmss(102_000)).toBe('1:42');
     expect(mmss(120_000)).toBe('2:00');
     expect(mmss(400)).toBe('0:01');
@@ -165,5 +171,27 @@ describe('phone home model', () => {
 
   it('no budget set → no bar', () => {
     expect(homeModel({}, { o1: { budget: { todayUsd: 1, limitUsd: null, state: 'none' } } }).budget).toBeUndefined();
+  });
+});
+
+describe('network picker (bridge100 bug)', () => {
+  const bridge: RemoteInterface = { name: 'bridge100', address: '192.168.64.1', kind: 'lan', group: 'other' };
+  const wifi: RemoteInterface = { name: 'en0', address: '192.168.1.79', kind: 'lan', group: 'primary' };
+  const wired: RemoteInterface = { name: 'enp3s0', address: '10.0.1.7', kind: 'lan', group: 'primary' };
+  const ts: RemoteInterface = { name: 'utun7', address: '100.90.1.1', kind: 'tailscale', group: 'primary' };
+
+  it('defaults to Tailscale, else the first Wi-Fi/Ethernet — never a bridge, even if it was saved', () => {
+    expect(defaultPick([bridge, wifi, ts], '')).toBe(ts.address);
+    expect(defaultPick([bridge, wifi], '')).toBe(wifi.address);
+    expect(defaultPick([bridge, wifi], bridge.address)).toBe(wifi.address);
+    expect(defaultPick([bridge, wifi, ts], wifi.address)).toBe(wifi.address);
+    expect(defaultPick([bridge], '')).toBe('');
+  });
+
+  it('labels networks for humans', () => {
+    expect(ifaceLabel(wifi)).toBe(`${t('ph.wifi')} · 192.168.1.79`);
+    expect(ifaceLabel(wired)).toBe(`${t('ph.ethernet')} · 10.0.1.7`);
+    expect(ifaceLabel(ts)).toBe(`${t('ph.tailscale')} · 100.90.1.1`);
+    expect(ifaceLabel(bridge)).toBe('bridge100 · 192.168.64.1');
   });
 });

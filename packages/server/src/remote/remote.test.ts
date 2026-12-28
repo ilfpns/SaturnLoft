@@ -11,8 +11,11 @@ import {
   REMOTE_MAX_AGE_MS,
   REMOTE_PAIR_TTL_MS,
   REMOTE_PENDING_MS,
+  REMOTE_TYPED_CODE_ALPHABET,
+  REMOTE_TYPED_CODE_LEN,
   REMOTE_WS_REVOKED,
   REMOTE_WS_UNAUTHORIZED,
+  normalizeTypedCode,
   type RemoteDevice,
   type RemotePairing,
   type RemoteStatus,
@@ -22,7 +25,7 @@ import { buildApp } from '../app.ts';
 import { ConnectionStore } from '../connections.ts';
 import type { RemoteManager } from './manager.ts';
 import type { RemoteListener } from './listener.ts';
-import { bindKind, remoteInterfaces, type InterfaceMap } from './net.ts';
+import { bindKind, isPhysicalIface, remoteInterfaces, type InterfaceMap } from './net.ts';
 import { parseDeviceName, sasCode, uaSummary } from './devices.ts';
 import { remoteView } from './view.ts';
 
@@ -105,15 +108,64 @@ describe('bind targets (M1)', () => {
       eth9: [iface('8.8.8.8'), iface('169.254.1.1'), iface('172.32.0.1'), iface('172.16.0.1'), iface('10.0.0.1')],
     };
     expect(remoteInterfaces(map)).toEqual([
-      { name: 'tailscale0', address: '100.64.0.9', kind: 'tailscale' },
-      { name: 'utun4', address: '100.101.1.2', kind: 'tailscale' },
-      { name: 'en0', address: '192.168.1.5', kind: 'lan' },
-      { name: 'en1', address: '100.70.3.4', kind: 'lan' },
-      { name: 'eth9', address: '172.16.0.1', kind: 'lan' },
-      { name: 'eth9', address: '10.0.0.1', kind: 'lan' },
+      { name: 'tailscale0', address: '100.64.0.9', kind: 'tailscale', group: 'primary' },
+      { name: 'utun4', address: '100.101.1.2', kind: 'tailscale', group: 'primary' },
+      { name: 'en0', address: '192.168.1.5', kind: 'lan', group: 'primary' },
+      { name: 'en1', address: '100.70.3.4', kind: 'lan', group: 'primary' },
+      { name: 'eth9', address: '172.16.0.1', kind: 'lan', group: 'primary' },
+      { name: 'eth9', address: '10.0.0.1', kind: 'lan', group: 'primary' },
     ]);
     expect(bindKind('100.70.3.4', map)).toBe('lan');
     for (const bad of ['0.0.0.0', '127.0.0.1', '8.8.8.8', '192.168.1.6', '169.254.1.1', '192.168.01.5', '', '::']) expect(bindKind(bad, map), bad).toBeUndefined();
+  });
+});
+
+describe('interface classification (bridge100 bug)', () => {
+  it('puts Wi-Fi/Ethernet first and folds bridges, VM/container nets and non-Tailscale tunnels under other', () => {
+    const map: InterfaceMap = {
+      bridge100: [iface('192.168.64.1')], // macOS VM / Internet Sharing
+      vmnet8: [iface('172.16.12.1')],
+      vboxnet0: [iface('192.168.56.1')],
+      docker0: [iface('172.17.0.1')],
+      'br-1a2b': [iface('172.18.0.1')],
+      utun3: [iface('10.8.0.2')], // corporate VPN (not 100.64/10)
+      awdl0: [iface('192.168.200.1')],
+      llw0: [iface('192.168.201.1')],
+      ap1: [iface('192.168.202.1')],
+      en10: [iface('192.168.5.20')],
+      en0: [iface('192.168.1.79')],
+      wlp2s0: [iface('10.0.0.7')],
+      enp3s0: [iface('10.0.1.7')],
+      utun7: [iface('100.90.1.1')],
+    };
+    const list = remoteInterfaces(map);
+    expect(list.map((i) => `${i.name}:${i.group}`)).toEqual([
+      'utun7:primary',
+      'en0:primary',
+      'en10:primary',
+      'enp3s0:primary',
+      'wlp2s0:primary',
+      'ap1:other',
+      'awdl0:other',
+      'br-1a2b:other',
+      'bridge100:other',
+      'docker0:other',
+      'llw0:other',
+      'utun3:other',
+      'vboxnet0:other',
+      'vmnet8:other',
+    ]);
+    // without Tailscale the first entry is the primary Wi-Fi/Ethernet, never the bridge
+    const noTs = { ...map, utun7: [] };
+    expect(remoteInterfaces(noTs)[0]).toEqual({ name: 'en0', address: '192.168.1.79', kind: 'lan', group: 'primary' });
+    // 'other' addresses stay bindable (the user can still pick one under "Other networks")
+    expect(bindKind('192.168.64.1', map)).toBe('lan');
+    expect(isPhysicalIface('eth0')).toBe(true);
+    expect(isPhysicalIface('enx00e04c680001')).toBe(true);
+    expect(isPhysicalIface('wlan0')).toBe(true);
+    expect(isPhysicalIface('bridge0')).toBe(false);
+    expect(isPhysicalIface('veth12ab')).toBe(false);
+    expect(isPhysicalIface('virbr0')).toBe(false);
   });
 });
 
@@ -209,6 +261,36 @@ describe('pairing (M3, M4, M8)', () => {
     t += REMOTE_PAIR_TTL_MS;
     expect((await pair(c3.code)).json()).toMatchObject({ reason: 'bad-code' });
     expect((await a.inject('/api/remote/devices')).json()).toEqual({ devices: [] });
+  });
+
+  it('typed code pairs the same way; presenting either form burns both', async () => {
+    const a = await build();
+    const l = await enable(a);
+    const pair = (code: string, deviceName: unknown = 'p') => rq(l, '/api/remote/pair', { method: 'POST', payload: { code, deviceName } });
+    const c1 = await pairing(a);
+    expect(c1.typedCode).toMatch(new RegExp(`^[${REMOTE_TYPED_CODE_ALPHABET}]{${REMOTE_TYPED_CODE_LEN}}$`));
+    expect(c1.url).not.toContain(c1.typedCode);
+    // dash, spaces and lower case are accepted
+    const typed = `${c1.typedCode.slice(0, 4).toLowerCase()}- ${c1.typedCode.slice(4)}`;
+    const ok = await pair(typed);
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json<{ device: RemoteDevice }>().device.status).toBe('pending');
+    // the QR form of the same pairing is gone too (and vice versa)
+    expect((await pair(c1.code)).json()).toMatchObject({ reason: 'code-used' });
+    expect((await pair(c1.typedCode)).json()).toMatchObject({ reason: 'code-used' });
+    const c2 = await pairing(a);
+    expect((await pair(c2.code)).statusCode).toBe(200);
+    expect((await pair(c2.typedCode)).json()).toMatchObject({ reason: 'code-used' });
+    // typed codes expire with the pairing; a newer pairing replaces the older typed code
+    t += 60_000; // rate window
+    const c3 = await pairing(a);
+    const c4 = await pairing(a);
+    expect((await pair(c3.typedCode)).json()).toMatchObject({ reason: 'bad-code' });
+    t += REMOTE_PAIR_TTL_MS;
+    expect((await pair(c4.typedCode)).json()).toMatchObject({ reason: 'bad-code' });
+    expect(normalizeTypedCode('abcd 2345')).toBe('ABCD2345');
+    expect(normalizeTypedCode('ABCD234O')).toBeNull();
+    expect(normalizeTypedCode('ABCD234')).toBeNull();
   });
 
   it('rate-limits pair attempts to 5/min per IP', async () => {
