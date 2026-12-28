@@ -1,12 +1,9 @@
 import { unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { koText, msg, type HarnessStatus, type OfficeRoles, type PaneStartPlan, type PaneStartResult, type RoleDef, type RolePane, type RolePreview, type RoleRow } from '@oma/shared';
-import { isRoleAgent } from '../runtime/assign.ts';
-import type { ScanPane } from '../conflicts/types.ts';
-import { OMA_DIR } from './config.ts';
+import { isRoleAgent, OMA_DIR, previewRole, ROLE_NAME_RE } from '@oma/harness-core';
+import type { ScanPane } from '@oma/conflict-scanner';
 import type { PaneStarter } from './paneStart.ts';
-import { previewRole } from './roleForm.ts';
-import { ROLE_NAME_RE } from './roleFile.ts';
 import { isOmaError, omaError, type OmaError } from './service.ts';
 
 /**

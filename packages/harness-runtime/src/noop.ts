@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { Task } from '@oma/shared';
-import type { Harness } from './types.ts';
+import type { Harness } from '@oma/harness-core';
 
 /**
  * 기본 하네스: 관찰만 한다.

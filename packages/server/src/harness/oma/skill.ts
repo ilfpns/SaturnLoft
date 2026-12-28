@@ -5,13 +5,13 @@ import { msg, OMA_AGENT_SKILL, type SkillStatus } from '@oma/shared';
 import { omaError, type OmaError } from './service.ts';
 
 /**
- * `/oma-agent` 스킬 (D8~D10, D27). 원본은 저장소 `skill/oma-agent/SKILL.md`.
+ * `/oma-agent` 스킬 (D8~D10, D27). 원본은 `packages/oma-skill/oma-agent/SKILL.md` (@oma/oma-skill).
  * 설치 = `~/.claude/skills/oma-agent/SKILL.md` — 사용자 홈에 쓰는 유일한 곳. 앱 확인 창 뒤에만, 같은 이름이 있으면 덮어쓰지 않는다.
  */
 
 // CLI 번들(packages/cli/scripts/build.mjs)은 SKILL.md를 dist/server.js 옆 skill/에 복사하고 그 상대 경로를 define으로 박는다
 declare const __OMA_SKILL_REL__: string | undefined;
-const skillRel = typeof __OMA_SKILL_REL__ === 'string' ? __OMA_SKILL_REL__ : `../../../../../skill/${OMA_AGENT_SKILL}/SKILL.md`;
+const skillRel = typeof __OMA_SKILL_REL__ === 'string' ? __OMA_SKILL_REL__ : `../../../../oma-skill/${OMA_AGENT_SKILL}/SKILL.md`;
 export const SKILL_SOURCE_PATH = fileURLToPath(new URL(skillRel, import.meta.url));
 
 export const skillDir = (home: string) => join(home, '.claude', 'skills', OMA_AGENT_SKILL);

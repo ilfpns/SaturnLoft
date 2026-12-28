@@ -3,7 +3,7 @@ import { readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join, relative, sep } from 'node:path';
 import type { AgentEvent } from '@oma/shared';
-import { detectClaudeLimit } from '../harness/runtime/rateLimit.ts';
+import { detectClaudeLimit } from '@oma/harness-runtime';
 import type { Adapter } from './types.ts';
 import { isRecord, oneLine, plainLine, toolDetail } from './summary.ts';
 import { lineTs, num, parseJsonLine } from './transcript.ts';

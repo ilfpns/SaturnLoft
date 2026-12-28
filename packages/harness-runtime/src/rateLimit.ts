@@ -1,5 +1,5 @@
 import type { HarnessLimit } from '@oma/shared';
-import { isRecord } from '../../adapters/summary.ts';
+import { isRecord } from '@oma/harness-core';
 import { koText, msg, type Msg } from '@oma/shared';
 
 /**

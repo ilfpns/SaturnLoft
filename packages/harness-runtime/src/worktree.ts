@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { koText, msg, type Msg } from '@oma/shared';
-import { CommandFailed } from '../../git/exec.ts';
+import { CommandFailed } from '@oma/harness-core';
 
 /**
  * 하네스 worktree·통합 브랜치 (H4, D12·D17).

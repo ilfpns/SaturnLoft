@@ -3,20 +3,11 @@ import { basename, isAbsolute, join, relative, sep } from 'node:path';
 import { isMsg, koText, msg, LOUNGE_OFFICE, type Msg, type AgentOffice, type HarnessConfig, type HarnessInitRequest, type HarnessInitResult, type HarnessStatus, type PrefixCheck, type RoleDef, type RoleFileInfo } from '@oma/shared';
 import type { GitRunner } from '../../git/exec.ts';
 import { resolveRepo, type RepoDirs } from '../../git/collect.ts';
-import { budgetError, configPath, langError, OMA_DIR, prefixError, readConfig, writeConfig } from './config.ts';
-import { ensureExcluded, excludePath, isExcluded } from './exclude.ts';
-import { readLock, type LockEnv } from './lock.ts';
-import { checkPrefix, suggestPrefix, type NamedPane } from './prefix.ts';
-import { presetRoles } from './presets.ts';
-import { checkOfficeRoles, parseRole, serializeRole } from './roleFile.ts';
+import { budgetError, checkOfficeRoles, checkPrefix, configPath, isOmaError, langError, OMA_DIR, omaError, parseRole, prefixError, presetRoles, serializeRole, suggestPrefix, type NamedPane, type OmaError } from '@oma/harness-core';
+import { ensureExcluded, excludePath, isExcluded, readConfig, readLock, writeConfig, type LockEnv } from '@oma/harness-runtime';
 import { committedUnderOtherCase } from './committed.ts';
 
-export type OmaError = { error: string; errorMsg?: Msg; status: number };
-/** 사람용 오류 (한국어 error + 메시지 코드) */
-export const omaError = (status: number, m: Msg): OmaError => ({ error: koText(m), errorMsg: m, status });
-/** 응답 본문 */
-export const errBody = (r: { error: string; errorMsg?: Msg }): { error: string; errorMsg?: Msg } => (r.errorMsg ? { error: r.error, errorMsg: r.errorMsg } : { error: r.error });
-export const isOmaError = (v: unknown): v is OmaError => typeof v === 'object' && v !== null && 'error' in v && 'status' in v;
+export { errBody, isOmaError, omaError, type OmaError } from '@oma/harness-core';
 
 export interface OmaServiceOptions {
   /** 지금 있는 오피스들 */

@@ -8,9 +8,9 @@ import type { OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePrevie
 import { buildApp } from '../app.ts';
 import { ConnectionStore } from '../connections.ts';
 import { GitRunner } from '../git/exec.ts';
-import { parseRole } from '../harness/oma/roleFile.ts';
+import { parseRole } from '@oma/harness-core';
 import { OmaService } from '../harness/oma/service.ts';
-import { HerdrCallError, type HerdrExec } from '../harness/runtime/dispatcher.ts';
+import { HerdrCallError, type HerdrExec } from '@oma/harness-runtime';
 
 // 임시 git 저장소 + 가짜 herdr + 임시 홈. 사용자 저장소·herdr·홈은 건드리지 않는다.
 const sh = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });

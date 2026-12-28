@@ -1,5 +1,5 @@
 import type { AgentState, RoleDef, RoleKind, Task, TaskAttention } from '@oma/shared';
-import type { HerdrPane } from '../../adapters/herdr.ts';
+import type { HerdrPane } from './herdr.ts';
 import { msg, type Msg } from '@oma/shared';
 
 /** 컨텍스트 여유 기준: 이 비율 이상이면 후보에서 뒤로 (다른 후보가 없으면 정리 후 배정) */

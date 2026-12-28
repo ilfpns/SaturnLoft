@@ -9,13 +9,10 @@ import { Bus } from '../../bus.ts';
 import type { LlmClient } from '../../adapters/apiKey.ts';
 import { checkGitWriteArgs, GitRunner, isOmaBranch, isOmaWorktreePath } from '../../git/exec.ts';
 import type { Harness, HarnessContext } from '../index.ts';
-import { validateConfig } from '../oma/config.ts';
-import { HerdrCallError, HerdrDispatcher, type HerdrExec } from './dispatcher.ts';
-import { loadGates, parseBlocking, runTestCommand } from './gates.ts';
-import { renderInstruction } from './instruction.ts';
-import { detectClaudeLimit, detectLimitText, LIMIT_COOLDOWN_MS, OVERLOADED_COOLDOWN_MS } from './rateLimit.ts';
-import { depsSatisfied, HarnessRuntime, type HarnessRuntimeOptions } from './runtime.ts';
-import { agentWorktree, integrationWorktree, parseWorktreeList, taskBranch, Worktrees } from './worktree.ts';
+import { agentWorktree, HarnessRuntime, HerdrCallError, HerdrDispatcher, integrationWorktree, loadGates, Worktrees, type HarnessRuntimeOptions, type HerdrExec } from '@oma/harness-runtime';
+
+// 순수 도우미(브랜치 이름·porcelain 파싱, 게이트)는 packages/harness-runtime/src/h4.test.ts로 옮겼다.
+// 여기에는 서버의 GitRunner(쓰기 화이트리스트)로 진짜 git을 돌리는 테스트만 남는다.
 
 const sh = promisify(execFile);
 const git = async (cwd: string, ...args: string[]) => (await sh('git', args, { cwd })).stdout;
@@ -114,17 +111,6 @@ describe('git write whitelist (H4 additions)', () => {
 });
 
 describe('worktree helpers', () => {
-  it('branch naming and porcelain parsing', () => {
-    expect(taskBranch('a')).toBe('oma/a');
-    expect(taskBranch('add login/form')).toBe('oma/add-login-form');
-    expect(taskBranch('..x..')).toBe('oma/x');
-    expect(taskBranch('t.lock')).toBe('oma/t-lock');
-    expect(parseWorktreeList('worktree /r\nHEAD 1\nbranch refs/heads/main\n\nworktree /r.oma-wt/a\nHEAD 2\ndetached\n')).toEqual([
-      { path: '/r', branch: 'main', detached: false },
-      { path: '/r.oma-wt/a', detached: true },
-    ]);
-  });
-
   it('create → reuse on a new task branch → dirty refuses (needs-human)', async () => {
     const wt = new Worktrees(root, new GitRunner());
     expect(await wt.usable()).toBe(true);
@@ -152,54 +138,6 @@ describe('worktree helpers', () => {
   });
 });
 
-describe('gate helpers', () => {
-  it('review verdict parsing (D31)', () => {
-    expect(parseBlocking('# Review\nLooks fine.\nBlocking: none\nreviewer done')).toBe(0);
-    expect(parseBlocking('- **Blocking:** none')).toBe(0);
-    expect(parseBlocking('Blocking: 2\n1. x\n2. y')).toBe(2);
-    expect(parseBlocking('**Blocking**: 0')).toBe(0);
-    expect(parseBlocking('No blocking issues found.')).toBeNull();
-    expect(parseBlocking('')).toBeNull();
-    expect(parseBlocking('Blocking: 1\n…\nBlocking: none')).toBe(0); // 마지막 판정
-  });
-
-  it('test command: pass, fail with tail, timeout, empty', async () => {
-    const pass = await runTestCommand('echo ok-out', root, 10_000);
-    expect(pass).toMatchObject({ ok: true, code: 0 });
-    expect(pass.tail).toContain('ok-out');
-    const fail = await runTestCommand('echo boom >&2; exit 3', root, 10_000);
-    expect(fail).toMatchObject({ ok: false, code: 3 });
-    expect(fail.tail).toContain('boom');
-    const slow = await runTestCommand('sleep 5', root, 200);
-    expect(slow).toMatchObject({ ok: false, code: null, timedOut: true });
-    expect(await runTestCommand('  ', root, 1000)).toMatchObject({ ok: true, command: '' });
-  });
-
-  it('config testTimeoutMin and overloaded cooldown (2 min)', () => {
-    const c = { prefix: 'h', testCommand: 'x', dailyBudgetUsd: null, lang: { user: 'ko', worker: 'en' }, version: 1 };
-    expect(validateConfig({ ...c, testTimeoutMin: 3 })).toMatchObject({ testTimeoutMin: 3 });
-    expect(validateConfig({ ...c, testTimeoutMin: 0 })).toEqual({ code: 'cfg.testTimeout' });
-    const now = 1_000_000;
-    expect(detectLimitText('API Error: 529 overloaded_error', now)?.until).toBe(now + OVERLOADED_COOLDOWN_MS);
-    expect(detectLimitText('429 Too Many Requests', now)?.until).toBe(now + LIMIT_COOLDOWN_MS);
-    const line = { isApiErrorMessage: true, error: 'overloaded', message: { content: [{ type: 'text', text: 'API Error: 529 overloaded' }] } };
-    expect(detectClaudeLimit(line, now)?.until).toBe(now + OVERLOADED_COOLDOWN_MS);
-  });
-
-  it('worktree instruction: absolute role/result paths, branch and git rules; review range', () => {
-    const t: Task = { id: 'a', title: 'A', deps: [], status: 'queued', branch: 'oma/a' };
-    const text = renderInstruction({ task: t, role: role('worker'), agentName: 'h-worker', workdir: '/r.oma-wt/h-worker', resultPath: '.oma/tasks/h-worker--1-result.md', root: '/r' });
-    expect(text).toContain('`/r/.oma/roles/worker.md`');
-    expect(text).toContain('`/r.oma-wt/h-worker`');
-    expect(text).toContain('Write the result to `/r/.oma/tasks/h-worker--1-result.md`');
-    expect(text).toContain('Do not switch branches, merge, rebase, or push');
-    const r = renderInstruction({ task: { ...t, id: 'review-a' }, role: readOnly('reviewer'), agentName: 'h-reviewer', workdir: '/r', resultPath: '.oma/tasks/x-result.md', root: '/r', reviewRange: 'oma/integration...oma/a' });
-    expect(r).toContain('git diff oma/integration...oma/a');
-    expect(r).toContain('`Blocking: none`');
-    expect(depsSatisfied({ id: 'review-a', title: '', deps: ['a'], status: 'queued', reviewOf: 'a' }, new Map([['a', { id: 'a', title: '', deps: [], status: 'running', phase: 'review' } as Task]]))).toBe(true);
-    expect(depsSatisfied({ id: 'c', title: '', deps: ['a'], status: 'queued' }, new Map([['a', { id: 'a', title: '', deps: [], status: 'running', phase: 'review' } as Task]]))).toBe(false);
-  });
-});
 
 // ─── 런타임 시나리오 (가짜 herdr + 진짜 git 임시 저장소) ─────────
 

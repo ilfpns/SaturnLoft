@@ -3,7 +3,7 @@ import { readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { dayKey, emptyDay, trimDaily, type AgentEvent, type AgentKind, type AgentUsage, type DailyUsage } from '@oma/shared';
-import { detectCodexLimit } from '../harness/runtime/rateLimit.ts';
+import { detectCodexLimit } from '@oma/harness-runtime';
 import type { Adapter } from './types.ts';
 import { isRecord, plainLine } from './summary.ts';
 import { DEFAULT_MAX_AGE_MS, emitFresh, lineTs, num, parseJsonLine } from './transcript.ts';

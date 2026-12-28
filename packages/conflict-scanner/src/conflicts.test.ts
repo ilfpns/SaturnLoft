@@ -4,9 +4,8 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { dayKey, type AgentState, type Conflict, type HarnessConfig, type RoleDef } from '@oma/shared';
-import { presetRoles } from '../oma/presets.ts';
-import { readConfig, writeConfig } from '../oma/config.ts';
-import { parseRole, serializeRole } from '../oma/roleFile.ts';
+import { parseRole, presetRoles, serializeRole } from '@oma/harness-core';
+import { readConfig, writeConfig } from '@oma/harness-runtime';
 import {
   detectCost,
   detectHooks,
