@@ -17,6 +17,8 @@ export interface RoleServiceOptions {
   /** herdr가 없으면 undefined (pane 띄우기 불가) */
   starter?: PaneStarter;
   onChange?: (officeId: string) => void;
+  /** 손으로 띄운 담당 → 핸드셰이크 (AutoStarter.adopt) */
+  onStarted?: (officeId: string, prefix: string, role: RoleDef, root: string, r: PaneStartResult) => void;
 }
 
 type Ready = { status: HarnessStatus & { config: NonNullable<HarnessStatus['config']> } };
@@ -114,7 +116,9 @@ export class RoleService {
     const t = await this.target(officeId, name);
     if (isOmaError(t)) return t;
     try {
-      return await this.opts.starter!.start(t);
+      const r = await this.opts.starter!.start(t);
+      if (!isOmaError(r)) this.opts.onStarted?.(officeId, t.prefix, t.role, t.root, r);
+      return r;
     } catch (e) {
       return omaError(502, msg('role.herdrCallFailed', { error: (e as Error).message }));
     }

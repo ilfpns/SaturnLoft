@@ -12,6 +12,7 @@ export type StarFamily = 'tri' | 'grid' | 'chain' | 'ring' | 'hub';
 export const PROVIDER_FAMILY: Record<AgentSource, StarFamily> = {
   'claude-code': 'tri',
   codex: 'grid',
+  'gemini-cli': 'chain',
   api: 'chain',
   ollama: 'ring',
   webhook: 'hub',

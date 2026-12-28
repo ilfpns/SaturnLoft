@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import type { OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus } from '@oma/shared';
+import type { AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus } from '@oma/shared';
 import { buildApp } from '../app.ts';
 import { ConnectionStore } from '../connections.ts';
 import { GitRunner } from '../git/exec.ts';
@@ -138,7 +138,7 @@ describe('roles API', () => {
     const plan = (await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/roles/git/start/preview`, headers: H })).json<PaneStartPlan>();
     expect(plan.commands).toEqual([
       `herdr tab create --label rdemo --cwd ${root} --no-focus`,
-      "herdr agent start rdemo-git --kind claude --pane <새 pane> --timeout 60000 -- --append-system-prompt 'Follow .oma/roles/git.md' --permission-mode auto",
+      "herdr agent start rdemo-git --kind claude --pane <새 pane> --timeout 60000 -- --append-system-prompt 'Follow .oma/roles/git.md' --permission-mode default",
     ]);
     expect(calls.some((c) => c[1] === 'create' || c[1] === 'start')).toBe(false); // 미리보기는 실행하지 않는다
     startError = 'agent_not_ready';
@@ -156,5 +156,35 @@ describe('roles API', () => {
     const ok = await app!.inject({ method: 'POST', url: '/api/skills/oma-agent/install', headers: H, payload: { confirm: true } });
     expect(ok.json<SkillStatus>().state).toBe('installed');
     expect(await readFile(join(home, '.claude', 'skills', 'oma-agent', 'SKILL.md'), 'utf8')).toBe(s.source);
+  });
+});
+
+describe('autostart API (D49)', () => {
+  it('status/plan read-only; writes need CSRF; setting is stored in the app config keyed by repo root (not in .oma/)', async () => {
+    await init();
+    const st = (await app!.inject({ url: `/api/offices/${OFFICE}/autostart` })).json<AutoStartStatus>();
+    expect(st).toMatchObject({ herdr: true, enabled: false, maxPanes: 4, needed: [], agents: [] });
+    const plan = (await app!.inject({ url: `/api/offices/${OFFICE}/autostart/plan` })).json<AutoStartPlan>();
+    expect(plan.items.map((i) => [i.agent, i.place, i.permissionMode])).toEqual([
+      ['rdemo-master', 'tab', 'default'],
+      ['rdemo-dev', 'right', 'default'],
+      ['rdemo-git', 'below', 'default'],
+    ]);
+    expect(calls.some((c) => c[1] === 'create' || c[1] === 'start' || c[1] === 'prompt')).toBe(false);
+    for (const [method, url, payload] of [
+      ['PUT', `/api/offices/${OFFICE}/autostart`, { enabled: true }],
+      ['POST', `/api/offices/${OFFICE}/autostart`, { always: true }],
+      ['POST', `/api/offices/${OFFICE}/autostart/focus`, { agent: 'rdemo-dev' }],
+    ] as const) {
+      expect((await app!.inject({ method, url, payload })).statusCode).toBe(403);
+    }
+    expect(calls.some((c) => c[1] === 'focus' || c[1] === 'start')).toBe(false);
+    const on = (await app!.inject({ method: 'PUT', url: `/api/offices/${OFFICE}/autostart`, headers: H, payload: { enabled: true } })).json<AutoStartStatus>();
+    expect(on.enabled).toBe(true);
+    expect(JSON.parse(await readFile(join(dir, 'c.json'), 'utf8')).autoStart).toEqual({ [root]: true });
+    expect(await readFile(join(root, '.oma', 'config.json'), 'utf8')).not.toContain('autoStart');
+    const foreign = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/autostart/focus`, headers: H, payload: { agent: 'oma-dev' } });
+    expect(foreign.statusCode).toBe(400);
+    expect(calls.some((c) => c[1] === 'focus')).toBe(false);
   });
 });

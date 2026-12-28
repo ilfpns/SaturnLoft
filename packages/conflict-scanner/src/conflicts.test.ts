@@ -329,12 +329,13 @@ describe('trigger', () => {
 });
 
 describe('permission', () => {
-  it('write role in plan/default mode → hold + message', () => {
+  it('write role in plan mode → hold + message; default (normal, D49) and auto are fine', () => {
     const panes = [{ name: 'oma-dev', agent: 'claude', agentId: 'cc:1' }];
-    const fs = detectPermission(world({ panes, agents: [agent('cc:1', { permissionMode: 'default' })] }));
+    const fs = detectPermission(world({ panes, agents: [agent('cc:1', { permissionMode: 'plan' })] }));
     expect(fs[0]).toMatchObject({ item: 'permission', severity: 'unresolvable', effect: { kind: 'hold-agent', name: 'oma-dev' } });
-    expect(fs[0]!.fix[0]).toContain('--permission-mode auto');
+    expect(fs[0]!.fix[0]).toContain('--permission-mode default');
     expectMessage(fs[0]!);
+    expect(detectPermission(world({ panes, agents: [agent('cc:1', { permissionMode: 'default' })] }))).toEqual([]);
     expect(detectPermission(world({ panes, agents: [agent('cc:1', { permissionMode: 'auto' })] }))).toEqual([]);
     // master(write 없음)는 plan 모드여도 괜찮다
     expect(detectPermission(world({ panes: [{ name: 'oma-master', agent: 'claude', agentId: 'cc:1' }], agents: [agent('cc:1', { permissionMode: 'plan' })] }))).toEqual([]);

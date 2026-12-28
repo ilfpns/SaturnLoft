@@ -10,13 +10,14 @@ SaturnLoft runs entirely on your machine. It has **no telemetry, no analytics, n
 |---|---|---|
 | Claude Code transcripts | `~/.claude/projects/**/*.jsonl` | Detect sessions, status, token usage |
 | Codex sessions | `~/.codex/sessions/**/*.jsonl` | Same, for Codex |
+| Gemini CLI chats (beta) | `~/.gemini/tmp/*/chats/session-*.jsonl`, `~/.gemini/tmp/*/.project_root`, `~/.gemini/projects.json` | Same, for Gemini CLI (project path from `.project_root` / `projects.json`) |
 | herdr | `herdr agent list` / `pane process-info` (local CLI) | Live panes, approval waits, CPU/memory |
 | Process table | `ps`, `vm_stat` | CPU/memory figures |
 | Git repositories you work in | `git status/log/diff/...` (local) | Repo panel, per-session file changes |
 | Claude Code settings and hooks | `~/.claude/settings.json`, `<repo>/.claude/settings.json`, `<repo>/.claude/settings.local.json`, and the hook scripts they reference | Harness conflict check: finds hooks that could block or re-trigger harness agents. Never written |
 | Agent instruction files | `~/.claude/CLAUDE.md`, `<repo>/CLAUDE.md`, `<repo>/AGENTS.md` | Harness conflict check: finds rules that contradict a role's permissions (e.g. "commit directly" vs. a role without git access). Never written |
 
-The app **never writes** to `~/.claude`, `~/.codex`, or your global settings.
+The app **never writes** to `~/.claude`, `~/.codex`, `~/.gemini`, or your global settings.
 
 ## What it stores
 

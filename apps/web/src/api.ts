@@ -1,4 +1,4 @@
-import type { OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff, Msg, HerdrCheck } from '@oma/shared';
+import type { AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff, Msg, HerdrCheck } from '@oma/shared';
 import { msgText } from './i18n/index.ts';
 
 /** 오류 본문 → 지금 언어 문구 (서버가 코드를 보냈으면 번역) */
@@ -223,6 +223,30 @@ export function planPaneStart(officeId: string, name: string): Promise<PaneStart
 
 export function startPane(officeId: string, name: string): Promise<PaneStartResult> {
   return postJson(officeUrl(officeId, `/roles/${encodeURIComponent(name)}/start`), {});
+}
+
+// ─── 빠진 역할 자동 시작 (D49) ──────
+
+export function fetchAutoStart(officeId: string): Promise<AutoStartStatus> {
+  return getJson(officeUrl(officeId, '/autostart'));
+}
+
+export function planAutoStart(officeId: string): Promise<AutoStartPlan> {
+  return getJson(officeUrl(officeId, '/autostart/plan'));
+}
+
+/** 확인 창 동의 → 띄우기 (always = 이 오피스는 다음부터 묻지 않음) */
+export function runAutoStart(officeId: string, always: boolean): Promise<AutoStartStatus> {
+  return postJson(officeUrl(officeId, '/autostart'), { always });
+}
+
+export function setAutoStart(officeId: string, enabled: boolean): Promise<AutoStartStatus> {
+  return postJson(officeUrl(officeId, '/autostart'), { enabled }, true, 'PUT');
+}
+
+/** herdr에서 그 담당 pane으로 옮긴다 */
+export function focusAgentPane(officeId: string, agent: string): Promise<{ ok: true }> {
+  return postJson(officeUrl(officeId, '/autostart/focus'), { agent });
 }
 
 export function fetchSkill(): Promise<SkillStatus> {

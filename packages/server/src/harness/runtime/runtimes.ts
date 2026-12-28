@@ -10,6 +10,7 @@ import {
   RateLimits,
   releaseLock,
   TASKS_DIR,
+  type AutoStartPort,
   type ConflictHolds,
   type GitPort,
   type HarnessAssignment,
@@ -53,6 +54,8 @@ export interface HarnessRuntimesOptions {
   limits?: RateLimits;
   /** 충돌 점검이 정한 배정 보류 (오피스마다) */
   holds?: (officeId: string) => ConflictHolds;
+  /** 빠진 역할 자동 시작 (AutoStarter.port, D49) */
+  autoStart?: (officeId: string, prefix: string) => AutoStartPort;
   /** 런타임을 띄웠다 (오피스 첫 활성화 → 충돌 점검) */
   onStarted?: (officeId: string) => void;
   log?: (msg: string, extra?: Record<string, unknown>) => void;
@@ -168,6 +171,7 @@ export class HarnessRuntimes {
       ...(this.opts.git ? { git: this.opts.git } : {}),
       onGates: (g) => this.opts.onGates?.(officeId, g),
       ...(this.opts.holds ? { holds: () => this.opts.holds!(officeId) } : {}),
+      ...(this.opts.autoStart ? { autoStart: this.opts.autoStart(officeId, prefix) } : {}),
       ...(this.opts.log ? { log: this.opts.log } : {}),
       ...this.opts.runtime,
     });

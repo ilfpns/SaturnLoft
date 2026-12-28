@@ -14,15 +14,16 @@ const presets = () => presetRoles({ user: 'ko', worker: 'en' });
 
 describe('pane start command', () => {
   const [master, dev, git] = presets() as [RoleDef, RoleDef, RoleDef];
-  it('claude: append-system-prompt + permission mode (auto for write roles)', () => {
+  it('claude: append-system-prompt + normal permission mode for every role (D49: never auto/bypass)', () => {
     expect(agentStartArgv('app', dev, 'w1:p3')).toEqual([
       'agent', 'start', 'app-dev', '--kind', 'claude', '--pane', 'w1:p3', '--timeout', '60000', '--',
-      '--append-system-prompt', 'Follow .oma/roles/dev.md', '--permission-mode', 'auto',
+      '--append-system-prompt', 'Follow .oma/roles/dev.md', '--permission-mode', 'default',
     ]);
-    expect(agentStartArgv('app', git, 'p').slice(-1)).toEqual(['auto']); // git: write
+    expect(agentStartArgv('app', git, 'p').slice(-1)).toEqual(['default']); // git: write
     expect(agentStartArgv('app', master, 'p').slice(-1)).toEqual(['default']);
+    for (const r of [master, dev, git]) expect(agentStartArgv('app', r, 'p').join(' ')).not.toMatch(/auto|bypass|dangerously|acceptEdits/);
     expect(showCommand(agentStartArgv('app', dev, '<새 pane>'))).toBe(
-      "herdr agent start app-dev --kind claude --pane <새 pane> --timeout 60000 -- --append-system-prompt 'Follow .oma/roles/dev.md' --permission-mode auto",
+      "herdr agent start app-dev --kind claude --pane <새 pane> --timeout 60000 -- --append-system-prompt 'Follow .oma/roles/dev.md' --permission-mode default",
     );
   });
   it('codex: sandbox by write permission, model flag', () => {
@@ -66,7 +67,7 @@ describe('PaneStarter (fake herdr)', () => {
     expect(plan.tab).toEqual({ label: 'app', exists: false });
     expect(plan.commands[0]).toBe('herdr tab create --label app --cwd /work/app --no-focus');
     expect(plan.commands[1]).toContain('--pane <새 pane>');
-    expect(plan.permissionMode).toBe('auto');
+    expect(plan.permissionMode).toBe('default');
     expect(plan.blockers).toEqual([]);
     // 언어마다: 새 pane 자리표시자만 바뀌고 나머지 명령은 그대로
     const en = (code: string) => ({ 'ph.newPane': '<new pane>' } as Record<string, string>)[code];

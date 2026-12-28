@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import type { OfficeRoles, PaneStartPlan, PaneStartResult, RolePreview, SkillStatus } from '@oma/shared';
+import type { AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RolePreview, SkillStatus } from '@oma/shared';
 import { errBody, isOmaError, type OmaError } from '../harness/oma/service.ts';
 import type { CsrfGuard } from './actions.ts';
 
@@ -47,4 +47,30 @@ export function registerRoleRoutes(app: FastifyInstance, roles: RoleSource, skil
 
   app.get('/api/skills/oma-agent', async () => skill.status());
   app.post('/api/skills/oma-agent/install', { preHandler: guard }, async (req, reply) => send(reply, await skill.install(req.body)));
+}
+
+/** 빠진 역할 자동 시작 (AutoStarter) */
+export interface AutoStartSource {
+  status(officeId: string): Promise<AutoStartStatus | OmaError>;
+  plan(officeId: string): Promise<AutoStartPlan | OmaError>;
+  start(officeId: string, body: unknown): Promise<AutoStartStatus | OmaError>;
+  setEnabled(officeId: string, body: unknown): Promise<AutoStartStatus | OmaError>;
+  focus(officeId: string, body: unknown): Promise<{ ok: true } | OmaError>;
+}
+
+/**
+ * GET  /api/offices/:id/autostart                 → 설정·대기 중 역할·띄운 담당 상태
+ * GET  /api/offices/:id/autostart/plan            → 만들 탭·pane·명령·승인 모드 (실행하지 않음)
+ * POST /api/offices/:id/autostart { always? }     → 확인 창 동의 → 띄우기 (always = 이 오피스는 다음부터 묻지 않음)
+ * PUT  /api/offices/:id/autostart { enabled }     → "빠진 에이전트 자동 시작" 켜기/끄기
+ * POST /api/offices/:id/autostart/focus { agent } → herdr에서 그 pane으로 (키는 보내지 않음)
+ * 쓰는 요청은 모두 CSRF 검사.
+ */
+export function registerAutoStartRoutes(app: FastifyInstance, auto: AutoStartSource, guard: CsrfGuard): void {
+  type P = { Params: { id: string } };
+  app.get<P>('/api/offices/:id/autostart', async (req, reply) => send(reply, await auto.status(req.params.id)));
+  app.get<P>('/api/offices/:id/autostart/plan', async (req, reply) => send(reply, await auto.plan(req.params.id)));
+  app.post<P>('/api/offices/:id/autostart', { preHandler: guard }, async (req, reply) => send(reply, await auto.start(req.params.id, req.body)));
+  app.put<P>('/api/offices/:id/autostart', { preHandler: guard }, async (req, reply) => send(reply, await auto.setEnabled(req.params.id, req.body)));
+  app.post<P>('/api/offices/:id/autostart/focus', { preHandler: guard }, async (req, reply) => send(reply, await auto.focus(req.params.id, req.body)));
 }
