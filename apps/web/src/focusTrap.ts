@@ -56,9 +56,13 @@ export function focusables(root: HTMLElement): HTMLElement[] {
  */
 const traps: object[] = [];
 
-/** 덫 하나를 올린다. 돌려준 함수로 내린다 */
-export function pushTrap(root: object): () => void {
-  traps.push(root);
+/**
+ * 덫 하나를 올린다. 돌려준 함수로 내린다.
+ * under = 이미 열린 덫들 밑에 깐다 (sec-14 S14-1): 대화 상자가 열린 채 화면이 좁아져 시트가 생겨도 대화 상자가 계속 Tab을 맡는다.
+ */
+export function pushTrap(root: object, { under = false }: { under?: boolean } = {}): () => void {
+  if (under) traps.unshift(root);
+  else traps.push(root);
   return () => {
     const i = traps.lastIndexOf(root);
     if (i >= 0) traps.splice(i, 1);

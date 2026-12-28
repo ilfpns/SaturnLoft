@@ -365,7 +365,7 @@ function Issues({ issues }: { issues: RoleIssue[] }) {
 function RoleList({ status, onClose }: { status: HarnessStatus; onClose: () => void }) {
   const c = status.config;
   return (
-    <Modal title={t('hx.rolesTitle')} onClose={onClose}>
+    <Modal title={t('tb.harnessSettings')} onClose={onClose}>
       {status.configError && <p className="note err-text">{t('hx.configError', { error: msgText(status.configErrorMsg, status.configError) })}</p>}
       {c && (
         <div className="repo-chips">
@@ -388,6 +388,7 @@ function RoleList({ status, onClose }: { status: HarnessStatus; onClose: () => v
               <th>{t('hx.role')}</th>
               <th>{t('hx.kind')}</th>
               <th>{t('hx.perms')}</th>
+              <th>{t('roles.runner')}</th>
               <th>{t('hx.stepLang')}</th>
             </tr>
           </thead>
@@ -406,6 +407,7 @@ function RoleList({ status, onClose }: { status: HarnessStatus; onClose: () => v
                   {f.role?.model && <span className="muted small"> · {f.role.model}</span>}
                 </td>
                 <td>{f.role ? permSummary(f.role.permissions) : '—'}</td>
+                <td className="mono-sm">{f.role ? (f.role.runner ?? 'auto') : '—'}</td>
                 <td>{f.role?.lang ?? '—'}</td>
               </tr>
             ))}

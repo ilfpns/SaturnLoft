@@ -239,6 +239,9 @@ importers:
 
   packages/cli:
     devDependencies:
+      '@oma/web':
+        specifier: workspace:*
+        version: link:../../apps/web
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.5

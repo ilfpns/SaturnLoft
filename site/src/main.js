@@ -103,7 +103,7 @@ const KO = {
   "perk.2.t": "비개발자는 무료",
   "perk.3.d": "개발자 3명 이하",
   "perk.3.t": "3명 이하 팀 무료",
-  "plan.p.1": "Claude Code·Codex·Ollama·API 키·웹훅 자동 연결",
+  "plan.p.1": "Claude Code·Codex·Gemini CLI·Ollama·API 키·웹훅 자동 연결",
   "plan.p.2": "오피스 · 블록 보기 · 대시보드",
   "plan.p.3": "하네스로 일 나눠 맡기기 (herdr)",
   "plan.p.cta": "GitHub에서 보기",
@@ -247,7 +247,7 @@ const ZH = {
   "perk.2.t": "非开发者免费",
   "perk.3.d": "开发者不超过 3 人的团队",
   "perk.3.t": "小团队免费",
-  "plan.p.1": "自动连接 Claude Code、Codex、Ollama、API 密钥、Webhook",
+  "plan.p.1": "自动连接 Claude Code、Codex、Gemini CLI、Ollama、API 密钥、Webhook",
   "plan.p.2": "办公室 · 区块视图 · 仪表盘",
   "plan.p.3": "用 harness 分派任务（herdr）",
   "plan.p.cta": "在 GitHub 查看",
@@ -391,7 +391,7 @@ const JA = {
   "perk.2.t": "非開発者は無料",
   "perk.3.d": "開発者3人以下のチーム",
   "perk.3.t": "小さなチームは無料",
-  "plan.p.1": "Claude Code・Codex・Ollama・APIキー・Webhookを自動接続",
+  "plan.p.1": "Claude Code・Codex・Gemini CLI・Ollama・APIキー・Webhookを自動接続",
   "plan.p.2": "オフィス · ブロック表示 · ダッシュボード",
   "plan.p.3": "ハーネスで仕事を任せる（herdr）",
   "plan.p.cta": "GitHubで見る",
@@ -497,7 +497,7 @@ const poster = document.getElementById('hero-poster');
 const heroBase = (l) => { const d = document.getElementById('demo'); return d ? (l === 'ko' ? d.dataset.heroKo : d.dataset.heroEn) : ''; };
 
 function setLang(l) {
-  lang = DICT[l] ? l : 'en';
+  lang = Object.hasOwn(DICT, l) ? l : 'en'; // own keys only (sec-12 S12-1: no inherited 'constructor' from storage)
   root.lang = HTML_LANG[lang];
   sel.value = lang;
   document.querySelectorAll('[data-i18n]').forEach((el) => { const v = t(el.dataset.i18n); if (el.innerHTML !== v) el.innerHTML = v; });

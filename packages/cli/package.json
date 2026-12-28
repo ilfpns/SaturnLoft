@@ -43,6 +43,7 @@
     "test": "vitest run"
   },
   "devDependencies": {
+    "@oma/web": "workspace:*",
     "@types/node": "^24.0.0",
     "esbuild": "^0.28.2",
     "typescript": "^5.9.0",
