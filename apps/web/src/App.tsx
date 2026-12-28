@@ -206,6 +206,8 @@ function AppMain() {
         s.setHelpOpen(false);
         return;
       }
+      // 단축키 도움말이 떠 있는 동안 뒤 화면 단축키는 쉰다 (qa-14 N2)
+      if (s.helpOpen) return;
       if (e.key === '/') {
         e.preventDefault();
         if (s.view !== 'dashboard') {

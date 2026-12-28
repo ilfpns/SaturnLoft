@@ -50,9 +50,40 @@ export function focusables(root: HTMLElement): HTMLElement[] {
   return tabStops([...root.querySelectorAll<HTMLElement>(FOCUSABLE)]);
 }
 
+/**
+ * 열린 덫(대화 상자·시트) 쌓기 (qa-14 N1): 덫이 겹치면 가장 안쪽(나중에 연) 하나만 Tab을 맡는다.
+ * 포털로 띄운 대화 상자의 keydown은 React 트리를 따라 아래 시트에도 올라오므로, 둘 다 움직이면 서로 포커스를 빼앗는다.
+ */
+const traps: object[] = [];
+
+/** 덫 하나를 올린다. 돌려준 함수로 내린다 */
+export function pushTrap(root: object): () => void {
+  traps.push(root);
+  return () => {
+    const i = traps.lastIndexOf(root);
+    if (i >= 0) traps.splice(i, 1);
+  };
+}
+
+/** 이 덫이 지금 Tab을 맡는가 (올린 덫이 없으면 누구나 — 예전처럼) */
+export function isTopTrap(root: object): boolean {
+  return traps.length === 0 || traps.at(-1) === root;
+}
+
+/** 지금 올라 있는 덫 수 (테스트용) */
+export function trapCount(): number {
+  return traps.length;
+}
+
+/** 이 keydown을 root 덫이 처리할지: Tab(+Shift)만, 이미 안쪽 덫이 처리했으면(defaultPrevented) 아니고, 맨 위 덫일 때만 */
+export function shouldTrap(root: object, e: Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey' | 'metaKey' | 'defaultPrevented'>): boolean {
+  if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return false;
+  return !e.defaultPrevented && isTopTrap(root);
+}
+
 /** keydown(Tab) 처리: 상자 안에서 돌게 한다. 옮겼으면 true */
 export function trapTab(root: HTMLElement, e: KeyboardEvent): boolean {
-  if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return false;
+  if (!shouldTrap(root, e)) return false;
   const els = focusables(root);
   const active = document.activeElement;
   const index = active instanceof HTMLElement && root.contains(active) ? els.indexOf(active) : -1;

@@ -6,7 +6,7 @@ import { t } from '../i18n/index.ts';
 import { useEnterPhase, useSwapMotion } from '../presence.ts';
 import { usePresenceCtx } from './Presence.tsx';
 import { useMedia } from '../hooks.ts';
-import { trapTab } from '../focusTrap.ts';
+import { pushTrap, trapTab } from '../focusTrap.ts';
 
 const viewport = () => window.innerWidth;
 /** 이만큼(px) 움직여야 드래그로 본다 — 더블클릭의 첫 클릭이 폭을 바꾸지 않게 */
@@ -44,6 +44,12 @@ export function ResizablePanel({ kind, className, label, children }: { kind: Pan
   // 열고 닫기 (brief-12): Presence 안이면 닫는 동안 남아 있다. 이미 열린 껍데기에 붙으면(관제 ↔ 에이전트) 내용만 바꾼다
   const presence = usePresenceCtx();
   const closing = presence?.state === 'closing';
+  // 시트인 동안 덫으로 올린다 — 시트에서 연 대화 상자(포털)는 나중에 올라가 Tab을 가져간다 (qa-14 N1)
+  useEffect(() => {
+    const el = aside.current;
+    if (!sheet || closing || !el) return;
+    return pushTrap(el);
+  }, [sheet, closing]);
   const enter = useEnterPhase(closing, presence?.entered ? 'swap' : 'enter');
   // 열린 채 다른 에이전트로: 껍데기는 그대로, 내용만 (brief-12 §3-2)
   useSwapMotion(body, presence?.swapKey, { onMount: enter === 'swap' });
@@ -132,7 +138,14 @@ export function ResizablePanel({ kind, className, label, children }: { kind: Pan
       // 시트일 때는 뒤(머리 줄·정거장)를 덮는 대화 상자 — 닫기는 머리의 ✕ 버튼과 Esc
       role={sheet ? 'dialog' : undefined}
       aria-modal={sheet ? true : undefined}
-      onKeyDown={sheet ? (e) => void trapTab(e.currentTarget, e.nativeEvent) : undefined}
+      onKeyDown={
+        sheet
+          ? (e) => {
+              // 포털(대화 상자)에서 React 트리를 따라 올라온 키는 시트 것이 아니다
+              if (e.target instanceof Node && e.currentTarget.contains(e.target)) trapTab(e.currentTarget, e.nativeEvent);
+            }
+          : undefined
+      }
       data-state={presence?.state ?? 'open'}
       data-enter={enter}
       inert={closing}
