@@ -321,6 +321,8 @@ export const ko: Record<keyof typeof en, string> = {
   'keys.namePh': '예: 회사 Claude',
   'keys.save': '저장하고 연결 확인',
   'keys.key': '키',
+  'keys.presetCustom': '직접 입력 (OpenAI 호환 주소)',
+  'keys.keyOptional': '로컬 서버는 비워도 됨',
   'keys.error': '오류 ({detail})',
   'keys.unchecked': '확인 전',
   'common.delete': '삭제',

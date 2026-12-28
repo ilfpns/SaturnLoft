@@ -320,6 +320,8 @@ export const en = {
   'keys.namePh': 'e.g. Work Claude',
   'keys.save': 'Save and check connection',
   'keys.key': 'Key',
+  'keys.presetCustom': 'Custom (any OpenAI-compatible URL)',
+  'keys.keyOptional': 'optional for a local server',
   'keys.error': 'Error ({detail})',
   'keys.unchecked': 'Not checked',
   'common.delete': 'Delete',
