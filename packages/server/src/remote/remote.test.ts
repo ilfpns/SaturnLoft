@@ -13,10 +13,13 @@ import {
   REMOTE_PENDING_MS,
   REMOTE_TYPED_CODE_ALPHABET,
   REMOTE_TYPED_CODE_LEN,
+  REMOTE_WS_OFF,
   REMOTE_WS_REVOKED,
   REMOTE_WS_UNAUTHORIZED,
+  SNAPSHOT_LOG_LIMIT,
   normalizeTypedCode,
   type RemoteDevice,
+  type RemoteInterface,
   type RemotePairing,
   type RemoteStatus,
   type ServerMessage,
@@ -24,8 +27,9 @@ import {
 import { buildApp } from '../app.ts';
 import { ConnectionStore } from '../connections.ts';
 import type { RemoteManager } from './manager.ts';
-import type { RemoteListener } from './listener.ts';
-import { bindKind, isPhysicalIface, remoteInterfaces, type InterfaceMap } from './net.ts';
+import { REMOTE_WS_MAX_PAYLOAD, type RemoteListener } from './listener.ts';
+import { bindKind, isPhysicalIface, remoteInterfaces, tailscaleCandidateIps, type InterfaceMap } from './net.ts';
+import { parseSsid, parseTailscaleIps, tailscaleCandidates, tailscaleIps, wifiSsid, type Exec } from './probe.ts';
 import { parseDeviceName, sasCode, uaSummary } from './devices.ts';
 import { remoteView } from './view.ts';
 
@@ -41,11 +45,18 @@ let app: FastifyInstance | undefined;
 let remote: RemoteManager;
 let t: number;
 let ifaces: InterfaceMap;
+/** Fake `tailscale ip -4` answer (undefined = CLI missing) and call count */
+let tsIps: string[] | undefined;
+let tsCalls: number;
+let ssids: Record<string, string>;
 
 beforeEach(async () => {
   dir = await realpath(await mkdtemp(join(tmpdir(), 'oma-remote-')));
   t = 1_800_000_000_000;
   ifaces = { lo0: [iface('127.0.0.1', true)], en0: [iface(LAN)], utun4: [iface(TS)] };
+  tsIps = [TS];
+  tsCalls = 0;
+  ssids = {};
 });
 afterEach(async () => {
   await app?.close();
@@ -60,7 +71,15 @@ async function build(config?: object) {
     actionRoutes: { sessionToken: TOKEN, origins: new Set([UI.origin]) },
     info: { port: 4317 },
     // never a real interface in tests: the "LAN" address is fake, the socket is loopback on a free port
-    remote: { interfaces: () => ifaces, listenOn: () => ({ host: '127.0.0.1', port: 0 }), now: () => t, home: '/Users/alice' },
+    remote: {
+      interfaces: () => ifaces,
+      listenOn: () => ({ host: '127.0.0.1', port: 0 }),
+      now: () => t,
+      home: '/Users/alice',
+      // never the real CLI / networksetup in tests
+      tailscaleIps: async () => (tsCalls++, tsIps),
+      wifiSsid: async (n) => ssids[n] ?? null,
+    },
   });
   app = r.app;
   remote = r.remote;
@@ -107,7 +126,7 @@ describe('bind targets (M1)', () => {
       tailscale0: [iface('100.64.0.9')],
       eth9: [iface('8.8.8.8'), iface('169.254.1.1'), iface('172.32.0.1'), iface('172.16.0.1'), iface('10.0.0.1')],
     };
-    expect(remoteInterfaces(map)).toEqual([
+    expect(remoteInterfaces(map, new Set(['100.101.1.2', '100.64.0.9', '100.70.3.4']))).toEqual([
       { name: 'tailscale0', address: '100.64.0.9', kind: 'tailscale', group: 'primary' },
       { name: 'utun4', address: '100.101.1.2', kind: 'tailscale', group: 'primary' },
       { name: 'en0', address: '192.168.1.5', kind: 'lan', group: 'primary' },
@@ -115,8 +134,136 @@ describe('bind targets (M1)', () => {
       { name: 'eth9', address: '172.16.0.1', kind: 'lan', group: 'primary' },
       { name: 'eth9', address: '10.0.0.1', kind: 'lan', group: 'primary' },
     ]);
-    expect(bindKind('100.70.3.4', map)).toBe('lan');
+    expect(bindKind('100.70.3.4', map, new Set(['100.70.3.4']))).toBe('lan');
     for (const bad of ['0.0.0.0', '127.0.0.1', '8.8.8.8', '192.168.1.6', '169.254.1.1', '192.168.01.5', '', '::']) expect(bindKind(bad, map), bad).toBeUndefined();
+  });
+});
+
+describe('Tailscale confirmation (sec-16 S16-5)', () => {
+  const map: InterfaceMap = {
+    en0: [iface('192.168.1.79')],
+    utun4: [iface('100.101.1.2')], // real Tailscale
+    utun5: [iface('100.88.0.3')], // another VPN app on 100.64/10
+    utun6: [iface('10.8.0.2')], // corporate VPN, RFC1918
+    tailscale0: [iface('100.64.0.9')], // Linux name, but the CLI doesn't list it
+    bridge100: [iface('192.168.64.1')],
+  };
+
+  it('labels Tailscale only when the CLI confirms the address; other utun/100.64 = VPN under other', () => {
+    const list = remoteInterfaces(map, new Set(['100.101.1.2']));
+    const by = (n: string) => list.find((i) => i.name === n)!;
+    expect(by('utun4')).toEqual({ name: 'utun4', address: '100.101.1.2', kind: 'tailscale', group: 'primary' });
+    for (const n of ['utun5', 'tailscale0', 'utun6', 'bridge100']) expect(by(n), n).toMatchObject({ kind: 'lan', group: 'other' });
+    expect(list.map((i) => i.name)).toEqual(['utun4', 'en0', 'bridge100', 'tailscale0', 'utun5', 'utun6']);
+    // CLI missing → nothing is Tailscale; Wi-Fi first
+    const none = remoteInterfaces(map);
+    expect(none.some((i) => i.kind === 'tailscale')).toBe(false);
+    expect(none[0]).toMatchObject({ name: 'en0', group: 'primary' });
+    // a confirmed address on a non-Tailscale port (e.g. Wi-Fi hotspot CGNAT) is still not Tailscale
+    expect(bindKind('100.70.3.4', { en1: [iface('100.70.3.4')] }, new Set(['100.70.3.4']))).toBe('lan');
+    expect(tailscaleCandidateIps(map).sort()).toEqual(['100.101.1.2', '100.64.0.9', '100.88.0.3']);
+    expect(tailscaleCandidateIps({ en0: [iface('192.168.1.79')], utun6: [iface('10.8.0.2')] })).toEqual([]);
+  });
+
+  it('route: probes only when a candidate exists, caches 30 s, keeps the last answer on failure', async () => {
+    const a = await build();
+    const get = async () => (await a.inject('/api/remote/interfaces')).json<{ interfaces: RemoteInterface[] }>().interfaces;
+    expect((await get())[0]).toMatchObject({ name: 'utun4', kind: 'tailscale' });
+    expect(tsCalls).toBe(1);
+    await get();
+    expect(tsCalls).toBe(1); // cached
+    t += 31_000;
+    tsIps = undefined; // CLI timed out this time
+    expect((await get())[0]).toMatchObject({ name: 'utun4', kind: 'tailscale' });
+    expect(tsCalls).toBe(2);
+    t += 31_000;
+    tsIps = ['100.99.9.9']; // CLI answers, but not with this address
+    expect((await get()).find((i) => i.name === 'utun4')).toMatchObject({ kind: 'lan', group: 'other' });
+    // no utun/100.64 address → no exec at all
+    ifaces = { en0: [iface(LAN)] };
+    t += 31_000;
+    await get();
+    expect(tsCalls).toBe(3);
+  });
+
+  it('enabling on an unconfirmed utun address is LAN (needs the Wi-Fi confirm in the UI)', async () => {
+    tsIps = undefined;
+    const a = await build();
+    const l = await enable(a, TS);
+    expect(l.transport).toBe('lan');
+    expect((await a.inject('/api/remote')).json()).toMatchObject({ running: true, transport: 'lan' });
+  });
+
+  it('a Tailscale listener stays up across a failed probe, and stops when the CLI stops listing the address', async () => {
+    const a = await build();
+    const l = await enable(a, TS);
+    expect(l.transport).toBe('tailscale');
+    t += 31_000;
+    tsIps = undefined;
+    await remote.check();
+    expect(remote.current !== undefined).toBe(true);
+    t += 31_000;
+    tsIps = [];
+    await remote.check();
+    expect(remote.current !== undefined).toBe(true); // empty output = unknown, keeps the last answer
+    t += 31_000;
+    tsIps = ['100.99.9.9'];
+    await remote.check();
+    expect((await a.inject('/api/remote')).json()).toMatchObject({ running: false, error: 'network-changed' });
+  });
+});
+
+describe('probes (fixed argv, no shell)', () => {
+  const fake = (answers: Record<string, string | undefined>) => {
+    const calls: string[] = [];
+    const exec: Exec = async (file, args) => {
+      calls.push([file, ...args].join(' '));
+      return answers[[file, ...args].join(' ')];
+    };
+    return { exec, calls };
+  };
+
+  it('tailscale ip -4: tries PATH then the macOS locations; undefined when missing', async () => {
+    expect(parseTailscaleIps('100.101.1.2\n\nfd7a:115c::1\n')).toEqual(['100.101.1.2']);
+    const app = fake({ '/Applications/Tailscale.app/Contents/MacOS/Tailscale ip -4': '100.101.1.2\n' });
+    expect(await tailscaleIps(app.exec, 'darwin')).toEqual(['100.101.1.2']);
+    expect(app.calls).toEqual(tailscaleCandidates('darwin').map((f) => `${f} ip -4`));
+    expect(app.calls[0]).toBe('tailscale ip -4');
+    const linux = fake({});
+    expect(await tailscaleIps(linux.exec, 'linux')).toBeUndefined();
+    expect(linux.calls).toEqual(['tailscale ip -4']);
+  });
+
+  it('Wi-Fi name: networksetup, then ipconfig; hidden/redacted/not Wi-Fi = null; macOS en<N> only', async () => {
+    expect(parseSsid('Current Wi-Fi Network: Home 5G\n')).toBe('Home 5G');
+    expect(parseSsid('You are not associated with an AirPort network.\n')).toBeNull();
+    expect(parseSsid('<dictionary> {\n  BSSID : <redacted>\n  SSID : <redacted>\n}')).toBeNull();
+    expect(parseSsid('  BSSID : aa:bb\n  SSID : Cafe\n')).toBe('Cafe');
+    expect(parseSsid('  BSSID : aa:bb\n')).toBeNull();
+    const ns = fake({ '/usr/sbin/networksetup -getairportnetwork en0': 'Current Wi-Fi Network: Home\n' });
+    expect(await wifiSsid('en0', ns.exec, 'darwin')).toBe('Home');
+    expect(ns.calls).toEqual(['/usr/sbin/networksetup -getairportnetwork en0']);
+    const ip = fake({ '/usr/sbin/networksetup -getairportnetwork en0': 'You are not associated with an AirPort network.\n', '/usr/sbin/ipconfig getsummary en0': '  SSID : Office\n' });
+    expect(await wifiSsid('en0', ip.exec, 'darwin')).toBe('Office');
+    const none = fake({});
+    expect(await wifiSsid('en0', none.exec, 'darwin')).toBeNull();
+    expect(await wifiSsid('en0', none.exec, 'linux')).toBeNull();
+    expect(await wifiSsid('bridge100', none.exec, 'darwin')).toBeNull();
+    expect(await wifiSsid('en0; rm -rf /', none.exec, 'darwin')).toBeNull();
+    expect(none.calls).toEqual(['/usr/sbin/networksetup -getairportnetwork en0', '/usr/sbin/ipconfig getsummary en0']);
+  });
+
+  it('route: SSID only on Wi-Fi/Ethernet LAN rows, never on VPN/bridge rows', async () => {
+    ifaces = { en0: [iface(LAN)], utun4: [iface(TS)], utun6: [iface('10.8.0.2')], bridge100: [iface('192.168.64.1')] };
+    ssids = { en0: 'Home', utun4: 'x', utun6: 'x', bridge100: 'x' };
+    const a = await build();
+    const list = (await a.inject('/api/remote/interfaces')).json<{ interfaces: RemoteInterface[] }>().interfaces;
+    expect(list).toEqual([
+      { name: 'utun4', address: TS, kind: 'tailscale', group: 'primary' },
+      { name: 'en0', address: LAN, kind: 'lan', group: 'primary', ssid: 'Home' },
+      { name: 'bridge100', address: '192.168.64.1', kind: 'lan', group: 'other' },
+      { name: 'utun6', address: '10.8.0.2', kind: 'lan', group: 'other' },
+    ]);
   });
 });
 
@@ -138,7 +285,7 @@ describe('interface classification (bridge100 bug)', () => {
       enp3s0: [iface('10.0.1.7')],
       utun7: [iface('100.90.1.1')],
     };
-    const list = remoteInterfaces(map);
+    const list = remoteInterfaces(map, new Set(['100.90.1.1']));
     expect(list.map((i) => `${i.name}:${i.group}`)).toEqual([
       'utun7:primary',
       'en0:primary',
@@ -158,6 +305,8 @@ describe('interface classification (bridge100 bug)', () => {
     // without Tailscale the first entry is the primary Wi-Fi/Ethernet, never the bridge
     const noTs = { ...map, utun7: [] };
     expect(remoteInterfaces(noTs)[0]).toEqual({ name: 'en0', address: '192.168.1.79', kind: 'lan', group: 'primary' });
+    // same when the utun isn't confirmed by `tailscale ip -4`: it drops to 'other'
+    expect(remoteInterfaces(map)[0]).toEqual({ name: 'en0', address: '192.168.1.79', kind: 'lan', group: 'primary' });
     // 'other' addresses stay bindable (the user can still pick one under "Other networks")
     expect(bindKind('192.168.64.1', map)).toBe('lan');
     expect(isPhysicalIface('eth0')).toBe(true);
@@ -578,9 +727,54 @@ describe('remote WebSocket (M5)', () => {
     expect(await hit()).toBe(200);
     const off = await a.inject({ method: 'PUT', url: '/api/remote', headers: UI, payload: { enabled: false } });
     expect(off.json()).toMatchObject({ running: false, settings: { enabled: false } });
-    await vi.waitFor(() => expect(s.closed()).toBe(REMOTE_WS_REVOKED));
+    // off is not a revocation: 4503, the phone keeps its token (sec-16 S16-4)
+    await vi.waitFor(() => expect(s.closed()).toBe(REMOTE_WS_OFF));
     // …and is gone after
     await expect(hit()).rejects.toThrow(/ECONNREFUSED/);
+    // turned on again: the same token still works, over REST and WS
+    const l2 = await enable(a);
+    expect((await rq(l2, '/api/health', { token })).statusCode).toBe(200);
+    const s2 = await open(l2);
+    s2.ws.send(JSON.stringify({ type: 'auth', token }));
+    await vi.waitFor(() => expect(s2.msgs[0]?.type).toBe('snapshot'));
+    s2.ws.terminate();
+  });
+
+  it('revoke-all closes 4410 and the tokens stop working', async () => {
+    const a = await build();
+    const l = await enable(a);
+    const { token } = await pairDevice(a, l);
+    const s = await open(l);
+    s.ws.send(JSON.stringify({ type: 'auth', token }));
+    await vi.waitFor(() => expect(s.msgs[0]?.type).toBe('snapshot'));
+    await a.inject({ method: 'POST', url: '/api/remote/revoke-all', headers: UI });
+    await vi.waitFor(() => expect(s.closed()).toBe(REMOTE_WS_REVOKED));
+    expect((await rq(l, '/api/health', { token })).statusCode).toBe(401);
+  });
+
+  it('network change and idle-off close 4503 (tokens stay valid)', async () => {
+    const a = await build();
+    const l = await enable(a);
+    const { token } = await pairDevice(a, l);
+    const s = await open(l);
+    s.ws.send(JSON.stringify({ type: 'auth', token }));
+    await vi.waitFor(() => expect(s.msgs[0]?.type).toBe('snapshot'));
+    const saved = ifaces;
+    ifaces = { en0: [iface('192.168.60.1')] };
+    await remote.check();
+    await vi.waitFor(() => expect(s.closed()).toBe(REMOTE_WS_OFF));
+    ifaces = saved;
+    const l2 = await enable(a);
+    const s2 = await open(l2);
+    s2.ws.send(JSON.stringify({ type: 'auth', token }));
+    await vi.waitFor(() => expect(s2.msgs[0]?.type).toBe('snapshot'));
+    s2.ws.terminate(); // no client → idle clock runs
+    await vi.waitFor(() => expect(l2.clientCount).toBe(0));
+    t += REMOTE_IDLE_OFF_MS + 1000;
+    await remote.check();
+    expect(remote.current === undefined).toBe(true);
+    const l3 = await enable(a);
+    expect((await rq(l3, '/api/health', { token })).statusCode).toBe(200);
   });
 });
 
@@ -605,5 +799,38 @@ describe('auto-off (S1, S2)', () => {
     t += 1000;
     await remote.check();
     expect((await a.inject('/api/remote')).json()).toMatchObject({ running: false, error: 'idle-off', settings: { enabled: false } });
+  });
+});
+
+describe('sec-16 hardening', () => {
+  it('F1: remote GET /api/agents carries only the last SNAPSHOT_LOG_LIMIT activity lines (not the full 500-line log)', async () => {
+    const a = await build();
+    const l = await enable(a);
+    const { token } = await pairDevice(a, l);
+    for (let i = 0; i < 150; i++) await a.inject({ method: 'POST', url: '/api/events', payload: { agentId: 'x', kind: 'tool', detail: `step ${i}` } });
+    const local = (await a.inject({ method: 'GET', url: '/api/agents' })).json<{ agents: { log: { detail?: string }[] }[] }>();
+    expect(local.agents[0]!.log.length).toBeGreaterThan(SNAPSHOT_LOG_LIMIT);
+    const res = await rq(l, '/api/agents', { token });
+    expect(res.statusCode).toBe(200);
+    const body = res.json<{ agents: { log: { detail?: string }[] }[]; tasks: unknown[] }>();
+    expect(body.agents[0]!.log).toHaveLength(SNAPSHOT_LOG_LIMIT);
+    expect(body.agents[0]!.log.at(-1)!.detail).toBe('step 149');
+    expect(Array.isArray(body.tasks)).toBe(true);
+  });
+
+  it('F2: an oversized WS frame is refused (1009) before auth, without a data frame', async () => {
+    const a = await build();
+    const l = await enable(a);
+    const msgs: unknown[] = [];
+    let closed: number | undefined;
+    const ws = await l.app.injectWS('/ws', { headers: { host: l.origin.slice(7), origin: l.origin } }, {
+      onInit: (s) => {
+        s.on('message', (d: Buffer) => msgs.push(d));
+        s.on('close', (c: number) => (closed = c));
+      },
+    });
+    ws.send('x'.repeat(REMOTE_WS_MAX_PAYLOAD + 1));
+    await vi.waitFor(() => expect(closed).toBe(1009));
+    expect(msgs).toEqual([]);
   });
 });

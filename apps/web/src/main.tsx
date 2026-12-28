@@ -13,6 +13,8 @@ import './tokens.css';
 import './styles.css';
 import './responsive.css';
 
+// phone access pages + remote chrome (brief-22 part A) — after the shared styles so its scoped rules win ties
+import './remote/remote.css';
 const pairing = REMOTE && isPairPath(location.pathname);
 if (REMOTE) {
   // phone: bearer token on every /api request; language follows the phone unless the user picked one (brief-21 §2)

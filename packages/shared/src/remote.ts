@@ -29,10 +29,17 @@ export const REMOTE_PENDING_MS = 10 * 60_000;
 /** The listener turns itself off after this long without an authenticated remote request (sec-15 S1) */
 export const REMOTE_IDLE_OFF_MS = 12 * 3_600_000;
 
-/** WS close codes on the remote listener */
+/**
+ * WS close codes on the remote listener.
+ * 4401/4410 = the token is no longer valid (wipe it, pair again). 4503 = phone access was turned off on the laptop
+ * (kill switch, 12 h idle-off, network change): the token stays valid — keep it and reconnect with backoff (sec-16 S16-4).
+ */
 export const REMOTE_WS_UNAUTHORIZED = 4401;
 export const REMOTE_WS_PENDING = 4403;
+/** Revoked / denied / revoke-all */
 export const REMOTE_WS_REVOKED = 4410;
+/** Listener off (kill switch, idle-off, network-changed) — NOT a revocation */
+export const REMOTE_WS_OFF = 4503;
 
 /** `remote` in ~/.oh-my-agents/config.json */
 export interface RemoteSettings {
@@ -90,8 +97,11 @@ export interface RemoteInterface {
    * primary = Tailscale or a Wi-Fi/Ethernet port (en*, eth*, wl*): offered and preselected.
    * other = virtual/bridge/VPN-like (bridge*, vmnet*, vboxnet*, docker*, utun* without Tailscale, awdl*, llw*, ap*, …):
    * still allowed, but folded under "Other networks" — a phone usually can't reach them (e.g. macOS bridge100 = VM/Internet Sharing).
+   * A utun/100.64 address that `tailscale ip -4` doesn't confirm is another VPN → kind 'lan', group 'other' (sec-16 S16-5).
    */
   group: RemoteInterfaceGroup;
+  /** Wi-Fi network name of this port when the OS tells us (macOS only; often hidden by the OS). Local UI only, never sent to phones */
+  ssid?: string;
 }
 
 export type RemoteInterfaceGroup = 'primary' | 'other';
