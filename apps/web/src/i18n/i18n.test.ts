@@ -99,7 +99,7 @@ describe('t / msgText / pickLang', () => {
       expect(msgText({ code: 'tb.fromTheFuture' } as unknown as Parameters<typeof msgText>[0], '서버 문장')).toBe('서버 문장');
       expect(msgText({ code: 'task.roleMissing', params: { role: 'dev', name: 'acme-dev' } })).toBe('No herdr agent named acme-dev is running. Press Start on the role in Team roles.');
       setLang('ko', false);
-      expect(msgText(push(2))).toBe('main의 커밋 2개를 GitHub(origin)에 올려요.');
+      expect(msgText(push(2))).toBe('main의 커밋 2개를 GitHub(origin)에 push해요.');
       expect(t('topbar.waiting', { n: 3 })).toBe('기다림 3');
       expect(relTime(0, 5 * 60_000)).toBe('5분 전');
       expect(msgText({ code: 'task.retrySame', params: { reason: { code: 'task.testTimeout' } } })).toBe('재시도 대기 (같은 담당): 테스트 시간 초과');

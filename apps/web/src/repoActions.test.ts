@@ -60,8 +60,8 @@ describe('action availability (disabled reasons)', () => {
   it('PR: GitHub only, not from the default branch, pushed first, no open PR', () => {
     expect(availability(repo(), null, null).pr.reason).toContain('GitHub');
     expect(availability(repo({ remote: github(), branch: 'main' }), null, null).pr.reason).toContain('기본 브랜치');
-    expect(availability(repo({ remote: github() }), null, null).pr.reason).toContain('원격에 올리세요');
-    expect(availability(repo({ remote: github(), upstream: 'origin/feat/x', ahead: 1 }), null, null).pr.reason).toContain('원격에 올리세요');
+    expect(availability(repo({ remote: github() }), null, null).pr.reason).toContain('먼저 push하세요');
+    expect(availability(repo({ remote: github(), upstream: 'origin/feat/x', ahead: 1 }), null, null).pr.reason).toContain('먼저 push하세요');
     const pr = { number: 3, state: 'OPEN' } as GithubPr;
     expect(availability(repo({ remote: github({ currentPr: pr }), upstream: 'origin/feat/x', ahead: 0 }), null, null).pr.reason).toContain('#3');
     expect(availability(repo({ remote: github(), upstream: 'origin/feat/x', ahead: 0 }), null, null).pr.ok).toBe(true);
@@ -71,7 +71,7 @@ describe('action availability (disabled reasons)', () => {
     expect(availability(repo(), null, null).delegate.ok).toBe(false);
     expect(availability(repo(), { log: [], autoFetch: false, gitAgent: { id: 'a', name: 'oma-git', status: 'idle' } }, null).delegate.ok).toBe(true);
     const busy = availability(repo(), null, 'push');
-    expect(Object.values(busy).every((a) => !a.ok && a.reason === '실행 중: 원격에 올리기')).toBe(true);
+    expect(Object.values(busy).every((a) => !a.ok && a.reason === '실행 중: push')).toBe(true);
   });
 
   it('isDirty ignores untracked files; protected branches', () => {
