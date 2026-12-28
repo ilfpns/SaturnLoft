@@ -33,6 +33,10 @@ import type { LicenseService } from './license/service.ts';
 import { registerLicenseRoutes } from './routes/license.ts';
 import { findHerdrBin } from './adapters/herdr.ts';
 import { anonymize, buildDiagnostics, ErrorCodeLog, osFamily } from './diagnostics.ts';
+import { dirname } from 'node:path';
+import { RemoteManager, type RemoteManagerOptions } from './remote/manager.ts';
+import type { EventStream } from './remote/listener.ts';
+import { registerRemoteRoutes } from './routes/remote.ts';
 
 export interface AppOptions {
   bus?: Bus;
@@ -82,6 +86,8 @@ export interface AppOptions {
   webDir?: string;
   /** Team-feature license (ee/). Only passed when ee is on (OMA_EE=1 / config ee.enabled) — otherwise no /api/license, no network */
   license?: LicenseService;
+  /** Phone access (B40) overrides for tests: data folder (default: config.json's folder), fake interfaces, loopback listen */
+  remote?: Partial<Pick<RemoteManagerOptions, 'dir' | 'interfaces' | 'listenOn' | 'now' | 'checkMs' | 'home'>>;
 }
 
 const NO_ACTIONS: ActionSource = {
@@ -110,7 +116,7 @@ const WEBHOOK_SOURCE: SourceStatus = { id: 'webhook', detected: true, running: t
 /** Fastify 앱을 만든다. listen은 호출하지 않는다 (테스트에서 inject로 쓴다). */
 export async function buildApp(
   opts: AppOptions = {},
-): Promise<{ app: FastifyInstance; bus: Bus; llm: LlmClient; harness: Harness; runtimes: HarnessRuntimes; conflicts: ConflictScanner }> {
+): Promise<{ app: FastifyInstance; bus: Bus; llm: LlmClient; harness: Harness; runtimes: HarnessRuntimes; conflicts: ConflictScanner; remote: RemoteManager }> {
   const bus = opts.bus ?? new Bus();
   const app = Fastify({ logger: opts.logger ?? false });
   // 홈 경로는 ~로 줄여 보여 준다
@@ -201,8 +207,14 @@ export async function buildApp(
   const send = (ws: WebSocket, msg: ServerMessage) => {
     if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
   };
-  const broadcast = (msg: ServerMessage) => {
+  // Phone listener sockets subscribe here (their own client set, filtered there); local-only messages skip it
+  const taps = new Set<(msg: ServerMessage) => void>();
+  const broadcastLocal = (msg: ServerMessage) => {
     for (const ws of clients) send(ws, msg);
+  };
+  const broadcast = (msg: ServerMessage) => {
+    broadcastLocal(msg);
+    for (const tap of taps) tap(msg);
   };
 
   // 다른 하네스와의 충돌 점검 (런타임과 서로 참조: 런타임은 보류를 묻고, 점검은 런타임 상태를 본다)
@@ -322,13 +334,36 @@ export async function buildApp(
     return anonymize(text, { home, repos });
   });
 
+  const snapshot = (): ServerMessage => {
+    const snap = bus.snapshot();
+    const rt = runtimes.snapshot();
+    return { type: 'snapshot', agents: snap.agents.map(wireAgent), tasks: [...snap.tasks, ...rt.tasks], repos: opts.repos?.list() ?? [], runtimes: rt.runtimes, conflicts: scanner.snapshot(), version: info.version };
+  };
   app.get('/ws', { websocket: true }, (socket) => {
     clients.add(socket);
     socket.on('close', () => clients.delete(socket));
-    const snap = bus.snapshot();
-    const rt = runtimes.snapshot();
-    send(socket, { type: 'snapshot', agents: snap.agents.map(wireAgent), tasks: [...snap.tasks, ...rt.tasks], repos: opts.repos?.list() ?? [], runtimes: rt.runtimes, conflicts: scanner.snapshot(), version: info.version });
+    send(socket, snapshot());
   });
+
+  // Phone access (B40 slice 1): settings/devices/log routes here (127.0.0.1); the second listener only opens on request
+  const stream: EventStream = {
+    snapshot,
+    subscribe: (fn) => {
+      taps.add(fn);
+      return () => taps.delete(fn);
+    },
+  };
+  const remote = new RemoteManager({
+    settings: store,
+    dir: opts.remote?.dir ?? dirname(store.path),
+    local: app,
+    stream,
+    localPort: info.port,
+    ...(opts.webDir ? { webDir: opts.webDir } : {}),
+    ...opts.remote,
+    onStatus: (status) => broadcastLocal({ type: 'remote', status }),
+  });
+  registerRemoteRoutes(app, remote, guard);
   // 웹 빌드 (CLI만): 모든 라우트 다음 — 와일드카드라 /api·/ws보다 뒤에 둔다 (게이트는 전역 onRequest라 이것도 막는다)
   if (opts.webDir) registerStatic(app, opts.webDir);
 
@@ -347,6 +382,7 @@ export async function buildApp(
     }),
   ];
   app.addHook('onClose', async () => {
+    await remote.stop();
     await scanner.stop();
     autoStarter.stop();
     await runtimes.stop();
@@ -355,5 +391,5 @@ export async function buildApp(
     clients.clear();
   });
 
-  return { app, bus, llm, harness, runtimes, conflicts: scanner };
+  return { app, bus, llm, harness, runtimes, conflicts: scanner, remote };
 }

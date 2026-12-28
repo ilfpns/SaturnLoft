@@ -1,0 +1,309 @@
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import websocket from '@fastify/websocket';
+import type { WebSocket } from 'ws';
+import {
+  REMOTE_WS_PENDING,
+  REMOTE_WS_REVOKED,
+  REMOTE_WS_UNAUTHORIZED,
+  type RemoteErrorReason,
+  type RemoteMe,
+  type RemotePairResult,
+  type RemoteTransport,
+  type ServerMessage,
+} from '@oma/shared';
+import { registerStatic, securityHeaders } from '../static.ts';
+import type { AccessLog } from './accessLog.ts';
+import { toDevice, type DeviceRecord, type DeviceStore } from './devices.ts';
+import { remoteView } from './view.ts';
+
+/**
+ * The phone listener (bind:port, B40 slice 1, view-only). Its own Fastify instance with its own gate — the 127.0.0.1
+ * app, its origin set and CSRF guard are untouched, and this origin is never added to them (sec-15 M2).
+ * - Host must be exactly bind:port; a present Origin must be http://bind:port; the /ws upgrade must carry that Origin.
+ * - No cookies, no CORS headers. Only GET, except POST /api/remote/pair → other methods 405.
+ * - The remote API is exactly the routes REGISTERED here (M6): REMOTE_READ_ROUTES are answered by the local app
+ *   (inject, same handlers) and filtered through remoteView (redaction + no absolute paths, M7/S5). Everything else 404.
+ * - /api/*: Authorization: Bearer <token> of an approved, unexpired device (pending: /api/remote/me only).
+ *   Bad tokens are rate limited per IP (20/min → 429).
+ * - /ws: nothing is sent until the first message authenticates (5 s), then the same ServerMessage stream as local.
+ * - Non-API paths: the web build (app shell, no data) when there is one, with the static security headers.
+ */
+
+/** Live event source shared with the local /ws */
+export interface EventStream {
+  snapshot(): ServerMessage;
+  subscribe(fn: (msg: ServerMessage) => void): () => void;
+}
+
+/** Read-only GETs a paired phone may call (slice 1: status and summaries; no diff/commit/task-file/agent-log/system) */
+export const REMOTE_READ_ROUTES: readonly string[] = [
+  '/api/health',
+  '/api/info',
+  '/api/agents',
+  '/api/tasks',
+  '/api/repos',
+  '/api/repos/:officeId',
+  '/api/offices/:id/harness',
+  '/api/offices/:id/tasks',
+  '/api/offices/:id/gates',
+  '/api/offices/:id/conflicts',
+];
+
+export const REMOTE_PAIR = '/api/remote/pair';
+export const REMOTE_ME = '/api/remote/me';
+const AUTH_TIMEOUT_MS = 5_000;
+const WINDOW_MS = 60_000;
+const PAIR_LIMIT = 5;
+const BAD_TOKEN_LIMIT = 20;
+
+export interface RemoteListenerOptions {
+  bind: string;
+  port: number;
+  transport: RemoteTransport;
+  /** The 127.0.0.1 app: read routes are injected into it */
+  local: FastifyInstance;
+  stream: EventStream;
+  devices: DeviceStore;
+  log: AccessLog;
+  webDir?: string;
+  now?: () => number;
+  /** Home folder for remoteView (tests) */
+  home?: string;
+}
+
+const fail = (reply: FastifyReply, status: number, reason: RemoteErrorReason) => reply.code(status).header('cache-control', 'no-store').send({ error: reason, reason });
+
+function bearer(req: FastifyRequest): string | undefined {
+  const h = req.headers.authorization;
+  if (typeof h !== 'string') return undefined;
+  return /^Bearer ([A-Za-z0-9_-]{1,128})$/.exec(h.trim())?.[1];
+}
+
+/** Sliding-window counter per IP */
+class Limiter {
+  private hits = new Map<string, number[]>();
+  constructor(
+    private readonly limit: number,
+    private readonly now: () => number,
+  ) {}
+  private live(ip: string): number[] {
+    const t = this.now();
+    const h = (this.hits.get(ip) ?? []).filter((x) => t - x < WINDOW_MS);
+    if (h.length) this.hits.set(ip, h);
+    else this.hits.delete(ip);
+    return h;
+  }
+  /** Count one hit; false = over the limit */
+  hit(ip: string): boolean {
+    const h = this.live(ip);
+    h.push(this.now());
+    this.hits.set(ip, h);
+    return h.length <= this.limit;
+  }
+  blocked(ip: string): boolean {
+    return this.live(ip).length >= this.limit;
+  }
+}
+
+export class RemoteListener {
+  readonly app: FastifyInstance;
+  /** Registered remote routes "METHOD url" (golden test) */
+  readonly routes: string[] = [];
+  /** Last authenticated remote request / WS auth (12 h auto-off) */
+  lastActive: number;
+  /** Host header the listener accepts (port updated to the real one after listen) */
+  private hostPort: string;
+  private readonly clients = new Map<WebSocket, string>();
+  private readonly deviceOf = new WeakMap<FastifyRequest, DeviceRecord>();
+  private readonly pairLimit: Limiter;
+  private readonly badToken: Limiter;
+  private off: (() => void) | undefined;
+  private readonly sweep: NodeJS.Timeout;
+  private readonly now: () => number;
+
+  constructor(private readonly opts: RemoteListenerOptions) {
+    this.now = opts.now ?? Date.now;
+    this.lastActive = this.now();
+    this.hostPort = `${opts.bind}:${opts.port}`;
+    this.pairLimit = new Limiter(PAIR_LIMIT, this.now);
+    this.badToken = new Limiter(BAD_TOKEN_LIMIT, this.now);
+    this.app = Fastify({ logger: false, forceCloseConnections: true, bodyLimit: 1024, exposeHeadRoutes: false });
+    this.app.addHook('onRoute', (r) => {
+      for (const m of [r.method].flat()) this.routes.push(`${m} ${r.url}`);
+    });
+    // Expired/revoked devices lose their sockets within a minute even when nothing is broadcast
+    this.sweep = setInterval(() => {
+      for (const [ws, id] of this.clients) if (!opts.devices.valid(id)) this.drop(ws, REMOTE_WS_UNAUTHORIZED);
+    }, 60_000);
+    this.sweep.unref();
+  }
+
+  get origin(): string {
+    return `http://${this.hostPort}`;
+  }
+
+  get transport(): RemoteTransport {
+    return this.opts.transport;
+  }
+
+  /** Open authenticated sockets */
+  get clientCount(): number {
+    return this.clients.size;
+  }
+
+  async setup(): Promise<void> {
+    const { app, opts } = this;
+    app.removeContentTypeParser('text/plain');
+    app.addHook('onRequest', async (req, reply) => {
+      if (req.headers.host?.toLowerCase() !== this.hostPort) return fail(reply, 403, 'bad-host');
+      const origin = req.headers.origin;
+      const path = req.url.split('?')[0]!;
+      if (origin !== undefined && origin !== this.origin) return fail(reply, 403, 'bad-origin');
+      if (path === '/ws' && origin === undefined) return fail(reply, 403, 'bad-origin');
+      if (req.method !== 'GET' && !(req.method === 'POST' && path === REMOTE_PAIR)) return fail(reply, 405, 'method-not-allowed');
+      if (path === REMOTE_PAIR || !(path === '/api' || path.startsWith('/api/'))) return;
+      if (this.badToken.blocked(req.ip)) return fail(reply, 429, 'rate-limited');
+      const token = bearer(req);
+      const device = token ? await opts.devices.authenticate(token) : undefined;
+      if (!device) {
+        this.badToken.hit(req.ip);
+        return fail(reply, 401, 'unauthorized');
+      }
+      this.deviceOf.set(req, device);
+      if (device.status !== 'approved' && path !== REMOTE_ME) return fail(reply, 403, 'pending');
+      void opts.devices.touch(device);
+      if (device.status === 'approved') this.lastActive = this.now();
+    });
+    app.addHook('onSend', async (req, reply, payload) => {
+      const path = req.url.split('?')[0]!;
+      if (path === '/api' || path.startsWith('/api/')) reply.headers({ ...securityHeaders(false), 'cache-control': 'no-store' });
+      return payload;
+    });
+    app.addHook('onResponse', async (req, reply) => {
+      const route = req.routeOptions.url ?? '(no route)';
+      if (route === '/ws' || req.url.startsWith('/assets/')) return;
+      void opts.log.append({ ts: this.now(), deviceId: this.deviceOf.get(req)?.id ?? '-', ip: req.ip, method: req.method, route, status: reply.statusCode });
+    });
+    await app.register(websocket);
+
+    app.post<{ Body: { code?: unknown; deviceName?: unknown } }>(REMOTE_PAIR, async (req, reply): Promise<RemotePairResult | FastifyReply> => {
+      if (!this.pairLimit.hit(req.ip)) return fail(reply, 429, 'rate-limited');
+      const body = (typeof req.body === 'object' && req.body !== null ? req.body : {}) as { code?: unknown; deviceName?: unknown };
+      const ua = req.headers['user-agent'];
+      const r = await opts.devices.pair(body.code, body.deviceName, { ip: req.ip, transport: opts.transport, ...(typeof ua === 'string' ? { userAgent: ua } : {}) });
+      if (r === 'code-used') return fail(reply, 410, 'code-used');
+      if (r === 'bad-code' || r === 'bad-name') return fail(reply, 400, r);
+      this.deviceOf.set(req, r.device);
+      return { token: r.token, device: toDevice(r.device) };
+    });
+
+    app.get(REMOTE_ME, async (req): Promise<RemoteMe> => ({ device: toDevice(this.deviceOf.get(req)!) }));
+
+    for (const route of REMOTE_READ_ROUTES) {
+      app.get<{ Params: Record<string, string> }>(route, async (req, reply) => {
+        // Rebuild the URL from this route's own pattern so the local router lands on the same handler
+        const path = route.replace(/:(\w+)/g, (_m, k: string) => encodeURIComponent(req.params[k] ?? ''));
+        const q = req.url.indexOf('?');
+        const res = await opts.local.inject({ method: 'GET', url: q === -1 ? path : path + req.url.slice(q), headers: { host: '127.0.0.1' } });
+        let body: unknown;
+        try {
+          body = JSON.parse(res.body);
+        } catch {
+          return fail(reply, 502, 'not-found');
+        }
+        return reply.code(res.statusCode).type('application/json; charset=utf-8').send(JSON.stringify(remoteView(body, opts.home)));
+      });
+    }
+
+    app.get('/ws', { websocket: true }, (socket, req) => this.onSocket(socket, req.ip));
+
+    if (opts.webDir) registerStatic(app, opts.webDir);
+    app.setNotFoundHandler((_req, reply) => fail(reply, 404, 'not-found'));
+  }
+
+  private onSocket(socket: WebSocket, ip: string): void {
+    const entry = (deviceId: string, status: number) => void this.opts.log.append({ ts: this.now(), deviceId, ip, method: 'WS', route: '/ws', status });
+    const timer = setTimeout(() => {
+      entry('-', REMOTE_WS_UNAUTHORIZED);
+      socket.close(REMOTE_WS_UNAUTHORIZED, 'auth timeout');
+    }, AUTH_TIMEOUT_MS);
+    socket.on('close', () => clearTimeout(timer));
+    socket.once('message', (data) => {
+      clearTimeout(timer);
+      void (async () => {
+        let token: unknown;
+        try {
+          const m = JSON.parse(String(data)) as { type?: unknown; token?: unknown };
+          if (m.type === 'auth') token = m.token;
+        } catch {
+          // not JSON
+        }
+        if (this.badToken.blocked(ip)) {
+          entry('-', REMOTE_WS_UNAUTHORIZED);
+          return socket.close(REMOTE_WS_UNAUTHORIZED, 'rate limited');
+        }
+        const device = typeof token === 'string' ? await this.opts.devices.authenticate(token) : undefined;
+        if (!device) {
+          this.badToken.hit(ip);
+          entry('-', REMOTE_WS_UNAUTHORIZED);
+          return socket.close(REMOTE_WS_UNAUTHORIZED, 'unauthorized');
+        }
+        if (device.status !== 'approved') {
+          entry(device.id, REMOTE_WS_PENDING);
+          return socket.close(REMOTE_WS_PENDING, 'pending');
+        }
+        if (socket.readyState !== socket.OPEN) return;
+        void this.opts.devices.touch(device);
+        this.lastActive = this.now();
+        entry(device.id, 101);
+        this.clients.set(socket, device.id);
+        socket.on('close', () => this.clients.delete(socket));
+        this.send(socket, this.opts.stream.snapshot());
+      })();
+    });
+  }
+
+  private send(ws: WebSocket, msg: ServerMessage): void {
+    if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(remoteView(msg, this.opts.home)));
+  }
+
+  private drop(ws: WebSocket, code: number): void {
+    this.clients.delete(ws);
+    ws.close(code, code === REMOTE_WS_REVOKED ? 'revoked' : 'expired');
+  }
+
+  /** Every frame re-checks the device (revoke/expiry take effect on the next message at the latest) */
+  private broadcast(msg: ServerMessage): void {
+    for (const [ws, id] of this.clients) {
+      if (this.opts.devices.valid(id)) this.send(ws, msg);
+      else this.drop(ws, REMOTE_WS_UNAUTHORIZED);
+    }
+  }
+
+  /** Revoke/deny: drop this device's sockets now */
+  closeDevice(id: string): void {
+    for (const [ws, d] of this.clients) if (d === id) this.drop(ws, REMOTE_WS_REVOKED);
+  }
+
+  closeAll(): void {
+    for (const ws of [...this.clients.keys()]) this.drop(ws, REMOTE_WS_REVOKED);
+  }
+
+  /** Listen on host:port (host = bind; tests map it to loopback). Returns the real port */
+  async listen(host: string, port: number): Promise<number> {
+    this.off ??= this.opts.stream.subscribe((msg) => this.broadcast(msg));
+    await this.app.listen({ host, port });
+    const addr = this.app.server.address();
+    const real = typeof addr === 'object' && addr ? addr.port : port;
+    this.hostPort = `${this.opts.bind}:${real}`;
+    return real;
+  }
+
+  /** Kill switch: every socket dropped (4410), listener closed */
+  async close(): Promise<void> {
+    clearInterval(this.sweep);
+    this.off?.();
+    this.closeAll();
+    await this.app.close();
+  }
+}
