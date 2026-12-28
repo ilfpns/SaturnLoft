@@ -2372,6 +2372,16 @@ table.agents2 {
   margin: 0 0 10px;
   font-size: 15px;
 }
+/* 제목 + 닫기 (포커스를 받는 첫 칸) */
+.help-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.help:focus {
+  outline: none;
+}
 .help dl {
   display: grid;
   grid-template-columns: auto 1fr;

@@ -8,7 +8,7 @@ import { relTime } from '../time.ts';
 import { ApiError, draftCommit, executeAction, fetchActionInfo, previewAction, setAutoFetch } from '../api.ts';
 import { ACTION_LABEL, availability, CONFIRM_QUESTION, CONFIRM_UNDO, DELEGATE_PRESETS, delegateText, isDirty, prDefaults, stagedCount, withTrailer, type DelegatePreset } from '../repoActions.ts';
 import { touchedBy } from '../repo.ts';
-import { trapTab } from '../focusTrap.ts';
+import { pushTrap, trapTab } from '../focusTrap.ts';
 import { StarIcon } from './StarIcon.tsx';
 import { StatusBadge } from './panel/parts.tsx';
 import { detailText, locale, msgText, t } from '../i18n/index.ts';
@@ -320,7 +320,10 @@ export function Modal({ title, onClose, children, danger, head }: { title: strin
       if (el && boxes[boxes.length - 1] === el) trapTab(el, e);
     };
     document.addEventListener('keydown', onKey, true);
+    // 덫 쌓기: 이 상자가 맨 위인 동안 아래 시트(≤700 패널)는 Tab을 건드리지 않는다 (qa-14 N1)
+    const popTrap = el ? pushTrap(el) : undefined;
     return () => {
+      popTrap?.();
       document.removeEventListener('keydown', onKey, true);
       prev?.focus?.();
     };

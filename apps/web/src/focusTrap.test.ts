@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { tabStops, wrapTab, type TabCandidate } from './focusTrap.ts';
+import { isTopTrap, pushTrap, shouldTrap, tabStops, trapCount, wrapTab, type TabCandidate } from './focusTrap.ts';
 
 describe('wrapTab (modal focus trap, qa-8 P2-2)', () => {
   it('wraps at the edges and leaves the middle to the browser', () => {
@@ -69,5 +69,54 @@ describe('tabStops (qa-13 B1: roving tabs with tabindex -1 are not tab stops)', 
   it('no measurable layout (all zero-size) falls back to tabIndex-only filtering', () => {
     const all = [el('a', 0, { hidden: false }), el('b', -1)].map((x) => ({ ...x, getClientRects: () => ({ length: 0 }) }));
     expect(tabStops(all).map((x) => x.name)).toEqual(['a']);
+  });
+});
+
+describe('nested traps (qa-14 N1: innermost trap wins)', () => {
+  const tab = (extra: Partial<Pick<KeyboardEvent, 'shiftKey' | 'defaultPrevented' | 'key' | 'altKey' | 'ctrlKey' | 'metaKey'>> = {}) => ({ key: 'Tab', altKey: false, ctrlKey: false, metaKey: false, defaultPrevented: false, ...extra });
+
+  it('a modal portaled from the sheet takes Tab; the sheet steps aside until it closes', () => {
+    const sheet = { name: 'sheet' };
+    const modal = { name: 'modal' };
+    const popSheet = pushTrap(sheet);
+    expect(shouldTrap(sheet, tab())).toBe(true);
+    const popModal = pushTrap(modal);
+    // the same keydown reaches both (modal's capture listener + sheet's React onKeyDown via the portal) — only the modal acts
+    expect(shouldTrap(modal, tab())).toBe(true);
+    expect(shouldTrap(sheet, tab())).toBe(false);
+    expect(shouldTrap(sheet, tab({ shiftKey: true }))).toBe(false);
+    popModal();
+    expect(isTopTrap(sheet)).toBe(true);
+    expect(shouldTrap(sheet, tab())).toBe(true);
+    popSheet();
+    expect(trapCount()).toBe(0);
+  });
+
+  it('an event an inner trap already handled (defaultPrevented) is left alone', () => {
+    const pop = pushTrap({});
+    const only = { name: 'x' };
+    const popOnly = pushTrap(only);
+    expect(shouldTrap(only, tab({ defaultPrevented: true }))).toBe(false);
+    popOnly();
+    pop();
+  });
+
+  it('popping out of order removes the right trap', () => {
+    const a = {};
+    const b = {};
+    const popA = pushTrap(a);
+    const popB = pushTrap(b);
+    popA(); // sheet closed first while the modal is still up
+    expect(isTopTrap(b)).toBe(true);
+    expect(isTopTrap(a)).toBe(false);
+    popB();
+    expect(trapCount()).toBe(0);
+  });
+
+  it('only plain Tab / Shift+Tab is trapped; with no traps registered anyone may trap', () => {
+    const r = {};
+    expect(shouldTrap(r, tab())).toBe(true);
+    expect(shouldTrap(r, tab({ key: 'Enter' }))).toBe(false);
+    expect(shouldTrap(r, tab({ ctrlKey: true }))).toBe(false);
   });
 });
