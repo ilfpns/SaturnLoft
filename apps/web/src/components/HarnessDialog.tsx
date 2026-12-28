@@ -4,7 +4,7 @@ import { checkHarnessPrefix, fetchHarness, initHarness } from '../api.ts';
 import { advancedSummary, LANG_OPTIONS, parseBudget, permSummary, presetPreview, TEAM_PRESETS, WIZARD_STEPS } from '../harness.ts';
 import { More } from './ui.tsx';
 import { Modal } from './RepoActions.tsx';
-import { getLang, t } from '../i18n/index.ts';
+import { getLang, msgText, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 import { HerdrRequirement, useHerdrCheck } from './HerdrStatus.tsx';
 
@@ -148,7 +148,7 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
             </div>
             {!prefixReady && check?.for === prefix && (
               <p className="note err-text" role="alert">
-                {check.error ?? t('hx.prefixTaken', { by: check.takenBy ?? '' })} — {t('hx.fixInAdvanced')}
+                {check.error !== undefined ? msgText(check.errorMsg, check.error) : t('hx.prefixTaken', { by: check.takenBy ?? '' })} — {t('hx.fixInAdvanced')}
               </p>
             )}
             {budgetValue === undefined && (
@@ -203,7 +203,7 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
                   <p className="note ok-text">✓ {t('hx.prefixOk')}</p>
                 ) : (
                   <div className="note err-text">
-                    {check.error ?? t('hx.prefixTaken', { by: check.takenBy ?? '' })}{' '}
+                    {check.error !== undefined ? msgText(check.errorMsg, check.error) : t('hx.prefixTaken', { by: check.takenBy ?? '' })}{' '}
                     {check.suggestion !== prefix && (
                       <button type="button" className="btn sm" onClick={() => setPrefix(check.suggestion)}>
                         {t('hx.useSuggestion', { s: check.suggestion })}
@@ -344,7 +344,7 @@ function Issues({ issues }: { issues: RoleIssue[] }) {
       {issues.map((i, n) => (
         <li key={n} className={i.severity === 'error' ? 'err-text' : 'warn-text'}>
           {i.severity === 'error' ? '✕' : '!'} {i.field && <span className="mono-sm">{i.field}: </span>}
-          {i.message}
+          {msgText(i.messageMsg, i.message)}
         </li>
       ))}
     </ul>
@@ -355,7 +355,7 @@ function RoleList({ status, onClose }: { status: HarnessStatus; onClose: () => v
   const c = status.config;
   return (
     <Modal title={t('hx.rolesTitle')} onClose={onClose}>
-      {status.configError && <p className="note err-text">{t('hx.configError', { error: status.configError })}</p>}
+      {status.configError && <p className="note err-text">{t('hx.configError', { error: msgText(status.configErrorMsg, status.configError) })}</p>}
       {c && (
         <div className="repo-chips">
           <span className="chip mono-sm">{t('hx.chipPrefix', { p: c.prefix })}</span>

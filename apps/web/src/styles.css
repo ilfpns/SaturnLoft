@@ -3984,6 +3984,11 @@ table.branches {
   place-items: center;
   padding: 16px;
 }
+/* 불러오는 중이라 포커스할 칸이 없을 때 상자 자체가 포커스를 받는다 (tabindex=-1) — 테두리는 그리지 않는다 */
+.modal:focus {
+  outline: none;
+}
+
 .modal {
   --p-text: var(--text);
   --p-text-2: #c9cdda;

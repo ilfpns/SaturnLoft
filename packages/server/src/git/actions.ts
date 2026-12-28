@@ -24,7 +24,7 @@ import {
   type GitActionsInfo,
   type RepoState,
 } from '@oma/shared';
-import { koText, msg, type Msg } from '@oma/shared';
+import { isMsg, koText, msg, type Msg } from '@oma/shared';
 import { CommandFailed, CommandRejected, safePath, type GitRunner } from './exec.ts';
 import { parseNumstatZ, parseRemotes, parseStatusV2, type StatusInfo } from './parse.ts';
 import { redactSecrets } from '../redact.ts';
@@ -501,7 +501,9 @@ export class GitActions {
       const text = (await llm.complete(conns[0]!.id, prompt)).replace(/^```\w*\n?|```$/g, '').trim();
       return text ? { message: `${text}\n`, source: 'llm' } : { message: template, source: 'template', note: koText(msg('git.llmEmpty')), noteMsg: msg('git.llmEmpty') };
     } catch (e) {
-      return { message: template, source: 'template', note: (e as Error).message };
+      // LlmClient는 메시지 코드(msg)를 함께 던진다 → 웹이 지금 언어로
+      const m = (e as { msg?: unknown }).msg;
+      return isMsg(m) ? { message: template, source: 'template', note: koText(m), noteMsg: m } : { message: template, source: 'template', note: (e as Error).message };
     }
   }
 

@@ -69,7 +69,7 @@ describe('roleFile', () => {
     for (const k of ['api', 'ollama']) {
       const r = parseRole(fm(`name: x\nkind: ${k}`));
       expect(r.role).toBeUndefined();
-      expect(r.issues).toEqual([{ field: 'kind', message: expect.stringContaining('v2') as string, severity: 'error' }]);
+      expect(r.issues).toEqual([{ field: 'kind', message: expect.stringContaining('v2') as string, messageMsg: { code: 'rv.kindLater', params: { kind: k } }, severity: 'error' }]);
     }
     expect(parseRole(fm('name: x\nkind: gpt')).issues[0]).toMatchObject({ field: 'kind', severity: 'error' });
     expect(parseRole(fm('name: x')).issues[0]).toMatchObject({ field: 'kind', severity: 'error' });
@@ -86,7 +86,7 @@ describe('roleFile', () => {
   it('keeps unknown keys and round-trips through serializeRole', () => {
     const { role, issues } = parseRole(fm('name: dev\nkind: claude\ncustom: 3\nnotes:\n  a: b'), { file: 'other.md' });
     expect(role?.extra).toEqual({ custom: 3, notes: { a: 'b' } });
-    expect(issues).toEqual([{ field: 'name', message: expect.stringContaining('other.md') as string, severity: 'warning' }]);
+    expect(issues).toEqual([{ field: 'name', message: expect.stringContaining('other.md') as string, messageMsg: { code: 'rv.fileNameMismatch', params: { file: 'other.md', name: 'dev' } }, severity: 'warning' }]);
     const again = parseRole(serializeRole(role!));
     expect(again.role).toEqual(role);
   });
@@ -95,8 +95,8 @@ describe('roleFile', () => {
     const mk = (name: string, extra: string): RoleFileInfo => ({ file: `${name}.md`, issues: [], role: parseRole(fm(`name: ${name}\nkind: claude\n${extra}`)).role! });
     const issues = checkOfficeRoles([mk('a', 'orchestrator: true'), mk('b', 'orchestrator: true'), mk('c', 'permissions:\n  git: write'), mk('d', 'permissions:\n  git: write')]);
     expect(issues).toEqual([
-      { field: 'orchestrator', message: expect.stringContaining('a, b') as string, severity: 'error' },
-      { field: 'permissions.git', message: expect.stringContaining('c, d') as string, severity: 'warning' },
+      { field: 'orchestrator', message: expect.stringContaining('a, b') as string, messageMsg: { code: 'rv.orchMany', params: { n: 2, list: 'a, b' } }, severity: 'error' },
+      { field: 'permissions.git', message: expect.stringContaining('c, d') as string, messageMsg: { code: 'rv.gitWriteMany', params: { list: 'c, d' } }, severity: 'warning' },
     ]);
     expect(checkOfficeRoles([mk('a', 'orchestrator: true')])).toEqual([]);
   });
@@ -134,9 +134,10 @@ describe('config', () => {
   });
 
   it('validates', async () => {
-    expect(validateConfig({ ...cfg, version: 2 })).toMatch(/version/);
-    expect(validateConfig({ ...cfg, prefix: 'Bad_Prefix' })).toMatch(/접두사/);
-    expect(validateConfig({ ...cfg, dailyBudgetUsd: -1 })).toMatch(/dailyBudgetUsd/);
+    // 이유는 메시지 코드 (qa-8 P2-1)
+    expect(validateConfig({ ...cfg, version: 2 })).toEqual({ code: 'cfg.version', params: { version: '2' } });
+    expect(validateConfig({ ...cfg, prefix: 'Bad_Prefix' })).toEqual({ code: 'cfg.prefixFormat' });
+    expect(validateConfig({ ...cfg, dailyBudgetUsd: -1 })).toEqual({ code: 'cfg.budget' });
     await mkdir(join(dir, '.oma'));
     await writeFile(join(dir, '.oma/config.json'), '{oops');
     expect(await readConfig(dir)).toMatchObject({ error: expect.stringContaining('JSON') as string });

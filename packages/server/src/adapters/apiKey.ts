@@ -1,4 +1,4 @@
-import type { AgentEvent } from '@oma/shared';
+import { koText, msg, type AgentEvent, type Msg } from '@oma/shared';
 import type { Adapter } from './types.ts';
 import type { Connection, ConnectionStore } from '../connections.ts';
 import { isRecord } from './summary.ts';
@@ -124,7 +124,7 @@ export class LlmClient {
   /** 프롬프트 하나를 보내고 텍스트를 받는다. 앞뒤로 thinking → done(토큰 포함), 실패하면 error. */
   async complete(connectionId: string, prompt: string): Promise<string> {
     const c = await this.store.get(connectionId);
-    if (!c) throw new Error(`연결을 찾을 수 없습니다: ${connectionId}`);
+    if (!c) throw new LlmError(msg('llm.notFound', { id: connectionId }));
     const agentId = apiAgentId(c);
     const base = { agentId, source: 'api' as const, name: c.name, meta: { provider: c.provider, model: c.model } };
     this.emit({ ...base, kind: 'thinking', detail: c.model, ts: this.now() });
@@ -133,9 +133,9 @@ export class LlmClient {
       this.emit({ ...base, kind: 'done', detail: text.replace(/\s+/g, ' ').slice(0, 80), tokens, ts: this.now() });
       return text;
     } catch (err) {
-      const message = err instanceof LlmHttpError ? err.message : '호출 실패';
-      this.emit({ ...base, kind: 'error', detail: message, ts: this.now() });
-      throw new Error(`${c.name}: ${message}`);
+      const reason: Msg = err instanceof LlmHttpError ? (err.reason ?? msg('raw', { s: err.message })) : msg('llm.callFailed');
+      this.emit({ ...base, kind: 'error', detail: koText(reason), ts: this.now() });
+      throw new LlmError(msg('join.colon', { a: c.name, b: reason }));
     }
   }
 
@@ -176,15 +176,22 @@ export class LlmClient {
         tokens: { in: Number(u.prompt_tokens) || 0, out: Number(u.completion_tokens) || 0 },
       };
     }
-    throw new LlmHttpError(0, `${c.provider}는 아직 호출을 지원하지 않습니다`);
+    throw new LlmHttpError(0, msg('llm.unsupported', { provider: c.provider }));
   }
 }
 
 class LlmHttpError extends Error {
   constructor(
     readonly status: number,
-    message = `HTTP ${status}`,
+    readonly reason?: Msg,
   ) {
-    super(message);
+    super(reason ? koText(reason) : `HTTP ${status}`);
+  }
+}
+
+/** LlmClient.complete 실패: message는 한국어(호환), msg는 웹이 지금 언어로 그릴 코드 */
+export class LlmError extends Error {
+  constructor(readonly msg: Msg) {
+    super(koText(msg));
   }
 }

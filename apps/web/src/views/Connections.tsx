@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { SourceStatus } from '@oma/shared';
+import type { AgentState, ConnectionInfo, SourceStatus } from '@oma/shared';
 import { useStore } from '../store.ts';
+import { guardedFetch } from '../api.ts';
 import { BackBar } from '../components/BackBar.tsx';
 import { CopyButton } from '../components/CopyButton.tsx';
 import { HERDR_URL } from '../components/HerdrStatus.tsx';
@@ -10,7 +11,7 @@ import { agentEventFields, claudeHookSnippet, pageServerPort, serverOrigin, webh
 import { useServerInfo } from '../hooks.ts';
 import { ApiKeyDialog, ApiKeyList, useApiKeys } from './ApiKeys.tsx';
 import { License } from './License.tsx';
-import { t } from '../i18n/index.ts';
+import { detailText, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 
 const REFRESH_MS = 10_000;
@@ -52,6 +53,17 @@ export function missingWord(s: SourceStatus): string {
   return t('src.notDetected');
 }
 
+/** 등록한 키 중 연결 확인이 실패한 것 (api:<id> 에이전트가 error) — 이유는 지금 언어로 */
+export function failedKeys(list: readonly ConnectionInfo[], agents: Record<string, AgentState>): { id: string; name: string; reason: string }[] {
+  return list.flatMap((c) => {
+    const a = agents[`api:${c.id}`];
+    return a?.status === 'error' ? [{ id: c.id, name: c.name, reason: detailText(a.detail) ?? '?' }] : [];
+  });
+}
+
+/** API 키 카드가 연결됨인가: 키가 있고, 확인이 실패한 키가 하나도 없을 때만 (qa-8 P1-2) */
+export const apiKeysConnected = (list: readonly ConnectionInfo[], agents: Record<string, AgentState>): boolean => list.length > 0 && failedKeys(list, agents).length === 0;
+
 /** 이 source 카드에 해당하는 에이전트 source 값 */
 const AGENT_SOURCE_OF: Record<string, string> = { 'api-key': 'api' };
 
@@ -63,6 +75,7 @@ export function Connections() {
   const [keyOpen, setKeyOpen] = useState(false);
   const [keyMsg, setKeyMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [code, setCode] = useState(false);
+  const [rechecking, setRechecking] = useState(false);
   const keys = useApiKeys();
 
   const load = useCallback(async () => {
@@ -97,12 +110,41 @@ export function Connections() {
   const curl = webhookCurlExample(server);
   const live = hooksLive(agents);
   const all = sources ?? [];
-  // API 키 어댑터는 늘 켜져 있다 → 등록한 키가 있어야 연결됨
-  const connected = (s: SourceStatus) => isConnected(s) && (s.id !== 'api-key' || keys.list.length > 0);
+  // API 키 어댑터는 늘 켜져 있다 → 등록한 키가 있고 확인이 실패한 키가 없어야 연결됨
+  const failed = failedKeys(keys.list, agents);
+  const connected = (s: SourceStatus) => isConnected(s) && (s.id !== 'api-key' || apiKeysConnected(keys.list, agents));
+
+  /** 실패한 키를 다시 확인 (서버가 api:<id> 상태도 갱신한다) */
+  const recheck = async () => {
+    setRechecking(true);
+    try {
+      const results = await Promise.all(
+        failed.map(async (k) => {
+          const res = await guardedFetch(`/api/connections/${encodeURIComponent(k.id)}/check`, { method: 'POST' });
+          const json = (await res.json().catch(() => ({}))) as { ping?: { ok: boolean; message: string } };
+          return res.ok ? json.ping : { ok: false, message: `HTTP ${res.status}` };
+        }),
+      );
+      const bad = results.find((r) => !r?.ok);
+      setKeyMsg(bad ? { text: t('ez.keyRetryFail', { message: detailText(bad.message) ?? '?' }), ok: false } : { text: t('ez.keyRetryOk'), ok: true });
+    } catch {
+      setKeyMsg({ text: t('keys.noServer'), ok: false });
+    } finally {
+      setRechecking(false);
+      void keys.load();
+      void load();
+    }
+  };
   const on = all.filter(connected);
   const off = all.filter((s) => !connected(s));
 
   const action = (s: SourceStatus) => {
+    if (s.id === 'api-key' && failed.length)
+      return (
+        <button type="button" className="btn sm" onClick={() => void recheck()} disabled={rechecking}>
+          {rechecking ? t('common.checking') : t('common.retry')}
+        </button>
+      );
     if (s.id === 'api-key')
       return (
         <button type="button" className="btn sm" onClick={() => setKeyOpen(true)}>
@@ -159,13 +201,25 @@ export function Connections() {
               <div className="ez-src-grid">
                 {off.map((s) => {
                   const info = sourceInfo()[s.id] ?? { title: s.id, desc: '' };
+                  const keyFail = s.id === 'api-key' && failed.length > 0;
                   return (
                     <div key={s.id} className="card ez-src" title={info.tip}>
                       <div className="ez-row">
                         <b className="ez-grow">{info.title}</b>
-                        <span className="ez-dim">{missingWord(s)}</span>
+                        {keyFail ? <StatusPill tone="err">{t('ez.keyFailed')}</StatusPill> : <span className="ez-dim">{missingWord(s)}</span>}
                       </div>
-                      <div className="ez-sub">{info.desc}</div>
+                      {keyFail ? (
+                        <>
+                          {failed.map((k) => (
+                            <div key={k.id} className="ez-sub err-text">
+                              {t('ez.keyFailedWhy', { name: k.name, reason: k.reason })}
+                            </div>
+                          ))}
+                          <div className="ez-dim">{t('ez.keyFailedHint')}</div>
+                        </>
+                      ) : (
+                        <div className="ez-sub">{info.desc}</div>
+                      )}
                       <div>{action(s)}</div>
                     </div>
                   );

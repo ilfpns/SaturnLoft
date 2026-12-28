@@ -20,6 +20,6 @@ export async function loadHarness(spec: string | undefined = process.env.OMA_HAR
   const mod = (await import(url)) as { default?: unknown; harness?: unknown };
   let h: unknown = mod.default ?? mod.harness;
   if (typeof h === 'function') h = await (h as () => unknown)();
-  if (!isHarness(h)) throw new Error(`OMA_HARNESS(${spec})가 Harness를 내보내지 않습니다 (id, plan 필요)`);
+  if (!isHarness(h)) throw new Error(`OMA_HARNESS (${spec}) does not export a Harness (needs id and plan)`);
   return h;
 }

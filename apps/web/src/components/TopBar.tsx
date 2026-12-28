@@ -192,7 +192,7 @@ export function TopBar() {
       <div className="topbar-right">
         <nav className="tabs">
           {TABS.map((t) => (
-            <button key={t.view} className={`tab ${view === t.view ? 'active' : ''}`} onClick={() => setView(t.view)}>
+            <button key={t.view} className={`tab ${view === t.view ? 'active' : ''}`} aria-current={view === t.view ? 'page' : undefined} onClick={() => setView(t.view)}>
               {t.label()}
             </button>
           ))}

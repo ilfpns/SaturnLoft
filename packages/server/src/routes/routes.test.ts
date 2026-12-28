@@ -135,6 +135,28 @@ describe('connections API', () => {
     expect((await app.inject({ method: 'DELETE', url: `/api/connections/${connection.id}`, headers: ui })).json()).toEqual({ ok: true });
     expect(built.bus.snapshot().agents).toEqual([]);
     expect((await app.inject({ method: 'DELETE', url: `/api/connections/${connection.id}`, headers: ui })).statusCode).toBe(404);
-    expect((await app.inject({ method: 'POST', url: '/api/connections', headers: ui, payload: { provider: 'openai' } })).statusCode).toBe(400);
+    const bad = await app.inject({ method: 'POST', url: '/api/connections', headers: ui, payload: { provider: 'openai' } });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json()).toEqual({ error: 'name 값이 필요합니다', errorMsg: { code: 'val.required', params: { field: 'name' } } });
+  });
+
+  it('POST /:id/check re-checks a failed key and updates its agent (qa-8 P1-2 retry)', async () => {
+    let up = false;
+    const flaky = (async () => (up ? new Response('{}', { status: 200 }) : new Response('{}', { status: 401 }))) as typeof fetch;
+    const built = await buildApp({ connections: new ConnectionStore(join(dir, 'c.json')), fetch: flaky, actionRoutes });
+    app = built.app;
+    const res = await app.inject({ method: 'POST', url: '/api/connections', headers: ui, payload: { provider: 'openai', name: 'K', apiKey: 'sk-FAKE-0000000000', model: 'm' } });
+    const { connection, ping } = res.json() as { connection: { id: string }; ping: { ok: boolean } };
+    expect(ping.ok).toBe(false);
+    expect(built.bus.snapshot().agents[0]).toMatchObject({ status: 'error', detail: 'HTTP 401' });
+
+    const url = `/api/connections/${connection.id}/check`;
+    expect((await app.inject({ method: 'POST', url })).statusCode).toBe(403); // CSRF guard
+    up = true;
+    const again = await app.inject({ method: 'POST', url, headers: ui });
+    expect(again.json()).toMatchObject({ ping: { ok: true } });
+    expect(again.body).not.toContain('FAKE');
+    expect(built.bus.snapshot().agents[0]).toMatchObject({ status: 'idle' });
+    expect((await app.inject({ method: 'POST', url: '/api/connections/nope/check', headers: ui })).statusCode).toBe(404);
   });
 });

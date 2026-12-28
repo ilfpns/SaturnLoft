@@ -23,6 +23,32 @@ export const ACTION_LABEL: Record<GitActionKind, string> = labels({
   delegate: 'act.delegate',
 });
 
+/** 확인 창 제목 = 질문 (brief-10 §3-17) */
+export const CONFIRM_QUESTION: Record<GitActionKind, string> = labels({
+  fetch: 'ra.q.fetch',
+  switch: 'ra.q.switch',
+  branch: 'ra.q.branch',
+  stage: 'ra.q.stage',
+  unstage: 'ra.q.unstage',
+  commit: 'ra.q.commit',
+  push: 'ra.q.push',
+  pr: 'ra.q.pr',
+  delegate: 'ra.q.delegate',
+});
+
+/** 확인 창 아래 작은 글씨: 되돌릴 수 있는지·어떻게 (brief-10 §3-17) */
+export const CONFIRM_UNDO: Record<GitActionKind, string> = labels({
+  fetch: 'ra.undo.fetch',
+  switch: 'ra.undo.switch',
+  branch: 'ra.undo.branch',
+  stage: 'ra.undo.stage',
+  unstage: 'ra.undo.unstage',
+  commit: 'ra.undo.commit',
+  push: 'ra.undo.push',
+  pr: 'ra.undo.pr',
+  delegate: 'ra.undo.delegate',
+});
+
 const no = (reason: string): Availability => ({ ok: false, reason });
 const yes: Availability = { ok: true };
 
