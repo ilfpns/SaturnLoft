@@ -71,6 +71,7 @@ const parts = [
   'SaturnLoft bundles the third-party components below (web app in dist/web, server in dist/server.js).',
   'SaturnLoft is AGPL-3.0-only (LICENSE), except the code from its ee/ directory bundled into dist/server.js (license-key adapters for team features), which is under the Elastic License 2.0 (LICENSE-ee.txt).',
   'Silkscreen font: SIL Open Font License 1.1, Copyright 2001 The Silkscreen Project Authors (https://github.com/googlefonts/silkscreen).',
+  'JetBrains Mono font (Latin subset): SIL Open Font License 1.1, Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono).',
 ];
 // MIT packages that ship no license file: the standard MIT text with the copyright from package.json `author`
 // (or the first `Copyright` line in their sources, e.g. react-compiler-runtime's Meta header)
@@ -97,6 +98,8 @@ for (const e of entries) {
 }
 const ofl = join(root, 'apps', 'web', 'src', 'assets', 'fonts', 'OFL.txt');
 if (existsSync(ofl)) parts.push(`${'='.repeat(72)}\nSilkscreen font — OFL-1.1\n\n${readFileSync(ofl, 'utf8').trim()}`);
+const oflMono = join(root, 'apps', 'web', 'src', 'assets', 'fonts', 'OFL-JetBrainsMono.txt');
+if (existsSync(oflMono)) parts.push(`${'='.repeat(72)}\nJetBrains Mono font — OFL-1.1\n\n${readFileSync(oflMono, 'utf8').trim()}`);
 writeFileSync(join(dist, 'THIRD_PARTY_LICENSES.txt'), `${parts.join('\n\n')}\n`);
 
 const size = (f) => `${(statSync(join(dist, f)).size / 1024).toFixed(0)} KB`;

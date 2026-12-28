@@ -5,6 +5,7 @@ import { useStore } from './store.ts';
 import { connectWs } from './ws.ts';
 import { useLang } from './i18n/index.ts';
 import './assets/fonts/silkscreen.css';
+import './assets/fonts/jetbrains-mono.css';
 import './styles.css';
 
 // React 바깥에서 한 번만 연결 (StrictMode의 이중 effect와 무관하게)

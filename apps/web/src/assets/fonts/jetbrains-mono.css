@@ -1,0 +1,9 @@
+/* JetBrains Mono (SIL OFL 1.1, OFL-JetBrainsMono.txt) — 외부 요청 없이 직접 제공. 랜딩 사이트와 같은 파일(가변 400–700, 라틴 부분집합). */
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 700;
+  src: url(./JetBrainsMono-var.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+2000-206F, U+2190-2199;
+}
