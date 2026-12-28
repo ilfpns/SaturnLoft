@@ -10,6 +10,8 @@ export function sourceName(source: AgentSource): string {
       return 'Claude Code';
     case 'codex':
       return 'Codex';
+    case 'gemini-cli':
+      return 'Gemini CLI';
     case 'ollama':
       return 'Ollama';
     case 'api':

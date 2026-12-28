@@ -46,7 +46,7 @@ export function attentionLabel(a: TaskAttention, herdr: HerdrCheck | undefined):
 }
 
 /** 담당 카드의 출처 표시 이름 (fix-2 P2-1) */
-const SOURCE_NAME: Partial<Record<AgentSource, string>> = { 'claude-code': 'Claude Code', codex: 'Codex', ollama: 'Ollama', api: 'API', webhook: 'Webhook', mcp: 'MCP' };
+const SOURCE_NAME: Partial<Record<AgentSource, string>> = { 'claude-code': 'Claude Code', codex: 'Codex', 'gemini-cli': 'Gemini CLI', ollama: 'Ollama', api: 'API', webhook: 'Webhook', mcp: 'MCP' };
 
 export const PHASE_LABEL: Record<TaskPhase, string> = labels({ work: 'tp.work', test: 'hx.test', review: 'tp.review', merge: 'tp.merge' });
 

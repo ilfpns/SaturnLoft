@@ -44,7 +44,7 @@ export function kpis(agents: readonly AgentState[]): Kpis {
 }
 
 /** 지금 있는 에이전트들의 source 목록 (필터 칩용, 고정 순서) */
-const SOURCE_ORDER: readonly AgentSource[] = ['claude-code', 'codex', 'api', 'ollama', 'webhook', 'mcp'];
+const SOURCE_ORDER: readonly AgentSource[] = ['claude-code', 'codex', 'gemini-cli', 'api', 'ollama', 'webhook', 'mcp'];
 export function presentSources(agents: readonly AgentState[]): AgentSource[] {
   const have = new Set(agents.map((a) => a.source));
   return SOURCE_ORDER.filter((s) => have.has(s));

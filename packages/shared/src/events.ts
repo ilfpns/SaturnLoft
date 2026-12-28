@@ -2,7 +2,7 @@ import type { Gate, HarnessRuntimeState, Task } from './task.ts';
 import type { Conflict } from './conflicts.ts';
 import type { AgentWork, RepoState } from './git.ts';
 
-export type AgentSource = 'claude-code' | 'codex' | 'api' | 'ollama' | 'webhook' | 'mcp';
+export type AgentSource = 'claude-code' | 'codex' | 'gemini-cli' | 'api' | 'ollama' | 'webhook' | 'mcp';
 
 export type AgentKind =
   | 'online'
@@ -15,7 +15,7 @@ export type AgentKind =
   | 'error'
   | 'done';
 
-export const AGENT_SOURCES: readonly AgentSource[] = ['claude-code', 'codex', 'api', 'ollama', 'webhook', 'mcp'];
+export const AGENT_SOURCES: readonly AgentSource[] = ['claude-code', 'codex', 'gemini-cli', 'api', 'ollama', 'webhook', 'mcp'];
 
 export const AGENT_KINDS: readonly AgentKind[] = [
   'online',

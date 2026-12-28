@@ -20,6 +20,7 @@ const REFRESH_MS = 10_000;
 const INSTALL_URL: Record<string, string> = {
   'claude-code': 'https://docs.anthropic.com/en/docs/claude-code/overview',
   codex: 'https://github.com/openai/codex',
+  'gemini-cli': 'https://github.com/google-gemini/gemini-cli',
   ollama: 'https://ollama.com/download',
   herdr: HERDR_URL,
 };
@@ -28,6 +29,7 @@ const INSTALL_URL: Record<string, string> = {
 const sourceInfo = (): Record<string, { title: string; desc: string; tip?: string }> => ({
   'claude-code': { title: 'Claude Code', desc: t('src.claudeDesc'), tip: t('src.claudeTip') },
   codex: { title: 'Codex', desc: t('src.codexDesc'), tip: t('src.codexTip') },
+  'gemini-cli': { title: t('src.geminiTitle'), desc: t('src.geminiDesc'), tip: t('src.geminiTip') },
   herdr: { title: 'herdr', desc: t('src.herdrDesc'), tip: t('src.herdrTip') },
   ollama: { title: 'Ollama', desc: t('src.ollamaDesc'), tip: t('src.ollamaTip') },
   'api-key': { title: t('keys.apiKey'), desc: t('src.apiDesc'), tip: t('src.apiTip') },

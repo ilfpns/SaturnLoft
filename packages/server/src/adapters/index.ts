@@ -2,6 +2,7 @@ import type { AgentEvent, SourceStatus } from '@oma/shared';
 import type { Adapter } from './types.ts';
 import { ClaudeCodeAdapter } from './claudeCode.ts';
 import { CodexAdapter } from './codex.ts';
+import { GeminiCliAdapter } from './geminiCli.ts';
 import { HerdrAdapter } from './herdr.ts';
 import { OllamaAdapter } from './ollama.ts';
 import type { SessionActivity } from '../git/sessionWork.ts';
@@ -11,6 +12,7 @@ export type { SourceStatus } from '@oma/shared';
 export interface DefaultAdapters {
   claude: ClaudeCodeAdapter;
   codex: CodexAdapter;
+  gemini: GeminiCliAdapter;
   herdr: HerdrAdapter;
   ollama: OllamaAdapter;
   list: Adapter[];
@@ -32,8 +34,9 @@ export function createDefaultAdapters(opts: { onWork?: (agentId: string, activit
       if (agent === 'claude') claude.endSession(sessionId);
     },
   });
+  const gemini = new GeminiCliAdapter();
   const ollama = new OllamaAdapter();
-  return { claude, codex, herdr, ollama, list: [claude, codex, herdr, ollama] };
+  return { claude, codex, gemini, herdr, ollama, list: [claude, codex, gemini, herdr, ollama] };
 }
 
 export function defaultAdapters(): Adapter[] {
