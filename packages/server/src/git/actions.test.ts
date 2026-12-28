@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { formatMsg, PR_FOOTER, type AgentState, type GitActionPreview, type GitActionResult, type GitActionsInfo, type RepoState } from '@oma/shared';
 import { GitRunner, rawExec, type RawExec } from './exec.ts';
 import { RepoWatcher } from './repoWatcher.ts';
-import { branchNameProblem, findGitAgent, GitActions, isActionError, parseRequest, splitUpstream, templateMessage, type ActionError, type ActionRepos } from './actions.ts';
+import { branchNameProblem, failureLine, findGitAgent, GitActions, knownFailure, isActionError, parseRequest, splitUpstream, templateMessage, type ActionError, type ActionRepos } from './actions.ts';
 
 // 실제 git으로 임시 저장소(+ 로컬 bare 원격)를 만들어 돌린다. 사용자 저장소는 건드리지 않는다.
 const sh = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -418,5 +418,24 @@ describe('branchNameProblem (B4)', () => {
     const remotes = ['origin', 'upstream'];
     for (const bad of ['@', 'HEAD', 'x@{u}', 'origin', 'origin/main', 'upstream/x']) expect(branchNameProblem(bad, remotes)).toBeDefined();
     for (const ok of ['feat/x', 'origin-fix', 'my/origin/x', 'a@b']) expect(branchNameProblem(ok, remotes)).toBeUndefined();
+  });
+});
+
+describe('push failure reason (qa-8 P2-3)', () => {
+  const rejected = [
+    'To /tmp/remote/acme-shop.git',
+    ' ! [rejected]        main -> main (fetch first)',
+    "error: failed to push some refs to '/tmp/remote/acme-shop.git'",
+    'hint: Updates were rejected because the remote contains work that you do not',
+  ].join('\n');
+  it('maps a non-fast-forward rejection to the plain pull-first message', () => {
+    expect(knownFailure(rejected)?.code).toBe('git.pushRejectedBehind');
+    expect(knownFailure('fatal: could not read Username')).toBeUndefined();
+  });
+  it('picks the real reason line instead of the "To <remote>" header', () => {
+    expect(failureLine(rejected)).toBe("error: failed to push some refs to '/tmp/remote/acme-shop.git'");
+    expect(failureLine('To x\n ! [remote rejected] main -> main (pre-receive hook declined)')).toBe('! [remote rejected] main -> main (pre-receive hook declined)');
+    expect(failureLine('some plain message')).toBe('some plain message');
+    expect(failureLine('')).toBeUndefined();
   });
 });

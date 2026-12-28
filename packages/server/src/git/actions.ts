@@ -164,6 +164,18 @@ interface Plan {
   run: (root: string) => Promise<{ output: string; commit?: string; url?: string }>;
 }
 
+/** 잘 알려진 git 실패 → 쉬운 문구 (원격이 앞서 있어 push 거절) */
+export function knownFailure(stderr: string): Msg | undefined {
+  if (/\[rejected\]|\[remote rejected\]|Updates were rejected/.test(stderr) && /fetch first|non-fast-forward|behind its remote/.test(stderr)) return msg('git.pushRejectedBehind');
+  return undefined;
+}
+
+/** 실패 토스트에 보일 한 줄: "To <원격>" 같은 머리말이 아니라 실제 이유 (error:/fatal:/! [rejected] …) */
+export function failureLine(stderr: string): string | undefined {
+  const lines = stderr.split('\n').map((l) => l.trim()).filter(Boolean);
+  return lines.find((l) => /^(error|fatal):/i.test(l)) ?? lines.find((l) => /^! \[/.test(l)) ?? lines.find((l) => !/^To\s/.test(l) && !/^hint:/i.test(l)) ?? lines[0];
+}
+
 const err = (status: number, error: string | Msg): ActionError => (typeof error === 'string' ? { status, error } : { status, error: koText(error), errorMsg: error });
 /** 미리보기 한 줄 (한국어 + 코드) */
 const sum = (m: Msg): { summary: string; summaryMsg: Msg } => ({ summary: koText(m), summaryMsg: m });
@@ -265,8 +277,10 @@ export class GitActions {
     } catch (e) {
       const failed = e instanceof CommandFailed;
       const output = failed ? `${e.stderr}${e.stdout ? `\n${e.stdout}` : ''}`.trim() : '';
-      const first = (failed ? e.stderr.trim().split('\n').find(Boolean) : undefined) ?? (e instanceof CommandRejected ? e.reason : (e as Error).message.split('\n')[0]);
-      result = { ok: false, kind, ...s, output: clipOut(output), ...(first ? { error: first } : { error: koText(msg('git.failed')), errorMsg: msg('git.failed') }) };
+      const known = failed ? knownFailure(e.stderr) : undefined;
+      const first = (failed ? failureLine(e.stderr) : undefined) ?? (e instanceof CommandRejected ? e.reason : (e as Error).message.split('\n')[0]);
+      const code = known ?? (first ? undefined : msg('git.failed'));
+      result = { ok: false, kind, ...s, output: clipOut(output), ...(code ? { error: koText(code), errorMsg: code } : { error: first! }) };
     }
     await this.opts.repos.refreshOffice(officeId).catch(() => undefined);
     const entry: GitActionLogEntry = { ts: this.now(), officeId, office: t.state.name, action: kind, ok: result.ok, ...s };

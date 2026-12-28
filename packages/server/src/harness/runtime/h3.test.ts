@@ -62,6 +62,8 @@ describe('assign (D13)', () => {
   it('state: idle/done first; working → agent-busy; blocked → agent-blocked; none → no-agent-for-role', () => {
     const base = { task: task(), role: role('worker'), busy: none, limitedKinds: none };
     expect(assign({ ...base, candidates: [] })).toMatchObject({ ok: false, attention: 'no-agent-for-role' });
+    // 담당 없음 문구는 실제 herdr 이름 (리터럴 <접두사> 없이, qa-8 P2-6)
+    expect(assign({ ...base, candidates: [], prefix: 'acme' })).toMatchObject({ reason: { code: 'task.roleMissing', params: { name: `acme-${base.role.name}` } } });
     expect(assign({ ...base, candidates: [cand('h-worker', { status: 'working' }), cand('h-worker-2', { status: 'done' })] })).toMatchObject({ ok: true, agent: { name: 'h-worker-2' } });
     expect(assign({ ...base, candidates: [cand('h-worker', { status: 'working' }), cand('h-worker-2', { status: 'blocked' })] })).toMatchObject({ ok: false, attention: 'agent-busy' });
     expect(assign({ ...base, candidates: [cand('h-worker', { status: 'blocked' }), cand('h-worker-2', { status: 'unknown' })] })).toMatchObject({ ok: false, attention: 'agent-blocked' });

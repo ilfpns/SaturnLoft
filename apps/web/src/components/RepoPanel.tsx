@@ -254,15 +254,18 @@ export function repoHeadline(repo: RepoState, now: number): { title: string; sub
   return { title, sub: parts.join(' · ') };
 }
 
-const REC_LABEL: Record<RecommendedAction, string> = labels({ commit: 'rp2.recCommit', push: 'rp2.recPush', fetch: 'rp2.recFetch' });
+const REC_LABEL: Record<RecommendedAction, string> = labels({ commit: 'rp2.recCommit', push: 'rp2.recPush', pull: 'rp2.recPull' });
 
 /** 추천 행동 1개 (primary) + ··· 메뉴 (나머지). 실행은 모두 기존 미리보기 → 확인 창을 거친다 */
 function RepoActionsRow({ repo, ctl, onCommit }: { repo: RepoState; ctl: ActionCtl; onCommit: () => void }) {
   const av = availability(repo, ctl.info, ctl.busy);
-  const rec = recommendedAction(repo);
-  const run = (a: RecommendedAction | 'switch' | 'pr' | 'delegate') => {
+  const want = recommendedAction(repo);
+  // 받아 합치기(pull)는 앱에 없다 — git 에이전트가 있으면 부탁하기가 추천, 없으면 추천 없이 안내만
+  const rec = want === 'pull' && !av.delegate.ok ? null : want;
+  const run = (a: RecommendedAction | 'fetch' | 'switch' | 'pr' | 'delegate') => {
     if (a === 'commit') onCommit();
     else if (a === 'push' || a === 'fetch') void ctl.start({ kind: a });
+    else if (a === 'pull') ctl.setDialog({ type: 'delegate', preset: 'pull' });
     else ctl.setDialog({ type: a });
   };
   const item = (id: 'fetch' | 'switch' | 'commit' | 'push' | 'pr' | 'delegate', label: string, tip: string): MenuItem => {
@@ -270,11 +273,12 @@ function RepoActionsRow({ repo, ctl, onCommit }: { repo: RepoState; ctl: ActionC
     const a = id === 'commit' ? (ctl.busy || ctl.info?.busy ? av.commit : { ok: true }) : av[id];
     return { id, label, onSelect: () => run(id), disabled: !a.ok, title: a.ok ? tip : a.reason };
   };
-  const recAv = rec === 'commit' ? { ok: !(ctl.busy || ctl.info?.busy) } : rec ? av[rec] : undefined;
+  const recAv = rec === 'commit' ? { ok: !(ctl.busy || ctl.info?.busy) } : rec === 'pull' ? av.delegate : rec ? av[rec] : undefined;
   return (
+    <>
     <div className="rp-actions">
       {rec && (
-        <button type="button" className="btn primary ez-grow" disabled={!recAv?.ok} title={recAv?.ok ? undefined : av[rec].reason} onClick={() => run(rec)}>
+        <button type="button" className="btn primary ez-grow" disabled={!recAv?.ok} title={recAv?.ok ? undefined : recAv?.reason} onClick={() => run(rec)}>
           {REC_LABEL[rec]}
         </button>
       )}
@@ -292,6 +296,8 @@ function RepoActionsRow({ repo, ctl, onCommit }: { repo: RepoState; ctl: ActionC
         ]}
       />
     </div>
+    {want === 'pull' && <p className="ez-sub rp-pull-hint">{t(av.delegate.ok ? 'rp2.pullHintAgent' : 'rp2.pullHint')}</p>}
+    </>
   );
 }
 

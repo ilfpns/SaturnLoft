@@ -96,10 +96,11 @@ describe('git board recommended action', () => {
     officeId: 'o1', name: 'r', path: '/r', ok: true, branch: 'main', detached: false, changes: [], stashCount: 0, branches: [], worktrees: [], commits: [],
     remote: { provider: 'local', url: '/tmp/remote.git' }, updatedAt: 0, ...over,
   });
-  it('changes → commit, ahead → push, behind → fetch, clean → none', () => {
+  it('changes → commit, behind or diverged → pull (never fetch/push loops, qa-8 P2-3), ahead → push, clean → none', () => {
     expect(recommendedAction(repo({ changes: [{ path: 'a', status: 'M', group: 'unstaged' }], ahead: 2 }))).toBe('commit');
-    expect(recommendedAction(repo({ ahead: 2, behind: 1 }))).toBe('push');
-    expect(recommendedAction(repo({ behind: 1 }))).toBe('fetch');
+    expect(recommendedAction(repo({ ahead: 2, behind: 1 }))).toBe('pull');
+    expect(recommendedAction(repo({ behind: 1 }))).toBe('pull');
+    expect(recommendedAction(repo({ ahead: 2 }))).toBe('push');
     expect(recommendedAction(repo())).toBeNull();
     expect(recommendedAction(repo({ ahead: 2, detached: true }))).toBeNull();
     expect(recommendedAction(repo({ behind: 1, remote: { provider: 'local' } }))).toBeNull();

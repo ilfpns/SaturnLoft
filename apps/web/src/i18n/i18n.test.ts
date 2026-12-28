@@ -94,6 +94,9 @@ describe('t / msgText / pickLang', () => {
       const push = (n: number) => ({ code: 'git.pushSummary' as const, params: { n, branch: 'main', where: { code: 'git.remoteGithub' as const, params: { remote: 'origin' } } } });
       expect(msgText(push(2))).toBe('Sends 2 commits on main to GitHub (origin).');
       expect(msgText(push(1))).toBe('Sends 1 commit on main to GitHub (origin).');
+      // 모르는 코드는 키 이름 대신 서버 문장 (qa-8 P2-6)
+      expect(msgText({ code: 'tb.fromTheFuture' } as unknown as Parameters<typeof msgText>[0], '서버 문장')).toBe('서버 문장');
+      expect(msgText({ code: 'task.roleMissing', params: { role: 'dev', name: 'acme-dev' } })).toBe('No herdr agent named acme-dev is running. Press Start on the role in Team roles.');
       setLang('ko', false);
       expect(msgText(push(2))).toBe('main의 커밋 2개를 GitHub(origin)에 올려요.');
       expect(t('topbar.waiting', { n: 3 })).toBe('기다림 3');

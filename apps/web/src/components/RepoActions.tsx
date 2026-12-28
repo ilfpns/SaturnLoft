@@ -28,7 +28,7 @@ type Dialog =
   | { type: 'confirm'; preview: GitActionPreview }
   | { type: 'switch' }
   | { type: 'pr' }
-  | { type: 'delegate' };
+  | { type: 'delegate'; preset?: DelegatePreset };
 
 export interface ActionCtl {
   officeId: string;
@@ -573,11 +573,11 @@ function PrDialog({ repo, ctl }: { repo: RepoState; ctl: ActionCtl }) {
   );
 }
 
-function DelegateDialog({ repo, ctl }: { repo: RepoState; ctl: ActionCtl }) {
+function DelegateDialog({ repo, ctl, initial = 'commit' }: { repo: RepoState; ctl: ActionCtl; initial?: DelegatePreset }) {
   const ga = ctl.info?.gitAgent;
   const agent = useStore((s) => (ga ? s.agents[ga.id] : undefined));
-  const [preset, setPreset] = useState<DelegatePreset>('commit');
-  const [text, setText] = useState(() => delegateText('commit', repo));
+  const [preset, setPreset] = useState<DelegatePreset>(initial);
+  const [text, setText] = useState(() => delegateText(initial, repo));
   const close = () => ctl.setDialog(null);
   return (
     <Modal title={t('ra.askGitAgent')} onClose={close}>
@@ -636,7 +636,7 @@ export function ActionDialogs({ repo, ctl }: { repo: RepoState; ctl: ActionCtl }
   if (d.type === 'confirm') return <ConfirmDialog key={d.preview.token} preview={d.preview} ctl={ctl} />;
   if (d.type === 'switch') return <SwitchDialog repo={repo} ctl={ctl} />;
   if (d.type === 'pr') return <PrDialog repo={repo} ctl={ctl} />;
-  return <DelegateDialog repo={repo} ctl={ctl} />;
+  return <DelegateDialog repo={repo} ctl={ctl} {...(d.preset ? { initial: d.preset } : {})} />;
 }
 
 // ─── 알림 · 기록 ─────────────────────────────────────────────

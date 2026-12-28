@@ -15,7 +15,7 @@ export interface Msg {
 export const SRV_KO = {
   // ─── task reasons (harness runtime) ───
   'task.pinMissing': '고정한 담당 없음: herdr {pin}',
-  'task.roleMissing': '역할 담당 없음: herdr <접두사>-{role}',
+  'task.roleMissing': 'herdr에 {name} 에이전트가 없어요. 팀 역할에서 시작하기를 누르세요.',
   'task.noOtherAgent': '다른 담당 없음 (피할 담당: {avoid})',
   'task.agentBusyTask': '{name}: 다른 하네스 Task 실행 중',
   'task.agentBusyWorking': '{name}: working',
@@ -278,6 +278,7 @@ export const SRV_KO = {
   'git.pushSummaryUpstream': '{branch}의 커밋 {n}개를 {where}에 올려요. (upstream 연결)',
   'git.pushBranchOnly': '{branch} 브랜치를 {where}에 올려요. (upstream 연결 — 새 커밋 없음)',
   'git.remoteGithub': 'GitHub({remote})',
+  'git.pushRejectedBehind': '원격에 새 커밋이 있어서 올리지 못했어요. 먼저 받아 합친 뒤(git pull --rebase) 다시 올리세요.',
   'git.pushBehind': '{summary} — 원격이 {n}개 앞서 있어 거절될 수 있습니다',
   'git.noGithub': 'GitHub 원격이 없는 저장소입니다.',
   'git.githubUnavailable': 'GitHub에 연결되지 않았습니다: {reason}',

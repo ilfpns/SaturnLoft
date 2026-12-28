@@ -591,7 +591,7 @@ export class HarnessRuntime {
         changed = this.flag(task, 'conflict-hold', heldText(all.map((c) => msg('task.held', { name: c.name, reason: holds?.agents[c.name] ?? '' })))) || changed;
         continue;
       }
-      const r = assign({ task, role, candidates: usable, busy, limitedKinds });
+      const r = assign({ task, role, candidates: usable, busy, limitedKinds, prefix: this.prefix });
       if (!r.ok) {
         if (r.attention === 'needs-human') {
           this.update(task, { status: 'failed', attention: 'needs-human', ...reasonOf(r.reason), endedAt: this.now() });

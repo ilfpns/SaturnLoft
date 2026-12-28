@@ -135,6 +135,10 @@ export interface Store extends Data {
   newVersion: boolean;
   /** 서버에서 첫 스냅샷을 받았는지 (로딩 상태 구분) */
   loaded: boolean;
+  /** 받은 스냅샷 수 (WS에 다시 붙을 때마다 +1 — 화면이 재연결 뒤 한 번 다시 받는 신호) */
+  snapshotSeq: number;
+  /** 연결돼 있고 이번 연결의 스냅샷까지 받았다 (끊기면 false) — REST로 다시 받아도 되는 때 */
+  synced: boolean;
   /** 화면 아래 짧은 알림 (몇 초 뒤 사라짐) */
   notice: string | null;
   notify: (text: string | null) => void;
@@ -191,6 +195,8 @@ export const useStore = create<Store>((set) => ({
   serverVersion: null,
   newVersion: false,
   loaded: false,
+  snapshotSeq: 0,
+  synced: false,
   notice: null,
   notify: (notice) => set({ notice }),
   helpOpen: false,
@@ -228,12 +234,16 @@ export const useStore = create<Store>((set) => ({
         if (!s.serverVersion) next.serverVersion = msg.version;
         else if (s.serverVersion !== msg.version) next.newVersion = true;
       }
-      if (msg.type === 'snapshot') next.loaded = true;
+      if (msg.type === 'snapshot') {
+        next.loaded = true;
+        next.snapshotSeq = s.snapshotSeq + 1;
+        next.synced = s.connected;
+      }
       // 열어 둔 에이전트가 지워지면 패널도 닫는다
       if (msg.type === 'agent-removed' && s.selectedAgentId === msg.id) next.selectedAgentId = null;
       return next;
     }),
-  setConnected: (connected) => set({ connected }),
+  setConnected: (connected) => set(connected ? { connected } : { connected, synced: false }),
   setView: (view) => set({ view }),
   select: (selectedAgentId) => set((s) => ({ selectedAgentId, repoOpen: selectedAgentId ? false : s.repoOpen })),
   repoOpen: false,
