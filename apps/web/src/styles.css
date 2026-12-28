@@ -7149,3 +7149,44 @@ button.tb-card:focus-visible {
     animation: none !important;
   }
 }
+
+/* ─── 빠진 역할 자동 시작 (D49) ─── */
+.autostart-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+.autostart-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.autostart-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.autostart-setting {
+  align-items: flex-start;
+  margin: 4px 0 10px;
+}
+.autostart-hint {
+  display: block;
+}
+.autostart-plan {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.autostart-plan .role-cmd {
+  margin: 6px 0 0;
+}
+.ez-role-link.connected {
+  color: #8fe0a4;
+}

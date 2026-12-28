@@ -16,6 +16,11 @@ interface ConfigFile {
   pricing?: unknown;
   /** Team features (ee/): off unless `enabled: true` (or OMA_EE=1) */
   ee?: unknown;
+  /**
+   * "Start missing agents automatically" per office (key = repo root, D49). Lives here, not in `.oma/`,
+   * so a repository can never turn it on for itself.
+   */
+  autoStart?: unknown;
 }
 
 /** `ee` in config.json */
@@ -117,6 +122,25 @@ export class ConnectionStore {
     } catch {
       return parseEeConfig(undefined);
     }
+  }
+
+  /** 자동 시작 동의 (저장소 최상위 경로마다). 읽지 못하면 꺼짐 */
+  async autoStart(root: string): Promise<boolean> {
+    try {
+      const m = (await this.load()).autoStart;
+      return typeof m === 'object' && m !== null && (m as Record<string, unknown>)[root] === true;
+    } catch {
+      return false;
+    }
+  }
+
+  async setAutoStart(root: string, on: boolean): Promise<void> {
+    const cfg = await this.load();
+    const prev = typeof cfg.autoStart === 'object' && cfg.autoStart !== null ? (cfg.autoStart as Record<string, unknown>) : {};
+    const next: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(prev)) if (v === true && k !== root) next[k] = true;
+    if (on) next[root] = true;
+    await this.save({ ...cfg, autoStart: next });
   }
 
   async list(): Promise<Connection[]> {

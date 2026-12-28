@@ -16,13 +16,14 @@ import { registerLocalGate } from './security.ts';
 import { registerHarnessRoutes, type HarnessSource } from './routes/harness.ts';
 import { isOmaError, OmaService } from './harness/oma/service.ts';
 import { GitRunner } from './git/exec.ts';
-import { HarnessRuntimes, type HarnessRuntimesOptions } from './harness/runtime/runtimes.ts';
-import { execHerdr, type GitPort, type HerdrExec } from '@oma/harness-runtime';
+import { HarnessRuntimes, type HarnessRuntimesOptions, type RuntimeInfoSource } from './harness/runtime/runtimes.ts';
+import { execHerdr, type GitPort, type HarnessRuntime, type HerdrExec } from '@oma/harness-runtime';
 import { registerRuntimeRoutes } from './routes/harnessRuntime.ts';
 import { registerConflictRoutes } from './routes/conflicts.ts';
-import { registerRoleRoutes } from './routes/roles.ts';
+import { registerAutoStartRoutes, registerRoleRoutes } from './routes/roles.ts';
 import { RoleService } from './harness/oma/roles.ts';
 import { PaneStarter } from './harness/oma/paneStart.ts';
+import { AutoStarter, type AutoStarterOptions, type AutoStartRuntimeView } from './harness/oma/autoStart.ts';
 import { installSkill, skillStatus, type SkillOptions } from './harness/oma/skill.ts';
 import { ConflictScanner, type ConflictScannerOptions, type ScanPane } from '@oma/conflict-scanner';
 import { serverVersion } from './version.ts';
@@ -71,6 +72,8 @@ export interface AppOptions {
   herdrInstalled?: () => boolean;
   /** 런타임 옵션 덮어쓰기 (테스트: 타이머·시계) */
   runtimeOptions?: Pick<HarnessRuntimesOptions, 'runtime' | 'scanMs'>;
+  /** 빠진 역할 자동 시작 옵션 덮어쓰기 (테스트: 주기·시계·한도) */
+  autoStartOptions?: Pick<AutoStarterOptions, 'pollMs' | 'settleMs' | 'retryMs' | 'maxPanes' | 'now'>;
   /** 하네스 worktree·통합 머지·게이트용 git (기본: 쓰기 화이트리스트 GitRunner). false = worktree 없이 직렬 */
   runtimeGit?: GitPort | false;
   /** GET /api/info·snapshot.version 덮어쓰기 (기본: OMA_PORT 또는 4317, serverVersion(), defaultActionLog()) */
@@ -205,12 +208,39 @@ export async function buildApp(
   // 다른 하네스와의 충돌 점검 (런타임과 서로 참조: 런타임은 보류를 묻고, 점검은 런타임 상태를 본다)
   let conflicts: ConflictScanner | undefined;
   // 오피스 하네스 런타임 (`.oma/config.json`이 있는 오피스마다)
-  const runtimes = new HarnessRuntimes({
-    info: (id) => (oma.runtimeInfo ? oma.runtimeInfo(id) : Promise.resolve({ error: 'harness runtime unavailable', status: 404 })),
+  const herdrExec = typeof opts.herdr === 'string' ? execHerdr(opts.herdr) : opts.herdr;
+  // pane 띄우기 전 충돌 점검 (이름 공간·권한) — scanner는 아래에서 만든다
+  const paneStarter = herdrExec ? new PaneStarter({ exec: herdrExec, scan: (id) => (conflicts ? conflicts.scan(id) : Promise.resolve([])) }) : undefined;
+  const runtimeInfo: RuntimeInfoSource = (id: string) => (oma.runtimeInfo ? oma.runtimeInfo(id) : Promise.resolve({ error: 'harness runtime unavailable', status: 404 }));
+  // 빠진 역할 자동 시작 (D49). 동의는 ~/.oh-my-agents/config.json (저장소 최상위마다)
+  const autoStarter: AutoStarter = new AutoStarter({
+    exec: herdrExec,
+    starter: paneStarter,
+    info: async (id) => {
+      const i = await runtimeInfo(id);
+      return isOmaError(i) ? i : { root: i.root, prefix: i.config.prefix, roles: await i.roles() };
+    },
+    settings: { get: (root) => store.autoStart(root), set: (root, on) => store.setAutoStart(root, on) },
+    runtime: (id): AutoStartRuntimeView | undefined => {
+      const r: HarnessRuntime | undefined = runtimes.running(id);
+      if (!r) return undefined;
+      return {
+        needed: [...new Set(r.tasks().flatMap((t) => (t.status === 'queued' && t.role ? [t.role] : [])))],
+        budgetStop: r.runtimeState().budget?.state === 'stop',
+        limitedKinds: new Set(runtimes.limits.active().map((l) => l.kind as string)),
+      };
+    },
+    onChange: (id) => void runtimes.running(id)?.tick(),
+    log: (msg, extra) => app.log.info(extra ?? {}, msg),
+    ...opts.autoStartOptions,
+  });
+  const runtimes: HarnessRuntimes = new HarnessRuntimes({
+    info: runtimeInfo,
     offices: () => offices().filter((o) => o.path),
     planner: harness,
     ctx,
-    herdr: typeof opts.herdr === 'string' ? execHerdr(opts.herdr) : opts.herdr,
+    herdr: herdrExec,
+    ...(herdrExec ? { autoStart: (officeId: string, prefix: string) => autoStarter.port(officeId, prefix) } : {}),
     onTask: (officeId, task) => broadcast({ type: 'task', officeId, task }),
     onState: (runtime) => broadcast({ type: 'harness-runtime', officeId: runtime.officeId, runtime }),
     onGates: (officeId, gates) => broadcast({ type: 'gates', officeId, gates }),
@@ -262,15 +292,16 @@ export async function buildApp(
   );
   registerRuntimeRoutes(app, runtimes, guard);
   registerConflictRoutes(app, scanner, guard);
-  const herdrExec = typeof opts.herdr === 'string' ? execHerdr(opts.herdr) : opts.herdr;
   const roleService = new RoleService({
     status: (id) => oma.status(id),
     ...(opts.herdrPanes ? { panes: opts.herdrPanes } : {}),
-    // pane 띄우기 전 충돌 점검 (이름 공간·권한)
-    ...(herdrExec ? { starter: new PaneStarter({ exec: herdrExec, scan: (id) => scanner.scan(id) }) } : {}),
+    ...(paneStarter ? { starter: paneStarter } : {}),
     // 역할이 바뀌면 다시 점검 (dev-21 메모 4)
     onChange: (id) => void scanner.scan(id),
+    // 손으로 띄운 담당도 핸드셰이크
+    onStarted: (id, prefix, role, root, r) => autoStarter.adopt(id, prefix, role, root, r),
   });
+  registerAutoStartRoutes(app, autoStarter, guard);
   const skillOpts: SkillOptions = { home: opts.skillOptions?.home ?? home, ...(opts.skillOptions?.source ? { source: opts.skillOptions.source } : {}) };
   registerRoleRoutes(app, roleService, { status: () => skillStatus(skillOpts), install: (body) => installSkill(skillOpts, body) }, guard);
 
@@ -317,6 +348,7 @@ export async function buildApp(
   ];
   app.addHook('onClose', async () => {
     await scanner.stop();
+    autoStarter.stop();
     await runtimes.stop();
     for (const off of offs) off();
     for (const ws of clients) ws.close();

@@ -57,6 +57,8 @@ export interface HarnessRuntimeOptions {
   onGates?: (gates: Gate[]) => void;
   /** 충돌 점검(ConflictScanner)이 정한 보류: 배정에서 뺄 담당, 쓰기 Task 보류 사유 */
   holds?: () => ConflictHolds;
+  /** 빠진 역할 자동 시작 (D49). 없으면 예전처럼 "역할 담당 없음"만 */
+  autoStart?: AutoStartPort;
   now?: () => number;
   /** 담당이 idle이 된 뒤 결과 파일을 기다리는 시간 */
   noResultMs?: number;
@@ -69,6 +71,22 @@ export interface HarnessRuntimeOptions {
   /** /clear 뒤 idle을 기다리는 시간 */
   clearWaitMs?: number;
   log?: (msg: string, extra?: Record<string, unknown>) => void;
+}
+
+/** 자동 시작 상태를 Task에 보여 줄 알림 */
+export interface AutoStartNote {
+  attention: TaskAttention;
+  reason: Msg;
+}
+
+/**
+ * 빠진 역할 자동 시작 (서버 AutoStarter → 런타임, D49). 동기 — 실제 시작은 서버가 비동기로 한다.
+ * - missing: 이 역할 담당이 herdr에 하나도 없음 → (켜져 있으면) 띄우기 시작. 지금 Task에 붙일 알림 (없으면 undefined)
+ * - pending: 자동으로 띄웠지만 아직 연결 확인 전인 담당 → 배정하지 않는다
+ */
+export interface AutoStartPort {
+  missing(role: RoleDef): AutoStartNote | undefined;
+  pending(name: string): AutoStartNote | undefined;
 }
 
 /** 충돌로 인한 배정 보류 (ConflictScanner → 런타임) */
@@ -166,6 +184,8 @@ interface Watch {
   blockedSince?: number;
   /** working으로 바뀐 시각 */
   workingSince?: number;
+  /** blocked(승인·질문 대기)에서 풀린 시각 — 승인 대기 시간은 멈춤으로 세지 않는다 (D49) */
+  unblockedAt?: number;
 }
 
 /**
@@ -583,7 +603,23 @@ export class HarnessRuntime {
         changed = this.flag(task, 'conflict-hold', holds.writeTasks) || changed;
         continue;
       }
-      const all = candidates(live, agents, this.prefix, role, roleNames);
+      const auto = this.opts.autoStart;
+      const found = candidates(live, agents, this.prefix, role, roleNames);
+      // 자동으로 띄운 담당은 연결 확인(핸드셰이크)이 끝나야 배정한다
+      const all = auto ? found.filter((c) => !auto.pending(c.name)) : found;
+      if (auto && found.length && !all.length) {
+        const note = auto.pending(found[0]!.name)!;
+        changed = this.flag(task, note.attention, note.reason) || changed;
+        continue;
+      }
+      if (auto && !found.length && !limitedKinds.has(role.kind)) {
+        // 담당이 아예 없음 → 자동 시작 (꺼져 있으면 undefined → 아래 배정 규칙이 "역할 담당 없음")
+        const note = auto.missing(role);
+        if (note) {
+          changed = this.flag(task, note.attention, note.reason) || changed;
+          continue;
+        }
+      }
       const usable = holds ? all.filter((c) => !holds.agents[c.name]) : all;
       if (all.length && !usable.length) {
         changed = this.flag(task, 'conflict-hold', heldText(all.map((c) => msg('task.held', { name: c.name, reason: holds?.agents[c.name] ?? '' })))) || changed;
@@ -723,10 +759,11 @@ export class HarnessRuntime {
 
     if (pane && pane.status === 'working') {
       delete w.idleSince;
+      if (w.blockedSince !== undefined) w.unblockedAt = now;
       delete w.blockedSince;
       w.workingSince ??= now;
       const agent = this.opts.ctx.agents().find((a) => a.id === pane.agentId);
-      const last = Math.max(task.startedAt ?? 0, w.workingSince, lastEventTs(agent) ?? 0);
+      const last = Math.max(task.startedAt ?? 0, w.workingSince, w.unblockedAt ?? 0, lastEventTs(agent) ?? 0);
       if (stallState({ status: 'working', lastActivity: last, blockedSince: undefined, now, cfg }) === 'stalled') {
         changed = this.flag(task, 'stalled', msg('task.stalledWorking', { name, elapsed: elapsedMsg(now - last) }));
       } else if (task.attention === 'stalled' || task.attention === 'agent-blocked' || task.attention === 'approval-waiting') {
@@ -754,6 +791,7 @@ export class HarnessRuntime {
       if (changed) await this.persist();
       return;
     }
+    if (w.blockedSince !== undefined) w.unblockedAt = now;
     delete w.blockedSince;
 
     // herdr는 idle이어도 트랜스크립트로 보면 아직 일하는 중일 수 있다 (백그라운드 작업 완료 알림 대기, 턴 진행 중).
@@ -762,7 +800,7 @@ export class HarnessRuntime {
     const turn = turnState(agent);
     if (turn.kind === 'background' || turn.kind === 'in-turn') {
       delete w.idleSince;
-      const last = Math.max(task.startedAt ?? 0, lastEventTs(agent) ?? 0);
+      const last = Math.max(task.startedAt ?? 0, w.unblockedAt ?? 0, lastEventTs(agent) ?? 0);
             if (stallState({ status: 'working', lastActivity: last, blockedSince: undefined, now, cfg }) === 'stalled') {
         changed = this.flag(task, 'stalled', turn.kind === 'background' ? msg('task.stalledIdleBackground', { name, elapsed: elapsedMsg(now - last), n: turn.ids.length }) : msg('task.stalledIdleTurn', { name, elapsed: elapsedMsg(now - last) }));
       } else if (task.attention === 'stalled' || task.attention === 'agent-blocked' || task.attention === 'approval-waiting') {

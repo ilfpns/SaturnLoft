@@ -1,4 +1,4 @@
-import { isOpenConflict, isWriteRole, koText, msg, TRUST_PENDING_MESSAGE, type Conflict, type Msg, type PaneStartPlan, type PaneStartResult, type RoleDef } from '@oma/shared';
+import { isOpenConflict, koText, msg, TRUST_PENDING_MESSAGE, type Conflict, type Msg, type PaneStartPlan, type PaneStartResult, type RoleDef } from '@oma/shared';
 import { isRecord } from '../../adapters/summary.ts';
 import { OMA_DIR } from '@oma/harness-core';
 import { HerdrCallError, type HerdrExec } from '@oma/harness-runtime';
@@ -8,6 +8,8 @@ import { omaError, type OmaError } from './service.ts';
  * 역할 pane 띄우기 (D6, D26, plan-2 §6): 오피스 herdr 탭(라벨 = 접두사, 없으면 만든다)에 pane을 나누고
  * `herdr agent start <prefix>-<role>`. 폴더 신뢰 등 승인 화면에서 멈추면(agent_not_ready) 사용자가 직접 승인한다 —
  * 앱은 그 화면에 키를 보내지 않는다 (send-keys를 부르는 코드 경로가 없다).
+ * 권한: claude는 항상 일반 승인 모드(`--permission-mode default`)로 띄운다 — auto·bypass 플래그는 붙이지 않는다 (D49).
+ * 쓰기 역할이 승인을 물으면 사용자가 그 pane에서 답하고, 앱은 blocked = 승인 대기로 보여 준다 (D16).
  */
 
 export const AGENT_START_TIMEOUT_MS = 60_000;
@@ -18,14 +20,14 @@ export function shellQuote(s: string): string {
   return /^[\w@%+=:,./<>-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
 }
 
-/** 도구별 시작 인자 (`--` 뒤). codex 플래그는 D29에서 아직 실물 확인 전 */
+/** 도구별 시작 인자 (`--` 뒤). codex 플래그는 D29에서 아직 실물 확인 전. claude는 일반 승인 모드 (D49) */
 export function agentArgs(role: RoleDef): string[] {
   if (role.kind === 'codex') {
     const args = ['--sandbox', role.permissions.write ? 'workspace-write' : 'read-only'];
     if (role.model) args.push('-m', role.model);
     return args;
   }
-  const args = ['--append-system-prompt', `Follow ${OMA_DIR}/roles/${role.name}.md`, '--permission-mode', isWriteRole(role) ? 'auto' : 'default'];
+  const args = ['--append-system-prompt', `Follow ${OMA_DIR}/roles/${role.name}.md`, '--permission-mode', 'default'];
   if (role.model) args.push('--model', role.model);
   return args;
 }
@@ -46,12 +48,12 @@ export function commandMsg(cmd: string): Msg {
 
 const joinSlash = (parts: readonly Msg[]): Msg | string => (parts.length ? parts.slice(1).reduce<Msg>((a, b) => msg('join.slash', { a, b }), parts[0]!) : '');
 
-interface Tab {
+export interface Tab {
   tabId: string;
   label: string;
   workspaceId?: string;
 }
-interface Pane {
+export interface Pane {
   paneId: string;
   tabId?: string;
 }
@@ -114,20 +116,31 @@ export class PaneStarter {
     this.timeoutMs = opts.timeoutMs ?? 10_000;
   }
 
-  /** 오피스 탭이 있으면 그 탭의 마지막 pane을 나누고(pane 1개면 오른쪽, 아니면 아래), 없으면 탭을 만든다 */
-  private async layout(t: StartTarget): Promise<Layout> {
-    const tab = parseTabs(await this.opts.exec(['tab', 'list'], this.timeoutMs)).find((x) => x.label === t.prefix);
-    if (!tab) return { kind: 'create', argv: ['tab', 'create', '--label', t.prefix, '--cwd', t.root, '--no-focus'] };
+  /** 오피스 탭 (라벨 = 접두사)과 그 탭의 pane들 (번호 순). 탭이 없으면 undefined */
+  async officeTab(prefix: string): Promise<{ tab: Tab; panes: Pane[] } | undefined> {
+    const tab = parseTabs(await this.opts.exec(['tab', 'list'], this.timeoutMs)).find((x) => x.label === prefix);
+    if (!tab) return undefined;
     const panes = parsePanes(await this.opts.exec(['pane', 'list', ...(tab.workspaceId ? ['--workspace', tab.workspaceId] : [])], this.timeoutMs))
       .filter((p) => p.tabId === tab.tabId)
       .sort((a, b) => paneNo(a.paneId) - paneNo(b.paneId));
+    return { tab, panes };
+  }
+
+  /**
+   * 오피스 탭이 있으면 그 탭의 마지막 pane을 나누고(pane 1개면 오른쪽, 아니면 아래), 없으면 탭을 만든다.
+   * 여러 역할을 차례로 띄우면 첫 pane(lead)이 왼쪽, 나머지는 오른쪽 열에 쌓인다 (D26)
+   */
+  private async layout(t: StartTarget): Promise<Layout> {
+    const found = await this.officeTab(t.prefix);
+    if (!found) return { kind: 'create', argv: ['tab', 'create', '--label', t.prefix, '--cwd', t.root, '--no-focus'] };
+    const { tab, panes } = found;
     const last = panes[panes.length - 1];
     if (!last) return { kind: 'create', argv: ['tab', 'create', '--label', t.prefix, '--cwd', t.root, '--no-focus'] };
     return { kind: 'split', tab, argv: ['pane', 'split', last.paneId, '--direction', panes.length === 1 ? 'right' : 'down', '--cwd', t.root, '--no-focus'] };
   }
 
   /** 열린 충돌 중 이 역할 시작을 막는 것 (이름 공간 전부, 이 역할·pane을 말하는 권한 항목) */
-  private async blockers(t: StartTarget): Promise<Msg[]> {
+  async blockers(t: StartTarget): Promise<Msg[]> {
     if (!this.opts.scan) return [];
     const r = await this.opts.scan(t.officeId);
     if (!Array.isArray(r)) return [];
@@ -142,7 +155,7 @@ export class PaneStarter {
       });
   }
 
-  private async live(agent: string): Promise<boolean> {
+  async live(agent: string): Promise<boolean> {
     try {
       await this.opts.exec(['agent', 'get', agent], this.timeoutMs);
       return true;
@@ -168,7 +181,7 @@ export class PaneStarter {
       blockers: blockersMsg.map(koText),
       blockersMsg,
     };
-    if (t.role.kind === 'claude') plan.permissionMode = isWriteRole(t.role) ? 'auto' : 'default';
+    if (t.role.kind === 'claude') plan.permissionMode = 'default';
     return plan;
   }
 

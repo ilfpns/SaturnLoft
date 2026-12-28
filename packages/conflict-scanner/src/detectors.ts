@@ -519,7 +519,8 @@ export const detectTrigger: Detector = coded((w) => {
 
 // ─── 6. 권한·승인 모드 ─────────────────────────────────
 
-const STRICT_MODES = new Set(['plan', 'default']);
+// plan 모드는 파일을 못 고친다 → 보류. default(일반 승인)는 D49부터 기본 — 승인은 pane에서 사용자가, 앱은 blocked로 보여 준다
+const STRICT_MODES = new Set(['plan']);
 
 export const detectPermission: Detector = coded((w) => {
   const out: FindingIn[] = [];

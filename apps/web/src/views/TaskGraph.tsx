@@ -11,6 +11,8 @@ import { attentionLabel, LOUD_ATTENTIONS, PHASE_LABEL, STATUS_LABEL, TaskFilesMo
 import { GATE_QUESTION, GatesPanel } from './GatesPanel.tsx';
 import { ConflictsPanel } from './ConflictsPanel.tsx';
 import { RolesPanel } from './RolesPanel.tsx';
+import { AutoStartBar, AutoStartDialog, useAutoStart } from './AutoStart.tsx';
+import { offeredOnce, shouldOffer, waitsForAgent } from './autoStartModel.ts';
 import { openConflictCount } from '../harness.ts';
 import { useNow, useStationEmpty } from '../hooks.ts';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
@@ -233,6 +235,15 @@ export function TaskGraph() {
   const tasks = useMemo(() => (mode === 'harness' || mode === 'locked' || mode === 'unreachable' ? allTasks.filter((t) => t.office === officeId) : allTasks.filter((t) => !t.office)), [allTasks, mode, officeId]);
   const selected = selectedId ? tasks.find((t) => t.id === selectedId) : undefined;
 
+  // 빠진 역할 자동 시작 (D49): 담당이 없어 기다리는 Task가 있으면 상태를 읽고, 처음 한 번은 확인 창을 저절로 연다
+  const waiting = useMemo(() => waitsForAgent(tasks), [tasks]);
+  const [autoStatus, reloadAuto] = useAutoStart(mode === 'harness' ? (officeId ?? undefined) : undefined, mode === 'harness' && waiting);
+  const [autoOpen, setAutoOpen] = useState(false);
+  const offer = shouldOffer(autoStatus);
+  useEffect(() => {
+    if (offer && officeId && !offeredOnce(officeId)) setAutoOpen(true);
+  }, [offer, officeId]);
+
   const { nodes, edges } = useMemo(() => {
     const layout = layoutTasks(tasks);
     const byId = new Map(tasks.map((t) => [t.id, t]));
@@ -376,6 +387,7 @@ export function TaskGraph() {
           {t('tg.roleErrors', { n: runtime.roleErrors.length, list: runtime.roleErrors.join(' · ') })}
         </div>
       ) : null}
+      {mode === 'harness' && officeId && <AutoStartBar officeId={officeId} status={autoStatus} now={now} onOffer={() => setAutoOpen(true)} onToast={(text, kind) => setToast({ text, kind })} />}
       {mode === 'locked' && runtime?.lockedBy && (
         <div className="rt-warn" role="status">
           {t('tg.lockedBanner', { pid: runtime.lockedBy.pid, host: runtime.lockedBy.host })}
@@ -452,6 +464,7 @@ export function TaskGraph() {
         </Presence>
       </div>
 
+      {autoOpen && officeId && <AutoStartDialog officeId={officeId} onClose={() => setAutoOpen(false)} onStarted={() => reloadAuto()} onToast={(text, kind) => setToast({ text, kind })} />}
       {rolesOpen && officeId && <RolesPanel officeId={officeId} onClose={() => setRolesOpen(false)} onToast={(text, kind) => setToast({ text, kind })} />}
       {conflictsOpen && officeId && <ConflictsPanel officeId={officeId} onClose={() => setConflictsOpen(false)} onToast={(text, kind) => setToast({ text, kind })} />}
       {gatesOpen && officeId && <GatesPanel officeId={officeId} onClose={() => setGatesOpen(false)} onToast={(text, kind) => setToast({ text, kind })} />}

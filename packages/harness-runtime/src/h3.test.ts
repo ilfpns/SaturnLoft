@@ -449,6 +449,82 @@ describe('HarnessRuntime H3', () => {
     await rt.stop();
   });
 
+  it('auto-start port (D49): missing role → note on the task; auto-started agent waits for its handshake before dispatch', async () => {
+    const h = fakeHerdr();
+    const missing: string[] = [];
+    let pending: string | undefined;
+    const port = {
+      missing: (r: RoleDef) => {
+        missing.push(r.name);
+        return { attention: 'no-agent-for-role' as const, reason: { code: 'auto.starting' as const, params: { agent: `h3-${r.name}` } } };
+      },
+      pending: (name: string) => (name === pending ? { attention: 'agent-blocked' as const, reason: { code: 'auto.trustWait' as const, params: { agent: name } } } : undefined),
+    };
+    const rt = make(h, { autoStart: port });
+    await rt.start();
+    await rt.plan('g');
+    await rt.tick();
+    expect([...new Set(missing)]).toEqual(['worker']);
+    expect(rt.tasks()[0]).toMatchObject({ status: 'queued', attention: 'no-agent-for-role', reasonMsg: { code: 'auto.starting' } });
+    // 떴지만 신뢰 화면·핸드셰이크 전 → 배정하지 않고 그 상태를 보여 준다
+    h.agents.set('h3-worker', { status: 'idle', session: 's1' });
+    pending = 'h3-worker';
+    await rt.tick();
+    expect(rt.tasks()[0]).toMatchObject({ status: 'queued', attention: 'agent-blocked', reasonMsg: { code: 'auto.trustWait' } });
+    expect(h.prompts()).toEqual([]);
+    // 연결됨 → 기다리던 Task를 보낸다
+    pending = undefined;
+    await rt.tick();
+    expect(rt.tasks()[0]).toMatchObject({ status: 'running', assigneeName: 'h3-worker' });
+    expect(rt.tasks()[0]!.attention).toBeUndefined();
+    await rt.stop();
+  });
+
+  it('auto-start port is not asked for rate-limited kinds', async () => {
+    const h = fakeHerdr();
+    const missing: string[] = [];
+    const limits = new RateLimits(() => clock);
+    limits.mark('claude', { until: clock + 60 * MIN, reason: 'limit' });
+    const rt = make(h, { limits, autoStart: { missing: (r) => (missing.push(r.name), undefined), pending: () => undefined } });
+    await rt.start();
+    await rt.plan('g');
+    await rt.tick();
+    expect(missing).toEqual([]);
+    await rt.stop();
+  });
+
+  it('stall (D49): time spent waiting on an approval prompt does not count as a stall', async () => {
+    const h = fakeHerdr();
+    h.agents.set('h3-worker', { status: 'idle', session: 's1' });
+    config = cfg({ stall: { workingSilentMin: 10, blockedMin: 3 } });
+    const rt = make(h);
+    await rt.start();
+    await rt.plan('g');
+    await rt.tick();
+    // 승인 화면에서 20분 (사용자가 늦게 답함)
+    h.agents.get('h3-worker')!.status = 'blocked';
+    await rt.tick();
+    clock += 20 * MIN;
+    await rt.tick();
+    expect(rt.tasks()[0]).toMatchObject({ attention: 'approval-waiting' });
+    // 승인 뒤 herdr는 idle인데 트랜스크립트는 턴 진행 중 (도구 실행) — 승인 대기 시간은 멈춤으로 세지 않는다
+    agents = [{ id: 'cc:s1', log: [{ ts: clock - 25 * MIN, kind: 'tool', meta: { transcript: 't' } }] } as unknown as AgentState];
+    h.agents.get('h3-worker')!.status = 'idle';
+    clock += MIN;
+    await rt.tick();
+    expect(rt.tasks()[0]!.attention).toBeUndefined();
+    // working으로 돌아와도 마찬가지
+    h.agents.get('h3-worker')!.status = 'working';
+    clock += 5 * MIN;
+    await rt.tick();
+    expect(rt.tasks()[0]!.attention).toBeUndefined();
+    // 그 뒤로 정말 조용하면 그때부터 센다
+    clock += 10 * MIN;
+    await rt.tick();
+    expect(rt.tasks()[0]).toMatchObject({ attention: 'stalled' });
+    await rt.stop();
+  });
+
   it('budget: ≥100% stops new assignments (running finishes); resumes next day or when raised', async () => {
     const h = fakeHerdr();
     h.agents.set('h3-worker', { status: 'idle', session: 's1' });
