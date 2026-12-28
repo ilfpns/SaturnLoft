@@ -342,6 +342,14 @@ nav.top .grow { flex: 1; }
 .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 14px; }
 .chips a { height: 30px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line); background: #0b0c10; color: #c9cdd8; font-size: 13px; display: grid; place-items: center; transition: border-color 160ms, color 160ms; }
 .chips a:hover { border-color: var(--line-2); color: #fff; }
+/* quiet "buy a coffee" line under the chips (brief-18): plain text link, no button, steam rises 2px once on hover/focus */
+.coffee-line { margin: 28px 0 0; font-size: 15px; }
+.coffee-line a { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); transition: color 160ms; }
+.coffee-line a:is(:hover, :focus-visible) { color: var(--text); }
+.coffee-line a:is(:hover, :focus-visible) span { text-decoration: underline; text-underline-offset: 4px; }
+.coffee-line .coffee-cup .steam { fill: #c9a27a; }
+.coffee-line a:is(:hover, :focus-visible) .steam { animation: steam-once 400ms steps(2, end) forwards; }
+@keyframes steam-once { 0% { opacity: 0; transform: translateY(0); } 100% { opacity: 1; transform: translateY(-2px); } }
 
 /* ---------- footer ---------- */
 .foot { border-top: 1px solid var(--line); padding: 50px 0 60px; color: var(--muted); font-size: 13.5px; }
