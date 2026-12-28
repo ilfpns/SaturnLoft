@@ -3,6 +3,7 @@ import 'pixi.js/unsafe-eval';
 import { Application, Container, Graphics, Rectangle, Text, TextureStyle, type TextStyleOptions } from 'pixi.js';
 import type { AgentState } from '@oma/shared';
 import type { View } from '../store.ts';
+import { allowedView, REMOTE } from '../remote/mode.ts';
 import { DeskView } from './Character.ts';
 import { screenFor } from './anim.ts';
 import { hideOfflineDuplicates, layoutKey, orderAgents, visibleInOffice, type LayoutAgent, type Rect } from './layout.ts';
@@ -743,6 +744,14 @@ export class OfficeScene {
     const spot = (rect: Rect, label: string, view: SpotTarget, draw: (g: Graphics, r: Rect) => void) => {
       const sg = new Graphics();
       draw(sg, rect);
+      // phone (view only): a spot that only leads to a view the phone can't open is plain furniture — no hover, tap or key target
+      if (view !== 'repo' && allowedView(view, REMOTE) !== view) {
+        const c = new Container();
+        c.addChild(sg);
+        c.eventMode = 'none';
+        layer.addChild(c);
+        return c;
+      }
       const glow = new Graphics();
       glow.rect(rect.x - 1, rect.y - 1, rect.w + 2, rect.h + 2).fill({ color: OFFICE.white, alpha: 0.22 });
       glow.visible = false;

@@ -53,14 +53,30 @@ export function PhoneAccess() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  // bumps when a phone used the shown code (a new pending device) — the QR card swaps it for "New code"
+  const [paired, setPaired] = useState(0);
+  const ifaceSeq = useRef(0);
 
-  const loadIfaces = useCallback(async () => {
+  /** Fresh list every time (an interface can come or go without a reload — qa-16 B6); the last call wins */
+  const loadIfaces = useCallback(async (): Promise<RemoteInterface[]> => {
+    const seq = ++ifaceSeq.current;
+    let list: RemoteInterface[] = [];
     try {
-      setIfaces(await fetchInterfaces());
+      list = await fetchInterfaces();
     } catch {
-      setIfaces([]);
+      // none offered
     }
+    if (seq === ifaceSeq.current) setIfaces(list);
+    return list;
   }, []);
+
+  const openDialog = () => {
+    setIfaces(null);
+    setError(null);
+    setAsking(true);
+    void loadIfaces();
+  };
+  const onPaired = useCallback(() => setPaired((n) => n + 1), []);
 
   useEffect(() => {
     void refresh();
@@ -77,6 +93,7 @@ export function PhoneAccess() {
   const bind = status?.settings.bind ?? '';
   const kind = status?.transport ?? ifaces?.find((i) => i.address === bind)?.kind;
   const addr = status ? `${bind}:${status.settings.port}` : '';
+  const port = status?.settings.port ?? REMOTE_DEFAULT_PORT;
 
   const turnOn = async (address: string) => {
     setBusy(true);
@@ -106,10 +123,23 @@ export function PhoneAccess() {
     }
   };
 
+  /** "Start again" on the same Tailscale address: one click only if that address is still a Tailscale one now, else pick again */
+  const startAgain = async (address: string) => {
+    setBusy(true);
+    const list = await loadIfaces();
+    setBusy(false);
+    if (list.some((i) => i.address === address && i.kind === 'tailscale')) void turnOn(address);
+    else {
+      setError(null);
+      setAsking(true);
+    }
+  };
+
   return (
     <section className="view view-scroll ez-page pa-page">
       <BackBar title={t('ph.title')} sub={t('ph.sub')} />
-      {error && <Notice tone="err" glyph="err" title={<b>{error}</b>} action={<button type="button" className="btn sm quiet" onClick={() => setError(null)}>{t('common.close')}</button>} />}
+      {/* while the dialog is open its own line shows the error (not twice) */}
+      {error && !asking && <Notice tone="err" glyph="err" title={<b>{error}</b>} action={<button type="button" className="btn sm quiet" onClick={() => setError(null)}>{t('common.close')}</button>} />}
       {status === null ? (
         <p className="muted">{t('common.checking')}</p>
       ) : running ? (
@@ -125,8 +155,8 @@ export function PhoneAccess() {
             </button>
           </div>
           <div className="pa-grid">
-            <ConnectPhone onError={setError} />
-            <Devices onToast={setToast} onError={setError} />
+            <ConnectPhone paired={paired} onError={setError} />
+            <Devices onToast={setToast} onError={setError} onPaired={onPaired} />
           </div>
           <AccessLog />
         </>
@@ -146,11 +176,11 @@ export function PhoneAccess() {
           <div className="ez-row">
             {status.error === 'paused-after-restart' && status.settings.bind && kind === 'tailscale' ? (
               // same Tailscale address as before: one click. Plain Wi-Fi goes through the dialog again (second confirm, sec-15 M9)
-              <button type="button" className="btn" disabled={busy} onClick={() => void turnOn(status.settings.bind)}>
+              <button type="button" className="btn" disabled={busy} onClick={() => void startAgain(status.settings.bind)}>
                 {t('ph.startAgain')}
               </button>
             ) : (
-              <button type="button" className="btn" onClick={() => setAsking(true)}>
+              <button type="button" className="btn" onClick={openDialog}>
                 {status.settings.enabled ? t('ph.startAgain') : t('ph.turnOnEllipsis')}
               </button>
             )}
@@ -162,7 +192,7 @@ export function PhoneAccess() {
           </div>
         </div>
       )}
-      {asking && <TurnOnDialog ifaces={ifaces} current={bind} busy={busy} error={error} onCancel={() => setAsking(false)} onConfirm={(a) => void turnOn(a)} />}
+      {asking && <TurnOnDialog ifaces={ifaces} current={bind} port={port} busy={busy} error={error} onCancel={() => setAsking(false)} onConfirm={(a) => void turnOn(a)} />}
       {toast && (
         <Toast kind="ok" className="pa-toast" role="status">
           {toast}
@@ -188,7 +218,7 @@ export function optionTitle(i: Iface, mac = isMac()): string {
   return i.ssid ? `${head} · ${i.ssid}` : head;
 }
 
-function TurnOnDialog({ ifaces, current, busy, error, onCancel, onConfirm }: { ifaces: RemoteInterface[] | null; current: string; busy: boolean; error: string | null; onCancel: () => void; onConfirm: (address: string) => void }) {
+function TurnOnDialog({ ifaces, current, port, busy, error, onCancel, onConfirm }: { ifaces: RemoteInterface[] | null; current: string; port: number; busy: boolean; error: string | null; onCancel: () => void; onConfirm: (address: string) => void }) {
   const list = (ifaces ?? []) as Iface[];
   const tailscale = list.filter((i) => i.kind === 'tailscale');
   const lan = list.filter((i) => i.kind === 'lan' && i.group === 'primary');
@@ -201,10 +231,12 @@ function TurnOnDialog({ ifaces, current, busy, error, onCancel, onConfirm }: { i
   const picked = list.find((i) => i.address === pick);
   const needsLanOk = picked?.kind === 'lan';
 
-  // the list arrives after the dialog opens (the server may take ~1.5 s probing Tailscale / SSID)
+  // the list arrives after the dialog opens (the server may take ~1.5 s probing Tailscale / SSID); never keep a pick that isn't in it
   useEffect(() => {
-    if (!pick && list.length) setPick(defaultPick(list, current));
-  }, [list, pick, current]);
+    if (!ifaces || ifaces.some((i) => i.address === pick)) return;
+    const next = defaultPick(ifaces, current);
+    if (next !== pick) setPick(next);
+  }, [ifaces, pick, current]);
 
   const facts = (i: Iface) =>
     i.kind === 'tailscale' ? (
@@ -238,7 +270,7 @@ function TurnOnDialog({ ifaces, current, busy, error, onCancel, onConfirm }: { i
       <details className="pa-more">
         <summary>{t('ph.details')}</summary>
         <span className="mono pa-addr">
-          {i.address}:{REMOTE_DEFAULT_PORT} · {i.name}
+          {i.address}:{port} · {i.name}
         </span>
       </details>
     </div>
@@ -427,17 +459,26 @@ export function QrCode({ text, px = QR_PX, label }: { text: string; px?: number;
   );
 }
 
-function ConnectPhone({ onError }: { onError: (text: string) => void }) {
+function ConnectPhone({ paired, onError }: { paired: number; onError: (text: string) => void }) {
   const [pairing, setPairing] = useState<RemotePairing | null>(null);
   const [loading, setLoading] = useState(false);
+  // the code is single use: once a phone paired with it, stop counting down a burned code (qa-16 N2)
+  const [used, setUsed] = useState(false);
+  const pairedAt = useRef(paired);
+  useEffect(() => {
+    if (paired === pairedAt.current) return;
+    pairedAt.current = paired;
+    setUsed(true);
+  }, [paired]);
   const now = useNow(250);
   const left = pairing ? pairing.expiresAt - now : 0;
-  const expired = !!pairing && left <= 0;
+  const expired = !!pairing && (used || left <= 0);
 
   const make = async () => {
     setLoading(true);
     try {
       setPairing(await createPairing());
+      setUsed(false);
     } catch (e) {
       onError(errText(e));
     } finally {
@@ -468,7 +509,7 @@ function ConnectPhone({ onError }: { onError: (text: string) => void }) {
           </div>
           <div className="pa-qr-side">
             <p className={`mono pa-count ${!expired && left < AMBER_MS ? 'soon' : ''}`} aria-live="off">
-              {expired ? t('ph.expired') : t('ph.expiresIn', { t: mmss(left) })}
+              {used ? t('ph.codeUsed') : expired ? t('ph.expired') : t('ph.expiresIn', { t: mmss(left) })}
             </p>
             <p>{t('ph.scan')}</p>
             {!expired && (
@@ -505,7 +546,7 @@ function ConnectPhone({ onError }: { onError: (text: string) => void }) {
 
 // ─── devices ─────────────────────────────────────────────────
 
-function Devices({ onToast, onError }: { onToast: (text: string) => void; onError: (text: string) => void }) {
+function Devices({ onToast, onError, onPaired }: { onToast: (text: string) => void; onError: (text: string) => void; onPaired: () => void }) {
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [confirmAll, setConfirmAll] = useState(false);
   const seen = useRef<Set<string> | null>(null);
@@ -515,13 +556,18 @@ function Devices({ onToast, onError }: { onToast: (text: string) => void; onErro
     try {
       const list = (await fetchDevices()) as Device[];
       // a phone that just paired shows up without a reload, with a toast (brief-21 §1)
-      if (seen.current) for (const d of list) if (d.status === 'pending' && !seen.current.has(d.id)) onToast(t('ph.pairedToast', { name: d.name }));
+      if (seen.current)
+        for (const d of list)
+          if (d.status === 'pending' && !seen.current.has(d.id)) {
+            onToast(t('ph.pairedToast', { name: d.name }));
+            onPaired();
+          }
       seen.current = new Set(list.map((d) => d.id));
       setDevices(list);
     } catch {
       // keep the last list; the strip above shows if the server is gone
     }
-  }, [onToast]);
+  }, [onToast, onPaired]);
 
   useEffect(() => {
     void load();
