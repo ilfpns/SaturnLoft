@@ -134,7 +134,8 @@ describe('motion CSS (brief-12)', () => {
     expect(kf.size).toBeGreaterThan(8);
     for (const [name, body] of kf) {
       const props = [...body.matchAll(/([\w-]+)\s*:/g)].map((m) => m[1]);
-      for (const p of props) expect(['opacity', 'transform', 'background-color'], `${name}: ${p}`).toContain(p);
+      // stroke-dashoffset: 블록 보기 선 흐름 (brief-13 §3-3, SVG 점선만 — 배치 변화 없음)
+      for (const p of props) expect(['opacity', 'transform', 'background-color', ...(name === 'wire-flow' ? ['stroke-dashoffset'] : [])], `${name}: ${p}`).toContain(p);
       expect(body, name).not.toMatch(/blur|scale\(1\.[0-9]|scale\([2-9]/); // 오버슈트·블러 없음
     }
   });

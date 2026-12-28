@@ -1,0 +1,228 @@
+import { useEffect, useMemo, useRef, type KeyboardEvent } from 'react';
+import { useStore, type OfficeMode, type View } from '../../store.ts';
+import { attentionSummary, buildOffices } from '../../offices.ts';
+import { useNow } from '../../hooks.ts';
+import { getLang, selfName, setLang, t, useLang } from '../../i18n/index.ts';
+import { useEscLayer } from '../../escape.ts';
+import { AboutMenu } from '../About.tsx';
+import { MenuButton, type MenuItem } from '../ui.tsx';
+import { Icon, RailLogo, type IconName } from './icons.tsx';
+import { OfficePicker } from './OfficePicker.tsx';
+
+/**
+ * 앱 셸 (brief-13 §3-1): 왼쪽 떠 있는 유리 메뉴(rail) + 위 유리 머리 줄. 캔버스·페이지는 화면 전체에 깔리고 그 위에 뜬다.
+ * ≤1100 rail은 아이콘만(글자는 툴팁), ≤700 rail은 숨고 머리 줄 메뉴 버튼이 유리 서랍으로 연다.
+ */
+
+const NAV: { view: View; icon: IconName; label: () => string }[] = [
+  { view: 'lobby', icon: 'lobby', label: () => t('tab.lobby') },
+  { view: 'office', icon: 'office', label: () => t('tab.office') },
+  { view: 'dashboard', icon: 'dashboard', label: () => t('tab.dashboard') },
+  { view: 'graph', icon: 'graph', label: () => t('tab.graph') },
+  { view: 'connections', icon: 'connections', label: () => t('tab.connections') },
+];
+
+function useOffices() {
+  const agents = useStore((s) => s.agents);
+  const pinned = useStore((s) => s.mainPinned);
+  const now = useNow(5000);
+  return useMemo(() => buildOffices(agents, now, pinned), [agents, now, pinned]);
+}
+
+/** 언어 한 줄: 지금 언어 이름 + 오른쪽에 바꿀 언어 (누르면 바뀐다) */
+function LangItem() {
+  const lang = useLang();
+  const other = lang === 'ko' ? 'en' : 'ko';
+  const otherName = other === 'en' ? 'EN' : selfName('ko');
+  return (
+    <button type="button" className="rail-item" onClick={() => setLang(getLang() === 'ko' ? 'en' : 'ko')} title={t('shell.langSwitch', { lang: selfName(other) })} aria-label={`${t('lang.toggle')}: ${selfName(lang)} — ${t('shell.langSwitch', { lang: selfName(other) })}`}>
+      <Icon name="globe" />
+      <span className="rail-text" lang={lang}>
+        {selfName(lang)}
+      </span>
+      <span className="rail-text rail-aside" lang={other}>
+        {otherName}
+      </span>
+    </button>
+  );
+}
+
+export function Rail() {
+  const view = useStore((s) => s.view);
+  const setView = useStore((s) => s.setView);
+  const officeId = useStore((s) => s.officeId);
+  const drawerOpen = useStore((s) => s.drawerOpen);
+  const setDrawerOpen = useStore((s) => s.setDrawerOpen);
+  const gatesPending = useStore((s) => (s.officeId ? (s.runtimes[s.officeId]?.gatesPending ?? 0) : 0));
+  const offices = useOffices();
+  const current = offices.find((o) => o.id === officeId);
+  const nav = useRef<HTMLElement>(null);
+  useLang();
+
+  // 서랍: Esc로 닫고 메뉴 버튼으로 돌아간다. 열리면 첫 항목으로 포커스
+  useEscLayer(
+    () => {
+      setDrawerOpen(false);
+      document.querySelector<HTMLButtonElement>('.head-menu')?.focus();
+    },
+    { active: drawerOpen },
+  );
+  useEffect(() => {
+    if (drawerOpen) nav.current?.querySelector<HTMLElement>('.office-btn')?.focus();
+  }, [drawerOpen]);
+
+  /** 개수 배지: 오피스 = 확인 필요(대기 + 막힘), 작업 = 내 승인 필요. 0이면 숨김 */
+  const badge = (v: View): { n: number; label: string } | undefined => {
+    const n = v === 'office' ? (current ? current.waiting + current.errors : 0) : v === 'graph' ? gatesPending : 0;
+    if (n <= 0) return undefined;
+    return { n, label: v === 'office' ? t('ez.attn', { n }) : t('shell.approvals', { n }) };
+  };
+  const go = (v: View) => {
+    if (v === 'office' && officeId) useStore.getState().enterOffice(officeId);
+    else setView(v);
+    setDrawerOpen(false);
+  };
+
+  return (
+    <>
+      {drawerOpen && <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)} aria-hidden />}
+      <nav ref={nav} className={`rail glass-rim ${drawerOpen ? 'open' : ''}`} aria-label={t('shell.nav')}>
+        <div className="rail-brand">
+          <RailLogo size={26} />
+          <span className="rail-text brand-word">
+            SATURN<span>LOFT</span>
+          </span>
+        </div>
+        <OfficePicker offices={offices} />
+        <ul className="rail-nav">
+          {NAV.map((item) => {
+            const on = view === item.view;
+            const b = badge(item.view);
+            const label = item.label();
+            return (
+              <li key={item.view}>
+                <button type="button" className={`rail-item ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} title={label} aria-label={b ? `${label} — ${b.label}` : label} onClick={() => go(item.view)}>
+                  <Icon name={item.icon} />
+                  <span className="rail-text">{label}</span>
+                  {b && (
+                    <span className="rail-badge" aria-hidden="true">
+                      {b.n}
+                    </span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="rail-bottom">
+          <button type="button" className="rail-item" onClick={() => useStore.getState().setHelpOpen(true)} title={t('shell.help')} aria-label={t('shell.help')}>
+            <Icon name="help" />
+            <span className="rail-text">{t('shell.help')}</span>
+          </button>
+          <LangItem />
+          <AboutMenu className="rail-item" label={t('shell.settings')}>
+            <Icon name="settings" />
+            <span className="rail-text">{t('shell.settings')}</span>
+          </AboutMenu>
+        </div>
+      </nav>
+    </>
+  );
+}
+
+const MODES: { mode: OfficeMode; label: () => string; short: () => string }[] = [
+  { mode: 'office', label: () => t('shell.viewOffice'), short: () => t('shell.viewOfficeShort') },
+  { mode: 'block', label: () => t('shell.viewBlock'), short: () => t('shell.viewBlockShort') },
+  { mode: 'log', label: () => t('shell.viewLog'), short: () => t('shell.viewLogShort') },
+];
+
+/** 오피스 보기 탭: 라디오 그룹 (Tab으로 들어와 ←/→) */
+function ModeTabs() {
+  const mode = useStore((s) => s.officeMode);
+  const setMode = useStore((s) => s.setOfficeMode);
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const i = MODES.findIndex((m) => m.mode === mode);
+    const j = (i + step + MODES.length) % MODES.length;
+    setMode(MODES[j]!.mode);
+    (e.currentTarget.children[j] as HTMLElement | undefined)?.focus();
+  };
+  return (
+    <div className="head-tabs" role="radiogroup" aria-label={t('shell.views')} onKeyDown={onKey}>
+      {MODES.map((m) => {
+        const on = m.mode === mode;
+        return (
+          <button key={m.mode} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} className={on ? 'on' : ''} onClick={() => setMode(m.mode)} aria-label={m.label()}>
+            <span className="tab-long">{m.label()}</span>
+            <span className="tab-short" aria-hidden="true">
+              {m.short()}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function Head() {
+  const view = useStore((s) => s.view);
+  const officeId = useStore((s) => s.officeId);
+  const hasRuntime = useStore((s) => !!(s.officeId && s.runtimes[s.officeId]));
+  const hasRepo = useStore((s) => !!(s.officeId && s.repos[s.officeId]));
+  const drawerOpen = useStore((s) => s.drawerOpen);
+  const offices = useOffices();
+  const current = offices.find((o) => o.id === officeId);
+  const attention = attentionSummary(offices);
+  useLang();
+  const s = useStore.getState;
+  const here = NAV.find((n) => n.view === view)?.label() ?? '';
+
+  const more: MenuItem[] = [
+    { label: t('shell.help'), onClick: () => s().setHelpOpen(true) },
+    { label: t('topbar.lobbyAll'), onClick: () => s().setView('lobby') },
+    ...(view === 'office' && hasRepo ? [{ label: t('shell.openRepo'), onClick: () => s().setRepoOpen(true) }] : []),
+  ];
+
+  return (
+    <header className="head glass-rim">
+      <button type="button" className="head-menu icon-btn" aria-label={t('topbar.menu')} title={t('topbar.menu')} aria-expanded={drawerOpen} onClick={() => s().setDrawerOpen(!drawerOpen)}>
+        <Icon name="menu" />
+      </button>
+      <div className="crumb">
+        {view === 'office' ? (
+          <>
+            <span className="crumb-dim">{t('tab.office')} / </span>
+            <b>{current?.name ?? (officeId ? t('topbar.emptyOffice') : t('topbar.pickOffice'))}</b>
+          </>
+        ) : (
+          <b>{here}</b>
+        )}
+      </div>
+      {view === 'office' && <ModeTabs />}
+      <div className="head-right">
+        {/* 확인 필요: 모든 오피스의 대기 + 막힘 (0이면 숨김). 누르면 대시보드 "확인 필요" 필터 */}
+        {attention.total > 0 && (
+          <button type="button" className="btn attn-btn" onClick={() => s().openAttention()} title={t('ez.attnTitle', { list: attention.names })} aria-label={t('ez.attn', { n: attention.total })}>
+            <span className="attn-dot" aria-hidden />
+            <span className="attn-label">{t('ez.attn', { n: attention.total })}</span>
+            <span className="attn-count" aria-hidden>
+              {attention.total}
+            </span>
+          </button>
+        )}
+        {/* 주 버튼 1개: 오피스 = "일 맡기기" (하네스가 없으면 숨김) */}
+        {view === 'office' && hasRuntime && officeId && (
+          <button type="button" className="btn primary head-primary" onClick={() => s().openTask(officeId, undefined, 'goal')}>
+            <span className="plus-chip" aria-hidden>
+              +
+            </span>
+            <span>{t('shell.assign')}</span>
+          </button>
+        )}
+        <MenuButton label={t('shell.more')} items={more} />
+      </div>
+    </header>
+  );
+}

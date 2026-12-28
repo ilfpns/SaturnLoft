@@ -319,9 +319,47 @@ export class OfficeScene {
     private readonly fitBox?: HTMLElement,
   ) {}
 
-  /** 정거장 배치 폭 (CSS px) */
-  private get fitWidth(): number {
-    return Math.max(1, Math.min(this.host.clientWidth, this.fitBox?.clientWidth ?? this.host.clientWidth));
+  /**
+   * 정거장 배치 영역 (host 기준 CSS px): fitBox가 있으면 그 자리 — 셸의 떠 있는 유리(왼쪽 메뉴·머리 줄·기록 바·패널)를 뺀 곳.
+   * 캔버스는 host 전체에 그리고 정거장만 이 영역 가운데에 놓는다
+   */
+  private get fitRect(): { x: number; y: number; w: number; h: number } {
+    const hw = Math.max(1, this.host.clientWidth);
+    const hh = Math.max(1, this.host.clientHeight);
+    const b = this.fitBox;
+    if (!b) return { x: 0, y: 0, w: hw, h: hh };
+    const x = Math.max(0, Math.min(hw - 1, b.offsetLeft));
+    const y = Math.max(0, Math.min(hh - 1, b.offsetTop));
+    return { x, y, w: Math.max(1, Math.min(hw - x, b.clientWidth)), h: Math.max(1, Math.min(hh - y, b.clientHeight)) };
+  }
+
+  /** 사용자 확대 단계 (도구 막대 +/−). 정거장 배율은 정수라 한 단계 = 배율 ±1 */
+  private zoom = 0;
+  /** 맞춤 배율 (stationFit이 고른 값, 확대 전) */
+  private baseScale = 2;
+
+  /** 지금 배율 / 맞춤 배율 (%) */
+  zoomPercent(): number {
+    return Math.round((this.fit.scale / Math.max(1, this.baseScale)) * 100);
+  }
+
+  /** 도구 막대: +1 / −1 단계 (배율 1~8). 바꾼 뒤 배율 % */
+  zoomBy(step: number): number {
+    const next = Math.max(1, Math.min(8, this.baseScale + this.zoom + step)) - this.baseScale;
+    if (next !== this.zoom) {
+      this.zoom = next;
+      this.applyFit();
+    }
+    return this.zoomPercent();
+  }
+
+  /** 맞춤: 확대를 풀고 이동도 처음으로 */
+  zoomFit(): number {
+    this.zoom = 0;
+    this.scrollX = 0;
+    this.scrollY = 0;
+    this.applyFit();
+    return this.zoomPercent();
   }
 
   async init(): Promise<void> {
@@ -501,13 +539,15 @@ export class OfficeScene {
   private rebuild(force: boolean): boolean {
     const mainId = this.input.mainId && this.input.agents[this.input.mainId]?.status !== 'offline' ? this.input.mainId : undefined;
     const ordered = this.ordered(mainId);
-    const prev = this.cols > 0 ? { scale: this.fit.scale, cols: this.cols } : undefined;
+    const prev = this.cols > 0 ? { scale: this.baseScale, cols: this.cols } : undefined;
     const mods = this.restModules(ordered, force);
-    const fit = stationFit(this.fitWidth, this.host.clientHeight, ordered.length, prev, mods);
+    const area = this.fitRect;
+    const fit = stationFit(area.w, area.h, ordered.length, prev, mods);
     const seed = this.input.officeId ?? '';
     const key = `${layoutKey(ordered, fit.cols, fit.rows, mainId)}|${fit.modules}|${seed}`;
-    const scaleChanged = fit.scale !== this.fit.scale;
-    this.fit.scale = fit.scale;
+    const scaleChanged = fit.scale !== this.baseScale;
+    this.baseScale = fit.scale;
+    this.fit.scale = Math.max(1, Math.min(8, fit.scale + this.zoom));
     this.cols = fit.cols;
     this.mods = fit.modules;
     if (!force && key === this.key) {
@@ -811,11 +851,11 @@ export class OfficeScene {
     const h = Math.max(1, this.host.clientHeight);
     const resized = app.renderer.width !== w || app.renderer.height !== h;
     if (resized) app.renderer.resize(w, h);
-    const scale = this.fit.scale;
-    const fw = this.fitWidth;
-    this.fit = { scale, x: stationOffset(fw, st.width, scale), y: stationOffset(h, this.contentH, scale) };
-    this.maxScroll = Math.max(0, this.contentH * scale - h);
-    this.maxScrollX = Math.max(0, st.width * scale - fw);
+    const scale = Math.max(1, Math.min(8, this.baseScale + this.zoom));
+    const area = this.fitRect;
+    this.fit = { scale, x: area.x + stationOffset(area.w, st.width, scale), y: area.y + stationOffset(area.h, this.contentH, scale) };
+    this.maxScroll = Math.max(0, this.contentH * scale - area.h);
+    this.maxScrollX = Math.max(0, st.width * scale - area.w);
     this.scrollY = Math.min(this.scrollY, this.maxScroll);
     this.scrollX = Math.min(this.scrollX, this.maxScrollX);
     this.room.scale.set(scale);
@@ -900,8 +940,9 @@ export class OfficeScene {
 
   /** 포커스 간 버튼이 화면 밖이면 정거장을 옮겨서 보이게 한다 (화면 CSS px) */
   reveal(top: number, bottom: number, left = 0, right = 0): void {
-    const dy = this.maxScroll > 0 ? revealDelta(top, bottom, this.host.clientHeight) : 0;
-    const dx = this.maxScrollX > 0 ? revealDelta(left, right, this.fitWidth) : 0;
+    const area = this.fitRect;
+    const dy = this.maxScroll > 0 ? revealDelta(top - area.y, bottom - area.y, area.h) : 0;
+    const dx = this.maxScrollX > 0 ? revealDelta(left - area.x, right - area.x, area.w) : 0;
     if (dx || dy) this.panTo(this.scrollX + dx, this.scrollY + dy);
   }
 

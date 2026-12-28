@@ -200,6 +200,9 @@ export function TaskGraph() {
     if (taskFocus.taskId) setSelectedId(taskFocus.taskId);
     if (taskFocus.gates) setGatesOpen(true);
     if (taskFocus.conflicts) setConflictsOpen(true);
+    if (taskFocus.roles) setRolesOpen(true);
+    // 머리 줄 "일 맡기기": 목표 칸으로 (보드가 그려진 뒤)
+    if (taskFocus.goal) setTimeout(() => document.querySelector<HTMLInputElement>('.tasks-goal input')?.focus(), 0);
     clearTaskFocus();
   }, [mode, taskFocus, officeId, clearTaskFocus]);
 

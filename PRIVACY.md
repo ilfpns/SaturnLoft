@@ -38,8 +38,8 @@ The server listens on `127.0.0.1` only. It makes outbound requests **only** in t
 |---|---|---|
 | A repo has a GitHub remote | GitHub, via **your** `gh` CLI login | Read-only queries for PRs, checks and workflow runs (about once a minute while the app runs) |
 | You click fetch / push / create PR (or enable auto-fetch) | Your git remote / GitHub | Standard git/gh traffic for that action |
-| You add an API key, and once per saved key each time the app starts | The provider you chose (Anthropic, OpenAI, Google, or your custom base URL) | A request to list models, to check the key |
-| You use "commit message draft" with an API key connected | That provider | The staged diff (up to 12 KB) |
+| You add an API key, and once per saved key each time the app starts | The provider you chose (Anthropic, OpenAI, Google Gemini, a preset such as OpenRouter or Groq, a local server such as LM Studio / llama.cpp / vLLM on `127.0.0.1`, or your custom base URL) | A request to list models, to check the key |
+| You use "commit message draft" with an API key connected | That provider (local servers stay on your machine) | The staged diff (up to 12 KB) |
 | *(upcoming)* The harness plans a goal with a server-side model because no orchestrator agent is running | That provider / your local Ollama | The goal text and role names |
 | Only if team features are enabled (`OMA_EE=1`) and you enter a team license key: on entry, then at most once a day | The license provider (Polar) | The key, a random per-install ID and the product's public organization ID — nothing else. If the provider can't be reached, team features keep working for 14 days |
 | Always, every 5 seconds | `127.0.0.1:11434` (local Ollama), or the host in `OLLAMA_HOST` if you set it | Request for the loaded-model list |

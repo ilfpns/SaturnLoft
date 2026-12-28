@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FocusEvent } from 'react';
+import { useEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import { useStore } from '../store.ts';
 import { t } from '../i18n/index.ts';
 import { useEscLayer } from '../escape.ts';
@@ -8,8 +8,8 @@ import { Brand } from './Brand.tsx';
 import { CoffeeCup } from './CoffeeCup.tsx';
 import { DiagnosticsDialog, ReportBugLink } from './ReportBug.tsx';
 
-/** 헤더 로고 = About 버튼. 작은 팝오버: 버전, 라이선스, GitHub · 개인정보 · 커피(SPONSOR_URL이 있을 때만), 버그 제보 · 진단 정보 */
-export function AboutMenu() {
+/** About 버튼 (셸: 왼쪽 메뉴 아래 "설정"). children = 버튼 내용 (기본 로고). 작은 팝오버: 버전, 라이선스, GitHub · 개인정보 · 커피(SPONSOR_URL이 있을 때만), 버그 제보 · 진단 정보 */
+export function AboutMenu({ children, className = 'about-btn', label }: { children?: ReactNode; className?: string; label?: string } = {}) {
   const version = useStore((s) => s.serverVersion);
   const [open, setOpen] = useState(false);
   // lives outside the popover: the dialog stays open after the popover closes
@@ -56,14 +56,14 @@ export function AboutMenu() {
       <button
         ref={button}
         type="button"
-        className="about-btn"
+        className={className}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={t('about.open')}
-        aria-label={t('about.open')}
+        title={label ?? t('about.open')}
+        aria-label={label ?? t('about.open')}
         onClick={() => setOpen((o) => !o)}
       >
-        <Brand />
+        {children ?? <Brand />}
       </button>
       {pop.mounted && (
         <div className="about-pop" role="dialog" aria-label={t('about.open')} ref={panel} data-state={pop.state} onAnimationEnd={pop.onAnimationEnd} inert={!open}>

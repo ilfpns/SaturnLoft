@@ -2,6 +2,10 @@ import { create } from 'zustand';
 import type { AgentEvent, AgentState, Conflict, Gate, HarnessRuntimeState, RepoState, ServerMessage, Task } from '@oma/shared';
 
 export type View = 'lobby' | 'office' | 'dashboard' | 'graph' | 'connections';
+/** 오피스 화면 안의 보기 (brief-13 §3-1 머리 줄 탭): 정거장 · 블록 · 기록 */
+export type OfficeMode = 'office' | 'block' | 'log';
+export const OFFICE_VIEW_KEY = 'oma.officeView';
+const OFFICE_MODES: readonly OfficeMode[] = ['office', 'block', 'log'];
 
 export const EVENT_LIMIT = 200;
 export const MAIN_STORAGE_KEY = 'oma.mainAgent';
@@ -26,6 +30,16 @@ function storageSet(key: string, value: string | null): void {
 
 function readPinned(): string | null {
   return storageGet(MAIN_STORAGE_KEY);
+}
+
+/** 마지막 오피스 보기 (JSON 문자열, prefs.ts와 같은 형식). 틀리면 정거장 */
+function readOfficeMode(): OfficeMode {
+  try {
+    const v: unknown = JSON.parse(storageGet(OFFICE_VIEW_KEY) ?? 'null');
+    return OFFICE_MODES.includes(v as OfficeMode) ? (v as OfficeMode) : 'office';
+  } catch {
+    return 'office';
+  }
 }
 
 export type RepoTab = 'overview' | 'changes' | 'commits' | 'branches' | 'github';
@@ -168,15 +182,24 @@ export interface Store extends Data {
   repoFocus: RepoFocus | null;
   setRepoOpen: (open: boolean, focus?: RepoFocus) => void;
   /** 작업 그래프에서 열 Task (대시보드 "주의 필요" → 작업 그래프에서 보기). gates = 게이트 화면, conflicts = 충돌 화면을 연다 */
-  taskFocus: { officeId: string; taskId?: string; gates?: boolean; conflicts?: boolean } | null;
-  /** 오피스의 작업 그래프로 가서 (있으면) Task 또는 게이트·충돌 화면을 연다 */
-  openTask: (officeId: string, taskId?: string, panel?: boolean | 'gates' | 'conflicts') => void;
+  taskFocus: { officeId: string; taskId?: string; gates?: boolean; conflicts?: boolean; roles?: boolean; goal?: boolean } | null;
+  /**
+   * 오피스의 작업 화면으로 가서 (있으면) Task 또는 게이트·충돌·역할 화면을 연다.
+   * goal = 목표 입력 칸에 포커스 (머리 줄 "일 맡기기"), roles = 역할 화면 (블록 보기 "+ 에이전트 추가")
+   */
+  openTask: (officeId: string, taskId?: string, panel?: boolean | 'gates' | 'conflicts' | 'roles' | 'goal') => void;
   clearTaskFocus: () => void;
   /** 대시보드 상태 필터 (brief-10 §3-5 Seg). 상단 바 "확인 필요" 알약이 'attention'으로 연다 */
   dashFilter: DashFilter;
   setDashFilter: (f: DashFilter) => void;
   /** 대시보드 "확인 필요" 필터로 간다 (상단 바 알약) */
   openAttention: () => void;
+  /** 오피스 화면의 보기 (정거장 · 블록 · 기록), localStorage `oma.officeView` */
+  officeMode: OfficeMode;
+  setOfficeMode: (m: OfficeMode) => void;
+  /** 좁은 화면(≤700) 서랍 메뉴 */
+  drawerOpen: boolean;
+  setDrawerOpen: (open: boolean) => void;
 }
 
 /** 대시보드 상태 필터: 전체 / 확인 필요(대기·막힘) / 일하는 중 / 쉬는 중 */
@@ -253,10 +276,22 @@ export const useStore = create<Store>((set) => ({
   openTask: (officeId, taskId, panel) => {
     storageSet(LAST_OFFICE_KEY, officeId);
     const gates = panel === true || panel === 'gates';
-    set({ officeId, lastOfficeId: officeId, view: 'graph', taskFocus: { officeId, ...(taskId ? { taskId } : {}), ...(gates ? { gates: true } : {}), ...(panel === 'conflicts' ? { conflicts: true } : {}) } });
+    set({
+      officeId,
+      lastOfficeId: officeId,
+      view: 'graph',
+      taskFocus: { officeId, ...(taskId ? { taskId } : {}), ...(gates ? { gates: true } : {}), ...(panel === 'conflicts' ? { conflicts: true } : {}), ...(panel === 'roles' ? { roles: true } : {}), ...(panel === 'goal' ? { goal: true } : {}) },
+    });
   },
   clearTaskFocus: () => set({ taskFocus: null }),
   dashFilter: 'all',
   setDashFilter: (dashFilter) => set({ dashFilter }),
   openAttention: () => set({ dashFilter: 'attention', view: 'dashboard' }),
+  officeMode: readOfficeMode(),
+  setOfficeMode: (officeMode) => {
+    storageSet(OFFICE_VIEW_KEY, JSON.stringify(officeMode));
+    set({ officeMode });
+  },
+  drawerOpen: false,
+  setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
 }));
