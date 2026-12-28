@@ -437,7 +437,7 @@ describe('HarnessRuntime', () => {
     await rt.tick();
     clock += 40_000;
     await rt.tick();
-    expect(rt.tasks()[0]).toMatchObject({ attention: 'approval-waiting', reason: 'hdemo-worker: 40초째 승인/질문 대기' });
+    expect(rt.tasks()[0]).toMatchObject({ attention: 'approval-waiting', reason: 'hdemo-worker: 40초째 pane에서 내 승인/답을 기다리는 중' });
     await rt.stop();
   });
 

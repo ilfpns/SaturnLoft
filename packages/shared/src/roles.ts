@@ -66,6 +66,7 @@ export interface PaneStartPlan {
   /** commands in the active language (the new-pane placeholder is translated) */
   commandsMsg?: Msg[];
   cwd: string;
+  /** 항상 default (D49). 'auto'는 예전 응답 호환 */
   permissionMode?: 'auto' | 'default';
   /** 시작을 막는 열린 충돌 (이름 공간·권한) — 있으면 시작 거절 */
   blockers: string[];
@@ -83,6 +84,76 @@ export interface PaneStartResult {
   state: 'ready' | 'trust-pending';
   message: string;
   messageMsg?: Msg;
+}
+
+// ─── 빠진 역할 자동 시작 (dev2-20, D49) ─────────────────────
+
+/** 한 번에 새로 띄우는 pane 최대 수 */
+export const AUTO_START_MAX_PANES = 4;
+
+/**
+ * 자동 시작한 담당의 상태
+ * - starting: pane을 만들고 `herdr agent start` 중
+ * - trust-pending: 폴더 신뢰 등 시작 화면에서 멈춤 — 사용자가 그 pane에서 직접 승인
+ * - handshake: 첫 메시지(역할·결과 형식)를 보냈고 답을 기다림
+ * - connected: 메시지를 받고 쉬는 중 → 배정 가능
+ * - failed: 시작·메시지 실패 (message에 이유)
+ */
+export type AutoStartState = 'starting' | 'trust-pending' | 'handshake' | 'connected' | 'failed';
+
+export interface AutoStartAgent {
+  role: string;
+  /** herdr 이름 `<prefix>-<role>` */
+  agent: string;
+  kind: RoleKind;
+  paneId?: string;
+  state: AutoStartState;
+  message?: string;
+  messageMsg?: Msg;
+  /** 마지막으로 상태가 바뀐 시각 */
+  at: number;
+}
+
+/** 새 pane 자리: tab = 새 탭의 첫 pane(왼쪽 큰 칸), right = 오른쪽 열 첫 칸, below = 오른쪽 열 아래에 쌓기 */
+export type AutoStartPlace = 'tab' | 'right' | 'below';
+
+export interface AutoStartPlanItem {
+  role: string;
+  agent: string;
+  kind: RoleKind;
+  orchestrator: boolean;
+  place: AutoStartPlace;
+  /** 실행할 `herdr agent start …` (새 pane 자리표시자 포함) */
+  command: string;
+  commandMsg?: Msg;
+  /** claude: 항상 default (일반 승인 모드, D49) */
+  permissionMode?: 'default';
+}
+
+/** GET /api/offices/:id/autostart/plan — 확인 창에 보여 줄 것 (실행하지 않음) */
+export interface AutoStartPlan {
+  /** 오피스 herdr 탭 (라벨 = 접두사) */
+  tab: { label: string; exists: boolean };
+  cwd: string;
+  items: AutoStartPlanItem[];
+  /** 한도(maxPanes)를 넘어 이번에는 띄우지 않는 역할 */
+  deferred: string[];
+  maxPanes: number;
+  /** 시작을 막는 것 (충돌·예산·레이트리밋) — 있으면 시작 거절 */
+  blockers: string[];
+  blockersMsg?: Msg[];
+}
+
+/** GET /api/offices/:id/autostart */
+export interface AutoStartStatus {
+  /** herdr가 없으면 false (자동 시작 불가 → 복사할 명령 안내) */
+  herdr: boolean;
+  /** "빠진 에이전트 자동 시작" (오피스마다, 기본 꺼짐) */
+  enabled: boolean;
+  maxPanes: number;
+  /** 대기 중인 Task가 필요로 하는데 herdr에 없는 역할 */
+  needed: string[];
+  agents: AutoStartAgent[];
 }
 
 /** GET /api/skills/oma-agent — `~/.claude/skills/oma-agent/` */
@@ -116,5 +187,5 @@ export function roleToDraft(r: RoleDef): RoleDraft {
   return d;
 }
 
-/** 쓰기 역할 (pane을 auto 권한 모드로 띄운다) */
+/** 쓰기 역할 (파일·git 쓰기). pane은 역할과 상관없이 일반 승인 모드로 띄운다 (D49) */
 export const isWriteRole = (r: Pick<RoleDef, 'permissions'>): boolean => r.permissions.write || r.permissions.git === 'write';

@@ -7150,6 +7150,54 @@ button.tb-card:focus-visible {
   }
 }
 
+/* ─── 빠진 역할 자동 시작 (D49) ─── */
+.autostart-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+.autostart-list {
+  list-style: none;
+  margin: 0;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  /* 셸 유리 카드 (안에 팝오버가 없어 블러를 요소에 직접 둔다) */
+  border-radius: 14px;
+  background: var(--glass);
+  border: 1px solid var(--glass-card-edge);
+  box-shadow: inset 0 1px 0 var(--glass-hi);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+.autostart-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.autostart-setting {
+  align-items: flex-start;
+  margin: 4px 0 10px;
+}
+.autostart-hint {
+  display: block;
+}
+.autostart-plan {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.autostart-plan .role-cmd {
+  margin: 6px 0 0;
+}
+.ez-role-link.connected {
+  color: #8fe0a4;
+}
+
 /* ─── 앱 셸 · 우주 다크 테마 (brief-13) ────────────────────────
    캔버스·페이지는 화면 전체, 그 위에 떠 있는 유리: 왼쪽 메뉴(.rail) · 머리 줄(.head) · 기록 바(.logs) · 패널 · 도구 막대.
    유리는 최대 2단(유리 → 안쪽 카드). 빛은 푸른~보랏빛 한 계열만. 대체(불투명·움직임 없음)는 이 절 맨 아래. */

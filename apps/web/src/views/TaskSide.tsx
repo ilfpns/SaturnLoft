@@ -12,6 +12,8 @@ import { useEnterPhase, useExitGhost, useSwapMotion } from '../presence.ts';
 import { officeOf } from '../offices.ts';
 import { relTime } from '../time.ts';
 import { taskTimeline, type StepId, type StepState } from './taskBoard.ts';
+import { focusTarget } from './autoStartModel.ts';
+import { openPane } from './AutoStart.tsx';
 
 export const STATUS_LABEL: Record<TaskStatus, string> = labels({
   pending: 'ts.pending',
@@ -200,6 +202,8 @@ export function TaskSide({
     select(assignee.id);
   };
   const reason = task.reason ? msgText(task.reasonMsg, task.reason) : undefined;
+  // 승인·질문·폴더 신뢰 대기 → herdr에서 그 pane으로 (D16, D49)
+  const paneAgent = focusTarget(task);
   const failed = task.status === 'failed';
   // 검사·리뷰·합치기에서 실패했으면 그 단계 이름 (알림 이름보다 쉽다)
   const failedStep = failed ? taskTimeline(task).find((st) => st.state === 'failed') : undefined;
@@ -231,7 +235,18 @@ export function TaskSide({
           sub={(task.attention || failedStepLabel) && reason ? `${reason}${noticeSub ? ` · ${noticeSub}` : ''}` : noticeSub}
         />
       ) : task.attention ? (
-        <Notice tone={LOUD_ATTENTIONS.has(task.attention) ? 'wait' : 'rest'} title={attentionLabel(task.attention, herdr)} sub={reason} />
+        <Notice
+          tone={LOUD_ATTENTIONS.has(task.attention) ? 'wait' : 'rest'}
+          title={attentionLabel(task.attention, herdr)}
+          sub={reason}
+          action={
+            paneAgent ? (
+              <button className="btn sm" type="button" onClick={() => void openPane(officeId, paneAgent, onToast)}>
+                {t('auto.openPane')}
+              </button>
+            ) : undefined
+          }
+        />
       ) : null}
 
       {(failed || assignee) && (

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { type OfficeRoles, type PaneStartPlan, type RoleDraft, type RoleIssue, type RolePreview, type RoleRow, type SkillStatus } from '@oma/shared';
-import { deleteRole, fetchRoles, fetchSkill, installSkill, planPaneStart, previewRoleDraft, saveRole, startPane } from '../api.ts';
+import { type AutoStartAgent, type AutoStartStatus, type OfficeRoles, type PaneStartPlan, type RoleDraft, type RoleIssue, type RolePreview, type RoleRow, type SkillStatus } from '@oma/shared';
+import { deleteRole, fetchAutoStart, fetchRoles, fetchSkill, installSkill, planPaneStart, previewRoleDraft, saveRole, setAutoStart, startPane } from '../api.ts';
 import { Modal } from '../components/RepoActions.tsx';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
 import { GIT_LABEL, LANG_OPTIONS } from '../harness.ts';
@@ -176,7 +176,7 @@ function RoleForm({ officeId, initial, editing, onDone, onCancel, onToast }: { o
  * 역할 카드 (brief-10 §3-10, fix-1 P1-4): 1줄 아이콘 · 쉬운 이름 · 실제 이름 · 종류 칩 / 2줄 하는 일 / 3줄 권한 칩 2개 (+ 시작).
  * 오른쪽에는 ···만 — 설명이 칩에 눌려 끊기지 않게
  */
-function RoleCard({ row, herdr, prefix, busy, onEdit, onStart, onDelete }: { row: RoleRow; herdr: boolean; prefix: string; busy: boolean; onEdit: () => void; onStart: () => void; onDelete: () => void }) {
+function RoleCard({ row, herdr, prefix, busy, auto, onEdit, onStart, onDelete }: { row: RoleRow; herdr: boolean; prefix: string; busy: boolean; auto?: AutoStartAgent | undefined; onEdit: () => void; onStart: () => void; onDelete: () => void }) {
   const r = row.role;
   const startable = canStart(row, herdr);
   const parts = r ? roleParts(r) : null;
@@ -190,6 +190,11 @@ function RoleCard({ row, herdr, prefix, busy, onEdit, onStart, onDelete }: { row
           <b>{r ? roleTitle(r) : row.file}</b>
           {r && <span className="ez-dim mono-sm">{`${prefix}-${r.name}`}</span>}
           {r && <span className="ez-chip ez-role-kind">{r.kind === 'codex' ? 'Codex' : 'Claude'}</span>}
+          {auto && auto.state !== 'failed' && row.panes.length > 0 && (
+            <span className={`ez-chip ez-role-link ${auto.state}`} title={msgText(auto.messageMsg, auto.message ?? '')}>
+              {auto.state === 'connected' ? `● ${t('auto.st.connected')}` : t(auto.state === 'trust-pending' ? 'auto.st.trust' : auto.state === 'handshake' ? 'auto.st.handshake' : 'auto.st.starting')}
+            </span>
+          )}
         </div>
         {parts && <div className="ez-sub ez-role-duty">{parts.duty}</div>}
         {parts && (
@@ -236,7 +241,7 @@ function StartConfirm({ plan, busy, onClose, onConfirm }: { plan: PaneStartPlan;
       <pre className="modal-pre role-cmd">{(plan.commandsMsg?.map((m) => msgText(m)) ?? plan.commands).join('\n')}</pre>
       {plan.permissionMode && (
         <p className="note small">
-          {t('roles.permMode')} <code>{plan.permissionMode}</code> — {plan.permissionMode === 'auto' ? t('roles.permAuto') : t('roles.permDefault')}
+          {t('roles.permMode')} <code>{plan.permissionMode}</code> — {plan.permissionMode === 'auto' ? t('roles.permAuto') : t('auto.permNormal')}
         </p>
       )}
       <p className="note small muted">{t('roles.trustNote')}</p>
@@ -273,8 +278,12 @@ export function RolesPanel({ officeId, onClose, onToast }: { officeId: string; o
   const [skill, setSkill] = useState<SkillStatus | null>(null);
   const [skillConfirm, setSkillConfirm] = useState(false);
   const [pending, setPending] = useState<{ agent: string; paneId?: string } | null>(null);
+  const [auto, setAuto] = useState<AutoStartStatus | null>(null);
 
   const load = useCallback(async () => {
+    fetchAutoStart(officeId)
+      .then(setAuto)
+      .catch(() => setAuto(null));
     try {
       setData(await fetchRoles(officeId));
       setError(null);
@@ -282,6 +291,13 @@ export function RolesPanel({ officeId, onClose, onToast }: { officeId: string; o
       setError((e as Error).message);
     }
   }, [officeId]);
+  const toggleAuto = async (enabled: boolean) => {
+    try {
+      setAuto(await setAutoStart(officeId, enabled));
+    } catch (e) {
+      onToast(t('auto.settingFailed', { error: (e as Error).message }), 'err');
+    }
+  };
 
   useEffect(() => {
     void load();
@@ -394,6 +410,15 @@ export function RolesPanel({ officeId, onClose, onToast }: { officeId: string; o
                     }
                   />
                 )}
+                {data.herdr && auto && (
+                  <label className="hx-check autostart-setting" title={t('auto.settingHint')}>
+                    <input type="checkbox" checked={auto.enabled} onChange={(e) => void toggleAuto(e.target.checked)} />
+                    <span>
+                      {t('auto.setting')}
+                      <span className="ez-dim small autostart-hint">{t('auto.settingHint')}</span>
+                    </span>
+                  </label>
+                )}
                 {data.roles.length === 0 ? (
                   <p className="modal-summary">{t('roles.none')}</p>
                 ) : (
@@ -405,6 +430,7 @@ export function RolesPanel({ officeId, onClose, onToast }: { officeId: string; o
                         herdr={data.herdr}
                         prefix={data.prefix}
                         busy={busy}
+                        auto={auto?.agents.find((a) => a.role === row.role?.name)}
                         onEdit={() => {
                           const d = rowDraft(row);
                           if (d && row.role) setForm({ draft: d, editing: row.role.name });
