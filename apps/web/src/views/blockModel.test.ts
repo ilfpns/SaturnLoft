@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentKind, AgentState, Task } from '@oma/shared';
-import { BLOCK_COL_W, BLOCK_MAX_ROWS, BLOCK_SUB_W, blockGoal, buildBlocks, ellipsize, MERGE_ID, treeGroups, wirePath, WIRE_LABEL_MAX } from './blockModel.ts';
+import { BLOCK_COL_W, BLOCK_MAX_ROWS, BLOCK_SUB_W, blockGoal, buildBlocks, ellipsize, MERGE_ID, TREE, treeGroups, treeLayout, treeLinks, wirePath, WIRE_LABEL_MAX, type Box } from './blockModel.ts';
 import { filterActivity, officeActivity } from '../activity.ts';
 import { officeInitials } from '../components/shell/OfficePicker.tsx';
 import { starPoints, STAR_COUNT } from '../components/shell/Starfield.tsx';
@@ -142,5 +142,47 @@ describe('shell helpers', () => {
     expect(a).toHaveLength(STAR_COUNT);
     expect(starPoints(1440, 900)).toEqual(a);
     expect(a.every((p) => p.x >= 0 && p.x <= 1440 && p.y >= 0 && p.y <= 900)).toBe(true);
+  });
+});
+
+describe('tree layout (no-harness office, brief-13 §3-5)', () => {
+  it('row: three groups side by side, group width clamped 240..330', () => {
+    expect(treeLayout(1300, false)).toEqual({ mode: 'row', width: 330 * 3 + 90, groupW: 330 });
+    const mid = treeLayout(900, false);
+    expect(mid.mode).toBe('row');
+    expect(mid.groupW).toBe(270);
+    expect(mid.width).toBeLessThanOrEqual(900);
+    expect(treeLayout(500, false).groupW).toBe(TREE.groupMin);
+  });
+
+  it('stack (narrow): full available width, never narrower than the root card', () => {
+    expect(treeLayout(350, true)).toEqual({ mode: 'stack', width: 350, groupW: 350 - TREE.indent });
+    expect(treeLayout(100, true).width).toBe(TREE.rootW);
+    expect(treeLayout(0, false).width).toBeGreaterThan(0);
+  });
+
+  const root: Box = { x: 420, y: 0, w: TREE.rootW, h: TREE.rootH };
+  const row: Box[] = [0, 375, 750].map((x) => ({ x, y: 136, w: 330, h: 200 }));
+  const segs = (d: string) => d.split('M').filter(Boolean).map((s) => s.trim());
+
+  it('row links: root bottom-center → mid bar → each group top-center', () => {
+    const d = treeLinks(root, row, 'row');
+    const [trunk, bar, ...drops] = segs(d);
+    expect(trunk).toBe('540 72 V104');
+    expect(bar).toBe('165 104 H915');
+    expect(drops).toEqual(['165 104 V136', '540 104 V136', '915 104 V136']);
+  });
+
+  it('stack links: root → left trunk → branch into each group header', () => {
+    const stack: Box[] = [0, 1, 2].map((i) => ({ x: TREE.indent, y: 108 + i * 220, w: 326, h: 200 }));
+    const d = treeLinks({ x: 55, y: 0, w: TREE.rootW, h: TREE.rootH }, stack, 'stack');
+    const [trunk, ...branches] = segs(d);
+    expect(trunk).toBe(`175 72 V90 H${TREE.trunkX} V${548 + TREE.branchY}`);
+    expect(branches).toEqual(stack.map((g) => `${TREE.trunkX} ${g.y + TREE.branchY} H${TREE.indent}`));
+  });
+
+  it('no root (webhook-only office) or no groups → no lines', () => {
+    expect(treeLinks(undefined, row, 'row')).toBe('');
+    expect(treeLinks(root, [], 'row')).toBe('');
   });
 });

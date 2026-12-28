@@ -14,7 +14,7 @@ import { ZoomBar } from '../components/shell/ZoomBar.tsx';
 import { ConnTagChip, KindTile, kindName } from '../components/Kind.tsx';
 import { agentKind, BETA_SOURCES } from '../connectors.ts';
 import { sourceName } from '../easy.ts';
-import { buildBlocks, treeGroups, wirePath, type Block, type BlockGraph, type TreeGroupKey } from './blockModel.ts';
+import { buildBlocks, TREE, treeGroups, treeLayout, treeLinks, wirePath, type Block, type BlockGraph, type Box, type TreeGroupKey, type TreeLayout } from './blockModel.ts';
 
 /**
  * 오피스 "블록 보기" (brief-13 §3-3, 시안 n8n 프레임 3): 점 격자 우주 위 블록 + 곡선 선.
@@ -31,8 +31,6 @@ const FIT_PAD = 48;
 const FIT_PAD_NARROW = 20;
 /** 블록 안 별 그림: 칸 6px(정수 배율), 잘라 낸 그림이 이 폭을 넘으면 칸을 줄인다 */
 const BLOCK_STAR = { cell: 6, max: 80 };
-/** 하네스 없는 오피스 그림 폭 (묶음 3개 × 330 + 틈 2 × 45) */
-const TREE_W = 1080;
 
 interface View {
   scale: number;
@@ -44,9 +42,10 @@ const toneVar = (tone: Tone) => `var(--st-${tone})`;
 
 /**
  * 끌기·휠·맞춤. fitEl = 가리지 않는 영역(셸 유리 요소를 뺀 자리), size = 그림 크기.
- * narrow(≤700, 위→아래 배치): 맞춤은 폭 기준·80% 이상, 넘치면 위(왼쪽)부터 보이고 휠은 이동
+ * narrow(≤700 위→아래 배치, 그리고 하네스 없는 나무): 맞춤은 폭 기준·80% 이상, 넘치면 위(왼쪽)부터 보이고 휠은 이동.
+ * pad = 맞춤 여백 (narrow일 때)
  */
-function usePanZoom(size: { w: number; h: number }, fitEl: React.RefObject<HTMLDivElement | null>, resetKey: string, narrow: boolean) {
+function usePanZoom(size: { w: number; h: number }, fitEl: React.RefObject<HTMLDivElement | null>, resetKey: string, narrow: boolean, pad = FIT_PAD_NARROW) {
   const [view, setView] = useState<View>({ scale: 1, x: 0, y: 0 });
   const drag = useRef<{ id: number; x: number; y: number; vx: number; vy: number } | null>(null);
   const minZoom = narrow ? MIN_ZOOM_NARROW : MIN_ZOOM;
@@ -57,17 +56,17 @@ function usePanZoom(size: { w: number; h: number }, fitEl: React.RefObject<HTMLD
     if (!el || size.w <= 0) return;
     const r = { x: el.offsetLeft, y: el.offsetTop, w: el.clientWidth, h: el.clientHeight };
     if (narrow) {
-      const scale = clampZoom(Math.min(1, (r.w - FIT_PAD_NARROW * 2) / size.w));
+      const scale = clampZoom(Math.min(1, (r.w - pad * 2) / size.w));
       const w = size.w * scale;
       const h = size.h * scale;
-      const x = w <= r.w - FIT_PAD_NARROW * 2 ? r.x + (r.w - w) / 2 : r.x + FIT_PAD_NARROW;
-      const y = h <= r.h - FIT_PAD_NARROW * 2 ? r.y + (r.h - h) / 2 : r.y + FIT_PAD_NARROW;
+      const x = w <= r.w - pad * 2 ? r.x + (r.w - w) / 2 : r.x + pad;
+      const y = h <= r.h - pad * 2 ? r.y + (r.h - h) / 2 : r.y + pad;
       setView({ scale, x: Math.round(x), y: Math.round(y) });
       return;
     }
     const scale = clampZoom(Math.min(1.15, (r.w - FIT_PAD * 2) / size.w, (r.h - FIT_PAD * 2) / size.h));
     setView({ scale, x: Math.round(r.x + (r.w - size.w * scale) / 2), y: Math.round(r.y + (r.h - size.h * scale) / 2) });
-  }, [fitEl, size.w, size.h, narrow, clampZoom]);
+  }, [fitEl, size.w, size.h, narrow, clampZoom, pad]);
 
   // 처음·오피스가 바뀌면·화면 크기가 바뀌면 맞춘다 (블록 수가 바뀌어도)
   useLayoutEffect(() => fit(), [fit, resetKey]);
@@ -119,6 +118,20 @@ function usePanZoom(size: { w: number; h: number }, fitEl: React.RefObject<HTMLD
     },
   };
   return { view, fit, zoomAt, handlers };
+}
+
+/** 요소 폭 (ResizeObserver) */
+function useWidth(ref: React.RefObject<HTMLElement | null>): number {
+  const [w, setW] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    setW(el.clientWidth);
+    const ro = new ResizeObserver(() => setW(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return w;
 }
 
 /** 블록 하나: 96×96, 픽셀 별 + 오른쪽 위 상태 타일 + 아래 이름·보조 줄. 리더는 위 꼬리표와 이중 테두리 */
@@ -197,52 +210,91 @@ const GROUP_LABEL: Record<TreeGroupKey, () => string> = {
   resting: () => t('dash.fResting'),
 };
 
-/** 하네스 없는 오피스 (§3-5): 메인 카드 → 직각 선 → 상태별 묶음 3개 + 하네스 안내 카드 */
-function TreeView({ agents, mainId, onHarness }: { agents: Record<string, AgentState>; mainId: string | undefined; onHarness: () => void }) {
+/** 요소 상자 (나무 기준 좌표 — offset은 확대 transform의 영향을 받지 않는다) */
+const boxOf = (el: HTMLElement | null | undefined): Box | undefined => (el ? { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight } : undefined);
+
+/**
+ * 하네스 없는 오피스 (§3-5, 시안 n8n/b-fF): 메인 카드(고정 240×72) → 직각 선 → 상태별 묶음 3개 + 하네스 안내 카드.
+ * 선은 실제 요소 상자로 그린다 (ResizeObserver). 좁은 화면은 위→아래로 쌓는다.
+ */
+function TreeView({ agents, mainId, layout, onHarness, onSize }: { agents: Record<string, AgentState>; mainId: string | undefined; layout: TreeLayout; onHarness: () => void; onSize: (w: number, h: number) => void }) {
   const now = useNow(15_000);
   const selected = useStore((s) => s.selectedAgentId);
   const main = mainId ? agents[mainId] : undefined;
   const groups = treeGroups(agents, mainId);
+  const treeRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLButtonElement>(null);
+  const groupRefs = useRef<(HTMLElement | null)[]>([]);
+  const [links, setLinks] = useState({ d: '', w: 0, h: 0 });
+  const onSizeRef = useRef(onSize);
+  onSizeRef.current = onSize;
+
+  useLayoutEffect(() => {
+    const tree = treeRef.current;
+    if (!tree) return;
+    const measure = () => {
+      const w = tree.offsetWidth;
+      const h = tree.offsetHeight;
+      const d = treeLinks(boxOf(rootRef.current), groupRefs.current.flatMap((g) => boxOf(g) ?? []), layout.mode);
+      setLinks((p) => (p.d === d && p.w === w && p.h === h ? p : { d, w, h }));
+      onSizeRef.current(w, h);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(tree);
+    if (rootRef.current) ro.observe(rootRef.current);
+    for (const g of groupRefs.current) if (g) ro.observe(g);
+    return () => ro.disconnect();
+  }, [layout.mode, layout.width, !!main]);
+
   const line = (a: AgentState) => detailText(a.detail) ?? relTime(a.lastTs, now);
-  const card = (a: AgentState, wide = false) => {
+  const card = (a: AgentState, root = false) => {
     const tone = toneOf(a.status);
     return (
       <button
         key={a.id}
+        ref={root ? rootRef : undefined}
         type="button"
-        className={`tree-card ${wide ? 'main' : ''} ${selected === a.id ? 'sel' : ''}`}
+        // 'main' 대신 'root': 셸의 .shell .main(절대 위치, inset 0) 규칙에 걸리지 않게 (모드 클래스도 tree- 접두사 — 전역 .stack 피함)
+        className={`tree-card ${root ? 'root' : ''} ${selected === a.id ? 'sel' : ''}`}
         style={{ '--c': toneVar(tone) } as CSSProperties}
         onClick={() => useStore.getState().select(a.id)}
         aria-pressed={selected === a.id}
         aria-label={`${a.name}, ${a.status === 'waiting-user' ? t('blk.waitMe') : ''}${line(a)}`}
       >
-        <StarIcon agent={a} size={wide ? 45 : 30} master={wide} />
+        <StarIcon agent={a} size={root ? 40 : 30} master={root} />
         <span className="tree-card-text">
           <span className="tree-card-name">
             <b className="ez-ell">{a.name}</b>
             <KindTile kind={agentKind(a)} size={16} label={`${kindName(agentKind(a))} · ${sourceName(a.source)}`} />
-            {wide && <span className="tree-main-tag">♛ {t('team.main')}</span>}
+            {root && <span className="tree-main-tag">♛ {t('team.main')}</span>}
           </span>
           <span className="tree-card-sub ez-ell">{line(a)}</span>
         </span>
-        {!wide && <StatusDot tone={tone} />}
+        {!root && <StatusDot tone={tone} />}
       </button>
     );
   };
+  const style = { width: layout.width, '--tree-group-w': `${layout.groupW}px`, '--tree-root-w': `${TREE.rootW}px`, '--tree-root-h': `${TREE.rootH}px`, '--tree-line-gap': `${TREE.lineGap}px`, '--tree-indent': `${TREE.indent}px` } as CSSProperties;
   return (
-    <div className="tree" style={{ width: TREE_W }}>
-      {/* 메인이 없으면(예: 웹훅만 있는 오피스) 묶음만 */}
-      {main && (
-        <>
-          <div className="tree-root">{card(main, true)}</div>
-          <svg className="tree-lines" width={TREE_W} height={64} aria-hidden="true">
-            <path d={`M${TREE_W / 2} 0 V32 M165 32 H${TREE_W - 165} M165 32 V64 M${TREE_W / 2} 32 V64 M${TREE_W - 165} 32 V64`} />
-          </svg>
-        </>
+    <div ref={treeRef} className={`tree tree-${layout.mode}`} style={style}>
+      {links.d && (
+        <svg className="tree-lines" width={links.w} height={links.h} aria-hidden="true">
+          <path d={links.d} />
+        </svg>
       )}
+      {/* 메인이 없으면(예: 웹훅만 있는 오피스) 묶음만 */}
+      {main && <div className="tree-root">{card(main, true)}</div>}
       <div className="tree-groups">
-        {groups.map((g) => (
-          <section key={g.key} className="tree-group glass-card" aria-label={GROUP_LABEL[g.key]()}>
+        {groups.map((g, i) => (
+          <section
+            key={g.key}
+            ref={(el) => {
+              groupRefs.current[i] = el;
+            }}
+            className="tree-group glass-card"
+            aria-label={GROUP_LABEL[g.key]()}
+          >
             <h3>
               <StatusDot tone={g.tone} /> {GROUP_LABEL[g.key]()} <span className="muted">{g.agents.length}</span>
             </h3>
@@ -284,11 +336,16 @@ export function BlockView() {
   const tasks = useMemo(() => allTasks.filter((x) => x.office === officeId), [allTasks, officeId]);
   const graph = useMemo(() => buildBlocks({ agents, tasks, mainId, gatesPending: runtime?.gatesPending ?? 0, firstSeen, vertical: narrow }), [agents, tasks, mainId, runtime?.gatesPending, firstSeen, narrow]);
   const harness = useStore(selectHasHarness);
-  const treeH = 560;
+  // 하네스 없는 나무: 맞춤 영역 폭에 맞춰 배치 (줄이지 않는다), 크기는 실제 요소에서 잰다
+  const fitW = useWidth(fitEl);
+  const treePad = narrow ? FIT_PAD_NARROW : FIT_PAD;
+  const layout = useMemo(() => treeLayout(fitW - treePad * 2, narrow), [fitW, treePad, narrow]);
+  const [treeSize, setTreeSize] = useState({ w: 0, h: 0 });
+  const onTreeSize = useCallback((w: number, h: number) => setTreeSize((p) => (p.w === w && p.h === h ? p : { w, h })), []);
   // 그림 크기: 블록 그래프(이름 줄 + 리더 꼬리표 여백) 또는 하네스 없는 오피스
-  const size = harness ? { w: graph.width + 40, h: graph.height + 60 } : { w: TREE_W, h: treeH };
+  const size = harness ? { w: graph.width + 40, h: graph.height + 60 } : treeSize;
   const vertical = narrow && harness;
-  const { view, fit, zoomAt, handlers } = usePanZoom(size, fitEl, `${officeId}|${harness}|${graph.blocks.length}|${narrow}`, vertical);
+  const { view, fit, zoomAt, handlers } = usePanZoom(size, fitEl, `${officeId}|${harness}|${graph.blocks.length}|${narrow}`, vertical || !harness, harness ? FIT_PAD_NARROW : treePad);
 
   const open = (b: Block) => {
     const s = useStore.getState();
@@ -309,7 +366,7 @@ export function BlockView() {
             ))}
           </div>
         ) : (
-          <TreeView agents={agents} mainId={mainId} onHarness={() => setHarnessOpen(true)} />
+          <TreeView agents={agents} mainId={mainId} layout={layout} onHarness={() => setHarnessOpen(true)} onSize={onTreeSize} />
         )}
       </div>
       {harness && (
