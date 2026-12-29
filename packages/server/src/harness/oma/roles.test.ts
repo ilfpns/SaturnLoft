@@ -22,8 +22,8 @@ describe('pane start command', () => {
     expect(agentStartArgv('app', git, 'p').slice(-1)).toEqual(['default']); // git: write
     expect(agentStartArgv('app', master, 'p').slice(-1)).toEqual(['default']);
     for (const r of [master, dev, git]) expect(agentStartArgv('app', r, 'p').join(' ')).not.toMatch(/auto|bypass|dangerously|acceptEdits/);
-    expect(showCommand(agentStartArgv('app', dev, '<새 pane>'))).toBe(
-      "herdr agent start app-dev --kind claude --pane <새 pane> --timeout 60000 -- --append-system-prompt 'Follow .oma/roles/dev.md' --permission-mode default",
+    expect(showCommand(agentStartArgv('app', dev, '<새 터미널 창>'))).toBe(
+      "herdr agent start app-dev --kind claude --pane <새 터미널 창> --timeout 60000 -- --append-system-prompt 'Follow .oma/roles/dev.md' --permission-mode default",
     );
   });
   it('codex: sandbox by write permission, model flag', () => {
@@ -66,12 +66,12 @@ describe('PaneStarter (fake herdr)', () => {
     const plan = await s.plan(t);
     expect(plan.tab).toEqual({ label: 'app', exists: false });
     expect(plan.commands[0]).toBe('herdr tab create --label app --cwd /work/app --no-focus');
-    expect(plan.commands[1]).toContain('--pane <새 pane>');
+    expect(plan.commands[1]).toContain('--pane <새 터미널 창>');
     expect(plan.permissionMode).toBe('default');
     expect(plan.blockers).toEqual([]);
     // 언어마다: 새 pane 자리표시자만 바뀌고 나머지 명령은 그대로
     const en = (code: string) => ({ 'ph.newPane': '<new pane>' } as Record<string, string>)[code];
-    expect(plan.commandsMsg!.map((m) => formatMsg(m, en))).toEqual([plan.commands[0], plan.commands[1]!.replace('<새 pane>', '<new pane>')]);
+    expect(plan.commandsMsg!.map((m) => formatMsg(m, en))).toEqual([plan.commands[0], plan.commands[1]!.replace('<새 터미널 창>', '<new pane>')]);
     expect(plan.commandsMsg!.map(koText)).toEqual(plan.commands);
     const r = await s.start(t);
     expect(r).toEqual({ agent: 'app-dev', paneId: 'w1:p20', state: 'ready', message: expect.any(String), messageMsg: { code: 'pane.started', params: { agent: 'app-dev', pane: 'w1:p20' } } });

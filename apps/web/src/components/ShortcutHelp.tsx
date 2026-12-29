@@ -8,7 +8,7 @@ import { usePresence } from '../presence.ts';
 /** [키 (공백으로 나눈 연속 키), 설명] */
 export const shortcuts = (): [string[], string][] => [
   [['/'], t('keys.search')],
-  [['g', 'o'], t('tab.office')],
+  [['g', 'o'], t('tab.officeLevel')],
   [['g', 'l'], t('tab.lobby')],
   [['g', 'd'], t('tab.dashboard')],
   [['g', 't'], t('tab.graph')],

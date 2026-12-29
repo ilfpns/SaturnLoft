@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { AgentState } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { mainAgentIds } from '../offices.ts';
-import { cssColor, STATUS_LABELS } from '../office/palette.ts';
+import { cssColor, STATUS_ARIA } from '../office/palette.ts';
 import { ICON_GRID, starIconPixels } from '../office/starIcon.ts';
 
 type IconAgent = Pick<AgentState, 'id' | 'source' | 'name' | 'status'>;
@@ -58,6 +58,6 @@ export function StarIcon({ agent, size = 16, master, crop }: { agent: IconAgent;
     }
     ctx.globalAlpha = 1;
   }, [pixels, pw, ph, dpr, cropPx, box?.x0, box?.y0]);
-  const label = `${agent.name} · ${STATUS_LABELS[agent.status]}`;
+  const label = `${agent.name} · ${STATUS_ARIA[agent.status]}`;
   return <canvas ref={ref} className={crop ? 'star-icon cropped' : 'star-icon'} width={pw} height={ph} style={{ width: cssW, height: cssH }} title={label} aria-label={label} role="img" />;
 }

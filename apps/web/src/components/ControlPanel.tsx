@@ -311,7 +311,13 @@ export function ControlPanel({ agentId, officeId }: { agentId: string; officeId:
                     <span className="stat-num">{totals.agents}</span>
                     <span className="stat-unit">{t('cp.agents')}</span>
                     <div className="stat-sub">
-                      {t('cp.workingWaiting', { n: totals.working })} <span className={totals.waiting ? 'warn-text' : ''}>{totals.waiting}</span>
+                      {/* the waiting count keeps its warn colour, wherever the language puts it */}
+                      {t('cp.workingWaiting', { n: totals.working, m: '\u0001' }).split('\u0001').map((part, i) => (
+                        <Fragment key={i}>
+                          {i > 0 && <span className={totals.waiting ? 'warn-text' : ''}>{totals.waiting}</span>}
+                          {part}
+                        </Fragment>
+                      ))}
                     </div>
                   </div>
                   <div className="stat" title={t('cp.inOut', { in: totals.tokensIn.toLocaleString(locale()), out: totals.tokensOut.toLocaleString(locale()) })}>

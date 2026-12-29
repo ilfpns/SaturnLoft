@@ -32,7 +32,7 @@ export const ATTENTION_LABEL: Record<TaskAttention, string> = labels({
   'no-result-file': 'ta.noResult',
   'herdr-missing': 'ta.herdrMissing',
   stalled: 'ta.stalled',
-  'approval-waiting': 'pane.blocked',
+  'approval-waiting': 'tb.approval',
   'needs-human': 'ta.needsHuman',
   'budget-stop': 'ta.budgetStop',
   'rate-limited': 'ta.rateLimited',

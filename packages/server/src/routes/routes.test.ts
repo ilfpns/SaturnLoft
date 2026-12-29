@@ -137,7 +137,7 @@ describe('connections API', () => {
     expect((await app.inject({ method: 'DELETE', url: `/api/connections/${connection.id}`, headers: ui })).statusCode).toBe(404);
     const bad = await app.inject({ method: 'POST', url: '/api/connections', headers: ui, payload: { provider: 'openai' } });
     expect(bad.statusCode).toBe(400);
-    expect(bad.json()).toEqual({ error: 'name 값이 필요합니다', errorMsg: { code: 'val.required', params: { field: 'name' } } });
+    expect(bad.json()).toEqual({ error: 'name 값이 필요해요', errorMsg: { code: 'val.required', params: { field: 'name' } } });
   });
 
   it('POST /:id/check re-checks a failed key and updates its agent (qa-8 P1-2 retry)', async () => {

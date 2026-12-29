@@ -14,6 +14,15 @@ export interface OfficeSummary extends AgentOffice {
   mainId?: string;
 }
 
+/**
+ * 프로젝트 보조 줄 (brief-30 §7 correction): "<가장 급한 상태> · N agents".
+ * 급한 순서 waiting > failing > working > sleeping. 한국어 화면에서도 같은 영어 (칩 단어와 같다). 앞에 기호는 없다 (타일이 이미 보여 준다)
+ */
+export function projectStatusLine(o: Pick<OfficeSummary, 'total' | 'working' | 'waiting' | 'errors'>): string {
+  const word = o.waiting > 0 ? t('st.waiting') : o.errors > 0 ? t('status.errorShort') : o.working > 0 ? t('st.tool') : t('st.idle');
+  return t('proj.line', { word, n: o.total });
+}
+
 export function officeOf(a: AgentState): AgentOffice {
   const o = a.office ?? LOUNGE_OFFICE;
   // 공용 라운지 이름은 지금 언어로 (서버는 한국어 이름을 보낸다)

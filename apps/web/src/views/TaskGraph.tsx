@@ -6,7 +6,7 @@ import { useStore } from '../store.ts';
 import { cssColor } from '../office/palette.ts';
 import { StarIcon } from '../components/StarIcon.tsx';
 import { layoutTasks } from './taskLayout.ts';
-import { ApiError, approveGate, fetchGates, fetchOfficeTasks, guardedFetch, postOfficeGoal, setHarnessPaused } from '../api.ts';
+import { approveGate, fetchGates, fetchOfficeTasks, guardedFetch, setHarnessPaused } from '../api.ts';
 import { attentionLabel, LOUD_ATTENTIONS, PHASE_LABEL, STATUS_LABEL, TaskFilesModal, TaskSide } from './TaskSide.tsx';
 import { GATE_QUESTION, GatesPanel } from './GatesPanel.tsx';
 import { ConflictsPanel } from './ConflictsPanel.tsx';
@@ -27,6 +27,9 @@ import { MenuButton, type MenuItem } from '../components/Menu.tsx';
 import { isTaskViewMode, TASK_VIEW_KEY, usePref, type TaskViewMode } from '../prefs.ts';
 import { TaskBoard } from './TaskBoard.tsx';
 import { TaskLoader } from '../taskLoad.ts';
+import { GOAL_CELLS, goalSummary } from './goalPanel.ts';
+import { termTip } from '../components/Term.tsx';
+import { breakable } from '../components/breakable.tsx';
 
 export const TASK_COLORS: Record<TaskStatus, number> = {
   pending: 0x8d8a83,
@@ -69,7 +72,7 @@ function TaskNodeView({ data }: NodeProps<TaskNode>) {
       )}
       {task.branch && (
         <div className="task-branch" title={task.worktree ? `worktree: ${task.worktree}` : undefined}>
-          ⎇ {task.branch}
+          ⎇ {breakable(task.branch)}
           {task.mergedAs ? ` · ${t('tg.merged')}` : ''}
         </div>
       )}
@@ -128,6 +131,48 @@ export function LimitChips({ limits, now }: { limits: HarnessLimit[]; now: numbe
   );
 }
 
+/**
+ * 목표 판 v2 (brief-27 §3-6): 지금 목표 · 제목 · "리더가 N개로 나눠 맡겼어요", 오른쪽 위 비용,
+ * 큰 퍼센트(작업별 진행률 평균) + "N개 중 M개 끝냈어요 · K개 하는 중", 세로 칸 40개 (흑백 — 상태 색은 아래 카드가 맡는다)
+ */
+export function GoalPanel({ tasks, budget }: { tasks: readonly Task[]; budget?: HarnessBudget | undefined }) {
+  const g = useMemo(() => goalSummary(tasks), [tasks]);
+  if (!g) return null;
+  const cost = budget ? (budget.limitUsd === null ? t('gp.costNoLimit', { usd: usd(budget.todayUsd) }) : t('gp.cost', { usd: usd(budget.todayUsd), limit: usd(budget.limitUsd) })) : undefined;
+  return (
+    <section className="goal-panel" aria-labelledby="goal-panel-title">
+      <header className="gp-top">
+        <div className="gp-head">
+          <span className="gp-label">{t('gp.label')}</span>
+          <h2 id="goal-panel-title" className="gp-title" title={g.title}>
+            {g.title}
+          </h2>
+          <span className="gp-split">{t('gp.split', { n: g.total })}</span>
+        </div>
+        {cost && (
+          <span className="gp-cost" title={budget?.limitUsd !== null ? t('gp.costTip') : undefined}>
+            {cost}
+          </span>
+        )}
+      </header>
+      <div className="gp-mid">
+        <b className="gp-pct">{g.pct}%</b>
+        <span className="gp-sum">{t('gp.progress', { total: g.total, done: g.done, running: g.running })}</span>
+      </div>
+      <div className="gp-cells" role="img" aria-label={t('gp.bar', { pct: g.pct })}>
+        {Array.from({ length: GOAL_CELLS }, (_, i) => (
+          <i key={i} className={i < g.filled ? 'on' : ''} />
+        ))}
+      </div>
+      {g.others.length > 0 && (
+        <p className="gp-others" title={g.others.join('\n')}>
+          {t('gp.others', { n: g.others.length, list: g.others.join(' · ') })}
+        </p>
+      )}
+    </section>
+  );
+}
+
 /** sticky = 닫을 때까지 남는다 (거절된 머지 사유 등, qa-11 P2-D) */
 type Toast = { text: string; kind: 'ok' | 'warn' | 'err'; sticky?: boolean };
 /**
@@ -148,9 +193,7 @@ export function TaskGraph() {
   const clearTaskFocus = useStore((s) => s.clearTaskFocus);
   const now = useNow(15_000);
   const [mode, setMode] = useState<Mode>('loading');
-  const [goal, setGoal] = useState('');
   const [confirmClear, setConfirmClear] = useState(false);
-  const [sending, setSending] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filesFor, setFilesFor] = useState<string | null>(null);
@@ -200,10 +243,16 @@ export function TaskGraph() {
     if (mode !== 'harness' || !taskFocus || taskFocus.officeId !== officeId) return;
     if (taskFocus.taskId) setSelectedId(taskFocus.taskId);
     if (taskFocus.gates) setGatesOpen(true);
+    // merge 표시를 눌렀을 때 (brief-30 §33): "Merge <branch>를 열었어요" — 조사는 branch 끝소리로
+    if (taskFocus.mergeToast) {
+      const pending = (useStore.getState().gates[taskFocus.officeId] ?? []).find((g) => g.status === 'pending');
+      const branch = pending?.detail?.from ?? 'oma/integration';
+      setToast({ text: t('gate.opened', { branch }), kind: 'ok' });
+    }
     if (taskFocus.conflicts) setConflictsOpen(true);
     if (taskFocus.roles) setRolesOpen(true);
     // 머리 줄 "일 맡기기": 목표 칸으로 (보드가 그려진 뒤)
-    if (taskFocus.goal) setTimeout(() => document.querySelector<HTMLInputElement>('.tasks-goal input')?.focus(), 0);
+    if (taskFocus.goal && officeId) useStore.getState().openAssign(officeId);
     clearTaskFocus();
   }, [mode, taskFocus, officeId, clearTaskFocus]);
 
@@ -269,24 +318,6 @@ export function TaskGraph() {
     return { nodes, edges };
   }, [tasks, agents, selectedId]);
 
-  // 목표는 이 오피스의 `.oma/` 하네스에만 보낸다 (하네스가 없으면 입력 대신 안내 카드 — 아무도 안 가져갈 Task를 만들지 않는다)
-  const send = async () => {
-    const text = goal.trim();
-    if (!text || sending || mode !== 'harness' || !officeId) return;
-    setSending(true);
-    try {
-      const r = await postOfficeGoal(officeId, text);
-      setToast({ text: t(r.tasks.length === 1 ? 'tg.splitOne' : 'tg.split', { n: r.tasks.length }), kind: 'ok' });
-      setGoal('');
-    } catch (e) {
-      // 그사이 `.oma/`가 사라졌으면 서버가 harness.none으로 답한다 → 안내 카드로
-      if (e instanceof ApiError && e.code === 'harness.none') setMode('legacy');
-      else setToast({ text: e instanceof ApiError ? t('tg.sendFailed', { error: e.message }) : t('keys.noServer'), kind: 'err' });
-    } finally {
-      setSending(false);
-    }
-  };
-
   const clearAll = async () => {
     try {
       const res = await guardedFetch('/api/tasks', { method: 'DELETE' });
@@ -307,8 +338,7 @@ export function TaskGraph() {
   };
 
   const paused = runtime?.state === 'paused';
-  // 하네스가 없으면 목표 입력이 없다. 작업도 없으면 그래프 자리에 안내 카드 (외부 하네스가 Task를 올렸으면 그래프만)
-  const showGoal = mode === 'harness' || mode === 'locked' || mode === 'loading';
+  // 하네스가 없고 작업도 없으면 그래프 자리에 안내 카드 (외부 하네스가 Task를 올렸으면 그래프만). 일 맡기기는 창으로 (brief-27)
   const noHarness = mode === 'legacy' && tasks.length === 0;
   const stationEmpty = useStationEmpty();
   // "하네스 ▾": 역할 · 승인 · 충돌 · 일시정지/재개 · 하네스 설정 (예전 한 줄 버튼들)
@@ -356,7 +386,10 @@ export function TaskGraph() {
             ariaLabel={t('tb.harnessMenu')}
             label={
               <>
-                {t('rp.harness')} <span aria-hidden>▾</span>
+                <span className="term" title={termTip('harness')}>
+                  {t('rp.harness')}
+                </span>{' '}
+                <span aria-hidden>▾</span>
                 {menuBadge > 0 && <span className="pop-n warn">{menuBadge}</span>}
               </>
             }
@@ -371,20 +404,6 @@ export function TaskGraph() {
           )
         )}
       </header>
-      {showGoal && (
-        <form
-          className="tasks-goal"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void send();
-          }}
-        >
-          <input className="input" placeholder={t('tb.goalPh')} aria-label={t('tb.goalLabel')} value={goal} onChange={(e) => setGoal(e.target.value)} />
-          <button className="btn primary lg" type="submit" disabled={!goal.trim() || sending || mode !== 'harness'}>
-            {sending ? t('tg.sending') : t('tb.assign')}
-          </button>
-        </form>
-      )}
       {mode === 'harness' && runtime?.herdrMissing && <HerdrBanner />}
       {mode === 'harness' && runtime?.roleErrors?.length ? (
         <div className="rt-warn" role="alert">
@@ -398,6 +417,7 @@ export function TaskGraph() {
         </div>
       )}
 
+      {(mode === 'harness' || mode === 'locked' || mode === 'unreachable') && tasks.length > 0 && <GoalPanel tasks={tasks} budget={runtime?.budget} />}
       <div className="graph-wrap">
         <div className="graph-area">
           {noHarness ? (
@@ -424,7 +444,19 @@ export function TaskGraph() {
           ) : tasks.length === 0 ? (
             <div className="empty">
               <h2>{t('tg.emptyTitle')}</h2>
-              {mode === 'locked' ? <p>{t('tg.emptyLocked')}</p> : mode === 'harness' ? <p>{t('tg.emptyHarness', { prefix: runtime?.prefix ?? '' })}</p> : null}
+              {mode === 'locked' ? (
+                <p>{t('tg.emptyLocked')}</p>
+              ) : mode === 'harness' ? (
+                <>
+                  <p>{t('tg.emptyHarness', { prefix: runtime?.prefix ?? '' })}</p>
+                  {/* 일 맡기기는 창으로만 (brief-27 §3-1): 작업이 비었을 때의 안내에서 연다 */}
+                  {officeId && (
+                    <button type="button" className="btn primary lg" onClick={() => useStore.getState().openAssign(officeId)}>
+                      {t('shell.assign')}
+                    </button>
+                  )}
+                </>
+              ) : null}
             </div>
           ) : viewMode === 'board' ? (
             <TaskBoard

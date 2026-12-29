@@ -259,11 +259,11 @@ function BlockNode({ block, selected, onOpen, leadTag }: { block: Block; selecte
         {block.name}
       </div>
       <div className="blk-sub" title={subTip(block)}>
-        {/* "작업 · 상태 단어": 작업 부분만 말줄임 (brief-13 f3) */}
+        {/* "상태 단어 · 작업" (brief-30 §7): 작업 부분만 말줄임 (brief-13 f3) */}
         {block.task ? (
           <>
+            <span className="blk-word">{block.word} ·</span>
             <BlockTask text={block.task} />
-            <span className="blk-word">· {block.word}</span>
           </>
         ) : (
           <span className="ez-ell">{block.sub}</span>
@@ -390,7 +390,7 @@ export function BlockView() {
     const s = useStore.getState();
     if (b.kind === 'merge') {
       // the gates panel approves merges — laptop only in slice 1
-      if (officeId && !REMOTE) s.openTask(officeId, undefined, 'gates');
+      if (officeId && !REMOTE) s.openTask(officeId, undefined, 'merge');
     } else s.select(b.id);
   };
 

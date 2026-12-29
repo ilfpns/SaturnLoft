@@ -704,7 +704,7 @@ export function parseRequest(raw: unknown): GitActionRequest | string {
     }
     case 'delegate': {
       const req = s('request')?.trim();
-      if (!req || req.length > MAX_REQUEST || req.includes('\0')) return '부탁 내용이 비었거나 너무 깁니다';
+      if (!req || req.length > MAX_REQUEST || req.includes('\0')) return '요청 내용이 비었거나 너무 길어요';
       return { kind: 'delegate', request: req };
     }
     default:

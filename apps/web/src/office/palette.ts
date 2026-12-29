@@ -26,6 +26,19 @@ export const STATUS_LABELS: Record<AgentKind, string> = labels({
   done: 'st.done',
 });
 
+/** Screen-reader words for the chips (UI language; the chip itself shows one English word, brief-30 §7) */
+export const STATUS_ARIA: Record<AgentKind, string> = labels({
+  online: 'sta.rest',
+  offline: 'sta.offline',
+  idle: 'sta.rest',
+  thinking: 'sta.think',
+  tool: 'sta.work',
+  writing: 'sta.work',
+  'waiting-user': 'sta.wait',
+  error: 'sta.err',
+  done: 'sta.done',
+});
+
 export function cssColor(c: number): string {
   return `#${c.toString(16).padStart(6, '0')}`;
 }

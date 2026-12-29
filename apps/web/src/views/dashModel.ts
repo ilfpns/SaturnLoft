@@ -319,8 +319,16 @@ export function matchesDashFilter(a: AgentState, f: DashGroup | 'all'): boolean 
   return f === 'all' || dashGroup(a) === f;
 }
 
+/**
+ * 필터 칩 개수. offline(자리 비움)은 세지 않는다 — 머리 줄 "에이전트 N명"과 같은 기준이고,
+ * 자리 비움은 표에서 오피스마다 접힌 "자리 비움 n명"으로만 보인다 (qa-18 C6)
+ */
 export function dashFilterCounts(agents: readonly AgentState[]): Record<DashGroup | 'all', number> {
-  const c = { all: agents.length, attention: 0, working: 0, resting: 0 };
-  for (const a of agents) c[dashGroup(a)]++;
+  const c = { all: 0, attention: 0, working: 0, resting: 0 };
+  for (const a of agents) {
+    if (a.status === 'offline') continue;
+    c.all++;
+    c[dashGroup(a)]++;
+  }
   return c;
 }

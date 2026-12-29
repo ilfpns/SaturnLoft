@@ -53,14 +53,16 @@ describe('StatusPill / StatusDot (colour + glyph + word)', () => {
   it('agent pill uses the plain-language word (terms table)', () => {
     setLang('en', false);
     try {
-      expect(html(createElement(AgentPill, { status: 'tool' }))).toContain('Working');
-      expect(html(createElement(AgentPill, { status: 'error' }))).toContain('Stuck');
-      expect(html(createElement(AgentPill, { status: 'idle' }))).toContain('Resting');
+      expect(html(createElement(AgentPill, { status: 'tool' }))).toContain('>working<');
+      expect(html(createElement(AgentPill, { status: 'error' }))).toContain('>failing<');
+      expect(html(createElement(AgentPill, { status: 'idle' }))).toContain('>sleeping<');
     } finally {
       setLang('ko', false);
     }
-    expect(html(createElement(AgentPill, { status: 'error' }))).toContain('막힘');
-    expect(html(createElement(AgentPill, { status: 'done' }))).toContain('끝남');
+    // brief-30 §7: the chip word is English in every language; screen readers get the UI language
+    expect(html(createElement(AgentPill, { status: 'error' }))).toContain('aria-label="막힘"');
+    expect(html(createElement(AgentPill, { status: 'done' }))).toContain('done</span>');
+    expect(html(createElement(AgentPill, { status: 'waiting-user' }))).toContain('aria-label="응답 대기"');
   });
   it('a dot without a neighbouring word gets an accessible label', () => {
     expect(html(createElement(StatusDot, { tone: 'err' }))).toContain('aria-hidden="true"');
@@ -145,13 +147,13 @@ describe('Label', () => {
 describe('terms table (brief-10 §3-15)', () => {
   it('uses the plain words in both languages', () => {
     expect([en['tab.graph'], ko['tab.graph']]).toEqual(['Tasks', '작업']);
-    expect([en['st.tool'], ko['st.tool']]).toEqual(['Working', '작업 중']);
-    expect([en['status.errorShort'], ko['status.errorShort']]).toEqual(['Stuck', '막힘']);
-    expect([en['st.idle'], ko['st.idle']]).toEqual(['Resting', '쉬는 중']);
-    expect([en['st.done'], ko['st.done']]).toEqual(['Done', '끝남']);
+    expect([en['st.tool'], ko['st.tool']]).toEqual(['working', 'working']);
+    expect([en['status.errorShort'], ko['status.errorShort']]).toEqual(['failing', 'failing']);
+    expect([en['st.idle'], ko['st.idle']]).toEqual(['sleeping', 'sleeping']);
+    expect([en['st.done'], ko['st.done']]).toEqual(['done', 'done']);
     expect([en['att.context'], ko['att.context']]).toEqual(['Long conversation', '대화가 길어요']);
     expect([en['gate.title'], ko['gate.title']]).toEqual(['Approvals', '승인']);
-    expect([en['src.stopped'], ko['src.stopped']]).toEqual(['Not running', '실행 중 아님']);
+    expect([en['src.stopped'], ko['src.stopped']]).toEqual(['Not running', '꺼져 있어요']);
   });
 });
 

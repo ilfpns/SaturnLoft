@@ -30,7 +30,7 @@ function writeExpanded(on: boolean): void {
   }
 }
 
-const KIND_KEY = { waiting: 'att.waiting', error: 'status.errorShort', context: 'att.context' } as const satisfies Record<AttentionItem['kind'], string>;
+const KIND_KEY = { waiting: 'sta.wait', error: 'sta.err', context: 'att.context' } as const satisfies Record<AttentionItem['kind'], string>;
 
 const HARNESS_KIND_KEY = {
   'needs-human': 'att.h.needsHuman',
@@ -97,9 +97,12 @@ export function AttentionStrip({
   const total = cards.length;
   const shown = expanded ? cards : cards.slice(0, cap);
   return (
-    <section className="att" aria-label={t('cp.attention')}>
+    <section className="att" aria-label={t('att.waitingAria', { n: total })}>
+      {/* brief-30 §14: English title on every screen, bare count; screen readers get the UI-language sentence */}
       <Label className="att-title">
-        {t('cp.attention')} · {total}
+        <span aria-hidden="true">
+          {t('cp.attention')} · {total}
+        </span>
       </Label>
       <ul className="att-list">
         {shown.map((c) => {
@@ -138,7 +141,7 @@ export function AttentionStrip({
                   <span title={it.text}>
                     <span className="sr-only">{t(KIND_KEY[it.kind])}: </span>
                     {it.text}
-                    {it.since !== undefined && ` · ${t('time.for', { d: durationKo(now - it.since) })}`}
+                    {it.since !== undefined && <span className="time-pill">{t('time.for', { d: durationKo(now - it.since) })}</span>}
                   </span>
                 }
                 action={

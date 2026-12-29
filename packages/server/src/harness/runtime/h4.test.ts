@@ -318,7 +318,7 @@ describe('HarnessRuntime H4 (worktrees, gates)', () => {
     await finishWork(rt, h, 'review-a', {}, 'done', 'Blocking: 2\n1. no tests\n2. typo');
     let a = get(rt, 'a');
     expect(a).toMatchObject({ status: 'running', phase: 'work', assigneeName: 'h4-worker', attempts: 2, branch: 'oma/a' });
-    expect(await readFile(join(root, a.instructionPath!), 'utf8')).toContain('리뷰 Blocking 2');
+    expect(await readFile(join(root, a.instructionPath!), 'utf8')).toContain('리뷰에서 꼭 고칠 것 2개');
 
     await finishWork(rt, h, 'a', { 'a.txt': 'A fixed' });
     expect(get(rt, 'a')).toMatchObject({ phase: 'review', reviewTask: 'review-a-2' });
@@ -360,7 +360,7 @@ describe('HarnessRuntime H4 (worktrees, gates)', () => {
     expect(await exists(join(n.worktree!, 'a.txt'))).toBe(true);
     await finishWork(rt, h, 'n', {});
     expect(get(rt, 'n')).toMatchObject({ status: 'done' });
-    expect(get(rt, 'n').reason).toContain('변경 없음');
+    expect(get(rt, 'n').reason).toContain('바뀐 게 없어요');
     expect(get(rt, 'n').mergedAs).toBeUndefined();
     await rt.stop();
   });
@@ -381,7 +381,7 @@ describe('HarnessRuntime H4 (worktrees, gates)', () => {
     await rt.resume();
     await rt.tick();
     expect(get(rt, 'b')).toMatchObject({ status: 'failed', attention: 'needs-human' });
-    expect(get(rt, 'b').reason).toContain('커밋 안 된 변경');
+    expect(get(rt, 'b').reason).toContain('commit 안 한 변경');
     expect(await readFile(join(wtPath, 'stray.txt'), 'utf8')).toBe('stray');
     await rt.stop();
   });
@@ -396,8 +396,8 @@ describe('HarnessRuntime H4 (worktrees, gates)', () => {
     const gate = rt.gates()[0]!;
     await writeFile(join(root, 'shared.txt'), 'dirty main\n');
     const refused = await rt.approveGate(gate.id, {});
-    expect(refused).toMatchObject({ status: 409, error: 'main 작업 트리에 커밋 안 된 변경이 있음' });
-    expect(rt.gates()[0]).toMatchObject({ status: 'pending', reason: 'main 작업 트리에 커밋 안 된 변경이 있음' });
+    expect(refused).toMatchObject({ status: 409, error: 'main 작업 폴더에 commit 안 한 변경이 있어요' });
+    expect(rt.gates()[0]).toMatchObject({ status: 'pending', reason: 'main 작업 폴더에 commit 안 한 변경이 있어요' });
     expect(await git(root, 'ls-tree', '--name-only', 'main')).toBe('shared.txt\n');
 
     expect(await rt.rejectGate(gate.id, {})).toMatchObject({ status: 400 });

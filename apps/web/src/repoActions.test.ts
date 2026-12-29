@@ -40,10 +40,10 @@ describe('action availability (disabled reasons)', () => {
     const clean = availability(repo({ upstream: 'origin/feat/x', ahead: 0 }), null, null);
     expect(clean.commit).toEqual({ ok: false, reason: '변경된 파일이 없어요' });
     expect(clean.push.ok).toBe(false);
-    expect(clean.push.reason).toContain('앞섬 0');
+    expect(clean.push.reason).toContain('올릴 commit이 없어요');
 
     const unstaged = availability(repo({ changes: [{ path: 'a', group: 'unstaged', status: 'M' }] }), null, null);
-    expect(unstaged.commit.reason).toContain('스테이징된 파일이 없어요');
+    expect(unstaged.commit.reason).toContain('stage한 파일이 없어요');
 
     const ready = availability(repo({ changes: [{ path: 'a', group: 'staged', status: 'M' }], upstream: 'origin/feat/x', ahead: 2 }), null, null);
     expect(ready.commit.ok).toBe(true);
@@ -59,9 +59,9 @@ describe('action availability (disabled reasons)', () => {
 
   it('PR: GitHub only, not from the default branch, pushed first, no open PR', () => {
     expect(availability(repo(), null, null).pr.reason).toContain('GitHub');
-    expect(availability(repo({ remote: github(), branch: 'main' }), null, null).pr.reason).toContain('기본 브랜치');
-    expect(availability(repo({ remote: github() }), null, null).pr.reason).toContain('먼저 push하세요');
-    expect(availability(repo({ remote: github(), upstream: 'origin/feat/x', ahead: 1 }), null, null).pr.reason).toContain('먼저 push하세요');
+    expect(availability(repo({ remote: github(), branch: 'main' }), null, null).pr.reason).toContain('기본 branch');
+    expect(availability(repo({ remote: github() }), null, null).pr.reason).toContain('먼저 push해 주세요');
+    expect(availability(repo({ remote: github(), upstream: 'origin/feat/x', ahead: 1 }), null, null).pr.reason).toContain('먼저 push해 주세요');
     const pr = { number: 3, state: 'OPEN' } as GithubPr;
     expect(availability(repo({ remote: github({ currentPr: pr }), upstream: 'origin/feat/x', ahead: 0 }), null, null).pr.reason).toContain('#3');
     expect(availability(repo({ remote: github(), upstream: 'origin/feat/x', ahead: 0 }), null, null).pr.ok).toBe(true);
@@ -103,7 +103,7 @@ describe('message helpers', () => {
     });
     expect(prDefaults(r)).toEqual({ title: 'feat: second', body: '- feat: second\n- feat: first', base: 'main' });
     expect(delegateText('push', r)).toContain('/r');
-    expect(delegateText('push', r)).toContain('force push는 하지 마세요');
+    expect(delegateText('push', r)).toContain('force push는 하지 말아 주세요');
   });
 });
 

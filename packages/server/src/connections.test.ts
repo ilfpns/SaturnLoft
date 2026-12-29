@@ -187,7 +187,7 @@ describe('LlmClient.complete (mocked)', () => {
 
     events.length = 0;
     const client = new LlmClient(store, (e) => events.push(e), { fetch: failingFetch });
-    await expect(client.complete(c.id, 'hi')).rejects.toThrow('O: 호출 실패');
+    await expect(client.complete(c.id, 'hi')).rejects.toThrow('O: 호출하지 못했어요');
     expect(events.map((e) => e.kind)).toEqual(['thinking', 'error']);
     expect(JSON.stringify(events)).not.toContain('SECRET');
     await expect(new LlmClient(store, () => {}, { fetch: fakeFetch(429).fn }).complete(c.id, 'x')).rejects.toThrow('HTTP 429');
@@ -220,7 +220,7 @@ describe('LlmClient.complete — gemini (mocked)', () => {
     const http = new LlmClient(store, (e) => events.push(e), { fetch: fakeFetch(403, { error: { message: `bad key ${KEY}` } }).fn });
     await expect(http.complete(c.id, 'x')).rejects.toThrow(/^G: HTTP 403$/);
     const net = new LlmClient(store, (e) => events.push(e), { fetch: failingFetch });
-    await expect(net.complete(c.id, 'x')).rejects.toThrow(/^G: 호출 실패$/);
+    await expect(net.complete(c.id, 'x')).rejects.toThrow(/^G: 호출하지 못했어요$/);
     expect(JSON.stringify(events)).not.toContain('SECRET');
     expect(events.filter((e) => e.kind === 'error')).toHaveLength(2);
     const p = await ping(c, failingFetch);
@@ -273,7 +273,7 @@ describe('sec-7 S7-4: API-key fetches never follow redirects', () => {
       const store = new ConnectionStore(join(dir, 'c.json'));
       const c = await store.add({ provider: 'anthropic', name: 'R', apiKey: KEY, model: 'm', baseUrl: `http://127.0.0.1:${relayPort}` });
       expect(await ping(c)).toEqual({ ok: false, message: '연결 실패' });
-      await expect(new LlmClient(store, () => {}).complete(c.id, 'x')).rejects.toThrow('R: 호출 실패');
+      await expect(new LlmClient(store, () => {}).complete(c.id, 'x')).rejects.toThrow('R: 호출하지 못했어요');
       expect(seen).toEqual([]);
     } finally {
       await new Promise((r) => relay.close(r));

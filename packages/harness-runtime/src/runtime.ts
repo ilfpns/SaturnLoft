@@ -329,6 +329,7 @@ export class HarnessRuntime {
       rename.set(t.id, id);
     }
     const now = this.now();
+    const goalBatch = planned[0] ? { id: rename.get(planned[0].id)!, goal } : undefined;
     const added: Task[] = planned.map((t) => {
       const role = t.role && names.has(t.role) ? t.role : fallback;
       const task: Task = {
@@ -343,6 +344,7 @@ export class HarnessRuntime {
       if (role) task.role = role;
       else delete task.role;
       if (!task.goal && planned.length === 1) task.goal = goal;
+      if (goalBatch) task.goalBatch = { ...goalBatch };
       return task;
     });
     this.state.tasks.push(...added);

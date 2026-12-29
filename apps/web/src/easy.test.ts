@@ -63,10 +63,10 @@ describe('attentionSummary (top-bar pill)', () => {
 });
 
 describe('roles in plain words', () => {
-  it('titles: leader / developer / git keeper / own name', () => {
+  it('titles: Master / developer / git keeper / own name', () => {
     setLang('en', false);
     try {
-      expect(roleTitle({ name: 'master', orchestrator: true })).toBe('Leader');
+      expect(roleTitle({ name: 'master', orchestrator: true })).toBe('Master');
       expect(roleTitle({ name: 'dev', orchestrator: false })).toBe('Developer');
       expect(roleTitle({ name: 'git', orchestrator: false })).toBe('Git keeper');
       expect(roleTitle({ name: 'qa', orchestrator: false })).toBe('qa');
@@ -75,9 +75,9 @@ describe('roles in plain words', () => {
     } finally {
       setLang('ko', false);
     }
-    expect(roleLine({ orchestrator: true, permissions: { write: false, git: 'read' } })).toBe('나와 대화하고, 일을 나누고, 결과를 검토해요 · 코드 읽기만 · git 읽기만');
+    expect(roleLine({ orchestrator: true, permissions: { write: false, git: 'read' } })).toBe('나와 대화하고, 작업을 나누고, 결과를 검토해요 · 코드는 읽기만 해요 · git 읽기만');
     // 카드: 하는 일은 한 줄, 권한은 칩 2개
-    expect(roleParts({ orchestrator: false, permissions: { write: true, git: 'none' } })).toEqual({ duty: '작업 하나를 구현하고 확인해요', perms: ['코드 수정 가능', 'git 사용 안 함'] });
+    expect(roleParts({ orchestrator: false, permissions: { write: true, git: 'none' } })).toEqual({ duty: '작업 하나를 구현하고 확인해요', perms: ['코드를 고칠 수 있어요', 'git은 안 써요'] });
   });
 });
 

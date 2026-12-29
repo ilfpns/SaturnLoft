@@ -299,7 +299,7 @@ export function CommitComposer({ repo, ctl, agents, inputRef }: { repo: RepoStat
 // ─── 대화 상자 ───────────────────────────────────────────────
 
 /** head = 제목 줄 오른쪽(닫기 왼쪽)에 둘 작은 버튼 */
-export function Modal({ title, onClose, children, danger, head }: { title: string; onClose: () => void; children: ReactNode; danger?: boolean; head?: ReactNode }) {
+export function Modal({ title, onClose, children, danger, head, className }: { title: string; onClose: () => void; children: ReactNode; danger?: boolean; head?: ReactNode; className?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLDivElement>(null);
   // 다른 대화 상자 위에 뜨면(역할 → 삭제 확인) 덮개를 더 어둡게 — 아래 대화 상자가 뒤로 물러나 보이게 (닫히는 중인 복제본은 빼고)
@@ -339,7 +339,7 @@ export function Modal({ title, onClose, children, danger, head }: { title: strin
     >
       <div
         ref={box}
-        className={`modal ${danger ? 'modal-danger' : ''}`}
+        className={`modal ${danger ? 'modal-danger' : ''}${className ? ` ${className}` : ''}`}
         data-state="open"
         role="dialog"
         aria-modal="true"

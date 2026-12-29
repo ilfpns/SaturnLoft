@@ -2,15 +2,15 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { selectHasHarness, useStore, type OfficeMode, type View } from '../../store.ts';
 import { attentionSummary, buildOffices } from '../../offices.ts';
 import { useNow } from '../../hooks.ts';
-import { getLang, selfName, setLang, t, useLang } from '../../i18n/index.ts';
+import { getLang, selfName, setLang, t, useLang, type Lang } from '../../i18n/index.ts';
 import { useEscLayer } from '../../escape.ts';
 import { AboutMenu } from '../About.tsx';
 import { MenuButton, type MenuItem } from '../ui.tsx';
-import { Icon, RailLogo, type IconName } from './icons.tsx';
+import { Icon, type IconName } from './icons.tsx';
 import { OfficePicker } from './OfficePicker.tsx';
 import { REASON_KEYS, REMOTE } from '../../remote/mode.ts';
 import { RemoteChip } from '../../remote/RemoteChrome.tsx';
-import { pauseNeedsHint, phonePause, usePhoneStatus } from '../../remote/status.ts';
+import { markPauseSeen, pauseEventKey, pauseNeedsHint, pauseSeen, phonePause, usePhoneStatus } from '../../remote/status.ts';
 
 /**
  * 앱 셸 (brief-13 §3-1): 왼쪽 떠 있는 유리 메뉴(rail) + 위 유리 머리 줄. 캔버스·페이지는 화면 전체에 깔리고 그 위에 뜬다.
@@ -19,7 +19,7 @@ import { pauseNeedsHint, phonePause, usePhoneStatus } from '../../remote/status.
 
 const NAV: { view: View; icon: IconName; label: () => string }[] = [
   { view: 'lobby', icon: 'lobby', label: () => t('tab.lobby') },
-  { view: 'office', icon: 'office', label: () => t('tab.office') },
+  { view: 'office', icon: 'office', label: () => t('tab.officeLevel') },
   { view: 'dashboard', icon: 'dashboard', label: () => t('tab.dashboard') },
   { view: 'graph', icon: 'graph', label: () => t('tab.graph') },
   { view: 'connections', icon: 'connections', label: () => t('tab.connections') },
@@ -28,6 +28,8 @@ const NAV: { view: View; icon: IconName; label: () => string }[] = [
 /** Phone (view only, slice 1): home first; no task graph (goal box, harness controls) and no connections (settings) */
 const REMOTE_NAV: typeof NAV = [{ view: 'home', icon: 'home', label: () => t('rm.home') }, ...NAV.filter((n) => n.view === 'lobby' || n.view === 'office' || n.view === 'dashboard')];
 const navItems = () => (REMOTE ? REMOTE_NAV : NAV);
+/** 위쪽 경로에서 로고 글씨로 쓰는 화면 이름 (brief-30 §12) */
+const WORDMARK: Partial<Record<View, 'wm.space' | 'wm.dashboard' | 'wm.connections'>> = { lobby: 'wm.space', dashboard: 'wm.dashboard', connections: 'wm.connections' };
 
 function useOffices() {
   const agents = useStore((s) => s.agents);
@@ -36,21 +38,58 @@ function useOffices() {
   return useMemo(() => buildOffices(agents, now, pinned), [agents, now, pinned]);
 }
 
-/** 언어 한 줄: 지금 언어 이름 + 오른쪽에 바꿀 언어 (누르면 바뀐다) */
+/** 앱이 지원하는 언어 (메뉴 순서) */
+const LANG_LIST: readonly Lang[] = ['ko', 'en'];
+
+/**
+ * 언어 줄 (brief-30 §11): "언어 ······ 한국어". 누르면 줄 위로 작은 메뉴가 열리고, 고르면 바로 바뀌고 닫힌다.
+ */
 function LangItem() {
   const lang = useLang();
-  const other = lang === 'ko' ? 'en' : 'ko';
-  const otherName = other === 'en' ? 'EN' : selfName('ko');
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEscLayer(() => setOpen(false), { active: open });
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [open]);
+  const label = `${t('lang.toggle')}: ${selfName(lang)}`;
   return (
-    <button type="button" className="rail-item" onClick={() => setLang(getLang() === 'ko' ? 'en' : 'ko')} title={t('shell.langSwitch', { lang: selfName(other) })} aria-label={`${t('lang.toggle')}: ${selfName(lang)} — ${t('shell.langSwitch', { lang: selfName(other) })}`}>
-      <Icon name="globe" />
-      <span className="rail-text" lang={lang}>
-        {selfName(lang)}
-      </span>
-      <span className="rail-text rail-aside" lang={other}>
-        {otherName}
-      </span>
-    </button>
+    <div className="rail-lang" ref={box}>
+      {open && (
+        <ul className="rail-lang-menu" role="menu" aria-label={t('lang.toggle')}>
+          {LANG_LIST.map((l) => (
+            <li key={l} role="none">
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={l === lang}
+                lang={l}
+                autoFocus={l === lang}
+                onClick={() => {
+                  setOpen(false);
+                  if (l !== getLang()) setLang(l);
+                }}
+              >
+                <span>{selfName(l)}</span>
+                {l === lang && <Icon name="check" size={16} />}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <button type="button" className="rail-item" aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen((o) => !o)}>
+        <Icon name="language" size={16} />
+        <span className="rail-text">{t('lang.toggle')}</span>
+        <span className="rail-text rail-aside" lang={lang}>
+          {selfName(lang)}
+        </span>
+      </button>
+    </div>
   );
 }
 
@@ -61,6 +100,7 @@ export function Rail() {
   const drawerOpen = useStore((s) => s.drawerOpen);
   const setDrawerOpen = useStore((s) => s.setDrawerOpen);
   const gatesPending = useStore((s) => (s.officeId ? (s.runtimes[s.officeId]?.gatesPending ?? 0) : 0));
+  const hasHarness = useStore(selectHasHarness);
   const offices = useOffices();
   const current = offices.find((o) => o.id === officeId);
   const nav = useRef<HTMLElement>(null);
@@ -79,10 +119,12 @@ export function Rail() {
   }, [drawerOpen]);
 
   /** 개수 배지: 오피스 = 확인 필요(대기 + 막힘), 작업 = 내 승인 필요. 0이면 숨김 */
+  // Space = 모든 프로젝트의 기다림 + 막힘 (머리 줄 "확인 필요" 버튼 대신, brief-25)
+  const attention = attentionSummary(offices);
   const badge = (v: View): { n: number; label: string } | undefined => {
-    const n = v === 'office' ? (current ? current.waiting + current.errors : 0) : v === 'graph' ? gatesPending : 0;
+    const n = v === 'lobby' ? attention.total : v === 'office' ? (current ? current.waiting + current.errors : 0) : v === 'graph' ? gatesPending : 0;
     if (n <= 0) return undefined;
-    return { n, label: v === 'office' ? t('ez.attn', { n }) : t('shell.approvals', { n }) };
+    return { n, label: v === 'graph' ? t('shell.approvals', { n }) : t('ez.attn', { n }) };
   };
   const go = (v: View) => {
     if (v === 'office' && officeId) useStore.getState().enterOffice(officeId);
@@ -95,7 +137,6 @@ export function Rail() {
       {drawerOpen && <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)} aria-hidden />}
       <nav ref={nav} className={`rail glass-rim ${drawerOpen ? 'open' : ''}`} aria-label={t('shell.nav')}>
         <div className="rail-brand">
-          <RailLogo size={26} />
           <span className="rail-text brand-word">
             SATURN<span>LOFT</span>
           </span>
@@ -106,9 +147,12 @@ export function Rail() {
             const on = view === item.view;
             const b = badge(item.view);
             const label = item.label();
+            // 하네스가 없는 프로젝트면 "작업"은 흐리게 + 설명 (숨기지 않는다, brief-27 §3-4)
+            const dim = item.view === 'graph' && !hasHarness;
+            const tip = dim ? `${label} — ${t('shell.tasksOff')}` : label;
             return (
               <li key={item.view}>
-                <button type="button" className={`rail-item ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} title={label} aria-label={b ? `${label} — ${b.label}` : label} onClick={() => go(item.view)}>
+                <button type="button" className={`rail-item ${on ? 'on' : ''}${dim ? ' dim' : ''}`} aria-current={on ? 'page' : undefined} title={tip} aria-label={b ? `${tip} — ${b.label}` : tip} onClick={() => go(item.view)}>
                   <Icon name={item.icon} />
                   <span className="rail-text">{label}</span>
                   {b && (
@@ -122,16 +166,20 @@ export function Rail() {
           })}
         </ul>
         <div className="rail-bottom">
-          <button type="button" className="rail-item" onClick={() => useStore.getState().setHelpOpen(true)} title={t('shell.help')} aria-label={t('shell.help')}>
-            <Icon name="help" />
-            <span className="rail-text">{t('shell.help')}</span>
-          </button>
+          {/* brief-30 §11: three stacked rows — language · help · settings */}
           <LangItem />
+          <button type="button" className="rail-item" onClick={() => useStore.getState().setHelpOpen(true)} title={t('shell.help')} aria-label={t('shell.help')}>
+            <Icon name="book" size={16} />
+            <span className="rail-text">{t('shell.helpShort')}</span>
+            <kbd className="rail-text rail-key" aria-hidden="true">
+              ?
+            </kbd>
+          </button>
           {/* settings write to this computer — laptop only */}
           {!REMOTE && (
             <AboutMenu className="rail-item" label={t('shell.settings')}>
-              <Icon name="settings" />
-              <span className="rail-text">{t('shell.settings')}</span>
+              <Icon name="settings" size={16} />
+              <span className="rail-text">{t('shell.settingsShort')}</span>
             </AboutMenu>
           )}
         </div>
@@ -190,21 +238,12 @@ function ModeTabs() {
 export function Head() {
   const view = useStore((s) => s.view);
   const officeId = useStore((s) => s.officeId);
-  const hasRuntime = useStore(selectHasHarness);
   const hasRepo = useStore((s) => !!(s.officeId && s.repos[s.officeId]));
   const drawerOpen = useStore((s) => s.drawerOpen);
   const connected = useStore((s) => s.connected);
   const runtime = useStore((s) => (s.officeId ? s.runtimes[s.officeId] : undefined));
   const offices = useOffices();
   const current = offices.find((o) => o.id === officeId);
-  const attention = attentionSummary(offices);
-  // 확인 필요 숫자가 늘 때만 숫자 칩이 한 번 커졌다 돌아온다 (brief-19, 반복·ping 없음)
-  const prevAttn = useRef(attention.total);
-  const [bump, setBump] = useState(0);
-  useEffect(() => {
-    if (attention.total > prevAttn.current) setBump((b) => b + 1);
-    prevAttn.current = attention.total;
-  }, [attention.total]);
   // 일 맡기기를 지금 쓸 수 없음: 서버와 끊김 · 다른 서버가 이 오피스 하네스를 돌림
   const assignOff = !connected ? t('keys.noServer') : runtime?.state === 'locked' ? t('tg.lockedBanner', { pid: runtime.lockedBy?.pid ?? '?', host: runtime.lockedBy?.host ?? '?' }) : undefined;
   useLang();
@@ -212,22 +251,26 @@ export function Head() {
   const here = view === 'phone' ? t('ph.title') : (navItems().find((n) => n.view === view)?.label() ?? '');
   const phoneOn = usePhoneStatus((p) => !REMOTE && !!p.status?.running);
   // paused after a restart / idle-off / network change: a toast once per reason + a header hint (b40-api, qa-16 N3)
-  const pause = usePhoneStatus((p) => (REMOTE ? null : phonePause(p.status)));
+  // once per pause event (reason + server time) across reloads and tabs (qa-17 B3)
+  const pauseKey = usePhoneStatus((p) => (REMOTE ? null : pauseEventKey(p.status)));
   const pauseHint = usePhoneStatus((p) => !REMOTE && pauseNeedsHint(p.status));
   const toldPause = useRef<string | null>(null);
   useEffect(() => {
-    if (!pause) {
+    if (!pauseKey) {
       toldPause.current = null;
       return;
     }
-    if (toldPause.current === pause) return;
-    toldPause.current = pause;
-    if (useStore.getState().view !== 'phone') useStore.getState().notify(t(REASON_KEYS[pause]));
-  }, [pause]);
+    if (toldPause.current === pauseKey || pauseSeen(pauseKey)) return;
+    toldPause.current = pauseKey;
+    markPauseSeen(pauseKey);
+    const pause = phonePause(usePhoneStatus.getState().status);
+    if (pause && useStore.getState().view !== 'phone') useStore.getState().notify(t(REASON_KEYS[pause]));
+  }, [pauseKey]);
 
   const more: MenuItem[] = [
     { label: t('shell.help'), onClick: () => s().setHelpOpen(true) },
-    { label: t('topbar.lobbyAll'), onClick: () => s().setView('lobby') },
+    ...(view !== 'lobby' ? [{ label: t('topbar.lobbyAll'), onClick: () => s().setView('lobby') }] : []),
+    ...(!REMOTE ? [{ label: t('fr.menu'), onClick: () => s().setFirstRunHidden(false) }] : []),
     ...(view === 'office' && hasRepo ? [{ label: t('shell.openRepo'), onClick: () => s().setRepoOpen(true) }] : []),
     ...(!REMOTE ? [{ label: t('ph.menu'), onClick: () => s().setView('phone') }] : []),
   ];
@@ -237,44 +280,44 @@ export function Head() {
       <button type="button" className="head-menu icon-btn" aria-label={t('topbar.menu')} title={t('topbar.menu')} aria-expanded={drawerOpen} onClick={() => s().setDrawerOpen(!drawerOpen)}>
         <Icon name="menu" />
       </button>
-      <div className="crumb">
+      <nav className="crumb" aria-label={t('shell.where')}>
         {view === 'office' ? (
           <>
-            <span className="crumb-dim">{t('tab.office')} / </span>
-            <b>{current?.name ?? (officeId ? t('topbar.emptyOffice') : t('topbar.pickOffice'))}</b>
+            <button type="button" className="crumb-link wm" onClick={() => s().setView('lobby')} aria-label={t('tab.lobby')}>
+              {t('wm.space')}
+            </button>
+            <span className="crumb-sep" aria-hidden>
+              ›
+            </span>
+            <b aria-current="page">{current?.name ?? (officeId ? t('topbar.emptyOffice') : t('topbar.pickOffice'))}</b>
           </>
         ) : (
-          <b>{here}</b>
+          <b aria-current="page" className={WORDMARK[view] ? 'wm' : undefined} aria-label={WORDMARK[view] ? here : undefined}>
+            {WORDMARK[view] ? t(WORDMARK[view]) : here}
+          </b>
         )}
-      </div>
+      </nav>
       {view === 'office' && <ModeTabs />}
       <div className="head-right">
         {REMOTE && <RemoteChip />}
         {/* laptop: always visible while phones can reach this computer (sec-15 S1) */}
         {phoneOn && (
           <button type="button" className="btn hb pa-head-on" onClick={() => s().setView('phone')} title={t('ph.headOnTitle')} aria-label={t('ph.headOn')}>
+            <Icon name="phone" size={16} className="pa-head-icon" />
             <span className="pa-on-sq" aria-hidden />
             <span className="pa-head-text">{t('ph.headOn')}</span>
           </button>
         )}
         {pauseHint && view !== 'phone' && (
           <button type="button" className="btn hb pa-head-on paused" onClick={() => s().setView('phone')} title={t('ph.headPausedTitle')} aria-label={t('ph.headPaused')}>
+            <Icon name="phone" size={16} className="pa-head-icon" />
             <span className="pa-on-sq" aria-hidden />
             <span className="pa-head-text">{t('ph.headPaused')}</span>
           </button>
         )}
-        {/* 확인 필요: 모든 오피스의 대기 + 막힘 (0이면 숨김). 누르면 대시보드 "확인 필요" 필터 */}
-        {attention.total > 0 && (
-          <button type="button" className="btn attn-btn hb" onClick={() => s().openAttention()} title={t('ez.attnTitle', { list: attention.names })} aria-label={t('ez.attn', { n: attention.total })}>
-            <span key={bump} className={`attn-n ${bump ? 'bump' : ''}`} aria-hidden>
-              {attention.total}
-            </span>
-            <span className="attn-label">{t('shell.needsYou')}</span>
-          </button>
-        )}
-        {/* 주 버튼 1개: 오피스 = "일 맡기기" (하네스가 없으면 숨김) */}
-        {view === 'office' && hasRuntime && officeId && !REMOTE && (
-          <button type="button" className="btn head-primary hb" disabled={!!assignOff} title={assignOff} onClick={() => s().openTask(officeId, undefined, 'goal')}>
+        {/* 주 버튼 1개: 프로젝트 = "일 맡기기" (하네스가 없으면 창이 "하네스 켜기" 안내를 보인다, brief-27 §3-1) */}
+        {view === 'office' && officeId && !REMOTE && (
+          <button type="button" className="btn head-primary hb" disabled={!!assignOff} title={assignOff} onClick={() => s().openAssign(officeId)}>
             <svg className="hb-plus" width="14" height="14" viewBox="0 0 14 14" aria-hidden>
               <path d="M7 2v10M2 7h10" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
             </svg>

@@ -9,5 +9,6 @@ export * from './harness.ts';
 export * from './conflicts.ts';
 export * from './roles.ts';
 export * from './messages.ts';
+export * from './particle.ts';
 export * from './license.ts';
 export * from './remote.ts';

@@ -16,6 +16,8 @@ import { chordTarget } from './shortcuts.ts';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { t } from './i18n/index.ts';
 import { DisconnectedBanner, EmptyState } from './components/EmptyState.tsx';
+import { AssignDialog } from './components/AssignDialog.tsx';
+import { FirstRun } from './components/FirstRun.tsx';
 import { useDisconnected, useStationEmpty } from './hooks.ts';
 import { reconnectNow } from './ws.ts';
 import { retryableLazy, RouteBoundary } from './routes.tsx';
@@ -304,6 +306,8 @@ function AppMain() {
         </Presence>
         {/* 연결된 AI가 없으면 정거장 그림 위 가운데에 환영 카드 */}
         {onOffice && empty && !REMOTE && <EmptyState overlay />}
+        {/* 처음 쓸 때 "시작하기" 카드 (프로젝트 화면 왼쪽 위) */}
+        {(onOffice || view === 'lobby') && !REMOTE && <FirstRun />}
         {/* 끊긴 동안: 마지막 데이터를 그대로 두고 어둡게 덮는다 (클릭은 통과) */}
         {disconnected && <div className="disconnected-dim" aria-hidden />}
       </main>
@@ -311,6 +315,7 @@ function AppMain() {
       {REMOTE && <RemoteTabs onAddHome={() => setAddHome(true)} />}
       {REMOTE && addHome && <AddHomeHint onClose={() => setAddHome(false)} />}
       <ShortcutHelp />
+      {!REMOTE && <AssignDialog />}
       <VersionBanner />
       <Notice />
     </div>

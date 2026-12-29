@@ -3,7 +3,7 @@ import { KindTile, kindName } from '../components/Kind.tsx';
 import { kindsOf } from '../connectors.ts';
 import type { AgentState } from '@oma/shared';
 import { useStore } from '../store.ts';
-import { buildOffices, type OfficeSummary } from '../offices.ts';
+import { buildOffices, projectStatusLine, type OfficeSummary } from '../offices.ts';
 import { cssColor, hashString, mixColor, STATION, STATUS_COLORS } from '../office/palette.ts';
 import { StatusPill } from '../components/ui.tsx';
 import { isResting, starColor } from '../office/star.ts';
@@ -256,12 +256,12 @@ export function Lobby() {
               <div className="ez-office-body">
                 <div className="ez-row">
                   <b className="ez-grow ez-ell ez-office-name">{o.name}</b>
-                  <span className="ez-dim">{t('ez.peopleN', { n: o.total })}</span>
+                  <span className="ez-dim">{projectStatusLine(o)}</span>
                 </div>
                 <OfficeKinds ids={o.agentIds} agents={agents} />
                 <div className="ez-row ez-wrap">
-                  {o.waiting > 0 && <StatusPill tone="wait">{t('ez.nWaiting', { n: o.waiting })}</StatusPill>}
-                  {o.errors > 0 && <StatusPill tone="err">{t('ez.nStuck', { n: o.errors })}</StatusPill>}
+                  {o.waiting > 0 && <StatusPill tone="wait" aria={t('chip.aria.waiting', { n: o.waiting })}>{t('ez.nWaiting', { n: o.waiting })}</StatusPill>}
+                  {o.errors > 0 && <StatusPill tone="err" aria={t('chip.aria.failing', { n: o.errors })}>{t('ez.nStuck', { n: o.errors })}</StatusPill>}
                   {!attention && <StatusPill tone="done">{t('ez.allGood')}</StatusPill>}
                 </div>
               </div>
