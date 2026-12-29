@@ -29,7 +29,7 @@ import { TaskBoard } from './TaskBoard.tsx';
 import { TaskLoader } from '../taskLoad.ts';
 import { TaskGoalPanel } from './TaskGoalPanel.tsx';
 import { goalPanel } from './taskGoal.ts';
-import { pickMainAgent } from '../control.ts';
+import { officeHasApi, pickMainAgent } from '../control.ts';
 import { agentsInOffice } from '../offices.ts';
 import { GOAL_CELLS, goalSummary } from './goalPanel.ts';
 import { termTip } from '../components/Term.tsx';
@@ -191,6 +191,8 @@ export function TaskGraph() {
   const allTasks = useStore((s) => s.tasks);
   const agents = useStore((s) => s.agents);
   const runtime = useStore((s) => (officeId ? s.runtimes[officeId] : undefined));
+  // dollar budget = API-key spend only: no API-key agent in this project → no budget meter / goal cost (dev3-39)
+  const budget = runtime?.budget && officeHasApi(agents, officeId) ? runtime.budget : undefined;
   const apply = useStore((s) => s.apply);
   const setView = useStore((s) => s.setView);
   const taskFocus = useStore((s) => s.taskFocus);
@@ -385,7 +387,7 @@ export function TaskGraph() {
             <StatusPill tone={paused ? 'rest' : 'work'} title={t('tg.rtTip', { p: runtime.prefix })}>
               {paused ? t('tb.harnessPaused') : t('tb.harnessRunning')}
             </StatusPill>
-            {runtime.budget && <BudgetMeter budget={runtime.budget} />}
+            {budget && <BudgetMeter budget={budget} />}
             <LimitChips limits={runtime.limits ?? []} now={now} />
           </>
         ) : null}
@@ -424,7 +426,7 @@ export function TaskGraph() {
           )
         )}
       </header>
-      {goalView && !classic && <TaskGoalPanel goal={goalView} {...(leadName ? { lead: leadName } : {})} {...(runtime?.budget ? { budget: runtime.budget } : {})} />}
+      {goalView && !classic && <TaskGoalPanel goal={goalView} {...(leadName ? { lead: leadName } : {})} {...(budget ? { budget } : {})} />}
       {mode === 'harness' && runtime?.herdrMissing && <HerdrBanner />}
       {mode === 'harness' && runtime?.roleErrors?.length ? (
         <div className="rt-warn" role="alert">
@@ -438,7 +440,7 @@ export function TaskGraph() {
         </div>
       )}
 
-      {classic && (mode === 'harness' || mode === 'locked' || mode === 'unreachable') && tasks.length > 0 && <GoalPanel tasks={tasks} budget={runtime?.budget} />}
+      {classic && (mode === 'harness' || mode === 'locked' || mode === 'unreachable') && tasks.length > 0 && <GoalPanel tasks={tasks} budget={budget} />}
       <div className="graph-wrap">
         <div className="graph-area">
           {noHarness ? (

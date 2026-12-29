@@ -104,6 +104,8 @@ export class UniverseRenderer {
   private dpr = 1;
   private stage = { x: 0, y: 0, w: 0, h: 0 };
   private panelW = 0;
+  /** eased side-panel width the system level makes room for (Master panel at the Project level, qa-19 B9) */
+  private inset = 0;
   private galaxy: GalaxyStar[] = [];
   private sys: SystemModel | null = null;
   /** next office's system while the camera backs out of the current one (undefined = none waiting) */
@@ -240,6 +242,7 @@ export class UniverseRenderer {
 
   setPanelWidth(px: number) {
     this.panelW = px;
+    this.kick();
   }
 
   setOptions(o: { reduced: boolean; narrow: boolean; active: boolean }) {
@@ -451,6 +454,9 @@ export class UniverseRenderer {
     this.u += (this.uT - this.u) * k;
     this.pan.x += (this.panT.x - this.pan.x) * k;
     this.pan.y += (this.panT.y - this.pan.y) * k;
+    // the Project level slides left of an open side panel (the close-up places itself; Space has no panel)
+    const inset = this.target === 1 && !this.narrow ? this.panelW : 0;
+    this.inset = this.reduced || Math.abs(inset - this.inset) < 0.5 ? inset : this.inset + (inset - this.inset) * k;
     this.draw(now, dt);
     this.fpsFrames++;
     if (now - this.fpsT0 >= 1000) {
@@ -494,9 +500,17 @@ export class UniverseRenderer {
 
   // ─── geometry (logical px = CSS / 2) ──────────────────
 
+  /** the stage minus the part an open side panel covers (panel overlays the right edge of the root) */
+  private openStage() {
+    const st = this.stage;
+    const cover = this.inset > 0 ? Math.max(0, Math.min(st.w * 0.6, st.x + st.w - (this.W - this.inset - 16))) : 0;
+    return cover > 0 ? { ...st, w: st.w - cover } : st;
+  }
+
   private center() {
+    const st = this.openStage();
     // phone: the "needs you" sheet covers the bottom — the picture sits higher (brief-25 addendum)
-    return { x: (this.stage.x + this.stage.w / 2) / K, y: (this.stage.y + this.stage.h * (this.narrow ? 0.4 : 0.5)) / K };
+    return { x: (st.x + st.w / 2) / K, y: (st.y + st.h * (this.narrow ? 0.4 : 0.5)) / K };
   }
 
   private galaxyScale(): number {
@@ -515,7 +529,7 @@ export class UniverseRenderer {
     const sys = this.sys;
     const maxR = sys ? Math.max(...sys.orbits.map((o) => o.r)) : 236;
     // phone: the system is laid out on a 1020 px wide virtual stage (bigger than the screen; pan / pinch to see the edges)
-    const w = (this.narrow ? Math.max(this.stage.w, 1020) : this.stage.w) / K / 2 - (this.narrow ? 16 : 44);
+    const w = (this.narrow ? Math.max(this.stage.w, 1020) : this.openStage().w) / K / 2 - (this.narrow ? 16 : 44);
     const h = this.stage.h / K / 2 - (this.narrow ? 30 : 34);
     return Math.max(0.25, Math.min(1.3, w / maxR, h / (maxR * this.tilt())));
   }
@@ -830,7 +844,7 @@ export class UniverseRenderer {
 
   /** push overlapping tags apart vertically (fixed rects stay), clamp inside the stage */
   private relax(rects: { x: number; y: number; w: number; h: number; fixed?: boolean; key?: string }[]) {
-    const st = this.stage;
+    const st = this.openStage();
     const movable = rects.filter((r) => !r.fixed);
     for (let it = 0; it < RELAX_ITERS; it++) {
       let moved = false;
@@ -856,6 +870,40 @@ export class UniverseRenderer {
         A.y = Math.max(st.y + 6, Math.min(st.y + st.h - A.h - 6, A.y));
       }
       if (!moved) break;
+    }
+    // qa-19 C9: a tag pinned between a fixed tag and planet bodies can end the loop still on top of that tag — a tag
+    // over a body is fine, a tag over a tag is not. Move it to the first free spot beside / above / below the tag it
+    // covers (inside the stage, clear of every other tag); none free → the spot with the least tag overlap
+    const tags = rects.filter((r) => r.key);
+    const clampX = (x: number, w: number) => Math.max(st.x + 6, Math.min(st.x + st.w - w - 6, x));
+    const clampY = (y: number, h: number) => Math.max(st.y + 6, Math.min(st.y + st.h - h - 6, y));
+    const cover = (A: { x: number; y: number; w: number; h: number }, x: number, y: number) => {
+      let area = 0;
+      for (const B of tags) {
+        if (B === A) continue;
+        const ox = Math.min(x + A.w, B.x + B.w) - Math.max(x, B.x);
+        const oy = Math.min(y + A.h, B.y + B.h) - Math.max(y, B.y);
+        if (ox > 0 && oy > 0) area += ox * oy;
+      }
+      return area;
+    };
+    for (const A of movable) {
+      if (!A.key || cover(A, A.x, A.y) === 0) continue;
+      const B = tags.find((b) => b !== A && Math.min(A.x + A.w, b.x + b.w) > Math.max(A.x, b.x) && Math.min(A.y + A.h, b.y + b.h) > Math.max(A.y, b.y))!;
+      const spots = [
+        { x: B.x - A.w - 2, y: A.y },
+        { x: B.x + B.w + 2, y: A.y },
+        { x: A.x, y: B.y + B.h + 2 },
+        { x: A.x, y: B.y - A.h - 2 },
+      ].map((p) => ({ x: clampX(p.x, A.w), y: clampY(p.y, A.h) }));
+      let best = { x: A.x, y: A.y, area: cover(A, A.x, A.y) };
+      for (const p of spots) {
+        const area = cover(A, p.x, p.y);
+        if (area < best.area) best = { ...p, area };
+        if (area === 0) break;
+      }
+      A.x = best.x;
+      A.y = best.y;
     }
   }
 

@@ -5,7 +5,7 @@ import { cssColor, STATUS_COLORS } from '../office/palette.ts';
 import { clock } from '../time.ts';
 import { useNow } from '../hooks.ts';
 import { compact, cpuCores, presentSources, WORKING_KINDS } from './dashboardModel.ts';
-import { formatUsd, teamTotals } from '../control.ts';
+import { formatUsd, moneyUsage, teamTotals } from '../control.ts';
 import { officeOf } from '../offices.ts';
 import { costTip, useSystem } from '../components/Usage.tsx';
 import { attentionItems, dashFilterCounts, harnessAttentionItems, matchesDashFilter, matchesQuery } from './dashModel.ts';
@@ -198,7 +198,8 @@ export function Dashboard() {
   const working = live.filter((a) => WORKING_KINDS.has(a.status)).length;
   const tokensIn = scoped.reduce((s, a) => s + a.tokens.in, 0);
   const tokensOut = scoped.reduce((s, a) => s + a.tokens.out, 0);
-  const priced = scoped.filter((a) => a.usage?.costUsd !== undefined);
+  // dollars only for API-key agents (qa-19 B8)
+  const priced = scoped.filter((a) => moneyUsage(a)?.costUsd !== undefined);
   const costs = teamTotals(scoped, now);
   const top = [...priced].sort((a, b) => b.usage!.costUsd! - a.usage!.costUsd!)[0];
   const waiting = attention.filter((i) => i.kind === 'waiting').length;

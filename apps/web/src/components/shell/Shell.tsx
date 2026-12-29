@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { selectHasHarness, shownMode, useStore, type OfficeMode, type View } from '../../store.ts';
 import { pickMainAgent } from '../../control.ts';
 import { openWaiting } from '../../universe/WaitingPop.tsx';
 import { FindButton, UniverseCrumb } from '../../universe/HeadExtras.tsx';
 import { LucideIcon } from '../../universe/icons.tsx';
 import { agentsInOffice } from '../../offices.ts';
-import { attentionSummary, buildOffices } from '../../offices.ts';
+import { attentionSummary, buildOffices, waitingTotal } from '../../offices.ts';
 import { useMedia, useNow } from '../../hooks.ts';
 import { getLang, selfName, setLang, t, useLang, type Lang } from '../../i18n/index.ts';
 import { useEscLayer } from '../../escape.ts';
@@ -75,8 +75,10 @@ export function Rail() {
   /** 개수 배지: 오피스 = 확인 필요(대기 + 막힘), 작업 = 내 승인 필요. 0이면 숨김 */
   // Space = 모든 프로젝트의 기다림 + 막힘 (머리 줄 "확인 필요" 버튼 대신, brief-25)
   const attention = attentionSummary(offices);
+  // universe item (Space and Project): every waiting agent + approval across projects — the popover's / dashboard's number (qa-19 B2)
+  const waitingAll = useStore((s) => waitingTotal(s.agents, s.runtimes));
   const badge = (v: View): { n: number; label: string } | undefined => {
-    const n = v === 'lobby' ? attention.total : v === 'office' ? (current ? current.waiting + current.errors : 0) : v === 'graph' ? gatesPending : 0;
+    const n = v === 'lobby' ? attention.total : v === 'office' ? (universe ? waitingAll : current ? current.waiting + current.errors : 0) : v === 'graph' ? gatesPending : 0;
     if (n <= 0) return undefined;
     return { n, label: v === 'graph' ? t('shell.approvals', { n }) : v === 'office' && universe ? t('u.waitAria', { n }) : t('ez.attn', { n }) };
   };
@@ -224,6 +226,54 @@ function ModeTabs() {
   );
 }
 
+/**
+ * qa-19 B1: the universe head never overlaps. While the crumb (+ chips) is squeezed by the tabs and the right-hand
+ * buttons, step the head down one class at a time (see styles.css "head fit steps"); re-fit on resize, content change
+ * (names, chip counts, language) and after the entrance animations. Past the last step the crumb clips with "…".
+ */
+const HEAD_FIT = ['hf-words', 'hf-find', 'hf-chips', 'hf-assign'] as const;
+function useHeadFit(ref: RefObject<HTMLElement | null>, on: boolean) {
+  useLayoutEffect(() => {
+    const head = ref.current;
+    if (!head) return;
+    if (!on) {
+      head.classList.remove(...HEAD_FIT);
+      return;
+    }
+    let raf = 0;
+    const fit = () => {
+      raf = 0;
+      head.classList.remove(...HEAD_FIT);
+      const crumb = head.querySelector<HTMLElement>('.crumb');
+      if (!crumb) return;
+      // measure the crumb at its natural width (hf-measure turns off the name shrinking for the read)
+      head.classList.add('hf-measure');
+      for (const c of HEAD_FIT) {
+        if (crumb.scrollWidth <= crumb.clientWidth + 1) break;
+        head.classList.add(c);
+      }
+      head.classList.remove('hf-measure');
+    };
+    const later = () => {
+      if (!raf) raf = requestAnimationFrame(fit);
+    };
+    fit();
+    const ro = new ResizeObserver(later);
+    ro.observe(head);
+    const mo = new MutationObserver(later);
+    mo.observe(head, { childList: true, subtree: true, characterData: true });
+    head.addEventListener('animationend', later);
+    void document.fonts?.ready.then(later);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+      mo.disconnect();
+      head.removeEventListener('animationend', later);
+      head.classList.remove(...HEAD_FIT, 'hf-measure');
+    };
+  }, [ref, on]);
+}
+
 export function Head() {
   const view = useStore((s) => s.view);
   const officeId = useStore((s) => s.officeId);
@@ -249,6 +299,8 @@ export function Head() {
   const pauseKey = usePhoneStatus((p) => (REMOTE ? null : pauseEventKey(p.status)));
   const pauseHint = usePhoneStatus((p) => !REMOTE && pauseNeedsHint(p.status));
   const toldPause = useRef<string | null>(null);
+  const headRef = useRef<HTMLElement>(null);
+  useHeadFit(headRef, !classic);
   useEffect(() => {
     if (!pauseKey) {
       toldPause.current = null;
@@ -278,7 +330,7 @@ export function Head() {
   ];
 
   return (
-    <header className="head glass-rim">
+    <header ref={headRef} className="head glass-rim">
       <button type="button" className="head-menu icon-btn" aria-label={t('topbar.menu')} title={t('topbar.menu')} aria-expanded={drawerOpen} onClick={() => s().setDrawerOpen(!drawerOpen)}>
         <Icon name="menu" />
       </button>

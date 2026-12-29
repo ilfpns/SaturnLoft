@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentState, Task } from '@oma/shared';
 import { alpha01, DENSE_AT, focusModel, galaxyModel, galaxySpot, GALAXY, GATE_END, planetProgress, planetRadius, stageOrbit, statusOrbit, stepDepth, systemModel, tagFade } from './model.ts';
 import type { OfficeSummary } from '../offices.ts';
+import { chipOf } from './chips.ts';
 
 const office = { id: 'o1', name: 'acme', path: '/x' };
 const mk = (id: string, status: AgentState['status'], extra: Partial<AgentState> = {}): AgentState => ({ id, name: id, source: 'claude-code', status, lastTs: 1, tokens: { in: 0, out: 0 }, log: [], office, ...extra });
@@ -126,5 +127,14 @@ describe('zoom', () => {
     expect(tagFade(1)).toEqual({ galaxy: 0, system: 1 });
     expect(alpha01(Number.NaN)).toBe(0);
     expect(alpha01(3)).toBe(1);
+  });
+});
+
+describe('chipOf (qa-19 C1)', () => {
+  it('thinking = planning for any agent (dashboard and universe use the same word); busy Master = planning', () => {
+    expect(chipOf('thinking')).toBe('planning');
+    expect(chipOf('tool')).toBe('working');
+    expect(chipOf('writing', { lead: true })).toBe('planning');
+    expect(chipOf('idle', { queued: true })).toBe('queued');
   });
 });

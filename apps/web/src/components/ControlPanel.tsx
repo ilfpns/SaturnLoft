@@ -3,7 +3,7 @@ import { costToday, type AgentState } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { useNow } from '../hooks.ts';
 import { herdrLine } from '../meta.ts';
-import { alertsFor, formatDuration, formatUsd, teamRows, teamTotals } from '../control.ts';
+import { alertsFor, formatDuration, formatUsd, moneyUsage, teamRows, teamTotals } from '../control.ts';
 import { compact, cpuCores } from '../views/dashboardModel.ts';
 import { agentsInOffice } from '../offices.ts';
 import { hiddenColumns, teamLayout, type TeamCol } from '../panelLayout.ts';
@@ -27,8 +27,10 @@ const resText = (a: AgentState) => (a.resources ? `${a.resources.cpu.toFixed(1)}
 
 /** 팀 비용 칸: 오늘 비용, 툴팁에 누적 */
 function TodayCost({ a, now }: { a: AgentState; now: number }) {
-  const total = a.usage?.costUsd;
-  return <span title={total === undefined ? t('cost.unpricedModel') : t('cost.todayTotal', { total: formatUsd(total) })}>{formatUsd(costToday(a.usage, now))}</span>;
+  // dollars only for API-key agents (qa-19 B8)
+  const u = moneyUsage(a);
+  const total = u?.costUsd;
+  return <span title={!u ? t('cost.notApi') : total === undefined ? t('cost.unpricedModel') : t('cost.todayTotal', { total: formatUsd(total) })}>{formatUsd(costToday(u, now))}</span>;
 }
 
 function cell(a: AgentState, c: TeamCol, isMain: boolean, depth: number, now: number) {
@@ -208,7 +210,7 @@ export function ControlPanel({ agentId, officeId }: { agentId: string; officeId:
   const officeName = main.office?.name;
   const u = main.usage;
   const live = list.filter((a) => a.status !== 'offline').length;
-  const priced = list.some((a) => a.usage?.costUsd !== undefined);
+  const priced = list.some((a) => moneyUsage(a)?.costUsd !== undefined);
 
   return (
     <ResizablePanel kind="control" className="side control ez-panel" label={t('cp.label')}>

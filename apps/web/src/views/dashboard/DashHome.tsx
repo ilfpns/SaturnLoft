@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useStore } from '../../store.ts';
-import { buildOffices, officeOf } from '../../offices.ts';
+import { buildOffices, officeOf, waitingTotal } from '../../offices.ts';
 import { useNow } from '../../hooks.ts';
 import { formatUsd } from '../../control.ts';
 import { compact } from '../dashboardModel.ts';
@@ -68,9 +68,10 @@ function GateList({ gate }: { gate: Gate }) {
 }
 
 /** brief-30 §17: up = red ↑, down = grey ↓; sits on the big number's baseline; the sentence is the tooltip + aria-label */
-function Delta({ up, value, text }: { up: boolean; value: string; text: string }) {
+/** colour by meaning, not direction (qa-19 C3): good = green, bad = red, neutral = grey; the arrow keeps the direction */
+function Delta({ up, value, text, mood }: { up: boolean; value: string; text: string; mood: 'good' | 'bad' | 'neutral' }) {
   return (
-    <span className={`dh-delta ${up ? 'up' : 'down'}`} tabIndex={0} aria-label={text} data-tip={text}>
+    <span className={`dh-delta ${up ? 'up' : 'down'} ${mood}`} tabIndex={0} aria-label={text} data-tip={text}>
       <LucideIcon name={up ? 'arrow-up' : 'arrow-down'} size={13} />
       {value}
     </span>
@@ -143,7 +144,8 @@ export function DashHome() {
   const [counts, setCounts] = useState<Record<string, { today?: number; yesterday?: number }>>({});
   const commitOffices = offices.filter((o) => !runtimes[o.id] && repos[o.id]).map((o) => o.id).join('\n');
   useEffect(() => {
-    if (!commitOffices) return;
+    // phone: /api/repos/:id/commit-counts is not on the remote allowlist (sec-22 S22-1)
+    if (!commitOffices || REMOTE) return;
     let alive = true;
     const load = () => {
       const day0 = localDay0(Date.now());
@@ -160,6 +162,8 @@ export function DashHome() {
       clearInterval(timer);
     };
   }, [commitOffices]);
+  // Done count-up waits for git's commit counts (qa-19 C2); the phone never asks for them
+  const countsReady = REMOTE || !commitOffices || commitOffices.split('\n').every((id) => counts[id] !== undefined);
   // harness projects: the gate list (pending details + decided today), reloaded when a pending count changes and each minute
   const [gates, setGates] = useState<Record<string, readonly Gate[]>>({});
   const gateKey = Object.values(runtimes)
@@ -187,7 +191,8 @@ export function DashHome() {
   const m = useMemo(() => homeModel({ agents, tasks, runtimes, offices, now, repos, commitCounts: counts, gates }), [agents, tasks, runtimes, offices, now, repos, counts, gates]);
   const s = useStore.getState;
   const tokPct = m.tokens.yesterday ? Math.round(((m.tokens.today - m.tokens.yesterday) / m.tokens.yesterday) * 100) : undefined;
-  const waitingN = m.waiting.questions.length + m.waiting.approvals.length;
+  // same number as the rail count and the Waiting popover (qa-19 B2)
+  const waitingN = waitingTotal(agents, runtimes);
 
   return (
     <div className="dh" ref={root}>
@@ -375,11 +380,18 @@ export function DashHome() {
           </header>
           <div className="dh-big">
             <b>
-              <Count text={t(m.done.kind === 'commits' ? 'dh.commitsN' : m.done.kind === 'mixed' ? 'dh.doneN' : 'dh.tasks', { n: m.done.today })} />
+              {/* qa-19 C2: no half-known label ("2 tasks" → "7 done") while git's counts load — a dash, then the count-up */}
+              {countsReady ? (
+                <Count text={t(m.done.kind === 'commits' ? 'dh.commitsN' : m.done.kind === 'mixed' ? 'dh.doneN' : 'dh.tasks', { n: m.done.today })} />
+              ) : (
+                <span className="dh-pending" aria-busy="true">
+                  —
+                </span>
+              )}
             </b>
             {/* no comparison when yesterday can't be known — never a guessed number */}
             {m.done.yesterday !== undefined && m.done.today !== m.done.yesterday && (
-              <Delta up={m.done.today > m.done.yesterday} value={String(Math.abs(m.done.today - m.done.yesterday))} text={t(`${m.done.kind === 'tasks' ? 'dh.dTask' : 'dh.dItem'}${m.done.today > m.done.yesterday ? 'Up' : 'Down'}` as 'dh.dTaskUp', { n: Math.abs(m.done.today - m.done.yesterday) })} />
+              <Delta up={m.done.today > m.done.yesterday} mood={m.done.today > m.done.yesterday ? 'good' : 'neutral'} value={String(Math.abs(m.done.today - m.done.yesterday))} text={t(`${m.done.kind === 'tasks' ? 'dh.dTask' : 'dh.dItem'}${m.done.today > m.done.yesterday ? 'Up' : 'Down'}` as 'dh.dTaskUp', { n: Math.abs(m.done.today - m.done.yesterday) })} />
             )}
           </div>
           {m.done.recent.map((x) => (
@@ -416,7 +428,7 @@ export function DashHome() {
             <b>
               <Count text={compact(m.tokens.today)} />
             </b>
-            {tokPct !== undefined && tokPct !== 0 && <Delta up={tokPct > 0} value={`${Math.abs(tokPct)}%`} text={t(tokPct > 0 ? 'dh.dTokUp' : 'dh.dTokDown', { pct: Math.abs(tokPct) })} />}
+            {tokPct !== undefined && tokPct !== 0 && <Delta up={tokPct > 0} mood={tokPct > 0 ? 'bad' : 'neutral'} value={`${Math.abs(tokPct)}%`} text={t(tokPct > 0 ? 'dh.dTokUp' : 'dh.dTokDown', { pct: Math.abs(tokPct) })} />}
           </div>
           <div className="dh-hours" role="img" aria-label={t('dh.byHour')}>
             {m.tokens.hours.map((v, h) => {

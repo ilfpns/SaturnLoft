@@ -46,8 +46,9 @@ export function formatPart(v: number, decimals: number, grouped: boolean): strin
 
 /**
  * A number that counts up from 0 during the entrance (visual only: screen readers get the final text).
- * Plays once per mount; the target is captured when it starts (never read back from the in-flight display), and
- * whatever happens it ends on the live text (brief-30 §34-2 fix 3).
+ * Plays once per mount and ends on the live text (brief-30 §34-2 fix 3). If the text changes mid-count the label and
+ * target follow it at once (qa-19 C2: no stale "2 tasks" that then jumps to "7 done"). The target is read from the
+ * live text, never from the in-flight display.
  */
 export function Count({ text }: { text: string }) {
   const entering = useContext(Entering);
@@ -60,17 +61,17 @@ export function Count({ text }: { text: string }) {
     const parts = splitNumber(textRef.current);
     if (!parts || parts.value === 0) return;
     started.current = true;
-    const target = parts;
     const t0 = performance.now();
     let raf = 0;
     const step = (now: number) => {
       const k = Math.min(1, (now - t0) / COUNT_MS);
-      if (k >= 1) return setShown(null);
+      const target = splitNumber(textRef.current);
+      if (k >= 1 || !target || target.value === 0) return setShown(null);
       const e = 1 - Math.pow(1 - k, 3);
       setShown(`${target.pre}${formatPart(target.value * e, target.decimals, target.grouped)}${target.post}`);
       raf = requestAnimationFrame(step);
     };
-    setShown(`${target.pre}${formatPart(0, target.decimals, target.grouped)}${target.post}`);
+    setShown(`${parts.pre}${formatPart(0, parts.decimals, parts.grouped)}${parts.post}`);
     raf = requestAnimationFrame(step);
     return () => {
       cancelAnimationFrame(raf);

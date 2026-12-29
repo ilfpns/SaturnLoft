@@ -7667,6 +7667,12 @@ button.tb-card:focus-visible {
 .head .btn.head-primary:active:not(:disabled) {
   box-shadow: none;
 }
+/* qa-18 B4 / qa-19 B6: on the white plate the 1 px .hb ring is ~1.9:1 — use the 2 px dark-blue + light-blue ring (≥ 3:1),
+   more specific than `.head .btn.hb:focus-visible` so it wins in Classic and Universe alike */
+.head .btn.hb.head-primary:focus-visible {
+  outline: none;
+  box-shadow: var(--hw-focus-ring-light);
+}
 .head .btn.head-primary:disabled {
   background: #232733;
   color: #6e7587;
@@ -11055,10 +11061,17 @@ kbd,
 .dh-delta svg {
   align-self: center;
 }
-.dh-delta.up {
+/* qa-19 C2: Done count while git's commit counts load */
+.dh-pending {
+  color: var(--muted);
+}
+.dh-delta.good {
+  color: #6fcf6a;
+}
+.dh-delta.bad {
   color: #ff7a66;
 }
-.dh-delta.down {
+.dh-delta.neutral {
   color: #8b92a6;
 }
 .dh-delta:focus-visible {
@@ -12011,13 +12024,19 @@ html.dh-minanim .dh-card {
 
 /* universe head (≥ 760): the status chips (English words, brief-30 §7) made the crumb wider than its half of the row —
    the Universe · Activity tabs now follow the crumb instead of sitting in the centre, so they can never sit under the chips */
+/* qa-19 B1: the right group keeps its own column (it never shrinks and so can never slide over the tabs); only the
+   crumb gives way. Head.tsx steps the head down (hf-* classes, below) until the crumb isn't squeezed */
 @media (min-width: 760px) {
   .shell.u-mode .head {
-    grid-template-columns: auto auto auto minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, max-content) auto minmax(0, 1fr) auto;
   }
   .shell.u-mode .head .head-tabs {
     justify-self: start;
     margin-left: 14px;
+  }
+  .shell.u-mode .head .head-right {
+    grid-column: 5;
+    padding-left: 12px;
   }
 }
 /* not enough room for the words: chips keep tile + number (the word stays in title / aria-label) */
@@ -12041,5 +12060,71 @@ html.dh-minanim .dh-card {
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+}
+
+/* qa-19 B1: head fit steps (Head.tsx adds them one by one while the crumb is squeezed, at any width / language / data):
+   hf-words = chips without words · hf-find = Find as an icon · hf-chips = no chips · hf-assign = "Hand off" as an icon.
+   Past the last step the crumb itself clips (project / agent names end in …) — it never runs under the buttons */
+.shell.u-mode .head .crumb,
+.shell.u-mode .head .crumb:has(.hx-seg) {
+  min-width: 0;
+  overflow: hidden;
+}
+.shell.u-mode .head .crumb > :is(.hx-enter, .hx-seg),
+.shell.u-mode .head .crumb .hx-enter > .hx-seg {
+  min-width: 0;
+}
+.shell.u-mode .head .crumb > .hx-seg:first-child,
+.shell.u-mode .head .hx-chips,
+.shell.u-mode .head .crumb-sep,
+.shell.u-mode .head .hx-caret {
+  flex: none;
+}
+.shell.u-mode .head .hx-seg,
+.shell.u-mode .head .hx-enter {
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+}
+.shell.u-mode .head .hx-seg-btn {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.head.hf-measure .crumb :is(.hx-enter, .hx-seg, .hx-seg-btn) {
+  flex-shrink: 0;
+  min-width: max-content;
+}
+.head.hf-words .hx-chips .hx-chip-w {
+  display: none;
+}
+.head.hf-find .hx-findbox {
+  justify-content: center;
+  width: 36px;
+  padding: 0;
+}
+.head.hf-find :is(.hx-findbox-label, .hx-keys) {
+  display: none;
+}
+.head.hf-chips .hx-chips {
+  display: none;
+}
+.head.hf-assign .btn.head-primary {
+  justify-content: center;
+  width: 36px;
+  padding: 0;
+}
+.head.hf-assign .head-primary .hb-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+@media (pointer: coarse) {
+  .head.hf-find .hx-findbox,
+  .head.hf-assign .btn.head-primary {
+    width: 44px;
   }
 }

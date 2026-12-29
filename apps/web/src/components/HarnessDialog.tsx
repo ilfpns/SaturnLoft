@@ -229,11 +229,15 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
                 <p className="note">
                   {status.suggestedTestCommand ? t('hx.testFound', { cmd: status.suggestedTestCommand }) : t('hx.testNotFound')} {t('hx.testEmpty')}
                 </p>
-                <label>
+                <label title={t('hx.budgetApiOnly')}>
                   {t('hx.budgetLabel')}
-                  <input className="input mono-sm" value={budget} onChange={(e) => setBudget(e.target.value)} placeholder={t('hx.budgetPh')} inputMode="decimal" autoComplete="off" />
+                  <input className="input mono-sm" value={budget} onChange={(e) => setBudget(e.target.value)} placeholder={t('hx.budgetPh')} inputMode="decimal" autoComplete="off" aria-describedby="hx-budget-api" />
                 </label>
                 {budgetValue !== undefined && <p className="note">{budgetValue === null ? t('hx.budgetNone') : t('hx.budgetStop', { usd: budgetValue })}</p>}
+                {/* dev3-39: the daily budget counts API-key spend only */}
+                <p id="hx-budget-api" className="note small">
+                  {t('hx.budgetApiOnly')}
+                </p>
                 <p className="note small">
                   {t('hx.folder')}{' '}
                   <span className="hx-path mono-sm" title={status.root}>
@@ -371,7 +375,9 @@ function RoleList({ status, onClose }: { status: HarnessStatus; onClose: () => v
         <div className="repo-chips">
           <span className="chip mono-sm">{t('hx.chipPrefix', { p: c.prefix })}</span>
           <span className="chip mono-sm">{t('hx.chipTest', { cmd: c.testCommand || t('hx.gitNone') })}</span>
-          <span className="chip">{c.dailyBudgetUsd == null ? t('hx.noBudgetLimit') : t('hx.perDay', { usd: c.dailyBudgetUsd })}</span>
+          <span className="chip" title={t('hx.budgetApiOnly')}>
+            {c.dailyBudgetUsd == null ? t('hx.noBudgetLimit') : t('hx.perDay', { usd: c.dailyBudgetUsd })}
+          </span>
           <span className="chip">
             {t('hx.chipLang', { user: c.lang.user, worker: c.lang.worker })}
           </span>

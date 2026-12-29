@@ -104,33 +104,55 @@ export function alertsFor(agents: readonly AgentState[]): Alert[] {
   return out;
 }
 
+/**
+ * Money rule (brief-30 §34-1, qa-19 B8), one rule everywhere: dollars come only from API-key agents (they pay per token).
+ * Subscription CLIs / webhooks / local models report tokens — tokens, not dollars, even when a price table could guess.
+ */
+export const paysPerToken = (a: Pick<AgentState, 'source'>): boolean => a.source === 'api';
+/**
+ * the project has an API-key agent — the only spend the harness daily budget counts (dev3-39). Without one, every
+ * dollar budget UI (assign dialog cost line, budget meter, goal cost, phone budget) is hidden
+ */
+export function officeHasApi(agents: Record<string, AgentState>, officeId: string | null | undefined): boolean {
+  if (!officeId) return false;
+  for (const a of Object.values(agents)) if (a.office?.id === officeId && paysPerToken(a)) return true;
+  return false;
+}
+/** an agent's dollar usage — undefined for agents that don't pay per token */
+export const moneyUsage = (a: Pick<AgentState, 'source' | 'usage'>): AgentUsage | undefined => (paysPerToken(a) ? a.usage : undefined);
+
 export interface TeamTotals {
   agents: number;
   working: number;
   waiting: number;
   tokensIn: number;
   tokensOut: number;
-  /** 단가를 아는 에이전트들의 합 (세션 누적) */
+  /** API-key agents in the list (the only ones with dollars) */
+  apiAgents: number;
+  /** 단가를 아는 API 키 에이전트들의 합 (세션 누적) */
   costUsd: number;
   /** 그중 오늘(로컬) 쓴 것 */
   costToday: number;
   /** 그중 이번 주(월요일 시작) 쓴 것 */
   costWeek: number;
-  /** 비용을 모르는(단가표에 없는 모델) 에이전트 수 */
+  /** 비용을 모르는(단가표에 없는 모델) API 키 에이전트 수 */
   unpriced: number;
 }
 
 /** now = 오늘·이번 주를 가르는 기준 (날이 바뀌면 다시 부르면 된다) */
 export function teamTotals(agents: readonly AgentState[], now: number = Date.now()): TeamTotals {
-  const t: TeamTotals = { agents: 0, working: 0, waiting: 0, tokensIn: 0, tokensOut: 0, costUsd: 0, costToday: 0, costWeek: 0, unpriced: 0 };
+  const t: TeamTotals = { agents: 0, working: 0, waiting: 0, tokensIn: 0, tokensOut: 0, apiAgents: 0, costUsd: 0, costToday: 0, costWeek: 0, unpriced: 0 };
   for (const a of agents) {
     t.tokensIn += a.tokens.in;
     t.tokensOut += a.tokens.out;
-    if (a.usage?.costUsd !== undefined) {
-      t.costUsd += a.usage.costUsd;
-      t.costToday += costToday(a.usage, now) ?? 0;
-      t.costWeek += costThisWeek(a.usage, now) ?? 0;
-    } else if (a.tokens.in + a.tokens.out > 0) t.unpriced++;
+    if (paysPerToken(a)) {
+      t.apiAgents++;
+      if (a.usage?.costUsd !== undefined) {
+        t.costUsd += a.usage.costUsd;
+        t.costToday += costToday(a.usage, now) ?? 0;
+        t.costWeek += costThisWeek(a.usage, now) ?? 0;
+      } else if (a.tokens.in + a.tokens.out > 0) t.unpriced++;
+    }
     if (a.status === 'offline') continue;
     t.agents++;
     if (WORKING_KINDS.has(a.status)) t.working++;

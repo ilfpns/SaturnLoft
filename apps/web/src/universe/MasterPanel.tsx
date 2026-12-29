@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useStore } from '../store.ts';
 import { t } from '../i18n/index.ts';
-import { formatUsd } from '../control.ts';
+import { formatUsd, officeHasApi } from '../control.ts';
 import { compact } from '../views/dashboardModel.ts';
 import { goalPanel } from '../views/taskGoal.ts';
 import { blockGoal } from '../views/blockModel.ts';
@@ -35,7 +35,8 @@ export function MasterPanel({ agentId }: { agentId: string }) {
   const workers = [...new Set(onGoal.map((x) => x.assignee).filter((id): id is string => !!id && id !== agentId && !!agents[id]))];
   const now = Date.now();
   const tokens = workers.reduce((n, id) => n + tokensToday(agents[id]!, now), tokensToday(master, now));
-  const api = workers.some((id) => agents[id]!.source === 'api');
+  // the budget counts API-key spend only (dev3-39): its line shows only when this project has an API-key agent
+  const api = officeHasApi(agents, officeId);
   const budget = runtimes[officeId]?.budget;
   const chip = chipOf(master.status, { lead: true });
   const rows = workers.map((id) => {

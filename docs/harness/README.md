@@ -13,6 +13,8 @@ All are AGPL-3.0-only and `private` (not published) for now — the `saturnloft`
 | `@oma/conflict-scanner` | `packages/conflict-scanner` | The 7 detectors and U-codes (`detectors`, `hookScope`), world readers (`world`), conflict store, `ConflictScanner`. Usable without the server (planned: `npx saturnloft-doctor`). |
 | `@oma/oma-skill` | `packages/oma-skill` | The `/oma-agent` Claude Code skill source (`oma-agent/SKILL.md`). Served/installed by the server (`/api/skills`); the CLI build copies it to `dist/skill/oma-agent/SKILL.md`. |
 
+Daily budget (`dailyBudgetUsd`, budget-stop): counts API-key usage only — subscription CLIs (Claude Code, Codex, …) and webhook / token-only agents never count toward it.
+
 Stays in the server (`packages/server/src/harness/`): `OMA_HARNESS` plugin loading (`index.ts`), the server's `HarnessContext` (concrete `Bus` / `LlmClient`), `OmaService` (init / status, needs `GitRunner`), `RoleService`, `PaneStarter`, skill install, and `HarnessRuntimes` (per-office registry: lock, bus subscription, redaction).
 
 ## Boundaries
