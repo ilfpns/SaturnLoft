@@ -49,7 +49,7 @@
     if (id === 'hud4') { // the card lifts, the QR resolves top-down in 12 steps (bright first), then the steps come in
       h.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 400, easing: E2 });
       h.querySelector('.qr').animate([{ clipPath: 'inset(0 0 100% 0)', filter: 'brightness(3)' }, { clipPath: 'inset(0 0 0 0)', filter: 'brightness(3)', offset: 0.7 }, { clipPath: 'inset(0 0 0 0)', filter: 'none' }], { duration: 700, delay: 150, easing: 'steps(12, end)', fill: 'backwards' });
-      all('ol li,.exp,.via').forEach((el, i) => el.animate([{ opacity: 0, transform: 'translateX(8px)' }, { opacity: 1, transform: 'none' }], { duration: 320, delay: 600 + i * 90, easing: E2, fill: 'backwards' }));
+      all('ol li,.via').forEach((el, i) => el.animate([{ opacity: 0, transform: 'translateX(8px)' }, { opacity: 1, transform: 'none' }], { duration: 320, delay: 600 + i * 90, easing: E2, fill: 'backwards' }));
     }
   }
   document.addEventListener('langchange', () => { if (hcur === 'hud2') { clearInterval(timers.hud2); document.getElementById('typed').textContent = T('hud.2.typed'); } });
