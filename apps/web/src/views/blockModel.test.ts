@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLang } from '../i18n/index.ts';
 import type { AgentKind, AgentState, Task } from '@oma/shared';
-import { BLOCK_COL_W, BLOCK_MAX_ROWS, BLOCK_STAR_EYES, BLOCK_STAR_ROWS, BLOCK_SUB_W, blockGoal, blockLineWord, buildBlocks, ellipsize, fitTask, TASK_MIN_CHARS, MERGE_ID, TREE, TREE_ROW_MIN_W, treeGroups, treeLayout, treeLinks, WIRE_IDLE, wirePath, wireStyle, WIRE_LABEL_MAX, type Box } from './blockModel.ts';
+import { BLOCK_COL_W, BLOCK_MAX_ROWS, BLOCK_STAR_EYES, BLOCK_STAR_ROWS, BLOCK_SUB_W, blockGoal, blockLineWord, buildBlocks, ellipsize, fitTask, TASK_MIN_CHARS, MERGE_ID, STATUS, statusCols, WIRE_IDLE, wirePath, wireStyle, WIRE_LABEL_MAX } from './blockModel.ts';
 import { filterActivity, officeActivity } from '../activity.ts';
 import { officeInitials } from '../components/shell/OfficePicker.tsx';
 import { starPoints, STAR_COUNT } from '../components/shell/Starfield.tsx';
@@ -177,10 +177,6 @@ describe('block helpers', () => {
     expect(p.d.startsWith('M102 48 C')).toBe(true);
     expect(p.end).toEqual({ x: 252, y: 208 });
   });
-  it('tree groups exclude main and offline', () => {
-    const g = treeGroups({ ...team(), gone: agent('gone', 'offline') }, 'lead');
-    expect(g.map((x) => x.agents.map((a) => a.id).sort())).toEqual([['db', 'test'], ['api', 'ui'], ['rev']]);
-  });
 });
 
 describe('activity', () => {
@@ -214,53 +210,98 @@ describe('shell helpers', () => {
   });
 });
 
-describe('tree layout (no-harness office, brief-13 §3-5)', () => {
-  it('row: three groups side by side, group width clamped 240..330', () => {
-    expect(treeLayout(1300, false)).toEqual({ mode: 'row', width: 330 * 3 + 90, groupW: 330 });
-    const mid = treeLayout(900, false);
-    expect(mid.mode).toBe('row');
-    expect(mid.groupW).toBe(270);
-    expect(mid.width).toBeLessThanOrEqual(900);
-    expect(treeLayout(500, false).groupW).toBe(TREE.groupMin);
+describe('status layout (no-harness office, dev3-34)', () => {
+  afterEach(() => setLang('ko', false));
+  const wide = { availW: 1100, narrow: false };
+  const ids = (g: ReturnType<typeof buildBlocks>) => g.blocks.map((b) => b.id);
+
+  it('main on top, then non-empty groups in order needs-you → working → resting; offline left out', () => {
+    const g = buildBlocks({ agents: { ...team(), gone: agent('gone', 'offline') }, tasks: [], mainId: 'lead', gatesPending: 0, firstSeen: ['lead', 'api', 'ui', 'db', 'test', 'rev'], status: wide });
+    expect(ids(g)).toEqual(['lead', 'db', 'test', 'api', 'ui', 'rev']);
+    expect(g.sections!.map((s) => [s.key, s.count])).toEqual([
+      ['attention', 2],
+      ['working', 2],
+      ['resting', 1],
+    ]);
+    const by = Object.fromEntries(g.blocks.map((b) => [b.id, b]));
+    expect(by.lead!.lead).toBe(true);
+    expect(by.lead!.y).toBe(0);
+    // 리더는 가운데, 묶음 라벨은 블록 줄 바로 위
+    expect(by.lead!.x + 48).toBeCloseTo(g.width / 2, 5);
+    expect(g.sections![0]!.y).toBe(96 + STATUS.leadGap);
+    expect(by.db!.y).toBe(g.sections![0]!.y + STATUS.labelH);
+    expect(by.db!.y).toBe(by.test!.y);
+    expect(by.api!.y).toBeGreaterThan(by.db!.y);
+    expect(by.rev!.y).toBeGreaterThan(by.api!.y);
+    expect(g.height).toBe(by.rev!.y + 96);
+    expect(g.wires).toEqual([]);
+    // 빈 묶음은 없다
+    const two = buildBlocks({ agents: { a: agent('a', 'idle'), b: agent('b', 'done') }, tasks: [], mainId: undefined, gatesPending: 0, status: wide });
+    expect(two.sections!.map((s) => s.key)).toEqual(['resting']);
+    expect(two.blocks.every((b) => !b.lead)).toBe(true);
+    expect(two.blocks[0]!.y).toBe(STATUS.labelH);
   });
 
-  it('stack (narrow): full available width, never narrower than the root card', () => {
-    expect(treeLayout(350, true)).toEqual({ mode: 'stack', width: 350, groupW: 350 - TREE.indent });
-    expect(treeLayout(100, true).width).toBe(TREE.rootW);
-    expect(treeLayout(0, false).width).toBeGreaterThan(0);
+  it('second line = latest activity · status word (no harness words); merge block never drawn', () => {
+    setLang('en', false);
+    const agents = { lead: agent('lead', 'tool', { detail: 'Bash:   ls  -la' }), b: agent('b', 'idle', { meta: { role: 'qa' } }), c: agent('c', 'online'), d: agent('d', 'thinking') };
+    const think = buildBlocks({ agents: { d: agents.d }, tasks: [], mainId: undefined, gatesPending: 0, status: wide }).blocks[0]!;
+    agents.d.detail = think.word;
+    const g = buildBlocks({ agents, tasks: [], mainId: 'lead', gatesPending: 3, status: wide });
+    const by = Object.fromEntries(g.blocks.map((b) => [b.id, b]));
+    expect(by.lead!.task).toBe('Bash: ls -la');
+    expect(by.lead!.word).not.toBe('Splitting work');
+    expect(by.b!.task).toBe('qa');
+    expect(by.c!.task).toBeUndefined();
+    expect(by.c!.sub).toBe(by.c!.word);
+    expect(g.blocks.some((b) => b.kind === 'merge')).toBe(false);
+    // 활동 글자 = 상태 단어면 한 번만
+    expect(by.d!.task).toBeUndefined();
+    expect(by.d!.sub).toBe(by.d!.word);
   });
 
-  it('wide screen but the narrowest row would not fit at the zoom floor → stack (qa-11 P2-A, 768 + rail)', () => {
-    expect(treeLayout(440, false, 0.8).mode).toBe('stack');
-    expect(treeLayout(440, false, 0.8).width).toBe(440);
-    expect(treeLayout(Math.ceil(TREE_ROW_MIN_W * 0.8), false, 0.8).mode).toBe('row');
-    // 아직 못 잰 폭(0)은 minScale 0 → row 유지
-    expect(treeLayout(0, false, 0).mode).toBe('row');
+  it('rows wrap at the column count and stay centred; Tab order follows the screen', () => {
+    const agents = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`a${i}`, agent(`a${i}`, i % 3 === 0 ? 'tool' : 'idle')]));
+    const cols = statusCols(1100, false);
+    const g = buildBlocks({ agents, tasks: [], mainId: 'a0', gatesPending: 0, firstSeen: Object.keys(agents), status: wide });
+    const resting = g.blocks.filter((b) => b.tone === 'rest');
+    expect(resting).toHaveLength(20);
+    const rows = [...new Set(resting.map((b) => b.y))];
+    expect(rows).toHaveLength(Math.ceil(20 / cols));
+    expect(resting.filter((b) => b.y === rows[0]).length).toBe(cols);
+    // 모든 블록이(이름 줄까지) 폭 안
+    expect(Math.min(...g.blocks.map((b) => b.x))).toBeGreaterThanOrEqual(STATUS.textOut);
+    expect(Math.max(...g.blocks.map((b) => b.x + 96))).toBeLessThanOrEqual(g.width - STATUS.textOut);
+    expect(g.width).toBeLessThanOrEqual(1100);
+    // 화면 순서: 위 줄 먼저, 같은 줄은 왼쪽 먼저
+    const order = g.blocks.map((b) => [b.y, b.x] as const);
+    for (let i = 1; i < order.length; i++) expect(order[i]![0] > order[i - 1]![0] || (order[i]![0] === order[i - 1]![0] && order[i]![1] > order[i - 1]![1])).toBe(true);
   });
 
-  const root: Box = { x: 420, y: 0, w: TREE.rootW, h: TREE.rootH };
-  const row: Box[] = [0, 375, 750].map((x) => ({ x, y: 136, w: 330, h: 200 }));
-  const segs = (d: string) => d.split('M').filter(Boolean).map((s) => s.trim());
-
-  it('row links: root bottom-center → mid bar → each group top-center', () => {
-    const d = treeLinks(root, row, 'row');
-    const [trunk, bar, ...drops] = segs(d);
-    expect(trunk).toBe('540 72 V104');
-    expect(bar).toBe('165 104 H915');
-    expect(drops).toEqual(['165 104 V136', '540 104 V136', '915 104 V136']);
+  it('column count fits the width (1 .. max; narrow max 3)', () => {
+    expect(statusCols(0, false)).toBe(1);
+    expect(statusCols(5000, false)).toBe(STATUS.maxCols);
+    expect(statusCols(5000, true)).toBe(STATUS.maxColsNarrow);
+    const c = statusCols(1000, false);
+    expect((c - 1) * STATUS.colW + 96 + 2 * STATUS.textOut).toBeLessThanOrEqual(1000);
+    expect(c * STATUS.colW + 96 + 2 * STATUS.textOut).toBeGreaterThan(1000);
+    expect(statusCols(275, true)).toBe(2);
   });
 
-  it('stack links: root → left trunk → branch into each group header', () => {
-    const stack: Box[] = [0, 1, 2].map((i) => ({ x: TREE.indent, y: 108 + i * 220, w: 326, h: 200 }));
-    const d = treeLinks({ x: 55, y: 0, w: TREE.rootW, h: TREE.rootH }, stack, 'stack');
-    const [trunk, ...branches] = segs(d);
-    expect(trunk).toBe(`175 72 V90 H${TREE.trunkX} V${548 + TREE.branchY}`);
-    expect(branches).toEqual(stack.map((g) => `${TREE.trunkX} ${g.y + TREE.branchY} H${TREE.indent}`));
+  it('wires only for real relations that go down a row; none without tasks', () => {
+    const agents = { lead: agent('lead', 'thinking'), api: agent('api', 'tool'), ui: agent('ui', 'tool') };
+    const g = buildBlocks({ agents, tasks: [task('a', 'api', 'running'), task('b', 'ui', 'pending', ['a'])], mainId: 'lead', gatesPending: 0, status: wide });
+    // lead → api (down), api → ui (same row: dropped)
+    expect(g.wires.map((w) => w.id)).toEqual(['lead->api']);
+    expect(g.wires[0]!.label).toBe('T a');
   });
 
-  it('no root (webhook-only office) or no groups → no lines', () => {
-    expect(treeLinks(undefined, row, 'row')).toBe('');
-    expect(treeLinks(root, [], 'row')).toBe('');
+  it('no live agents → empty graph', () => {
+    const g = buildBlocks({ agents: { x: agent('x', 'offline') }, tasks: [], mainId: undefined, gatesPending: 0, status: wide });
+    expect(g.blocks).toEqual([]);
+    expect(g.sections).toEqual([]);
+    expect(g.width).toBe(0);
+    expect(g.height).toBe(0);
   });
 });
 
