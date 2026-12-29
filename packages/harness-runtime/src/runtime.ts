@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { joinDot, koText, msg, textOf, type Msg, type MsgParam, type SrvCode } from '@oma/shared';
 import type { Gate, GateDetail, GateKind, HarnessBudget, HarnessConfig, HarnessRuntimeState, OfficeTasks, RoleDef, RoleKind, Task, TaskAttention, TaskPatch } from '@oma/shared';
@@ -15,6 +15,7 @@ import { midTurn, turnState, elapsedMsg } from './turn.ts';
 import { TaskFileWatcher, type ResultFile } from './watcher.ts';
 import { gitErrorText, INTEGRATION_BRANCH, Worktrees, type GitPort } from './worktree.ts';
 import { isReviewRole, loadGates, parseBlocking, pruneGates, runTestCommand, saveGates, TEST_TIMEOUT_MIN, type TestRunner } from './gates.ts';
+import { OMA_STATE_MAX, readRegularText } from './safeRead.ts';
 
 export type RuntimeError = { error: string; errorMsg?: Msg; status: number };
 
@@ -920,7 +921,7 @@ export class HarnessRuntime {
     else if (r.outcome === 'failed') extra.reason = `${r.role} failed`;
     if (task.reviewOf && r.outcome === 'done' && !extra.reason) {
       // D31: 판정 줄은 결과 파일 전체에서 찾는다
-      const text = await readFile(join(this.root, r.path), 'utf8').catch(() => r.summary);
+      const text = await readRegularText(join(this.root, r.path), OMA_STATE_MAX).catch(() => r.summary);
       extra.review = { blocking: parseBlocking(text), taskId: task.reviewOf };
     }
     try {

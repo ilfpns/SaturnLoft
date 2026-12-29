@@ -1,4 +1,4 @@
-import { access, readFile } from 'node:fs/promises';
+import { access } from 'node:fs/promises';
 import { isAbsolute, join, normalize, sep } from 'node:path';
 import type { AgentOffice, Gate, HarnessConfig, HarnessLock, HarnessRuntimeState, OfficeTasks, RoleDef, Task, TaskFiles } from '@oma/shared';
 import type { Harness, HarnessContext } from '../types.ts';
@@ -8,7 +8,9 @@ import {
   HarnessRuntime,
   HerdrDispatcher,
   HerdrRunner,
+  OMA_STATE_MAX,
   RateLimits,
+  readRegularText,
   releaseLock,
   TASKS_DIR,
   type AutoStartPort,
@@ -287,7 +289,7 @@ export class HarnessRuntimes {
       const n = normalize(rel).split(sep).join('/');
       if (!n.startsWith(`${TASKS_DIR}/`) || n.includes('..')) return undefined;
       try {
-        return { path: n, text: redactSecrets(await readFile(join(r.root, n), 'utf8')) };
+        return { path: n, text: redactSecrets(await readRegularText(join(r.root, n), OMA_STATE_MAX)) };
       } catch {
         return undefined;
       }

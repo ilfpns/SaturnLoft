@@ -1,4 +1,5 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, rename, writeFile } from 'node:fs/promises';
+import { OMA_STATE_MAX, readRegularText } from './safeRead.ts';
 import { dirname, join } from 'node:path';
 import { TASK_STATUSES, type Task } from '@oma/shared';
 import { TASKS_DIR } from './instruction.ts';
@@ -27,7 +28,7 @@ export async function loadState(root: string): Promise<RuntimeState> {
   const path = join(root, STATE_FILE);
   let text: string;
   try {
-    text = await readFile(path, 'utf8');
+    text = await readRegularText(path, OMA_STATE_MAX);
   } catch {
     return emptyState();
   }
