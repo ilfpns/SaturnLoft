@@ -179,7 +179,8 @@ export function UniverseView({ active }: { active: boolean }) {
 
   // ── pointer: drag = pan, click = pick, wheel / pinch = zoom (levels snap) ──
   const ptr = useRef(new Map<number, { x: number; y: number }>());
-  const drag = useRef<{ x: number; y: number; moved: boolean; pinch?: number } | null>(null);
+  // dismiss: a popover / menu was open when the press began — that click only closes it (brief-30 one step per click, qa-19 B3)
+  const drag = useRef<{ x: number; y: number; moved: boolean; pinch?: number; dismiss?: boolean } | null>(null);
   const local = (e: { clientX: number; clientY: number }) => {
     const b = host.current!.getBoundingClientRect();
     return { x: e.clientX - b.left, y: e.clientY - b.top };
@@ -204,7 +205,7 @@ export function UniverseView({ active }: { active: boolean }) {
       if (ptr.current.size === 2) {
         const [a, b] = [...ptr.current.values()];
         drag.current = { x: 0, y: 0, moved: true, pinch: Math.hypot(a!.x - b!.x, a!.y - b!.y) };
-      } else drag.current = { ...local(e), moved: false };
+      } else drag.current = { ...local(e), moved: false, dismiss: escLayerCount() > 0 || useStore.getState().waitingOpen };
     },
     onPointerMove: (e: ReactPointerEvent<HTMLDivElement>) => {
       const r = rRef.current;
@@ -248,7 +249,7 @@ export function UniverseView({ active }: { active: boolean }) {
       e.currentTarget.classList.remove('panning');
       if (ptr.current.size > 0) return;
       drag.current = null;
-      if (d && !d.moved && d.pinch === undefined) {
+      if (d && !d.moved && d.pinch === undefined && !d.dismiss) {
         const p = local(e);
         pick(rRef.current?.hitTest(p.x, p.y) ?? null);
       }
@@ -278,7 +279,8 @@ export function UniverseView({ active }: { active: boolean }) {
           const label = p ? p.label : (sys!.sun?.label ?? id);
           return { key: id, label, open: () => useStore.getState().select(id) };
         });
-  if (level > 0 && sys?.gate) items.push({ key: 'gate', label: `${sys.gate.label}, ${sys.gate.sub}. ${t('tip.gate')}`, open: () => useStore.getState().openAttention() });
+  // the same action as a click on the gate in the canvas (qa-19 B4)
+  if (level > 0 && sys?.gate) items.push({ key: 'gate', label: `${sys.gate.label}, ${sys.gate.sub}. ${t('tip.gate')}`, open: () => openMerge(officeId) });
   const onListKey = (e: ReactKeyboardEvent<HTMLUListElement>) => {
     if (e.key === 'Backspace') {
       e.preventDefault();

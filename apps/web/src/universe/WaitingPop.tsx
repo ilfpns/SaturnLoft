@@ -7,7 +7,7 @@ import { useNow } from '../hooks.ts';
 import { t } from '../i18n/index.ts';
 import { detailText } from '../i18n/index.ts';
 import { relTime } from '../time.ts';
-import { officeOf } from '../offices.ts';
+import { officeOf, waitingTotal } from '../offices.ts';
 import { resumeCommand } from '../easy.ts';
 import { REMOTE } from '../remote/mode.ts';
 import { CopyButton } from '../components/CopyButton.tsx';
@@ -67,7 +67,7 @@ export function WaitingPop() {
     .filter((a) => a.status === 'waiting-user')
     .sort((a, b) => (a.statusSince ?? a.lastTs) - (b.statusSince ?? b.lastTs));
   const approvals = Object.values(runtimes).filter((r) => (r.gatesPending ?? 0) > 0);
-  const n = questions.length + approvals.reduce((k, r) => k + (r.gatesPending ?? 0), 0);
+  const n = waitingTotal(agents, runtimes);
   const s = useStore.getState;
   return (
     <div ref={box} className="wpop" role="dialog" aria-label={t('u.waitAria', { n })} data-state={pop.state} onAnimationEnd={pop.onAnimationEnd} inert={!open}>

@@ -41,7 +41,9 @@ describe('usageCells (hide rows without data)', () => {
   });
   it('usage without a context window hides the context cell', () => {
     const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0, turns: 1 } as AgentState['usage'];
-    expect(usageCells(A('c', { usage }))).toEqual({ context: false, tokens: true, cost: true });
+    expect(usageCells(A('c', { usage }))).toEqual({ context: false, tokens: true, cost: false });
+    // dollars only for API-key agents (qa-19 B8)
+    expect(usageCells(A('k', { source: 'api', usage }))).toEqual({ context: false, tokens: true, cost: true });
   });
 });
 

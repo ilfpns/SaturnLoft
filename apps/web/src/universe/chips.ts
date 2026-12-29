@@ -34,8 +34,12 @@ export const GROUP_CHIP: Record<StatusGroup, ChipKey> = { work: 'working', wait:
 
 const BUSY = new Set<AgentKind>(['thinking', 'tool', 'writing']);
 
-/** agent status → chip: a busy Master = planning; a resting worker with a task waiting its turn = queued */
+/**
+ * agent status → chip: thinking = planning (the status word everywhere, qa-19 C1) and a busy Master = planning;
+ * a resting worker with a task waiting its turn = queued
+ */
 export function chipOf(status: AgentKind, opts: { lead?: boolean; queued?: boolean } = {}): ChipKey {
+  if (status === 'thinking') return 'planning';
   if (BUSY.has(status)) return opts.lead ? 'planning' : 'working';
   if (status === 'waiting-user') return 'waiting';
   if (status === 'error') return 'failing';

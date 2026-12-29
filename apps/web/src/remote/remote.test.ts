@@ -210,18 +210,28 @@ describe('phone home model', () => {
     const agents = {
       w: A('w', { status: 'waiting-user', detail: 'Bash: pnpm migrate', statusSince: 5 }),
       e: A('e', { status: 'error', detail: 'tests failed' }),
-      b: A('b', { status: 'tool', usage: { costUsd: 1.5 } as AgentState['usage'] }),
-      a: A('a', { status: 'thinking', usage: { costUsd: 0.25 } as AgentState['usage'] }),
+      b: A('b', { source: 'api', status: 'tool', usage: { costUsd: 1.5 } as AgentState['usage'] }),
+      a: A('a', { source: 'api', status: 'thinking', usage: { costUsd: 0.25 } as AgentState['usage'] }),
+      // subscription CLI: tokens, not dollars (qa-19 B8)
+      s: A('s', { status: 'idle', usage: { costUsd: 9 } as AgentState['usage'] }),
       z: A('z', { status: 'idle' }),
     };
     const m = homeModel(agents, { o1: { gatesPending: 2, budget: { todayUsd: 4.2, limitUsd: 10, state: 'ok' } } });
     expect(m.waiting.map((i) => i.agent.id)).toEqual(['w']);
     expect(m.waiting[0]!.text).toBe('Bash: pnpm migrate');
     expect(m.errors.map((i) => i.agent.id)).toEqual(['e']);
-    expect(m.approvals).toEqual([{ officeId: 'o1', n: 2 }]);
+    expect(m.approvals).toEqual([{ officeId: 'o1', name: 'acme', n: 2 }]);
     expect(m.working.map((a) => a.id)).toEqual(['a', 'b']);
     expect(m.costUsd).toBeCloseTo(1.75);
     expect(m.budget).toEqual({ todayUsd: 4.2, limitUsd: 10 });
+  });
+
+  it('dollars and budget from API-key agents only — no API-key agent, no Cost card (dev3-39)', () => {
+    const run = { o1: { gatesPending: 0, budget: { todayUsd: 4.2, limitUsd: 10, state: 'ok' as const } } };
+    const cli = homeModel({ c: A('c', { status: 'tool', usage: { costUsd: 3 } as AgentState['usage'] }) }, run);
+    expect(cli).toMatchObject({ api: false, costUsd: 0 });
+    expect(cli.budget).toBeUndefined();
+    expect(homeModel({ k: A('k', { source: 'api', status: 'tool' }) }, run)).toMatchObject({ api: true, budget: { todayUsd: 4.2, limitUsd: 10 } });
   });
 
   it('no budget set → no bar', () => {

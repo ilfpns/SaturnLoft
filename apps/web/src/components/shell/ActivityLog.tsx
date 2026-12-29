@@ -12,15 +12,16 @@ import { isBool, usePref } from '../../prefs.ts';
 import { StatusDot } from '../ui.tsx';
 import { Icon } from './icons.tsx';
 
-/** 이 오피스 에이전트와 활동 줄 (오피스를 고르기 전에는 비어 있다) */
+/** 이 오피스 에이전트와 활동 줄 (오피스를 고르기 전에는 비어 있다). Space (universe) = every project (qa-19 C6) */
 function useOfficeRows(): { scoped: Record<string, AgentState>; rows: ActivityRow[] } {
   const agents = useStore((s) => s.agents);
   const events = useStore((s) => s.events);
   const officeId = useStore((s) => s.officeId);
+  const all = useStore((s) => s.view === 'lobby' && !s.classicView);
   return useMemo(() => {
-    const scoped = officeId ? agentsInOffice(agents, officeId) : {};
+    const scoped = all ? agents : officeId ? agentsInOffice(agents, officeId) : {};
     return { scoped, rows: officeActivity(scoped, events) };
-  }, [agents, events, officeId]);
+  }, [agents, events, officeId, all]);
 }
 
 /** 한 줄: 시각 · 상태 기호 · 이름 · 내용 · 행동(열기). 선택한 에이전트 줄은 강조 */
@@ -44,11 +45,16 @@ function Row({ row, now, selected, anim, index = 0 }: { row: ActivityRow; now: n
   );
 }
 
-/** 토큰 요약: "토큰 13.8M · 오늘 $1.20" (단가를 모르면 "비용 정보 없음") */
+/**
+ * 토큰 요약: "토큰 13.8M · 오늘 $1.20" (단가를 모르면 "비용 정보 없음"). Dollars only from API-key agents — the same rule
+ * as the dashboard Cost card (qa-19 B8); with no API-key agent here the line is tokens only
+ */
 function tokenLine(scoped: Record<string, AgentState>, now: number): string {
   const tot = teamTotals(Object.values(scoped), now);
+  const tokens = t('shell.tokens', { v: compact(tot.tokensIn + tot.tokensOut) });
+  if (tot.apiAgents === 0) return tokens;
   const cost = tot.costUsd > 0 ? t('shell.costToday', { v: formatUsd(tot.costToday) }) : t('shell.noCost');
-  return `${t('shell.tokens', { v: compact(tot.tokensIn + tot.tokensOut) })} · ${cost}`;
+  return `${tokens} · ${cost}`;
 }
 
 /** 펼침 기억 (기본 접힘 — 정거장을 가리지 않게, 리뷰 P1-3) */

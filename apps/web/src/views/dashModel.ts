@@ -1,5 +1,5 @@
 import { costToday, HUMAN_ATTENTIONS, isOpenConflict, LOUNGE_OFFICE, type AgentOffice, type Conflict, type AgentState, type Gate, type GateKind, type HarnessRuntimeState, type Task, type TaskAttention } from '@oma/shared';
-import { contextRatio } from '../control.ts';
+import { contextRatio, moneyUsage } from '../control.ts';
 import { statusRank, WORKING_KINDS } from './dashboardModel.ts';
 import { taskTimeline, type StepId } from './taskBoard.ts';
 import { conflictText, detailText, msgText, t } from '../i18n/index.ts';
@@ -234,7 +234,7 @@ function sortValue(a: AgentState, key: SortKey): number | string {
     case 'tokens':
       return a.tokens.in + a.tokens.out;
     case 'cost':
-      return costToday(a.usage) ?? -1;
+      return costToday(moneyUsage(a)) ?? -1;
     case 'activity':
       return lastActivity(a);
   }
