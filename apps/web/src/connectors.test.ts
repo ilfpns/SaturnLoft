@@ -65,12 +65,12 @@ describe('connector kinds (brief-15)', () => {
 
   it('kind and tag names exist in both languages', () => {
     setLang('ko');
-    expect(t('kind.local')).toBe('로컬 모델');
-    expect(t('tag.observe')).toBe('보기 전용');
+    expect(t('kind.local')).toBe('내 컴퓨터 모델');
+    expect(t('tag.observe')).toBe('보기만 돼요');
     setLang('en');
-    expect(t('kind.mux')).toBe('Terminal manager'); // brief-27 plain words
+    expect(t('kind.mux')).toBe('Terminal manager');
     expect(t('tag.harness')).toBe('Runs the harness');
-    expect(t('cx.request')).toBe('Request a connector');
+    expect(t('cx.request')).toBe('Request a connection');
   });
 
   it('renders the kind tile (decorative unless labelled) and tags with tooltips', () => {

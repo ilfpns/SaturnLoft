@@ -35,6 +35,32 @@ export const pauseNeedsHint = (s: RemoteStatus | null): boolean => {
   return !!p && p !== 'idle-off' && !!s?.settings.enabled;
 };
 
+const SEEN_KEY = 'oma.phonePauseSeen';
+
+/** "reason@pausedAt" — one pause event (an older server sends no pausedAt: per page only) */
+export const pauseEventKey = (s: RemoteStatus | null): string | null => {
+  const p = phonePause(s);
+  return p ? `${p}@${s?.pausedAt ?? 'page'}` : null;
+};
+
+/** The pause toast was already shown for this event (any tab, any reload — qa-17 B3) */
+export function pauseSeen(key: string): boolean {
+  try {
+    return localStorage.getItem(SEEN_KEY) === key;
+  } catch {
+    return false;
+  }
+}
+
+export function markPauseSeen(key: string): void {
+  if (key.endsWith('@page')) return;
+  try {
+    localStorage.setItem(SEEN_KEY, key);
+  } catch {
+    // storage blocked: once per page only
+  }
+}
+
 const POLL_MS = 30_000;
 
 /** Poll while the laptop UI is open (the server can turn it off by itself: network change, 12 h idle) */

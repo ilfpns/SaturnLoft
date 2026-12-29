@@ -16,23 +16,23 @@
 <meta property="og:image" content="{{SITE_URL}}og-image.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="632">
-<meta property="og:image:alt" content="{{NAME}} — your AI coding agents as a pixel space-station office">
+<meta property="og:image:alt" content="{{NAME}} — your AI coding agents in a pixel universe">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{{NAME}} — Watch your AI team work, at a glance">
 <meta name="twitter:description" content="See the Claude Code and Codex agents you already run as a live pixel space station, and hand them work with blocks. Runs on your machine — nothing leaves it.">
 <meta name="twitter:image" content="{{SITE_URL}}og-image.png">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="preload" href="assets/hero-poster-en.jpg" as="image" fetchpriority="high">
 <link rel="stylesheet" href="styles.css">
+<!-- boot.js runs before the first paint (blocking, tiny): decides whether the intro plays this session and blacks the page out until motion.js takes over -->
+<script src="boot.js"></script>
 <script src="main.js" defer></script>
+<script src="cosmos.js" defer></script>
 <script src="motion.js" defer></script>
 </head>
 <body>
 <!-- shared pixel symbols (CSP: no inline styles; colours come from currentColor / styles.css).
-     star = flat status-colour star with two 1px highlight eyes (brief-13 fix §4); g-* = status badge glyphs (app GLYPH_PIXELS);
-     k-* = connector kind glyphs (brief-15, app KIND_PIXELS) — original pixel art, never vendor logos -->
+     g-* = status badge glyphs (app GLYPH_PIXELS) + g-ok; k-* = connector kind glyphs (brief-15, app KIND_PIXELS) — original pixel art, never vendor logos -->
 <svg class="sprites" aria-hidden="true" focusable="false">
-  <symbol id="star" viewBox="0 0 11 10"><path fill="currentColor" d="M5 0h1v1H5zM4 1h3v2H4zM0 3h11v1H0zM1 4h9v1H1zM2 5h7v2H2zM1 7h4v1H1zM6 7h4v1H6zM1 8h3v1H1zM7 8h3v1H7zM0 9h2v1H0zM9 9h2v1H9z"/><path fill="#fff" opacity=".85" d="M4 4h1v1H4zM6 4h1v1H6z"/></symbol>
   <symbol id="g-work" viewBox="0 0 16 16"><path d="M5 4h2v8H5zM7 5h2v6H7zM9 6h2v4H9zM11 7h1v2h-1z"/></symbol>
   <symbol id="g-think" viewBox="0 0 16 16"><path d="M2 7h3v3H2zM6.5 7h3v3h-3zM11 7h3v3h-3z"/></symbol>
   <symbol id="g-wait" viewBox="0 0 16 16"><path d="M5 3h6v2H5zM10 5h2v2h-2zM8 7h2v2H8zM7 8h2v2H7zM7 12h2v2H7zM4 5h2v1H4z"/></symbol>
@@ -44,66 +44,147 @@
   <symbol id="k-local" viewBox="0 0 16 16"><path fill="currentColor" d="M3 3h10v7H3zM1 11h14v2H1zM6 13h4v1H6z"/><path fill="#0e1020" d="M4 4h8v5H4z"/><path fill="currentColor" opacity=".55" d="M5 5h3v1H5zM5 7h5v1H5z"/></symbol>
   <symbol id="k-mux" viewBox="0 0 16 16"><path fill="currentColor" d="M1 1h6v6H1zM9 1h6v6H9zM1 9h6v6H1zM9 9h6v6H9z"/></symbol>
   <symbol id="k-hook" viewBox="0 0 16 16"><path fill="currentColor" d="M2 2h2v2H2zM4 4h2v2H4zM6 6h2v2H6zM8 8h2v2H8zM6 12h8v2H6zM12 6h2v8h-2z"/></symbol>
-  <symbol id="go-ic" viewBox="0 0 16 16"><path d="M5 11 11 5M6 5h5v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-  <symbol id="copy-ic" viewBox="0 0 16 16"><path class="ci-copy" d="M5.5 5.5h8v8h-8zM2.5 10.5v-8h8" fill="none" stroke="currentColor" stroke-width="1.5"/><path class="ci-check" d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
   <symbol id="logo-full" viewBox="0 0 32 32"><path fill="currentColor" d="M13 7h6v1h-6zM11 8h10v1h-10zM10 9h12v1h-12zM9 10h14v1h-14zM8 11h16v1h-16zM8 12h16v1h-16zM7 13h18v1h-18zM7 14h17v1h-17zM7 15h16v1h-16zM7 16h14v1h-14zM7 17h13v1h-13zM7 18h11v1h-11zM8 19h7v1h-7zM8 20h4v1h-4zM24 8h4v1h-4zM23 9h7v1h-7zM26 10h4v1h-4zM27 11h3v1h-3zM27 12h2v1h-2zM26 13h3v1h-3zM25 14h3v1h-3zM24 15h2v1h-2zM23 16h2v1h-2zM4 17h2v1h-2zM21 17h3v1h-3zM3 18h3v1h-3zM20 18h2v1h-2zM24 18h1v1h-1zM3 19h2v1h-2zM18 19h2v1h-2zM22 19h2v1h-2zM2 20h3v1h-3zM15 20h3v1h-3zM20 20h4v1h-4zM2 21h4v1h-4zM12 21h4v1h-4zM18 21h5v1h-5zM2 22h11v1h-11zM16 22h6v1h-6zM4 23h4v1h-4zM13 23h8v1h-8zM13 24h6v1h-6z"/></symbol>
+  <symbol id="g-ok" viewBox="0 0 16 16"><path d="M3 8h2v2H3zM5 10h2v2H5zM7 8h2v2H7zM9 6h2v2H9zM11 4h2v2h-2z"/></symbol>
+  <symbol id="globe-ic" viewBox="0 0 16 16"><path fill="currentColor" d="M6 2h4v1H6zM4 3h2v1H4zM10 3h2v1h-2zM3 4h1v2H3zM12 4h1v2h-1zM2 6h1v4H2zM13 6h1v4h-1zM3 10h1v2H3zM12 10h1v2h-1zM4 12h2v1H4zM10 12h2v1h-2zM6 13h4v1H6zM7 3h2v1H7zM6 4h1v8H6zM9 4h1v8H9zM7 12h2v1H7zM3 6h10v1H3zM3 9h10v1H3z"/></symbol>
+  <symbol id="caret-ic" viewBox="0 0 6 3"><path fill="currentColor" d="M0 0h6v1H0zM1 1h4v1H1zM2 2h2v1H2z"/></symbol>
+  <symbol id="mic-ic" viewBox="0 0 12 14"><path fill="currentColor" d="M4 0h4v8H4zM1 6h1v3H1zM10 6h1v3h-1zM2 9h8v1H2zM5 10h2v3H5z"/></symbol>
 </svg>
 
 <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
 
-<nav class="top" aria-label="Main"><div class="wrap">
-  <a class="brand" href="#main" aria-label="{{NAME}}">
-    <!-- logo: planet + ring split (landing2/logo-split.json); the ring lights up in a drifting cosmic gradient on hover/focus -->
-    <svg class="logo" viewBox="0 0 32 32" width="24" height="24" shape-rendering="crispEdges" aria-hidden="true">
-      <defs><linearGradient id="cosmo" gradientUnits="userSpaceOnUse" x1="0" y1="24" x2="32" y2="6"><stop offset="0" stop-color="#5fd4e6"/><stop offset=".35" stop-color="#8c6cff"/><stop offset=".65" stop-color="#e07ad0"/><stop offset="1" stop-color="#5fd4e6"/><animateTransform attributeName="gradientTransform" type="translate" values="-32 0; 0 0" dur="2.4s" repeatCount="indefinite"/></linearGradient></defs>
-      <path class="lp" fill="currentColor" d="M13 7h6v1h-6zM11 8h10v1h-10zM10 9h12v1h-12zM9 10h14v1h-14zM8 11h16v1h-16zM8 12h16v1h-16zM7 13h18v1h-18zM7 14h17v1h-17zM7 15h16v1h-16zM7 16h14v1h-14zM7 17h13v1h-13zM7 18h11v1h-11zM8 19h7v1h-7zM8 20h4v1h-4z"/>
-      <path class="lr-base" fill="currentColor" d="M24 8h4v1h-4zM23 9h7v1h-7zM26 10h4v1h-4zM27 11h3v1h-3zM27 12h2v1h-2zM26 13h3v1h-3zM25 14h3v1h-3zM24 15h2v1h-2zM23 16h2v1h-2zM4 17h2v1h-2zM21 17h3v1h-3zM3 18h3v1h-3zM20 18h2v1h-2zM24 18h1v1h-1zM3 19h2v1h-2zM18 19h2v1h-2zM22 19h2v1h-2zM2 20h3v1h-3zM15 20h3v1h-3zM20 20h4v1h-4zM2 21h4v1h-4zM12 21h4v1h-4zM18 21h5v1h-5zM2 22h11v1h-11zM16 22h6v1h-6zM4 23h4v1h-4zM13 23h8v1h-8zM13 24h6v1h-6z"/>
-      <path class="lr" fill="url(#cosmo)" d="M24 8h4v1h-4zM23 9h7v1h-7zM26 10h4v1h-4zM27 11h3v1h-3zM27 12h2v1h-2zM26 13h3v1h-3zM25 14h3v1h-3zM24 15h2v1h-2zM23 16h2v1h-2zM4 17h2v1h-2zM21 17h3v1h-3zM3 18h3v1h-3zM20 18h2v1h-2zM24 18h1v1h-1zM3 19h2v1h-2zM18 19h2v1h-2zM22 19h2v1h-2zM2 20h3v1h-3zM15 20h3v1h-3zM20 20h4v1h-4zM2 21h4v1h-4zM12 21h4v1h-4zM18 21h5v1h-5zM2 22h11v1h-11zM16 22h6v1h-6zM4 23h4v1h-4zM13 23h8v1h-8zM13 24h6v1h-6z"/>
-    </svg>
-    <span class="wm">{{WORDMARK_A}}{{WORDMARK_B}}</span>
-  </a>
+<!-- the universe (brief-24 3-3): fixed behind the chapters; cosmos.js draws it (three canvases + station tags), motion.js moves the camera -->
+<div class="universe" id="universe" aria-hidden="true">
+  <div class="stage" id="stage">
+    <canvas class="u-sm" id="u-sm" width="2400" height="1440"></canvas>
+    <canvas class="u-px" id="u-px" width="600" height="360"></canvas>
+    <canvas class="u-fr" id="u-fr" width="2400" height="1440"></canvas>
+    <div class="u-tags" id="u-tags"></div>
+  </div>
+</div>
+<div class="shade" aria-hidden="true"></div>
+
+<nav class="top" aria-label="Main">
+  <a class="brand" id="brand" href="#main" aria-label="{{NAME}}"><svg class="logo" width="22" height="22" shape-rendering="crispEdges" aria-hidden="true"><use href="#logo-full"/></svg><span class="wm">{{WORDMARK_A}}{{WORDMARK_B}}</span></a>
   <div class="links">
-    <a href="#features" data-i18n="nav.features">Features</a>
-    <a href="#connect" data-i18n="nav.connect">Connect</a>
-    <a href="#pricing" data-i18n="nav.pricing">Pricing</a>
-    <a href="{{REPO_URL}}#quick-start" data-i18n="nav.guides">Guides</a>
+    <a href="#features" data-i18n="nav.features">features</a>
+    <a href="#phone" data-i18n="nav.phone">phone</a>
+    <a href="#pricing" data-i18n="nav.pricing">pricing</a>
   </div>
   <span class="grow"></span>
-  <label class="sr" for="lang" data-i18n="nav.lang">Language</label>
-  <select class="lang" id="lang"><option value="en">EN</option><option value="ko">한국어</option><option value="zh">中文</option><option value="ja">日本語</option></select>
-  <a class="navgh" href="{{REPO_URL}}">GitHub</a>
-  <a class="pill nav-cta" href="#start" data-i18n="nav.install">Install</a>
+  <!-- language switcher (brief-24 addendum): button + listbox, names in their own language; on phones it lives in the menu sheet -->
+  <div class="lsw" id="lsw">
+    <button type="button" class="lsw-btn" id="lsw-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="lsw-list"><span class="sr" data-i18n="nav.lang">Language</span><svg class="globe" width="14" height="14" aria-hidden="true"><use href="#globe-ic"/></svg><span class="code" id="lsw-code">EN</span><svg class="caret" width="6" height="3" aria-hidden="true"><use href="#caret-ic"/></svg></button>
+    <ul class="lsw-list" id="lsw-list" role="listbox" tabindex="-1" aria-labelledby="lsw-btn" hidden>
+      <li role="option" id="lo-en" data-lang="en" lang="en"><span class="nm">English</span><span class="cd">EN</span><svg class="ck" width="12" height="12" aria-hidden="true"><use href="#g-ok"/></svg></li>
+      <li role="option" id="lo-ko" data-lang="ko" lang="ko"><span class="nm">한국어</span><span class="cd">KO</span><svg class="ck" width="12" height="12" aria-hidden="true"><use href="#g-ok"/></svg></li>
+      <li role="option" id="lo-zh" data-lang="zh" lang="zh-Hans"><span class="nm">中文</span><span class="cd">ZH</span><svg class="ck" width="12" height="12" aria-hidden="true"><use href="#g-ok"/></svg></li>
+      <li role="option" id="lo-ja" data-lang="ja" lang="ja"><span class="nm">日本語</span><span class="cd">JA</span><svg class="ck" width="12" height="12" aria-hidden="true"><use href="#g-ok"/></svg></li>
+    </ul>
+  </div>
+  <a class="navgh" href="{{REPO_URL}}">GitHub <span aria-hidden="true">↗</span></a>
+  <a class="btn nav-install" href="#start" data-i18n="nav.install">Install</a>
   <details class="menu">
     <summary class="burger" aria-label="Menu"><span class="bars" aria-hidden="true"></span></summary>
     <div class="menu-panel">
-      <a href="#features" data-i18n="nav.features">Features</a>
-      <a href="#connect" data-i18n="nav.connect">Connect</a>
-      <a href="#pricing" data-i18n="nav.pricing">Pricing</a>
-      <a href="{{REPO_URL}}#quick-start" data-i18n="nav.guides">Guides</a>
-      <a href="{{REPO_URL}}">GitHub</a>
+      <a href="#features" data-i18n="nav.features">features</a>
+      <a href="#phone" data-i18n="nav.phone">phone</a>
+      <a href="#pricing" data-i18n="nav.pricing">pricing</a>
+      <a href="{{REPO_URL}}">GitHub ↗</a>
+      <div class="lrow" role="group" aria-label="Language">
+        <button type="button" data-lang="en" lang="en"><b>EN</b><small>English</small></button>
+        <button type="button" data-lang="ko" lang="ko"><b>KO</b><small>한국어</small></button>
+        <button type="button" data-lang="zh" lang="zh-Hans"><b>ZH</b><small>中文</small></button>
+        <button type="button" data-lang="ja" lang="ja"><b>JA</b><small>日本語</small></button>
+      </div>
     </div>
   </details>
-</div></nav>
+</nav>
+
+<!-- station panels (brief-24 3-4): demo data, one per chapter, each with its own entrance (motion.js). Decoration only -->
+<div class="hud n1" id="hud1" aria-hidden="true">
+  <div class="hh"><i class="tile s-wait"><svg><use href="#g-wait"/></svg></i><div><b data-i18n="hud.1.t">db-migration agent is waiting for your answer</b><small data-i18n="hud.1.s">permission · 2 min ago</small></div></div>
+  <div class="path" data-break>~/projects/acme-shop</div>
+  <div class="code"><span class="pr">$</span> <span data-break>pnpm db:migrate --apply 0042_orders</span></div>
+  <div class="risk"><i><svg><use href="#g-err"/></svg></i><span data-i18n="hud.1.risk">Database issue</span></div>
+  <div class="acts"><span class="b pri"><span data-i18n="hud.allow">Allow</span> <kbd>↵</kbd></span><span class="b"><span data-i18n="hud.deny">Deny</span> <kbd>esc</kbd></span><span class="lnk" data-i18n="hud.term">terminal ↗</span></div>
+  <div class="next"><i class="tile sm s-wait"><svg><use href="#g-wait"/></svg></i><span><b>merge</b> feat/coupons → main</span><span class="ar">→</span></div>
+</div>
+<div class="hud n2" id="hud2" aria-hidden="true">
+  <div class="cmp"><span class="caret" id="typed"></span><span class="mic"><svg width="12" height="14"><use href="#mic-ic"/></svg></span></div>
+  <div class="split">
+    <div class="sp-h"><i class="tile s-think"><svg><use href="#g-think"/></svg></i><span data-i18n="hud.2.split">Master split the work into 3</span></div>
+    <div class="row"><i class="tile s-work"><svg><use href="#g-work"/></svg></i><b>checkout-api</b><span data-i18n="hud.2.r1">coupons</span></div>
+    <div class="row"><i class="tile s-work"><svg><use href="#g-work"/></svg></i><b>cart-ui</b><span data-i18n="hud.2.r2">discount badge</span></div>
+    <div class="row"><i class="tile s-work"><svg><use href="#g-work"/></svg></i><b>docs</b><span data-i18n="hud.2.r3">checkout guide</span></div>
+  </div>
+</div>
+<div class="hud n3" id="hud3" aria-hidden="true">
+  <div class="gate-h"><span class="gk">GATE</span><b data-i18n="hud.3.t">merge into main?</b><small>feat/coupons</small></div>
+  <div class="checks"><span><i class="tile s-work"><svg><use href="#g-ok"/></svg></i><span data-i18n="hud.3.tests">tests 128</span></span><span><i class="tile s-work"><svg><use href="#g-ok"/></svg></i><span data-i18n="hud.3.review">review</span></span><span class="fc"><span data-i18n="hud.3.files">6 files</span> <em class="ad">+142</em> <em class="rm">−38</em></span></div>
+  <div class="diff"><div><u>12</u><span class="rm">- return sum(cart.items)</span></div><div><u>12</u><span class="ad">+ const base = sum(cart.items)</span></div><div><u>13</u><span class="ad">+ return applyCoupon(base, cart.coupon)</span></div></div>
+  <div class="b pri full"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3M6 6v1M10 6v1M8 6v3H7M6 11c1 1 3 1 4 0"/></svg><span data-i18n="hud.3.face">Approve with Face ID</span></div>
+  <div class="alt" data-i18n="hud.3.alt">or enter the 4-digit code from your laptop</div>
+</div>
+<div class="hud n4" id="hud4" aria-hidden="true">
+  <!-- demo QR (landing4 qr-c-card-small, short demo URL) — a picture only; real pairing happens in the app -->
+  <div class="pair"><img class="qr" id="qr" src="assets/qr-demo.svg" alt="" width="164" height="164"><div><b data-i18n="hud.4.t">pair a phone</b><ol><li data-i18n="hud.4.1">Open camera</li><li data-i18n="hud.4.2">Scan QR</li><li data-i18n="hud.4.3">Accept on laptop</li><li data-i18n="hud.4.4">Connected :)</li></ol></div></div>
+  <div class="via"><span class="dot"></span><span data-i18n="hud.4.via">Tailscale · encrypted · view-only for now</span></div>
+</div>
 
 <main id="main">
-  <!-- HERO: full-bleed product demo (landing2 render, demo names only). The JPEG poster is all you get without JS, under
-       reduced motion or Save-Data; motion.js lays the language's <video autoplay muted loop playsinline> over it (EN video for en/zh/ja). -->
-  <section class="hero">
-    <div class="demo" id="demo" data-hero-en="assets/hero-demo-en" data-hero-ko="assets/hero-demo-ko">
-      <img class="poster" id="hero-poster" src="assets/hero-poster-en.jpg" width="1320" height="760" alt="" fetchpriority="high">
-    </div>
-    <div class="copy"><div class="wrap">
-      <div class="txt">
-        <h1 data-i18n="hero.title"><span class="br">Watch your AI team</span> <span class="br">work, at a glance.</span></h1>
-        <p class="lead" data-i18n="hero.lead">See the Claude Code and Codex agents you already run in a pixel space station, and hand them work with blocks.</p>
-      </div>
-      <div class="ctas">
-        <a class="pill white lg" href="{{REPO_URL}}" data-i18n="hero.github">View on GitHub</a>
-        <button class="pill dark lg cmd-btn" id="copy" type="button"><code id="cmd">npx {{NPM_PACKAGE}}</code><svg class="ci" width="16" height="16" aria-hidden="true"><use href="#copy-ic"/></svg><span class="cl" data-i18n="hero.copy" aria-live="polite">Copy</span></button>
-      </div>
-    </div></div>
-  </section>
+  <!-- six chapters (brief-24 3-1): data-u = camera (galaxy / zoom / system), data-h = station panel -->
+  <section class="ch" id="features" data-u="galaxy" data-h="" aria-labelledby="c1"><div class="in">
+    <p class="idx"><b>01</b> / 05</p>
+    <h1 id="c1" data-i18n="c1.t"><span class="br">every team</span> <span class="br">is a galaxy.</span></h1>
+    <p class="lead" data-i18n="c1.p">Your projects are star systems. The bright one is busy; the one that blinks amber is waiting on you.</p>
+    <div class="ctas"><a class="cta" href="{{REPO_URL}}"><span data-i18n="hero.github">view on github</span> <span aria-hidden="true">→</span></a><button class="cmdbox" id="copy" type="button"><code id="cmd">npx {{NPM_PACKAGE}}</code><span class="cp" data-i18n="hero.copy" aria-live="polite">copy</span></button></div>
+  </div></section>
+  <section class="ch" data-u="zoom" data-h="" aria-labelledby="c2"><div class="in">
+    <p class="idx"><b>02</b> / 05</p>
+    <h2 id="c2" data-i18n="c2.t"><span class="br">each project</span> <span class="br">is a solar system.</span></h2>
+    <p class="lead" data-i18n="c2.p"><span class="br">The master agent is the sun.</span> <span class="br">Worker agents are planets, each with its own role.</span> <span class="br">They orbit, and the outer ring handles Git work.</span></p>
+    <ul class="legend">
+      <li><i class="tile sm s-work"><svg><use href="#g-work"/></svg></i><span data-i18n="lg.1">working</span></li>
+      <li><i class="tile sm s-wait"><svg><use href="#g-wait"/></svg></i><span data-i18n="lg.2">waiting</span></li>
+      <li><i class="tile sm s-err"><svg><use href="#g-err"/></svg></i><span data-i18n="lg.3">failing</span></li>
+      <li><i class="tile sm s-rest"><svg><use href="#g-rest"/></svg></i><span data-i18n="lg.4">sleeping</span></li>
+    </ul>
+  </div></section>
+  <section class="ch" data-u="system" data-h="hud1" aria-labelledby="c3"><div class="in">
+    <p class="idx"><b>03</b> / 05</p>
+    <h2 id="c3" data-i18n="c3.t"><span class="br">a planet stops</span> <span class="br">when it needs you.</span></h2>
+    <p class="lead" data-i18n="c3.p"><span class="br">A stopped planet waits for your next order.</span> <span class="br">Answer what each agent asks for,</span> <span class="br">and the agent keeps working in its terminal.</span></p>
+  </div></section>
+  <section class="ch" data-u="system" data-h="hud2" aria-labelledby="c4"><div class="in">
+    <p class="idx"><b>04</b> / 05</p>
+    <h2 id="c4" data-i18n="c4.t"><span class="br">One task,</span> <span class="br">shared by many planets.</span></h2>
+    <p class="lead" data-i18n="c4.p"><span class="br">Type or say a goal.</span> <span class="br">The lead splits the work, and comets carry it out between orbits.</span></p>
+  </div></section>
+  <section class="ch" data-u="system" data-h="hud3" aria-labelledby="c5"><div class="in">
+    <p class="idx"><b>05</b> / 05</p>
+    <h2 id="c5" data-i18n="c5.t"><span class="br">Nothing moves ahead</span> <span class="br">without my approval.</span></h2>
+    <p class="lead" data-i18n="c5.p">main, push and deploy always get a second check — from your laptop or your phone.</p>
+  </div></section>
+  <section class="ch" id="phone" data-u="system" data-h="hud4" aria-labelledby="c6"><div class="in">
+    <p class="idx"><b>+</b> <span data-i18n="idx.phone">phone</span></p>
+    <h2 id="c6" data-i18n="c6.t"><span class="br">Scan the QR,</span> <span class="br">and keep working from your phone.</span></h2>
+    <p class="lead" data-i18n="c6.p"><span class="br">Connect over the same Wi-Fi or Tailscale.</span> <span class="br">No outside server in between.</span></p>
+  </div></section>
 
+  <!-- end chapter: install + three plan tiles; the coffee tile only exists when "sponsorUrl" is set -->
+  <section class="end" id="start" aria-labelledby="c-end"><div class="in">
+    <p class="idx" data-i18n="end.idx">free for now</p>
+    <h2 id="c-end" data-i18n="end.t"><span class="br">your universe</span> <span class="br">starts here.</span></h2>
+    <button class="cmdbox" id="copy2" type="button"><code id="cmd2">npx {{NPM_PACKAGE}}</code><span class="cp" data-i18n="hero.copy" aria-live="polite">copy</span></button>
+    <div class="tiers">
+      <a href="#pricing"><b data-i18n="end.n.p">personal</b><span data-i18n="end.personal">free · AGPL-3.0</span></a>
+      <a href="#pricing"><b data-i18n="end.n.t">team</b><span data-i18n="end.team">$6 / dev / month</span></a>
+      <!--if:SPONSOR_URL--><a class="coffee-cup-host" href="{{SPONSOR_URL}}" target="_blank" rel="noopener noreferrer"><b data-i18n="end.n.c">coffee</b><span data-i18n="end.coffee">buy the developer one</span></a><!--/if-->
+    </div>
+  </div></section>
+
+  <div class="after">
   <section class="works" aria-label="Works with"><div class="wrap works-in">
     <p class="works-label" data-i18n="works.label">Works with</p>
     <!-- one original pixel glyph per connector category (brief-15 3-1) — never the tools' logos or lookalikes (business: brand-logo-check.md). Colours per data-k in styles.css -->
@@ -125,7 +206,7 @@
       </div>
       <div class="wp-g" data-k="ide">
         <p class="wp-h" id="wp-ide"><svg class="kt" width="13" height="13" aria-hidden="true"><use href="#k-ide"/></svg><span data-i18n="wp.ide">IDE agents</span></p>
-        <ul aria-labelledby="wp-ide"><li class="soon">Cursor <span class="wsoon" data-i18n="wtag.soon">soon</span></li><li class="soon">Cline · Roo <span class="wsoon" data-i18n="wtag.soon">soon</span></li></ul>
+        <ul aria-labelledby="wp-ide"><li class="soon">Cursor <span class="wsoon" data-i18n="wtag.soon">soon</span></li><li class="soon">Cline&nbsp;· Roo <span class="wsoon" data-i18n="wtag.soon">soon</span></li></ul>
       </div>
       <div class="wp-g" data-k="cloud">
         <p class="wp-h" id="wp-cloud"><svg class="kt" width="13" height="13" aria-hidden="true"><use href="#k-cloud"/></svg><span data-i18n="wp.cloud">Cloud APIs</span></p>
@@ -146,129 +227,6 @@
     </div>
   </div></section>
 
-  <!-- 3 CELLS: each cell is one link named by its title; the moving pictures are decoration (aria-hidden) -->
-  <section id="features" class="sec" aria-labelledby="h-cells"><div class="wrap">
-    <h2 id="h-cells" data-i18n="cells.title"><span class="br">Watch.</span> <span class="br">Connect.</span> <span class="br">Delegate.</span></h2>
-    <div class="grid3">
-      <a class="cell" href="{{REPO_URL}}#features" aria-labelledby="t-office">
-        <div class="cell-vis anim" aria-hidden="true">
-          <div class="mini-office"></div>
-          <div class="ob-bub">?</div>
-          <div class="ob-card"><span class="sq"></span><div><b>db-migration</b><small data-i18n="demo.waiting">Waiting for your answer</small></div></div>
-        </div>
-        <div class="cell-txt"><b id="t-office" data-i18n="c.office.t">Office view</b><span data-i18n="c.office.d">Every session gets a star at a desk. See who's working and who's waiting on you.</span></div>
-        <svg class="go-ic" aria-hidden="true"><use href="#go-ic"/></svg>
-      </a>
-      <a class="cell" href="{{REPO_URL}}#features" aria-labelledby="t-block">
-        <!-- Block view = brief-13 frame 3 grammar (n8n/f3.png + brief-13-blockview-fix): 60px block, status-colour border, flat star,
-             one status badge top-right, name + "task · status" line, wires coloured by their source block (dashed + flowing when live),
-             arrowhead tinted red into an errored block, leader = double border + chip -->
-        <div class="cell-vis anim blocks" aria-hidden="true"><div class="bg-box">
-          <svg class="wires" viewBox="0 0 400 300" width="400" height="300">
-            <path class="wire flow s-think" d="M100 136 C 136 136, 142 66, 176 66"/><path class="tip s-think" d="M169 61.5 L177 66 L169 70.5z"/>
-            <path class="wire flow s-think" d="M100 136 C 136 136, 142 206, 176 206"/><path class="tip s-think" d="M169 201.5 L177 206 L169 210.5z"/>
-            <path class="wire flow s-work" d="M240 66 C 276 66, 282 136, 312 136"/><path class="tip s-err" d="M305 131.5 L313 136 L305 140.5z"/>
-            <path class="wire flow s-wait" d="M240 206 C 276 206, 282 136, 312 136"/><path class="tip s-err" d="M305 131.5 L313 136 L305 140.5z"/>
-          </svg>
-          <span class="wl wl-a" data-i18n="blk.e.api">Coupons</span>
-          <span class="wl wl-d" data-i18n="blk.e.db">Migration</span>
-          <div class="blk lead st-think b-lead"><div class="blk-box"><span class="blk-chip">♛ <span data-i18n="blk.lead">Leader</span></span><svg class="star"><use href="#star"/></svg><svg class="bd"><use href="#g-think"/></svg></div><b class="blk-n">lead</b><small class="blk-s" data-i18n="blk.s.lead">Leader · Splitting work</small></div>
-          <div class="blk st-work b-api"><div class="blk-box"><svg class="star"><use href="#star"/></svg><svg class="bd"><use href="#g-work"/></svg></div><b class="blk-n">checkout-api</b><small class="blk-s" data-i18n="blk.s.api">Coupons · Working</small></div>
-          <div class="blk st-wait b-db"><div class="blk-box"><svg class="star"><use href="#star"/></svg><svg class="bd"><use href="#g-wait"/></svg></div><b class="blk-n">db-migration</b><small class="blk-s" data-i18n="blk.s.db">Migration · Waiting for me</small></div>
-          <div class="blk st-err b-test"><div class="blk-box"><svg class="star"><use href="#star"/></svg><svg class="bd"><use href="#g-err"/></svg></div><b class="blk-n">test-runner</b><small class="blk-s" data-i18n="blk.s.test">Checks · 3 failed</small></div>
-        </div></div>
-        <div class="cell-txt"><b id="t-block" data-i18n="c.block.t">Block view</b><span data-i18n="c.block.d">The same team as blocks and lines, so you can see who hands work to whom.</span></div>
-        <svg class="go-ic" aria-hidden="true"><use href="#go-ic"/></svg>
-      </a>
-      <a class="cell" href="{{REPO_URL}}#features" aria-labelledby="t-delegate">
-        <div class="cell-vis anim" aria-hidden="true">
-          <div class="ask"><div class="t"><span class="type" data-i18n="demo.ask">Add coupons to checkout</span></div><div class="f"><span data-i18n="demo.askFoot">Leader · Dev · Git keeper</span><span class="go">↑</span></div></div>
-          <div class="split">
-            <span class="c1"><i class="st-work"></i><em data-i18n="demo.split1">Coupons → checkout-api</em></span>
-            <span class="c2"><i class="st-work"></i><em data-i18n="demo.split2">Discounts → cart-ui</em></span>
-            <span class="c3"><i class="st-think"></i><em data-i18n="demo.split3">Docs → docs</em></span>
-          </div>
-        </div>
-        <div class="cell-txt"><b id="t-delegate" data-i18n="c.delegate.t">Delegate</b><span data-i18n="c.delegate.d">Write one line. The leader splits it up for the team and asks you before anything risky.</span></div>
-        <svg class="go-ic" aria-hidden="true"><use href="#go-ic"/></svg>
-      </a>
-    </div>
-  </div></section>
-
-  <!-- VIDEO + CONNECTIONS -->
-  <section id="connect" class="sec" aria-labelledby="h-start"><div class="wrap">
-    <h2 id="h-start" data-i18n="start.title">Up and running in minutes</h2>
-    <div class="grid2">
-      <a class="cell" href="{{REPO_URL}}#quick-start" aria-labelledby="t-install">
-        <!-- office loop (scripts/demo/loop.mjs, demo data). PNG = first frame; motion.js adds the video when allowed -->
-        <div class="cell-vis video" aria-hidden="true" data-loop="assets/station-hero" data-loop-mobile="assets/station-hero-mobile">
-          <img class="px" src="assets/station-hero.png" width="2806" height="1110" alt="" loading="lazy">
-        </div>
-        <div class="cell-txt"><b id="t-install" data-i18n="c.install.t">From install to your first office</b><span data-i18n="c.install.d">One command. It finds the agents you already use and seats them in the station.</span></div>
-        <svg class="go-ic" aria-hidden="true"><use href="#go-ic"/></svg>
-      </a>
-      <a class="cell" href="{{REPO_URL}}#quick-start" aria-labelledby="t-tools">
-        <div class="cell-vis conns anim" aria-hidden="true">
-          <div class="marq"><div class="track">
-            <div class="conn" data-k="cli"><svg class="ic"><use href="#k-cli"/></svg><div>Claude Code<small data-i18n="conn.claude">Finds sessions automatically</small></div><span class="ok" data-i18n="conn.on">Connected</span></div>
-            <div class="conn" data-k="cli"><svg class="ic"><use href="#k-cli"/></svg><div>Codex<small data-i18n="conn.codex">Reads session history</small></div><span class="ok" data-i18n="conn.on">Connected</span></div>
-            <div class="conn" data-k="mux"><svg class="ic"><use href="#k-mux"/></svg><div>herdr<small data-i18n="conn.herdr">Team work panes</small></div><span class="ok" data-i18n="conn.on">Connected</span></div>
-            <div class="conn" data-k="local"><svg class="ic"><use href="#k-local"/></svg><div>Ollama<small data-i18n="conn.ollama">Local models on your machine</small></div><span class="add" data-i18n="conn.add">＋ Connect</span></div>
-            <div class="conn" data-k="cloud"><svg class="ic"><use href="#k-cloud"/></svg><div><span data-i18n="conn.keys.n">API keys</span><small data-i18n="conn.keys">OpenAI · Anthropic usage</small></div><span class="add" data-i18n="conn.add">＋ Connect</span></div>
-            <div class="conn" data-k="hook"><svg class="ic"><use href="#k-hook"/></svg><div><span data-i18n="conn.hook.n">Webhooks</span><small data-i18n="conn.hook">One POST and a character appears</small></div><span class="ok" data-i18n="conn.on">Connected</span></div>
-            <!-- second copy for the endless loop (main.js clones the six rows above) -->
-          </div></div>
-          <div class="tiles"><span data-k="cli"><svg><use href="#k-cli"/></svg></span><span data-k="mux"><svg><use href="#k-mux"/></svg></span><span data-k="hook"><svg><use href="#k-hook"/></svg></span></div>
-        </div>
-        <div class="cell-txt"><b id="t-tools" data-i18n="c.tools.t">Works with the tools you have</b><span data-i18n="c.tools.d">Your config files stay untouched. What can be found is found; the rest connects in a few clicks.</span></div>
-        <svg class="go-ic" aria-hidden="true"><use href="#go-ic"/></svg>
-      </a>
-    </div>
-  </div></section>
-
-  <!-- FEED + MERGE APPROVAL -->
-  <section class="sec" aria-labelledby="h-ask"><div class="wrap">
-    <h2 id="h-ask" data-i18n="ask.title"><span class="br">Know the moment</span> <span class="br">an agent asks</span></h2>
-    <div class="grid2">
-      <a class="cell" href="{{REPO_URL}}#features" aria-labelledby="t-activity">
-        <div class="cell-vis feed anim" aria-hidden="true"><div class="stack">
-          <div class="msg m1"><span class="av st-wait"><svg class="star"><use href="#star"/></svg></span><div><b>db-migration</b><span class="tm" data-i18n="feed.now">just now</span><p data-i18n="feed.q">"Apply migration 0042_orders? (y/n)"</p><div class="act"><span class="pri" data-i18n="feed.answer">Go answer</span><span data-i18n="feed.details">Details</span></div></div></div>
-          <div class="msg m2"><span class="av st-err"><svg class="star"><use href="#star"/></svg></span><div><b>test-runner</b><span class="tm" data-i18n="feed.1m">1m ago</span><p data-i18n="feed.err">3 of 128 tests failed (checkout.spec.ts)</p><div class="act"><span data-i18n="feed.retry">Retry</span></div></div></div>
-          <div class="msg m3"><span class="av st-think"><svg class="star"><use href="#star"/></svg></span><div><b>lead</b><span class="tm" data-i18n="feed.4m">4m ago</span><p data-i18n="feed.split">Split the work into 6 tasks — coupons, discounts, migration…</p></div></div>
-          <div class="msg m4 late"><span class="av me"><b data-i18n="feed.you">You</b></span><div><b data-i18n="feed.you">You</b><span class="tm" data-i18n="feed.now">just now</span><p data-i18n="feed.me">Also update the checkout docs</p></div></div>
-          <div class="msg m5 late"><span class="av st-think"><svg class="star"><use href="#star"/></svg></span><div><b>lead</b><span class="tm" data-i18n="feed.now">just now</span><p data-i18n="feed.assigned">Assigned 1 task to docs</p><div class="act"><span data-i18n="feed.block">Block view</span></div></div></div>
-          </div><div class="composer"><span class="k" data-i18n="feed.composer">What should the team do?</span><span class="box"><span class="ph" data-i18n="feed.ph">e.g. "Also update the checkout docs"</span><span class="typ type" data-i18n="feed.me">Also update the checkout docs</span></span></div>
-        </div>
-        <div class="cell-txt"><b id="t-activity" data-i18n="c.activity.t">Activity</b><span data-i18n="c.activity.d">Questions, failures and finished work stack up line by line. Answer or retry right there.</span></div>
-        <svg class="go-ic" aria-hidden="true"><use href="#go-ic"/></svg>
-      </a>
-      <a class="cell" href="{{REPO_URL}}#features" aria-labelledby="t-approve">
-        <!-- merge flow (landing2 #mg): the branch passes Tests and Review, waits at the gate, the cursor clicks Approve, it merges into main. motion.js drives it -->
-        <div class="cell-vis merge" aria-hidden="true">
-          <svg id="mg" viewBox="0 0 520 300">
-            <path d="M20 230 H500" class="mg-main"/>
-            <text x="24" y="258" class="mg-lbl">main</text>
-            <circle cx="80" cy="230" r="6" class="mg-commit"/><circle cx="200" cy="230" r="6" class="mg-commit"/>
-            <path id="br" d="M40 110 H380 C 420 110, 430 230, 470 230" class="mg-br"/>
-            <path id="brDone" d="M40 110 H380 C 420 110, 430 230, 470 230" class="mg-done" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1"/>
-            <!-- the packet is drawn under the pills and the gate (opaque fills), so it slips beneath them instead of over -->
-            <circle id="pk" r="6" cx="40" cy="110"/>
-            <text x="40" y="92" class="mg-brl" data-i18n="merge.branch">feat/coupons · 3 tasks</text>
-            <g id="n1" class="mg-node"><rect x="106" y="94" width="88" height="32" rx="16"/><circle cx="124" cy="110" r="7" class="dot"/><path d="M120.5 110 l2.5 2.5 l4.5 -5" class="ck"/><text x="137" y="115" data-i18n="merge.tests">Tests</text></g>
-            <g id="n2" class="mg-node"><rect x="216" y="94" width="88" height="32" rx="16"/><circle cx="234" cy="110" r="7" class="dot"/><path d="M230.5 110 l2.5 2.5 l4.5 -5" class="ck"/><text x="247" y="115" data-i18n="merge.review">Review</text></g>
-            <g id="gate"><rect x="322" y="88" width="116" height="44" rx="12" class="gb"/><text x="338" y="106" class="gt gt-wait" data-i18n="merge.gate">Needs you</text><text x="380" y="115" class="gt gt-ok"><tspan>✓ </tspan><tspan data-i18n="merge.approved">Approved</tspan></text>
-              <rect x="338" y="111" width="84" height="16" rx="5" class="ab"/><text x="380" y="123" class="at" data-i18n="merge.approve">Approve</text></g>
-            <circle id="mEnd" cx="470" cy="230" r="9"/>
-            <g id="mLbl"><rect x="330" y="248" width="170" height="30" rx="15"/><text x="415" y="268" data-i18n="merge.done">Merged into main ✓</text></g>
-          </svg>
-          <svg class="acur" id="acur" viewBox="0 0 22 22"><path d="M3 2 L3 18 L7.5 13.5 L11 20.5 L13.5 19.3 L10 12.5 L16.5 12.5 Z" fill="#fff" stroke="#000" stroke-width="1.2" stroke-linejoin="round"/></svg>
-        </div>
-        <div class="cell-txt"><b id="t-approve" data-i18n="c.approve.t">You approve before it merges</b><span data-i18n="c.approve.d">Merging into main or pushing waits for your approval. Non-developer teammates can approve with one button.</span></div>
-        <svg class="go-ic" aria-hidden="true"><use href="#go-ic"/></svg>
-      </a>
-    </div>
-  </div></section>
-
   <!-- PRIVACY: kept (core promise), quiet 4-cell grid -->
   <section id="privacy" class="sec" aria-labelledby="h-priv"><div class="wrap">
     <h2 id="h-priv" data-i18n="priv.title"><span class="br">Nothing leaves</span> <span class="br">your machine.</span></h2>
@@ -279,6 +237,72 @@
       <li><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path d="M2 8c2-3 4-4 6-4s4 1 6 4c-2 3-4 4-6 4s-4-1-6-4z" fill="none" stroke="#5b8def"/><path d="M3 13L13 3" stroke="#e0533f"/></svg><p data-i18n="priv.3"><b>No telemetry</b> by default. This website has no trackers or cookies either.</p></li>
       <li><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path d="M5 4L1 8l4 4M11 4l4 4-4 4" fill="none" stroke="#eef0f6"/><path d="M9 3L7 13" stroke="#6fcf6a"/></svg><p data-i18n="priv.4"><b>Open source</b> under AGPL-3.0 — read exactly what it does.</p></li>
     </ul>
+  </div></section>
+
+  <!-- WHY (brief-29): one bento of small app-screen slices. Demo data, decoration only; icons are Lucide (ISC). Not in 0.6.0 → .soon badge -->
+  <section id="why" class="sec" aria-labelledby="h-why"><div class="wrap">
+    <p class="eye" data-i18n="why.eye">why {{NAME}}</p>
+    <h2 id="h-why" data-i18n="why.title"><span class="br">Not just</span> <span class="br">for the terminal.</span></h2>
+    <p class="sub" data-i18n="why.sub">See what your agents and Git are doing in plain words and pictures. Nothing changes until you say so.</p>
+    <div class="bento">
+      <article class="cell wa">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
+        <h3 data-i18n="why.a.t">Git, made visible.</h3>
+        <p data-i18n="why.a.p">Changed files, commits and how far you are ahead of the remote, at a glance. {{NAME}} suggests the next step, and every write (stage, commit, push, PR) opens a preview you confirm first.</p>
+        <div class="vis repo" aria-hidden="true">
+          <div class="rp"><div class="rh">feat/coupons<span data-i18n="why.a.ahead">↑2 ahead</span></div>
+            <div class="fr"><i class="add"></i><span>src/checkout/coupon.ts</span><span class="n"><b>+48</b> <em>−6</em></span></div>
+            <div class="fr"><i class="mod"></i><span>src/checkout/total.ts</span><span class="n"><b>+12</b> <em>−3</em></span></div>
+            <div class="fr"><i class="add"></i><span>tests/coupon.spec.ts</span><span class="n"><b>+31</b></span></div>
+          </div>
+          <div>
+            <div class="nx"><div><span data-i18n="why.a.next">Next: push 2 commits</span><small data-i18n="why.a.nextw">tests passed · no conflicts</small></div><span class="go" data-i18n="why.a.prev">Preview</span></div>
+            <div class="pv"><div class="pt" data-i18n="why.a.pvt">Push 2 commits to origin</div><code data-break>git push origin feat/coupons</code><div class="btns"><span data-i18n="why.a.cancel">Cancel</span><span class="p" data-i18n="why.a.ok">Push</span></div></div>
+          </div>
+        </div>
+      </article>
+      <article class="cell wb">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <h3 data-i18n="why.b.t">Easy for people who don’t code.</h3>
+        <p data-i18n="why.b.p">Status in plain sentences, not logs. Hand off a task in one line, then approve merge and push with one button. Risky steps always ask first.</p>
+        <div class="vis stack">
+          <div class="say" aria-hidden="true" data-i18n="why.b.say"><b>checkout-api</b> is adding a coupon field.<small>3 of 6 tasks done · 2 min ago</small></div>
+          <div class="ask" aria-hidden="true"><div class="at"><i class="tile sm s-wait"><svg><use href="#g-wait"/></svg></i><span data-i18n="why.b.ask">db-migration agent is waiting for your answer</span></div><code data-break>pnpm db:migrate --apply 0042_orders</code><div class="btns"><span data-i18n="why.b.deny">Deny</span><span class="p" data-i18n="why.b.allow">Accept</span></div></div>
+          <div class="ask ok" aria-hidden="true"><div class="at"><i class="tile sm s-work"><svg><use href="#g-ok"/></svg></i><span data-i18n="why.b.merge">Merge feat/coupons into main</span></div><div class="chk"><span data-i18n="why.b.tests">tests</span><span data-i18n="why.b.review">review</span></div><div class="btns"><span data-i18n="why.b.diff">Changes</span><span class="p" data-i18n="why.b.approve">Approve</span></div></div>
+          <p class="wfoot" data-i18n="why.b.foot">Team plan: approver seats are free <span class="soon">soon</span></p>
+        </div>
+      </article>
+      <article class="cell">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+        <h3 data-i18n="why.c.t">Zero setup</h3>
+        <p data-i18n="why.c.p">Finds Claude Code, Codex, herdr, Ollama, API keys and webhooks on its own. Your config files stay untouched.</p>
+        <ul class="vis srcs" aria-hidden="true"><li>Claude Code</li><li>Codex</li><li>herdr</li><li>Ollama</li><li>API keys</li><li>webhook</li></ul>
+      </article>
+      <article class="cell">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg>
+        <h3 data-i18n="why.d.t">What needs you comes first</h3>
+        <p data-i18n="why.d.p">Questions, permission requests and approvals rise to the top, with a count on the side bar.</p>
+        <div class="vis rail" aria-hidden="true"><div class="rl on"><span data-i18n="why.d.r1">Waiting for you</span><span class="c">2</span></div><div class="rl"><span>db-migration</span><small data-i18n="why.d.r2">answer</small></div><div class="rl"><span>main ← feat/coupons</span><small data-i18n="why.d.r3">approval</small></div></div>
+      </article>
+      <article class="cell">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+        <h3 data-i18n="why.e.t">Usage and cost, readable</h3>
+        <p data-i18n="why.e.p">Today’s cost, tokens by the hour and finished work, in plain words. Costs are estimated from public prices.</p>
+        <div class="vis" aria-hidden="true"><div class="big">$4.20<small data-i18n="why.e.of">of $10 today</small></div><div class="ticks" id="why-ticks"></div></div>
+      </article>
+      <article class="cell">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>
+        <h3><span data-i18n="why.f.t">Check from your phone</span> <span class="soon" data-i18n="why.f.soon">control soon</span></h3>
+        <p data-i18n="why.f.p">Scan a QR code and watch over Wi-Fi or Tailscale, with no outside server in between. View-only for now.</p>
+        <div class="vis qrw" aria-hidden="true"><img src="assets/qr-demo.svg" alt="" width="88" height="88"><ol class="steps"><li data-i18n="hud.4.1">Open camera</li><li data-i18n="hud.4.2">Scan QR</li><li data-i18n="hud.4.3">Accept on laptop</li><li data-i18n="hud.4.4">Connected :)</li></ol></div>
+      </article>
+      <article class="cell">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>
+        <h3 data-i18n="why.g.t">In your language</h3>
+        <p data-i18n="why.g.p">The app speaks English and Korean. This site also reads in Chinese and Japanese.</p>
+        <div class="vis langs" aria-hidden="true"><span class="app" lang="en">English</span><span class="app" lang="ko">한국어</span><span lang="zh-Hans">中文</span><span lang="ja">日本語</span><small data-i18n="why.g.legend">outlined = in the app · all four on this site</small></div>
+      </article>
+    </div>
   </div></section>
 
   <!-- PRICING: two plans on a shared subgrid so both buttons line up (landing/plans-cta-align.md) -->
@@ -292,10 +316,10 @@
         <p class="psub" data-i18n="plan.p.sub">Open source · no account</p>
         <ul>
           <li data-i18n="plan.p.1">Claude Code, Codex, Gemini CLI, Ollama, API keys, webhooks</li>
-          <li data-i18n="plan.p.2">Office · Block view · Dashboard</li>
+          <li data-i18n="plan.p.2">Space view · Dashboard · Activity</li>
           <li data-i18n="plan.p.3">Delegate with the harness (herdr)</li>
         </ul>
-        <div class="cta">
+        <div class="plan-cta">
           <a class="pill dark" href="{{REPO_URL}}" data-i18n="plan.p.cta">View on GitHub</a>
           <small data-i18n="plan.p.note">Installs in a minute · no account</small>
           <a class="q" href="{{REPO_URL}}#quick-start" data-i18n="plan.p.guide">How to install →</a>
@@ -306,14 +330,14 @@
         <p class="desc" data-i18n="plan.t.desc">Early bird · no payment now</p>
         <!-- static figure (no count-up, user decision) -->
         <p class="amt">$6<small data-i18n="team.per"> / dev / month</small></p>
-        <p class="psub"><s>$12</s> · <span data-i18n="team.year">or $60 / year</span></p>
+        <p class="psub"><s>$12</s>&nbsp;· <span data-i18n="team.year">or $60 / year</span></p>
         <ul>
-          <li data-i18n="plan.t.1">Shared offices</li>
+          <li data-i18n="plan.t.1">Shared projects</li>
           <li data-i18n="plan.t.2">Team cost and budgets</li>
           <li data-i18n="plan.t.3">Approvals by non-developer teammates</li>
           <li data-i18n="plan.t.4">Conflict diagnosis</li>
         </ul>
-        <div class="cta">
+        <div class="plan-cta">
           <!-- Early-bird form: set "formUrl" in site/site.config.json (filled in at build). Empty = non-clickable "coming soon". -->
           <a class="pill green" id="reserve" data-form-url="{{FORM_URL}}" aria-disabled="true" data-i18n="team.soon">Reserve early-bird pricing — coming soon</a>
           <small data-i18n="team.3">30-day free trial for everyone</small>
@@ -328,29 +352,13 @@
       <div><b data-i18n="perk.3.t">Small teams free</b><span data-i18n="perk.3.d">Teams with 3 or fewer developers</span></div>
     </div>
   </div></section>
-
-  <!-- FINAL -->
-  <section id="start" class="final" aria-labelledby="h-final"><div class="wrap">
-    <h2 id="h-final" data-i18n="final.title"><span class="br">Your AI team</span> <span class="br">starts here.</span></h2>
-    <div class="cmd">
-      <div class="line"><span aria-hidden="true">$</span> <code id="cmd2">npx {{NPM_PACKAGE}}</code></div>
-      <div class="f"><span data-i18n="final.req">Node 20+ · macOS · Linux · Windows</span><button class="pill white sm" id="copy2" type="button"><svg class="ci" width="14" height="14" aria-hidden="true"><use href="#copy-ic"/></svg><span data-i18n="hero.copy" aria-live="polite">Copy</span></button></div>
-    </div>
-    <div class="chips">
-      <a href="{{REPO_URL}}#quick-start" data-i18n="final.c1">Connect Claude Code</a>
-      <a href="{{REPO_URL}}#quick-start" data-i18n="final.c2">Connect Codex</a>
-      <a href="{{REPO_URL}}#features" data-i18n="final.c3">Turn on the harness</a>
-      <a href="{{REPO_URL}}#any-other-agent-webhook" data-i18n="final.c4">See a demo office</a>
-    </div>
-    <!-- quiet "buy a coffee" line (brief-18): only when "sponsorUrl" is set -->
-    <!--if:SPONSOR_URL--><p class="coffee-line"><a class="coffee-cup-host" href="{{SPONSOR_URL}}" target="_blank" rel="noopener noreferrer"><svg class="coffee-cup" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" shape-rendering="crispEdges"><g class="steam"><rect x="4" y="2" width="1" height="2"/><rect x="7" y="1" width="1" height="2"/><rect x="10" y="2" width="1" height="2"/></g><rect x="2" y="6" width="10" height="1" fill="#a3a9bd"/><rect x="3" y="7" width="8" height="1" fill="#8a6a4e"/><rect x="2" y="7" width="1" height="6" fill="#f4f0e2"/><rect x="11" y="7" width="1" height="6" fill="#f4f0e2"/><rect x="3" y="8" width="8" height="5" fill="#f4f0e2"/><rect x="12" y="8" width="2" height="1" fill="#a3a9bd"/><rect x="13" y="9" width="1" height="2" fill="#a3a9bd"/><rect x="12" y="11" width="2" height="1" fill="#a3a9bd"/><rect x="1" y="14" width="13" height="1" fill="#a3a9bd"/></svg><span data-i18n="coffee.final">Enjoying it? Buy the developer a coffee ☕</span></a></p><!--/if-->
-  </div></section>
+  </div>
 </main>
 
 <footer class="foot"><div class="wrap">
   <div class="cols">
     <div><a class="brand" href="#main" aria-label="{{NAME}}"><svg class="logo" width="22" height="22" shape-rendering="crispEdges" aria-hidden="true"><use href="#logo-full"/></svg><span class="wm">{{WORDMARK_A}}{{WORDMARK_B}}</span></a><p class="tag" data-i18n="foot.tag">Watch AI agents work in a pixel space station.</p></div>
-    <div><h4 data-i18n="foot.product">Product</h4><p><a href="#features" data-i18n="foot.office">Office</a></p><p><a href="#features" data-i18n="foot.block">Block view</a></p><p><a href="{{REPO_URL}}#features" data-i18n="foot.harness">Harness</a></p><p><a href="#pricing" data-i18n="foot.pricing">Pricing</a></p></div>
+    <div><h4 data-i18n="foot.product">Product</h4><p><a href="#features" data-i18n="foot.office">Space view</a></p><p><a href="{{REPO_URL}}#features" data-i18n="foot.harness">Harness</a></p><p><a href="#pricing" data-i18n="foot.pricing">Pricing</a></p></div>
     <div><h4 data-i18n="foot.guides">Guides</h4><p><a href="{{REPO_URL}}#quick-start" data-i18n="foot.install">Install</a></p><p><a href="{{REPO_URL}}#quick-start" data-i18n="foot.connect">Connect</a></p><p><a href="{{REPO_URL}}#features" data-i18n="foot.startHarness">Start the harness</a></p></div>
     <div><h4 data-i18n="foot.project">Project</h4><p><a href="{{REPO_URL}}">GitHub</a></p><p><a href="{{REPO_URL}}/blob/main/LICENSE">AGPL-3.0</a></p><p><a href="{{REPO_URL}}/blob/main/PRIVACY.md" data-i18n="foot.privacy">Privacy</a></p><p><a href="{{REPO_URL}}/issues/new?template=bug.yml" target="_blank" rel="noopener noreferrer" data-i18n="foot.bug">Report a bug</a></p><!--if:SPONSOR_URL--><p><a class="coffee-cup-host" href="{{SPONSOR_URL}}" target="_blank" rel="noopener noreferrer" data-i18n="coffee.long">Buy the developer a coffee</a></p><!--/if--></div>
   </div>

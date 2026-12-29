@@ -217,7 +217,7 @@ describe('hooks: scope (U1 false positives)', () => {
     const fs = detectHooks(g(sh, { unreadable: [sh] }));
     expect(fs).toHaveLength(1);
     expect(fs[0]).toMatchObject({ severity: 'auto-resolved', level: 'warning' });
-    expect(fs[0]!.with).toContain('읽을 수 없어');
+    expect(fs[0]!.with).toContain('읽지 못해서');
     // 역할이 그 도구를 안 쓰면 경고도 없다 (다른 훅 목록에만)
     const readOnly = roles().map((r) => ({ ...r, permissions: { ...r.permissions, write: false, git: 'read' as const } }));
     expect(detectHooks(g(sh, { unreadable: [sh], roles: readOnly })).filter((f) => f.level === 'warning')).toEqual([]);
@@ -278,8 +278,8 @@ describe('shared', () => {
     const fs = detectShared(world({ panes: foreign, runtime: { tasks: [], worktrees: false }, firstSeen: { [key]: NOW - OCCUPY_LONG_MS } }));
     const u3 = fs.find((f) => f.code === 'U3')!;
     expect(u3.actions[0]!.id).toBe('skip-held');
-    expect(u3.what).toMatch(/^다른 도구\(herdr `code`\)가 \d+분째 이 저장소의 메인 폴더에서 작업 중이에요\.$/);
-    expect(u3.with).toBe('이 프로젝트의 쓰기 작업이 기다리는 중');
+    expect(u3.what).toMatch(/^다른 도구\(herdr `code`\)가 \d+분째 이 저장소의 main 폴더에서 작업 중이에요\.$/);
+    expect(u3.with).toBe('이 프로젝트의 고치는 작업이 기다려요');
     expectMessage(u3);
   });
   it('harness branch checked out elsewhere; reclaimed lock recorded', () => {
@@ -307,7 +307,7 @@ describe('trigger', () => {
   it('external prompt → hold agent; persistent → U4', () => {
     const agents = [agent('cc:1', { lastPrompt: { text: 'please refactor everything', ts: NOW - 60_000 } })];
     const fs = detectTrigger(world({ panes: [pane], agents }));
-    expect(fs[0]!.effect).toEqual({ kind: 'hold-agent', name: 'oma-dev', reason: '외부 사용 중', reasonMsg: { code: 'cf.trigger.external' } });
+    expect(fs[0]!.effect).toEqual({ kind: 'hold-agent', name: 'oma-dev', reason: '외부에서 쓰는 중', reasonMsg: { code: 'cf.trigger.external' } });
     const later = detectTrigger(world({ panes: [pane], agents, firstSeen: { 'trigger:external:oma-dev': NOW - EXTERNAL_PERSIST_MS } }));
     const u4 = later.find((f) => f.code === 'U4')!;
     expect(u4.actions[0]!.id).toBe('exclude-pane:oma-dev');
@@ -390,7 +390,7 @@ describe('store', () => {
     expect(list).toHaveLength(2);
     expect(firstSeen(list)).toEqual({ a: 1, b: 1 });
     list = mergeFindings(list, [], ctx(3));
-    expect(list.find((c) => c.key === 'a')).toMatchObject({ resolvedAt: 3, resolution: '조건이 사라짐' });
+    expect(list.find((c) => c.key === 'a')).toMatchObject({ resolvedAt: 3, resolution: '조건이 없어졌어요' });
     expect(list.find((c) => c.key === 'b')!.ongoing).toBeUndefined();
     // 다시 생기면 새 기록
     list = mergeFindings(list, [f('a'), f('b', 'auto-resolved')], ctx(4));
@@ -400,11 +400,11 @@ describe('store', () => {
   it('holds from effects', () => {
     expect(
       holdsOf([
-        { ...f('x'), effect: { kind: 'hold-agent', name: 'oma-dev', reason: '외부 사용 중' } },
+        { ...f('x'), effect: { kind: 'hold-agent', name: 'oma-dev', reason: '외부에서 쓰는 중' } },
         { ...f('y'), effect: { kind: 'hold-agent', name: 'oma-dev', reason: 'plan 모드' } },
         { ...f('z'), effect: { kind: 'hold-writes', reason: 'r' } },
       ]),
-    ).toEqual({ agents: { 'oma-dev': '외부 사용 중 · plan 모드' }, writeTasks: 'r' });
+    ).toEqual({ agents: { 'oma-dev': '외부에서 쓰는 중 · plan 모드' }, writeTasks: 'r' });
   });
 });
 
@@ -537,7 +537,7 @@ describe('ConflictScanner (fixture repos)', () => {
     expect(await s.action(u7.id, 'nope')).toMatchObject({ status: 400 });
     const r = await s.action(u7.id, 'change-prefix');
     if ('error' in r) throw new Error(r.error);
-    expect(r.conflict).toMatchObject({ resolution: '접두사를 oma2(으)로 변경' });
+    expect(r.conflict).toMatchObject({ resolution: '이름 앞부분을 oma2(으)로 바꿨어요' });
     expect(((await readConfig(f.repo)) as HarnessConfig).prefix).toBe('oma2');
     expect(restarts).toEqual(['o1']);
     expect(r.conflicts.filter((c) => c.code === 'U7' && c.resolvedAt === undefined)).toEqual([]);
@@ -568,7 +568,7 @@ describe('ConflictScanner (fixture repos)', () => {
     });
     expect(s.holds('o1')).toEqual({ agents: {} });
     await s.scan('o1');
-    expect(textOf(s.holds('o1').agents['oma-dev']!)).toBe('외부 사용 중');
+    expect(textOf(s.holds('o1').agents['oma-dev']!)).toBe('외부에서 쓰는 중');
     expect(s.snapshot()['o1']!.length).toBeGreaterThan(0);
   });
 

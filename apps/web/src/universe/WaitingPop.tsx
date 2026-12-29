@@ -13,7 +13,7 @@ import { REMOTE } from '../remote/mode.ts';
 import { CopyButton } from '../components/CopyButton.tsx';
 import { breakable } from '../components/breakable.tsx';
 import { ACCEPT_RE } from '../views/dashboard/homeModel.ts';
-import { StatusTile } from './icons.tsx';
+import { LucideIcon, StatusTile } from './icons.tsx';
 import { fetchGates } from '../api.ts';
 
 /**
@@ -74,8 +74,9 @@ export function WaitingPop() {
       <header className="wpop-h">
         <span className="dh-wm">{t('dov.needsTitle')}</span>
         <span className="dh-aside">{n}</span>
-        <button type="button" className="icon-btn" onClick={close} aria-label={t('common.close')}>
-          ✕
+        {/* brief-30 §36: the same ✕ as the side panel — ✕, Esc and an outside click all close it */}
+        <button type="button" className="icon-btn u-x" onClick={close} aria-label={t('common.close')} title={t('rp.closeEsc')}>
+          <LucideIcon name="x" size={16} />
         </button>
       </header>
       {n === 0 && <p className="dh-empty">{t('u.nothing')}</p>}

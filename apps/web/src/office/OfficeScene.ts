@@ -7,7 +7,7 @@ import { allowedView, REMOTE } from '../remote/mode.ts';
 import { DeskView } from './Character.ts';
 import { screenFor } from './anim.ts';
 import { hideOfflineDuplicates, layoutKey, orderAgents, visibleInOffice, type LayoutAgent, type Rect } from './layout.ts';
-import { hashString, OFFICE, STATION, STATUS_COLORS, STATUS_LABELS } from './palette.ts';
+import { hashString, OFFICE, STATION, STATUS_ARIA, STATUS_COLORS } from './palette.ts';
 import { nameFont, PIXEL_FONT, truncateName, UI_FONT } from './fonts.ts';
 import {
   assignSlots,
@@ -929,7 +929,7 @@ export class OfficeScene {
     for (const [id, d] of this.deskOf) {
       const a = this.input.agents[id];
       const slot = st.desks[d]!;
-      const label = (a ? t('scene.agent', { name: a.name, status: STATUS_LABELS[a.status] }) : t('scene.agentId', { id })) + (id === this.input.mainId ? ` (${t('team.main')})` : a && parentOf(a) ? ` (${t('scene.sub')})` : '');
+      const label = (a ? t('scene.agent', { name: a.name, status: STATUS_ARIA[a.status] }) : t('scene.agentId', { id })) + (id === this.input.mainId ? ` (${t('team.main')})` : a && parentOf(a) ? ` (${t('scene.sub')})` : '');
       out.push({ key: `agent:${id}`, label, agentId: id, ...box({ x: slot.x + hit.x, y: slot.y + hit.y, w: hit.w, h: hit.h }) });
     }
     const key = out.map((t) => `${t.key}|${t.label}|${t.x},${t.y},${t.w},${t.h}`).join(';');

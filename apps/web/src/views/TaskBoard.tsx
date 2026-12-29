@@ -10,6 +10,7 @@ import { labels, msgText, t } from '../i18n/index.ts';
 import { useStore } from '../store.ts';
 import { Ticks } from './dashboard/Ticks.tsx';
 import { taskProgress } from './taskGoal.ts';
+import { breakable } from '../components/breakable.tsx';
 
 const COLUMN_TONE: Record<BoardColumn, Tone> = { todo: 'rest', doing: 'work', approval: 'wait', done: 'done' };
 const COLUMN_LABEL: Record<BoardColumn, string> = labels({ todo: 'tb.todo', doing: 'tb.doing', approval: 'tb.approval', done: 'tb.done' });
@@ -113,10 +114,11 @@ export function TaskBoard({
   return (
     <div className="tb" role="list" aria-label={t('tb.label')}>
       {BOARD_COLUMNS.map((col) => (
-        <section key={col} className={`tb-col tb-${col}`} role="listitem" aria-label={t('tb.colCount', { label: COLUMN_LABEL[col], n: columnCount(board, col) })}>
+        <section key={col} className={`tb-col tb-${col}`} role="listitem" aria-label={`${COLUMN_LABEL[col]} — ${t('tb.colCount', { n: columnCount(board, col) })}`}>
           <h2 className="tb-head">
             <StatusDot tone={COLUMN_TONE[col]} glyph={COLUMN_GLYPH[col]} />
-            {t('tb.colCount', { label: COLUMN_LABEL[col], n: columnCount(board, col) })}
+            {COLUMN_LABEL[col]}
+            <span className="tb-count">{t('tb.colCount', { n: columnCount(board, col) })}</span>
           </h2>
           <div className="tb-list">
             {col === 'approval' &&
@@ -125,7 +127,7 @@ export function TaskBoard({
                   <span className="tb-title">{GATE_QUESTION[g.kind]}</span>
                   <span className="tb-who">
                     <span aria-hidden>♛</span>
-                    {g.detail ? `${g.detail.from} → ${g.detail.to}` : msgText(g.summaryMsg, g.summary)}
+                    {g.detail ? breakable(`${g.detail.from} → ${g.detail.to}`) : msgText(g.summaryMsg, g.summary)}
                   </span>
                   {gateLine(g) && <span className="tb-line">{gateLine(g)}</span>}
                   <div className="tb-btns">

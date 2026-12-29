@@ -61,7 +61,7 @@ export const TEAM_PRESETS: readonly { id: HarnessRoleSet; size: number; title: s
   },
 }));
 
-/** 고급 설정 접힘 줄에 보일 지금 값: "언어(English) · 이름(my-app) · 테스트(npm test) · 하루 예산(없음)" */
+/** 고급 설정 접힘 줄에 보일 지금 값: "언어(English) · 이름(my-app) · 테스트(npm test) · 하루 예산 (없음)" */
 export function advancedSummary(v: { lang: HarnessLang; prefix: string; testCommand: string; budget: number | null | undefined }): string {
   return [
     t('hx.advLang', { v: v.lang.user === 'ko' || v.lang.user === 'en' ? selfName(v.lang.user) : v.lang.user }),

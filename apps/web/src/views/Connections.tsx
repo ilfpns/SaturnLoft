@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { AgentState, ConnectionInfo, SourceStatus } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { guardedFetch } from '../api.ts';
 import { BackBar } from '../components/BackBar.tsx';
+import { useRescan } from '../components/RescanToast.tsx';
 import { CopyButton } from '../components/CopyButton.tsx';
 import { HERDR_URL } from '../components/HerdrStatus.tsx';
 import { Label, More, Notice, Seg, StatusPill } from '../components/ui.tsx';
@@ -18,9 +19,6 @@ import { LucideIcon } from '../universe/icons.tsx';
 import { tRich } from '../i18n/rich.tsx';
 
 const REFRESH_MS = 10_000;
-const SCAN_MIN_MS = 900;
-const SCAN_RESULT_MS = 1800;
-const DOT_MS = 350;
 
 /** 아직 없는 소스의 설치 안내 (새 탭) */
 const INSTALL_URL: Record<string, string> = {
@@ -95,7 +93,6 @@ export function Connections() {
   const agents = useStore((s) => s.agents);
   const [sources, setSources] = useState<SourceStatus[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
   /** 열린 키 추가 창의 처음 프리셋 (null = 닫힘) */
   const [keyOpen, setKeyOpenRaw] = useState<PresetId | null>(null);
   const setKeyOpen = (open: boolean | PresetId) => setKeyOpenRaw(open === true ? 'openai' : open === false ? null : open);
@@ -108,23 +105,21 @@ export function Connections() {
   const [rechecking, setRechecking] = useState(false);
   const keys = useApiKeys();
 
-  const load = useCallback(async (): Promise<SourceStatus[] | string> => {
-    setLoading(true);
-    try {
-      const res = await fetch('/api/sources');
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const list = (await res.json()) as SourceStatus[];
-      setSources(list);
-      setError(null);
-      return list;
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      setError(t('src.loadFailed', { error: msg }));
-      return msg;
-    } finally {
-      setLoading(false);
-    }
+  const fetchSources = useCallback(async () => {
+    const res = await fetch('/api/sources');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const list = (await res.json()) as SourceStatus[];
+    setSources(list);
+    setError(null);
+    return list;
   }, []);
+  const load = useCallback(async () => {
+    try {
+      await fetchSources();
+    } catch (e) {
+      setError(t('src.loadFailed', { error: e instanceof Error ? e.message : String(e) }));
+    }
+  }, [fetchSources]);
 
   useEffect(() => {
     void load();
@@ -148,24 +143,6 @@ export function Connections() {
   const failed = failedKeys(keys.list, agents);
   const connected = (s: SourceStatus) => isConnected(s) && (s.id !== 'api-key' || apiKeysConnected(keys.list, agents));
 
-  // brief-30 §8: "Search again" → one toast: "다시 찾는 중" + turning dots (≥ 900 ms), then the same toast says what it found
-  const [scan, setScan] = useState<{ phase: 'running' } | { phase: 'done'; text: string } | null>(null);
-  const found = (list: readonly SourceStatus[]) => new Set(list.filter((s) => s.detected || connected(s)).map((s) => s.id));
-  const rescan = async () => {
-    if (scan?.phase === 'running') return;
-    const before = found(sources ?? []);
-    const t0 = Date.now();
-    setScan({ phase: 'running' });
-    const res = await load();
-    await new Promise((r) => setTimeout(r, Math.max(0, SCAN_MIN_MS - (Date.now() - t0))));
-    const n = typeof res === 'string' ? -1 : [...found(res)].filter((id) => !before.has(id)).length;
-    setScan({ phase: 'done', text: n < 0 ? t('cfx.rescanFailed', { error: res as string }) : n === 0 ? t('scan.none') : t('scan.found', { n }) });
-  };
-  useEffect(() => {
-    if (scan?.phase !== 'done') return;
-    const id = setTimeout(() => setScan(null), SCAN_RESULT_MS);
-    return () => clearTimeout(id);
-  }, [scan]);
   const nOn = all.filter(connected).length;
 
   /** 실패한 키를 다시 확인 (서버가 api:<id> 상태도 갱신한다) */
@@ -189,8 +166,23 @@ export function Connections() {
       void load();
     }
   };
+  // "다시 찾기": 진행 알림 → 같은 알림에서 새로 연결된 도구 수 (brief-30 §8)
+  const connectedRef = useRef<(s: SourceStatus) => boolean>(connected);
+  connectedRef.current = connected;
+  const sourcesRef = useRef(sources);
+  sourcesRef.current = sources;
+  const rescan = useRescan(
+    useCallback(async () => {
+      const before = new Set((sourcesRef.current ?? []).filter(connectedRef.current).map((s) => s.id));
+      const after = await fetchSources();
+      return after.filter(connectedRef.current).filter((s) => !before.has(s.id)).length;
+    }, [fetchSources]),
+  );
   const byKind = (s: SourceStatus) => matchesKind(kind, sourceStatusKind(s.id));
   const on = all.filter(connected).filter(byKind);
+  // brief-30 §9: one summary line (all kinds, not the filter); until the first scan, the old explainer
+  const connectedCount = all.filter(connected).length;
+  const summary = sources === null ? t('ez.connSub') : connectedCount ? t('cx.summary', { n: connectedCount }) : t('cx.summaryNone');
   const off = all.filter((s) => !connected(s)).filter(byKind);
   // 찾기 결과가 오기 전에는 프리셋·곧 지원도 숨긴다 (연결된 것이 아래로 밀려 보이지 않게)
   const presets = sources === null ? [] : unusedPresets(keys.list).filter((p) => matchesKind(kind, p.kind));
@@ -250,10 +242,10 @@ export function Connections() {
 
   return (
     <section className={`view view-scroll ez-page ${classic ? '' : 'cx-v2'}`} tabIndex={0} aria-label={t('tab.connections')}>
-      {/* brief-30 §12: CONNECTIONS in the logo style, no subtitle (universe mode) */}
-      <BackBar title={classic ? t('tab.connections') : t('wm.connections')} {...(classic ? { sub: t('ez.connSub') } : { wordmark: { label: t('tab.connections') } })}>
+      {/* brief-30 §12: CONNECTIONS in the logo style */}
+      <BackBar title={t('wm.connections')} label={t('tab.connections')} wordmark>
         {classic && (
-          <button className="btn" onClick={() => void rescan()} disabled={scan?.phase === 'running'}>
+          <button className="btn" onClick={rescan.run} disabled={rescan.busy}>
             {t('ez.findAgain')}
           </button>
         )}
@@ -265,16 +257,16 @@ export function Connections() {
             <LucideIcon name="check" size={14} />
           </span>
           <b className="ez-grow">{nOn === 0 ? t('scan.summaryNone') : t('scan.summary', { n: nOn })}</b>
-          <button className="btn" onClick={() => void rescan()} disabled={scan?.phase === 'running'}>
+          <button className="btn" onClick={rescan.run} disabled={rescan.busy}>
             {t('ez.findAgain')}
           </button>
         </div>
       )}
-      <ScanToast scan={scan} />
 
       {error && <Notice tone="err" title={<b>{error}</b>} action={<button className="btn sm" onClick={() => void load()}>{t('common.retry')}</button>} />}
       {keyMsg && <Notice tone={keyMsg.ok ? 'done' : 'wait'} glyph={keyMsg.ok ? 'done' : 'err'} title={keyMsg.text} action={<button className="btn sm quiet" onClick={() => setKeyMsg(null)}>{t('common.close')}</button>} />}
 
+      {classic && <p className="cx-summary">{summary}</p>}
       <div className="ez-conn">
         <div className="ez-conn-main">
           {sources === null && !error && <p className="muted">{t('common.checking')}</p>}
@@ -505,33 +497,7 @@ export function Connections() {
           }}
         />
       )}
+      {rescan.toast}
     </section>
-  );
-}
-
-/** the rescan toast (brief-30 §8): announced once while running (the dots are aria-hidden), then the result in place */
-function ScanToast({ scan }: { scan: { phase: 'running' } | { phase: 'done'; text: string } | null }) {
-  const [dots, setDots] = useState(3);
-  const running = scan?.phase === 'running';
-  useEffect(() => {
-    if (!running) return;
-    const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced) return setDots(3);
-    setDots(1);
-    const id = setInterval(() => setDots((n) => (n % 3) + 1), DOT_MS);
-    return () => clearInterval(id);
-  }, [running]);
-  return (
-    <div className={`cx-toast ${scan ? 'on' : ''}`} role="status" aria-live="polite">
-      {scan?.phase === 'running' && (
-        <>
-          {t('scan.running')}
-          <span className="cx-dots" aria-hidden>
-            {'.'.repeat(dots)}
-          </span>
-        </>
-      )}
-      {scan?.phase === 'done' && scan.text}
-    </div>
   );
 }

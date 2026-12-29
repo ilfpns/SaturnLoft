@@ -32,6 +32,7 @@ export function shownMode(mode: OfficeMode, classic: boolean): OfficeMode {
 export const EVENT_LIMIT = 200;
 export const MAIN_STORAGE_KEY = 'oma.mainAgent';
 export const LAST_OFFICE_KEY = 'oma.lastOffice';
+export const FIRST_RUN_KEY = 'oma.firstRunHidden';
 
 function storageGet(key: string): string | null {
   try {
@@ -189,6 +190,13 @@ export interface Store extends Data {
   notify: (text: string | null) => void;
   /** 단축키 도움말 */
   helpOpen: boolean;
+  /** 일 맡기기 창 (brief-27 §3-1): 열려 있는 프로젝트 id, 닫힘 = null */
+  assignFor: string | null;
+  openAssign: (officeId: string) => void;
+  closeAssign: () => void;
+  /** 처음 쓸 때 "시작하기" 카드 (brief-27 §3-3): 닫으면 localStorage에 남고, 더보기 › 시작하기로 다시 연다 */
+  firstRunHidden: boolean;
+  setFirstRunHidden: (hidden: boolean) => void;
   setHelpOpen: (open: boolean) => void;
   view: View;
   selectedAgentId: string | null;
@@ -213,12 +221,12 @@ export interface Store extends Data {
   repoFocus: RepoFocus | null;
   setRepoOpen: (open: boolean, focus?: RepoFocus) => void;
   /** 작업 그래프에서 열 Task (대시보드 "주의 필요" → 작업 그래프에서 보기). gates = 게이트 화면, conflicts = 충돌 화면을 연다 */
-  taskFocus: { officeId: string; taskId?: string; gates?: boolean; conflicts?: boolean; roles?: boolean; goal?: boolean } | null;
+  taskFocus: { officeId: string; taskId?: string; gates?: boolean; conflicts?: boolean; roles?: boolean; goal?: boolean; mergeToast?: boolean } | null;
   /**
    * 오피스의 작업 화면으로 가서 (있으면) Task 또는 게이트·충돌·역할 화면을 연다.
    * goal = 목표 입력 칸에 포커스 (머리 줄 "일 맡기기"), roles = 역할 화면 (블록 보기 "+ 에이전트 추가")
    */
-  openTask: (officeId: string, taskId?: string, panel?: boolean | 'gates' | 'conflicts' | 'roles' | 'goal') => void;
+  openTask: (officeId: string, taskId?: string, panel?: boolean | 'gates' | 'conflicts' | 'roles' | 'goal' | 'merge') => void;
   clearTaskFocus: () => void;
   /** 대시보드 상태 필터 (brief-10 §3-5 Seg). 상단 바 "확인 필요" 알약이 'attention'으로 연다 */
   dashFilter: DashFilter;
@@ -280,6 +288,14 @@ export const useStore = create<Store>((set) => ({
   notify: (notice) => set({ notice }),
   helpOpen: false,
   setHelpOpen: (helpOpen) => set({ helpOpen }),
+  assignFor: null,
+  openAssign: (assignFor) => set({ assignFor }),
+  closeAssign: () => set({ assignFor: null }),
+  firstRunHidden: storageGet(FIRST_RUN_KEY) === '1',
+  setFirstRunHidden: (hidden) => {
+    storageSet(FIRST_RUN_KEY, hidden ? '1' : null);
+    set({ firstRunHidden: hidden });
+  },
   view: REMOTE ? 'home' : 'office',
   selectedAgentId: null,
   mainPinned: readPinned(),
@@ -339,12 +355,12 @@ export const useStore = create<Store>((set) => ({
     storageSet(LAST_OFFICE_KEY, officeId);
     // phone (view only): no task graph — its goal box, gates and roles are controls. Open the office instead
     if (REMOTE) return set({ officeId, lastOfficeId: officeId, view: 'office' });
-    const gates = panel === true || panel === 'gates';
+    const gates = panel === true || panel === 'gates' || panel === 'merge';
     set({
       officeId,
       lastOfficeId: officeId,
       view: 'graph',
-      taskFocus: { officeId, ...(taskId ? { taskId } : {}), ...(gates ? { gates: true } : {}), ...(panel === 'conflicts' ? { conflicts: true } : {}), ...(panel === 'roles' ? { roles: true } : {}), ...(panel === 'goal' ? { goal: true } : {}) },
+      taskFocus: { officeId, ...(taskId ? { taskId } : {}), ...(gates ? { gates: true } : {}), ...(panel === 'conflicts' ? { conflicts: true } : {}), ...(panel === 'roles' ? { roles: true } : {}), ...(panel === 'goal' ? { goal: true } : {}), ...(panel === 'merge' ? { mergeToast: true } : {}) },
     });
   },
   clearTaskFocus: () => set({ taskFocus: null }),

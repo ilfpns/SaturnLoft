@@ -76,6 +76,9 @@ export class RemoteManager {
   /** Wi-Fi name per port: shared in-flight lookup, reused for SSID_CACHE_MS (sec-18 L1) */
   private readonly ssidCache = new Map<string, { at: number; name: Promise<string | null> }>();
   private error: RemoteErrorReason | undefined;
+  /** When `error` was set (idle-off / network-changed); paused-after-restart uses the server start */
+  private errorAt = 0;
+  private readonly startedAt: number;
   private checker: NodeJS.Timeout | undefined;
   private busy: Promise<unknown> = Promise.resolve();
   private readonly now: () => number;
@@ -85,6 +88,7 @@ export class RemoteManager {
 
   constructor(private readonly opts: RemoteManagerOptions) {
     this.now = opts.now ?? Date.now;
+    this.startedAt = this.now();
     this.devices = new DeviceStore(join(opts.dir, 'devices.json'), this.now);
     this.log = new AccessLog(join(opts.dir, 'remote-access.log'));
   }
@@ -105,7 +109,8 @@ export class RemoteManager {
     const l = this.listener;
     if (l) return { settings, running: true, url: l.origin, transport: l.transport };
     const error = this.error ?? (settings.enabled && !this.stopping ? 'paused-after-restart' : undefined);
-    return { settings, running: false, ...(error ? { error } : {}) };
+    const pausedAt = error === 'paused-after-restart' ? this.startedAt : error === 'idle-off' || error === 'network-changed' ? this.errorAt : undefined;
+    return { settings, running: false, ...(error ? { error } : {}), ...(pausedAt !== undefined ? { pausedAt } : {}) };
   }
 
   /**
@@ -242,6 +247,7 @@ export class RemoteManager {
       if (bindKind(bind, map, ts) !== l.transport) {
         await this.stop();
         this.error = 'network-changed';
+        this.errorAt = this.now();
         await this.changed();
         return;
       }
@@ -249,6 +255,7 @@ export class RemoteManager {
       if (this.now() - l.lastActive >= REMOTE_IDLE_OFF_MS) {
         await this.stop();
         this.error = 'idle-off';
+        this.errorAt = this.now();
         await this.opts.settings.setRemote({ ...(await this.opts.settings.remote()), enabled: false });
         await this.changed();
       }

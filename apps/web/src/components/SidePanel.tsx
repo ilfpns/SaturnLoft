@@ -17,6 +17,7 @@ import { agentKind, BETA_SOURCES } from '../connectors.ts';
 import { AgentPill, Label, Notice, toneOf } from './ui.tsx';
 import { detailText, locale, officeLabel, t } from '../i18n/index.ts';
 import { breakable } from './breakable.tsx';
+import { LucideIcon } from '../universe/icons.tsx';
 
 /** 머리: 상태색 별(26px 칸) · 이름 · "Claude Code · 오피스" · 닫기 */
 export function EzPanelHead({ agent, kicker, onClose }: { agent: AgentState; kicker?: string; onClose: () => void }) {
@@ -41,8 +42,8 @@ export function EzPanelHead({ agent, kicker, onClose }: { agent: AgentState; kic
           </div>
         )}
       </div>
-      <button type="button" className="icon-btn" onClick={onClose} aria-label={t('rp.closePanel')} title={t('rp.closeEsc')}>
-        ✕
+      <button type="button" className="icon-btn u-x" onClick={onClose} aria-label={t('rp.closePanel')} title={t('rp.closeEsc')}>
+        <LucideIcon name="x" size={16} />
       </button>
     </header>
   );

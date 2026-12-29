@@ -194,7 +194,7 @@ export function DashHome() {
       <div className="dh-grid">
         {/* brief-30 §20-2: rows of cards; neighbours trade width through the gutters (≥ 1100 px) */}
         <ResizeRow storageKey="dash.top" minKey="dash.min.top" mins={[440, 300]} defaults={[2, 1]} className="dh-rrow-top">
-        <section className="dh-card dh-now" aria-labelledby="dh-now" style={{ '--c': 0 } as CSSProperties}>
+        <section className="dh-card dh-now" data-scroll aria-labelledby="dh-now" style={{ '--c': 0 } as CSSProperties}>
           <header>
             <h2 id="dh-now">{t('dh.now')}</h2>
             <CardMin title={t('dh.now')} />
@@ -223,7 +223,7 @@ export function DashHome() {
           </ul>
         </section>
 
-        <section className="dh-card dh-wait" aria-labelledby="dh-wait" style={{ '--c': 1 } as CSSProperties}>
+        <section className="dh-card dh-wait" data-scroll aria-labelledby="dh-wait" style={{ '--c': 1 } as CSSProperties}>
           <header>
             <h2 id="dh-wait">{t('dov.needsTitle')}</h2>
             {/* brief-30 §14: English title, bare count; screen readers get the sentence */}
@@ -318,7 +318,7 @@ export function DashHome() {
         </ResizeRow>
 
         <ResizeRow storageKey="dash.mid" minKey="dash.min.mid" mins={[260, 260, 260]} defaults={[1, 1, 1]} className="dh-rrow-mid">
-        <section className="dh-card dh-cost" aria-labelledby="dh-cost" style={{ '--c': 2 } as CSSProperties}>
+        <section className="dh-card dh-cost" data-scroll aria-labelledby="dh-cost" style={{ '--c': 2 } as CSSProperties}>
           <header>
             <h2 id="dh-cost">{t('dh.cost')}</h2>
             <CardMin title={t('dh.cost')} />
@@ -354,7 +354,7 @@ export function DashHome() {
           )}
         </section>
 
-        <section className="dh-card dh-done" aria-labelledby="dh-done" style={{ '--c': 3 } as CSSProperties}>
+        <section className="dh-card dh-done" data-scroll aria-labelledby="dh-done" style={{ '--c': 3 } as CSSProperties}>
           <header>
             <h2 id="dh-done">{m.done.kind === 'commits' ? t('dh.commitsToday') : t('dh.done')}</h2>
             <button
@@ -402,7 +402,7 @@ export function DashHome() {
           />
         </section>
 
-        <section className="dh-card dh-tokens" aria-labelledby="dh-tokens" style={{ '--c': 4 } as CSSProperties}>
+        <section className="dh-card dh-tokens" data-scroll aria-labelledby="dh-tokens" style={{ '--c': 4 } as CSSProperties}>
           <header>
             <h2 id="dh-tokens">
               <abbr className="dh-tip" title={t('dh.tokensTip')}>

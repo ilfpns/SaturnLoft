@@ -38,7 +38,7 @@ type NavKey = 'home' | 'office' | 'dashboard' | 'more';
 /** Slice 1 = view only: four tabs. Assign and Terminal (control) come with slice 2 (brief-21) */
 const TABS: { key: NavKey; icon: IconName; label: () => string }[] = [
   { key: 'home', icon: 'home', label: () => t('rm.home') },
-  { key: 'office', icon: 'office', label: () => t('tab.office') },
+  { key: 'office', icon: 'office', label: () => t('tab.officeLevel') },
   { key: 'dashboard', icon: 'dashboard', label: () => t('tab.dashboard') },
   { key: 'more', icon: 'more', label: () => t('rm.moreTab') },
 ];
@@ -69,7 +69,7 @@ export function RemoteTabs({ onAddHome }: { onAddHome: () => void }) {
           const on = current === tab.key;
           return (
             <button key={tab.key} type="button" className={`rm-tab ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} onClick={() => go(tab.key)}>
-              <Icon name={tab.icon} size={24} />
+              {/* text only, 15px (brief-27 §3-4 phone) */}
               <span>{tab.label()}</span>
             </button>
           );

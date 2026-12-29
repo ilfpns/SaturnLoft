@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import type { AgentKind } from '@oma/shared';
-import { STATUS_LABELS } from '../office/palette.ts';
+import { STATUS_ARIA, STATUS_LABELS } from '../office/palette.ts';
 import { useEscLayer } from '../escape.ts';
 import { usePresenceProps } from './Presence.tsx';
 
@@ -72,10 +72,10 @@ export function toneOf(kind: AgentKind): Tone {
 
 const toneStyle = (tone: Tone): CSSProperties => ({ '--c': `var(--st-${tone})` }) as CSSProperties;
 
-/** 상태 알약: 높이 28, 앞 16px 글리프 타일 + 단어 */
-export function StatusPill({ tone, children, glyph = TONE_GLYPH[tone], title, className = '', live = false }: { tone: Tone; children: ReactNode; glyph?: GlyphName; title?: string; className?: string; live?: boolean }) {
+/** 상태 알약: 높이 28, 앞 16px 글리프 타일 + 단어. aria = 화면 언어로 읽을 말 (칩 단어는 영어, brief-30 §7) */
+export function StatusPill({ tone, children, glyph = TONE_GLYPH[tone], title, className = '', live = false, aria }: { tone: Tone; children: ReactNode; glyph?: GlyphName; title?: string; className?: string; live?: boolean; aria?: string }) {
   return (
-    <span className={`st st-${tone} ${className}`.trim()} style={toneStyle(tone)} title={title}>
+    <span className={`st st-${tone} ${className}`.trim()} style={toneStyle(tone)} title={title} role={aria ? 'img' : undefined} aria-label={aria}>
       <Glyph name={glyph} live={live} />
       {children}
     </span>
@@ -85,7 +85,7 @@ export function StatusPill({ tone, children, glyph = TONE_GLYPH[tone], title, cl
 /** 에이전트 상태 알약 (쉬운 말 단어). live = 패널 머리 (생각 중 점이 움직인다) */
 export function AgentPill({ status, className, live }: { status: AgentKind; className?: string; live?: boolean }) {
   return (
-    <StatusPill tone={toneOf(status)} className={className} live={live}>
+    <StatusPill tone={toneOf(status)} className={className} live={live} aria={STATUS_ARIA[status]}>
       {STATUS_LABELS[status]}
     </StatusPill>
   );

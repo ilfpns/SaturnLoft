@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { REMOTE_DEFAULT_PORT, type RemoteAccessEntry, type RemoteDevice, type RemoteInterface, type RemotePairing } from '@oma/shared';
 import { BackBar } from '../components/BackBar.tsx';
+import { breakable } from '../components/breakable.tsx';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
 import { CopyButton } from '../components/CopyButton.tsx';
 import { Modal } from '../components/RepoActions.tsx';
@@ -156,7 +157,7 @@ export function PhoneAccess() {
         <>
           <div className="card pa-strip" role="status">
             <span className="pa-on-sq" aria-hidden />
-            <span className="mono pa-strip-text">{t('ph.onStrip', { addr, net: netName(kind) })}</span>
+            <span className="mono pa-strip-text">{breakable(t('ph.onStrip', { addr, net: netName(kind) }))}</span>
             <StatusPill tone="rest" glyph="dot" className="pa-chip">
               {t('ph.viewOnlyChip')}
             </StatusPill>
@@ -295,8 +296,9 @@ function TurnOnDialog({ ifaces, current, port, busy, error, onCancel, onConfirm 
           {tailscale.map(card)}
           {ifaces !== null && tailscale.length === 0 && (
             <div className="pa-net disabled">
-              <div className="pa-net-pick">
-                <input type="radio" disabled aria-label={t('ph.tailscale')} />
+              {/* whole row is the label (44+ target, qa-17 C1); the name says why it is off */}
+              <label className="pa-net-pick">
+                <input type="radio" name="pa-net" disabled aria-label={`${t('ph.tailscale')} · ${t('ph.tailscaleMissing')}`} />
                 <span className="pa-net-body">
                   <span className="pa-net-head">
                     <b className="pa-net-title">{t('ph.tailscale')}</b>
@@ -304,7 +306,7 @@ function TurnOnDialog({ ifaces, current, port, busy, error, onCancel, onConfirm 
                   </span>
                   <span className="pa-facts">{t('ph.tailscaleDesc')}</span>
                 </span>
-              </div>
+              </label>
               {/* not a dead end: short setup steps (brief-22 §3-8) */}
               <button type="button" className="link-btn pa-install" onClick={() => setSheet('install')}>
                 {t('ph.installHow')} ↗
@@ -703,7 +705,7 @@ function Devices({ onToast, onError, onPaired }: { onToast: (text: string) => vo
       {pending.map((d) => (
         <div key={d.id} className="pa-pending" role="group" aria-label={d.name}>
           <div className="pa-pending-head">
-            <StatusPill tone="wait">{t('att.waiting')}</StatusPill>
+            <StatusPill tone="wait" aria={t('sta.wait')}>{t('att.waiting')}</StatusPill>
             <span className="ez-grow">{t('ph.wants', { name: d.name, ago: ago(now - d.createdAt) })}</span>
           </div>
           {d.sas && (

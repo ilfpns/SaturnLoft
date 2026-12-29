@@ -25,7 +25,7 @@ describe('harness onboarding helpers', () => {
 
   it('permSummary', () => {
     expect(permSummary({ write: true, git: 'none' })).toBe('쓰기 · git 없음');
-    expect(permSummary({ write: true, git: 'write', paths: ['src/**'] })).toBe('쓰기(src/**) · git 쓰기');
+    expect(permSummary({ write: true, git: 'write', paths: ['src/**'] })).toBe('고치기(src/**) · git 쓰기');
     expect(permSummary({ write: false, git: 'read' })).toBe('읽기 전용 · git 읽기');
   });
 });

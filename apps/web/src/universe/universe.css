@@ -12,7 +12,7 @@
 /* the unobstructed area (shell chrome excluded): the picture is centred and fitted here. The side panel overlays (no inset) */
 .u-fit {
   position: absolute;
-  left: var(--content-left);
+  left: var(--stage-left);
   top: var(--content-top);
   right: var(--gap);
   bottom: var(--content-bottom);
@@ -317,7 +317,8 @@
 .u-dial {
   position: absolute;
   z-index: 15;
-  left: calc(var(--content-left) + 12px);
+  /* brief-30 §35: the box's left edge = the activity bar's left edge (same --stage-left) */
+  left: var(--stage-left);
   bottom: calc(var(--content-bottom) + 2px);
   display: flex;
   align-items: center;

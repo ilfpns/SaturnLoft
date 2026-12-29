@@ -41,6 +41,8 @@ describe('dashboard filter groups', () => {
     ]);
     const list = [a('waiting-user'), a('tool'), a('idle'), a('idle')];
     expect(dashFilterCounts(list)).toEqual({ all: 4, attention: 1, working: 1, resting: 2 });
+    // offline is not counted (same rule as the header count, qa-18 C6)
+    expect(dashFilterCounts([...list, a('offline')])).toEqual({ all: 4, attention: 1, working: 1, resting: 2 });
     expect(list.filter((x) => matchesDashFilter(x, 'resting'))).toHaveLength(2);
     expect(list.filter((x) => matchesDashFilter(x, 'all'))).toHaveLength(4);
   });
@@ -121,7 +123,7 @@ describe('harness 3-step wizard', () => {
     setLang('en', false);
     expect(advancedSummary({ lang: { user: 'en', worker: 'en' }, prefix: 'my-app', testCommand: 'npm test', budget: null })).toBe('Language (English) · Name (my-app) · Test (npm test) · Daily budget (none)');
     setLang('ko', false);
-    expect(advancedSummary({ lang: { user: 'ko', worker: 'en' }, prefix: 'my-app', testCommand: '', budget: 5 })).toBe('언어(한국어) · 이름(my-app) · 테스트(없음) · 일일 예산($5)');
+    expect(advancedSummary({ lang: { user: 'ko', worker: 'en' }, prefix: 'my-app', testCommand: '', budget: 5 })).toBe('언어(한국어) · 이름(my-app) · 테스트(없음) · 하루 예산 ($5)');
     setLang('en', false);
   });
 });
@@ -150,9 +152,10 @@ describe('render: board, attention strip, menu', () => {
       createElement(TaskBoard, { tasks: [task({ id: 'a', status: 'queued' }), task({ id: 'b', status: 'failed', branch: 'oma/b', attention: 'gate-failed' })], gates: [gate], agents: {}, onApprove: () => undefined, onReview: () => undefined }),
     );
     expect(html.match(/class="tb-col /g)).toHaveLength(4);
-    expect(html).toContain('To do\u00a0· 1');
-    expect(html).toContain('In progress\u00a0· 1');
-    expect(html).toContain('Needs my approval\u00a0· 1');
+    // counts carry a unit (brief-27: "3 tasks", no bare numbers)
+    expect(html).toContain('queued<span class="tb-count">1 task</span>');
+    expect(html).toContain('working<span class="tb-count">1 task</span>');
+    expect(html).toContain('approval<span class="tb-count">1 task</span>');
     expect(html).toContain('Merge into main?');
     expect(html).toContain('Check (tests) failed');
     expect(html.match(/btn sm primary/g)).toHaveLength(1);

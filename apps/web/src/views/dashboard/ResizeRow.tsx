@@ -84,13 +84,14 @@ function loadMin(key: string, n: number): boolean[] {
 }
 
 /**
- * Grid columns from state (brief-30 §34-2 fix 4): open cards share the row by their stored ratios, normalised over the
- * OPEN cards to sum to 1 — fr tracks that sum below 1 leave part of the free space empty (a lone 0.84fr card fills
- * only 84 %). The stored ratios stay as they are, so expanding brings the old split back.
+ * Grid columns from state (brief-30 §20-2 fix, replaces the §34-2 sum-1 rule): open cards share the row by their stored
+ * ratios, normalised over the OPEN cards to sum to 100. Once a card is held at its minimum the grid treats it as fixed
+ * and spreads the rest by the remaining fr — a remainder below 1 (e.g. 0.68fr) would fill only 68 % of the free space
+ * and leave the row's right side empty; with a sum of 100 that can't happen. Stored ratios stay as they are.
  */
 export function template(fr: readonly number[], min: readonly boolean[], mins: readonly number[]): string {
   const open = fr.reduce((n, f, k) => (min[k] ? n : n + f), 0) || 1;
-  return fr.map((f, k) => (min[k] ? `${STRIP}px` : `minmax(${mins[k]}px, ${Number((f / open).toFixed(4))}fr)`)).join(` ${GUTTER}px `);
+  return fr.map((f, k) => (min[k] ? `${STRIP}px` : `minmax(${mins[k]}px, ${Number(((f / open) * 100).toFixed(3))}fr)`)).join(` ${GUTTER}px `);
 }
 
 export function ResizeRow({ storageKey, minKey, mins, defaults, className = '', children }: { storageKey: string; minKey: string; mins: readonly number[]; defaults: readonly number[]; className?: string; children: ReactNode }) {
@@ -233,14 +234,21 @@ export function ResizeRow({ storageKey, minKey, mins, defaults, className = '', 
       // capture not available: the window listeners still catch the release
     }
     document.documentElement.classList.add('dh-resizing');
+    // §20-2 fix: dragging past the window edge must not scroll the page sideways (the left card would look cut)
+    const scroller = handle.closest<HTMLElement>('.view');
+    const holdX = () => {
+      if (scroller && scroller.scrollLeft !== 0) scroller.scrollLeft = 0;
+    };
     const apply = () => {
       raf = 0;
       setFr(keepMin(resizePair(w0, mins, i, dx)));
+      holdX();
     };
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== id) return;
       if (ev.buttons === 0) return end();
       dx = ev.clientX - x0;
+      holdX();
       if (!raf) raf = requestAnimationFrame(apply);
     };
     const up = (ev: PointerEvent) => {

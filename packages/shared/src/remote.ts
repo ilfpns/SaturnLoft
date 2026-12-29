@@ -87,6 +87,8 @@ export interface RemoteStatus {
   transport?: RemoteTransport;
   /** Why it isn't running although enabled (e.g. the address is gone after a restart) */
   error?: RemoteErrorReason;
+  /** When the server paused it by itself (paused-after-restart = server start, idle-off, network-changed): the laptop toast shows once per reason + time */
+  pausedAt?: number;
 }
 
 /** tailscale = WireGuard-encrypted tailnet interface; lan = plain HTTP on the local network (incl. CGNAT 100.64/10 not on a Tailscale interface) */

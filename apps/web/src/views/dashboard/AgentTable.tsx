@@ -178,12 +178,12 @@ export function AgentTable({ agents, now, onOpen, columns = [] }: { agents: Agen
   const groupPills = (g: (typeof groups)[number]) => (
     <>
       {g.waiting > 0 && (
-        <StatusPill tone="wait" className="sm grp-pill">
+        <StatusPill tone="wait" className="sm grp-pill" aria={t('chip.aria.waiting', { n: g.waiting })}>
           {t('topbar.waiting', { n: g.waiting })}
         </StatusPill>
       )}
       {g.errors > 0 && (
-        <StatusPill tone="err" className="sm grp-pill">
+        <StatusPill tone="err" className="sm grp-pill" aria={t('chip.aria.failing', { n: g.errors })}>
           {t('topbar.errors', { n: g.errors })}
         </StatusPill>
       )}

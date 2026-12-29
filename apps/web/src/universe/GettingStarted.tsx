@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useStore } from '../store.ts';
 import { t } from '../i18n/index.ts';
 import { HarnessDialog } from '../components/HarnessDialog.tsx';
-import { AssignDialog } from './AssignDialog.tsx';
 import { reconnectNow } from '../ws.ts';
 import { REMOTE } from '../remote/mode.ts';
 
@@ -21,7 +20,7 @@ export function GettingStarted() {
   const agents = useStore((s) => Object.values(s.agents).filter((a) => a.status !== 'offline').length);
   const teamMode = useStore((s) => Object.keys(s.runtimes).length > 0);
   const handedOff = useStore((s) => s.tasks.some((x) => !!x.office));
-  const [dialog, setDialog] = useState<'team' | 'assign' | null>(null);
+  const [dialog, setDialog] = useState<'team' | null>(null);
   const steps = gettingStartedSteps({ agents, teamMode, handedOff });
   if (REMOTE || (hidden && !dialog)) return null;
   const allDone = steps.every(Boolean);
@@ -68,7 +67,7 @@ export function GettingStarted() {
               </>
             ))}
             {row(2, t('gs.s3'), t('gs.s3done'), (
-              <button type="button" className="btn sm" disabled={!officeId || !teamMode} onClick={() => setDialog('assign')}>
+              <button type="button" className="btn sm" disabled={!officeId || !teamMode} onClick={() => officeId && useStore.getState().openAssign(officeId)}>
                 {t('gs.s3do')}
               </button>
             ))}
@@ -76,7 +75,6 @@ export function GettingStarted() {
         </section>
       )}
       {dialog === 'team' && officeId && <HarnessDialog officeId={officeId} onClose={() => setDialog(null)} />}
-      {dialog === 'assign' && officeId && <AssignDialog officeId={officeId} onClose={() => setDialog(null)} />}
     </>
   );
 }

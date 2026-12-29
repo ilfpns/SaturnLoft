@@ -51,7 +51,7 @@ describe('i18n catalogs', () => {
   });
 
   it('placeholders match between languages', () => {
-    const ph = (s: string) => [...new Set([...s.matchAll(/\{(\w+)(?:\}|\||, plural,)/g)].map((m) => m[1]))].sort();
+    const ph = (s: string) => [...new Set([...s.matchAll(/\{(\w+)(?::obj)?(?:\}|, plural,)/g)].map((m) => m[1]))].sort();
     for (const k of Object.keys(en) as (keyof typeof en)[]) expect(ph(ko[k]), k).toEqual(ph(en[k]));
     for (const k of Object.keys(SRV_KO) as (keyof typeof SRV_KO)[]) expect(ph(enSrv[k]), k).toEqual(ph(SRV_KO[k]));
   });
@@ -85,7 +85,7 @@ describe('t / msgText / pickLang', () => {
     const before = getLang();
     try {
       setLang('en', false);
-      expect(t('topbar.waiting', { n: 3 })).toBe('Waiting 3');
+      expect(t('topbar.waiting', { n: 3 })).toBe('waiting 3');
       expect(relTime(0, 5 * 60_000)).toBe('5 min ago');
       expect(relTime(0, 2000)).toBe('just now');
       expect(msgText({ code: 'task.retrySame', params: { reason: { code: 'task.testTimeout' } } }, 'x')).toBe('Retry queued (same agent): Test timed out');
@@ -99,12 +99,12 @@ describe('t / msgText / pickLang', () => {
       expect(msgText({ code: 'tb.fromTheFuture' } as unknown as Parameters<typeof msgText>[0], '서버 문장')).toBe('서버 문장');
       expect(msgText({ code: 'task.roleMissing', params: { role: 'dev', name: 'acme-dev' } })).toBe('No herdr agent named acme-dev is running. Press Start on the role in Team roles.');
       setLang('ko', false);
-      expect(msgText(push(2))).toBe('main의 커밋 2개를 GitHub(origin)에 push해요.');
-      expect(t('topbar.waiting', { n: 3 })).toBe('기다림 3');
+      expect(msgText(push(2))).toBe('main의 commit 2개를 GitHub(origin)에 push해요.');
+      expect(t('topbar.waiting', { n: 3 })).toBe('waiting 3');
       expect(relTime(0, 5 * 60_000)).toBe('5분 전');
-      expect(msgText({ code: 'task.retrySame', params: { reason: { code: 'task.testTimeout' } } })).toBe('재시도 대기 (같은 담당): 테스트 시간 초과');
+      expect(msgText({ code: 'task.retrySame', params: { reason: { code: 'task.testTimeout' } } })).toBe('같은 에이전트로 다시 하려고 기다려요: 테스트 시간이 다 됐어요');
       // qa-10 P2-15: "no result file"도 번역된다
-      expect(msgText({ code: 'task.needsHuman', params: { reason: { code: 'task.noResultFile' }, n: 2 } })).toBe('결과 파일 없음 — 재시도 2번 실패, 사람이 결정');
+      expect(msgText({ code: 'task.needsHuman', params: { reason: { code: 'task.noResultFile' }, n: 2 } })).toBe('결과 파일이 없어요 — 2번 다시 해도 안 돼서 내가 정해야 해요');
     } finally {
       setLang(before, false);
     }
@@ -146,7 +146,7 @@ describe('plural (EN count strings)', () => {
       expect(t('cp.building', { agents: 1, working: 0, tokens: '1', today: '$0', total: '$0' })).toContain('1 agent, 0 working, 1 token,');
       setLang('ko', false);
       expect(t('usage.sessionValue', { d: '1m', n: 1 })).toBe('1m, 요청 1회');
-      expect(t('work.touched', { n: 1 })).toBe('<b>1</b> 건드린 파일');
+      expect(t('work.touched', { n: 1 })).toBe('건드린 파일 <b>1</b>개');
     } finally {
       setLang(before, false);
     }

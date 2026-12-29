@@ -42,6 +42,18 @@ const OFFICE_PAL: Record<Tone, readonly string[]> = {
 const AMBER: RGB = rgb('#f2c14e');
 const RED: RGB = rgb('#e0533f');
 const WHITE: RGB = [255, 255, 255];
+/** merge marker colours (brief-30 §37 v2) */
+const GATE_CORE: RGB = rgb('#14100a');
+const GATE_HI: RGB = rgb('#f2c14e');
+const GATE_MID: RGB = rgb('#c99a3a');
+const GATE_LO: RGB = rgb('#8a6a24');
+const GATE_LIGHT: RGB = [255, 236, 170];
+/** the 16 pixels of a radius-3 ring */
+const GATE_RING: readonly (readonly [number, number])[] = [
+  [3, 0], [-3, 0], [0, 3], [0, -3],
+  [3, 1], [3, -1], [-3, 1], [-3, -1], [1, 3], [-1, 3], [1, -3], [-1, -3],
+  [2, 2], [2, -2], [-2, 2], [-2, -2],
+];
 
 interface PState {
   ang: number;
@@ -1118,14 +1130,23 @@ export class UniverseRenderer {
     }
   }
 
+  /**
+   * merge marker (brief-30 §37 v2, small and plain): 11 buffer px — a 5×5 dark centre, a 16-pixel ring of radius 3
+   * lit from the top-left like the planets, four 1 px pylons 5 px out, and one centre pixel that softly blinks
+   * (2 rad/s) only while an approval is waiting. No halo, no second ring, no runner light. Still under reduced motion.
+   */
   private drawGate(at: { x: number; y: number }, lit: boolean, alpha: number) {
     const p = this.buf;
-    const c = lit ? AMBER : rgb('#8a7a58');
-    for (let i = -4; i <= 4; i++) {
-      p.plot(at.x + i, at.y, c, alpha);
-      p.plot(at.x, at.y + i, c, alpha);
+    const x0 = Math.round(at.x);
+    const y0 = Math.round(at.y);
+    for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) p.plot(x0 + x, y0 + y, GATE_CORE, alpha);
+    for (const [x, y] of GATE_RING) {
+      const light = (-x - y) / 3;
+      p.plot(x0 + x, y0 + y, light > 0.8 ? GATE_HI : light < -0.8 ? GATE_LO : GATE_MID, alpha);
     }
-    for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) p.plot(at.x + x, at.y + y, Math.abs(x) <= 1 && Math.abs(y) <= 1 ? c : rgb('#2a2410'), alpha);
+    for (const [x, y] of [[0, -5], [5, 0], [0, 5], [-5, 0]] as const) p.plot(x0 + x, y0 + y, GATE_MID, alpha);
+    const blink = lit && !this.reduced ? 0.775 + 0.225 * Math.sin(this.T * 2) : 1;
+    p.plot(x0, y0, GATE_LIGHT, alpha * blink);
     if (this.kbdKey === 'gate') ringBuf(p, at.x, at.y, 8, WHITE, alpha);
   }
 

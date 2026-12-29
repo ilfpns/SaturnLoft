@@ -293,7 +293,8 @@ export function buildBlocks(input: BlockInput): BlockGraph {
     const said = (input.status ? (detailText(a.detail) ?? assigned) : a.id === lead ? t('ez.roleLead') : assigned)?.replace(/\s+/g, ' ').trim() || undefined;
     // 활동 글자가 상태 단어와 같으면(예: "생각 중 · 생각 중") 한 번만
     const doing = said && said.toLowerCase() !== word.toLowerCase() ? said : undefined;
-    const sub = doing ? `${doing} · ${word}` : word;
+    // brief-30 §7: English status word first, then the detail ("waiting · Orders migration")
+    const sub = doing ? `${word} · ${doing}` : word;
     return {
       id: a.id,
       kind: 'agent',

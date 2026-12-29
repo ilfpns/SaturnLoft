@@ -74,6 +74,8 @@ export interface Task {
   role?: string;
   /** 한 문장 목표 (없으면 title) */
   goal?: string;
+  /** 이 Task를 만든 목표 하나 (runtime.plan 한 번 = 한 묶음; id = 그 묶음의 첫 Task id). 작업 화면 목표 판이 이걸로 묶는다 */
+  goalBatch?: { id: string; goal: string };
   /** 건드릴 영역 / 건드리지 않을 영역 */
   scope?: string;
   /** 검증 가능한 완료 기준 */

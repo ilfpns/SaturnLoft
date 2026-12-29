@@ -26,8 +26,8 @@ describe('harness attention: qa-2 office cards', () => {
       ['locked', 'o3'],
       ['rate-limited', 'o1'],
     ]);
-    expect(items[2]).toMatchObject({ title: 'Claude 레이트리밋 쿨다운', until: 1_000_000 });
-    expect(items[2]!.text).toContain('대기 1개');
+    expect(items[2]).toMatchObject({ title: 'Claude 사용량 한도에 걸렸어요', until: 1_000_000 });
+    expect(items[2]!.text).toContain('작업 1개가 기다려요');
     expect(items[1]!.text).toContain('pid 42');
   });
 });
@@ -52,7 +52,7 @@ describe('harness attention (dashboard 주의 필요)', () => {
       ['stalled', 'a', 'Demo'],
       ['budget-stop', '-', 'Demo'],
     ]);
-    expect(items.at(-1)!.text).toBe('$1.23 / 예산 $1.00\u00a0· 대기 2개 (내일 또는 예산을 올리면 재개)');
+    expect(items.at(-1)!.text).toBe('$1.23 / 예산 $1.00\u00a0· 작업 2개가 기다려요 (내일이 되거나 예산을 올리면 이어서 해요)');
     expect(harnessAttentionItems(tasks, runtimes, (id) => id, new Set(['o2'])).map((i) => i.taskId)).toEqual(['f']);
   });
 
@@ -77,7 +77,7 @@ describe('harness attention (dashboard 주의 필요)', () => {
     expect(items.map((i) => [i.kind, i.taskId ?? '-', i.title])).toEqual([
       ['merge-conflict', 'm', 'M'],
       ['gate-failed', 'g', 'G'],
-      ['gate-pending', '-', '승인 기다리는 것 2'],
+      ['gate-pending', '-', '승인을 기다리는 게이트 2개'],
     ]);
     useStore.getState().openTask('o1', undefined, true);
     expect(useStore.getState().taskFocus).toEqual({ officeId: 'o1', gates: true });

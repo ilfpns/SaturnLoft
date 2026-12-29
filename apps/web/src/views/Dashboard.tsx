@@ -252,8 +252,9 @@ export function Dashboard() {
   return (
     <section className="view view-scroll dash">
       <header className="dash-head">
-        <h1 className="view-title">{t('tab.dashboard')}</h1>
-        {loaded && all.length > 0 && <span className="dash-sum">{t('dash.summary', { n: live.length, working, tokens: compact(tokensIn + tokensOut) })}</span>}
+        <h1 className="view-title wordmark" aria-label={t('tab.dashboard')}>
+          {t('wm.dashboard')}
+        </h1>
         <span className="dash-head-gap" />
         <input
           id={SEARCH_ID}

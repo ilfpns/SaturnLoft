@@ -10,7 +10,7 @@ import { REMOTE } from '../remote/mode.ts';
 import { Ticks } from '../views/dashboard/Ticks.tsx';
 import { toneOf } from '../components/ui.tsx';
 import { officeOf } from '../offices.ts';
-import { StatusTile } from './icons.tsx';
+import { LucideIcon, StatusTile } from './icons.tsx';
 import { chipOf, chipWord } from './chips.ts';
 import { tokensToday, TONE_HEX } from './model.ts';
 
@@ -58,8 +58,8 @@ export function MasterPanel({ agentId }: { agentId: string }) {
             {chipWord(chip)}
           </div>
         </div>
-        <button type="button" className="icon-btn" onClick={() => select(null)} aria-label={t('rp.closePanel')} title={t('rp.closeEsc')}>
-          ✕
+        <button type="button" className="icon-btn u-x" onClick={() => select(null)} aria-label={t('rp.closePanel')} title={t('rp.closeEsc')}>
+          <LucideIcon name="x" size={16} />
         </button>
       </header>
       <div className="mp-body">
