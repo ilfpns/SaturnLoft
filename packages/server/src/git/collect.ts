@@ -284,6 +284,21 @@ async function readFileLimited(file: string, size: number): Promise<Buffer> {
 
 const DETAIL_FORMAT = '%H%x00%h%x00%P%x00%an%x00%ae%x00%ct%x00%D%x00%s%x00%B%x1e';
 
+/**
+ * Commits reachable from HEAD whose committer time is in [since, until) (epoch ms). Read-only, fixed argv
+ * (rev-list --count with numeric @timestamps). undefined when git fails — the caller then shows no comparison.
+ */
+export async function commitCount(git: GitRunner, root: string, since: number, until: number): Promise<number | undefined> {
+  const sec = (ms: number) => Math.floor(ms / 1000);
+  try {
+    const out = await git.git(['rev-list', '--count', `--since=@${sec(since)}`, `--until=@${sec(until) - 1}`, 'HEAD'], { cwd: root });
+    const n = Number.parseInt(out.trim(), 10);
+    return Number.isFinite(n) && n >= 0 ? n : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** 커밋 상세 (sha는 호출하는 쪽에서 16진수로 검증) */
 export async function commitDetail(git: GitRunner, root: string, sha: string, webUrl?: string): Promise<RepoCommitDetail | undefined> {
   const run = (args: string[]) => git.git(args, { cwd: root, maxBuffer: 32 * 1024 * 1024 });

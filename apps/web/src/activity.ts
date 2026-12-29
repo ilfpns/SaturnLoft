@@ -35,8 +35,9 @@ export function officeActivity(agents: Record<string, AgentState>, events: reado
 }
 
 /** 상태 묶음 (대시보드 필터·하네스 없는 오피스 묶음과 같은 셋) */
-export type ActivityGroup = 'attention' | 'working' | 'resting';
-const GROUP_TONES: Record<ActivityGroup, readonly Tone[]> = { attention: ['wait', 'err'], working: ['work', 'think'], resting: ['rest', 'done'] };
+export type ActivityGroup = 'attention' | 'working' | 'resting' | 'done';
+/** done = finished events only (dashboard "Done today › See all", brief-27 §3-7a) */
+const GROUP_TONES: Record<ActivityGroup, readonly Tone[]> = { attention: ['wait', 'err'], working: ['work', 'think'], resting: ['rest', 'done'], done: ['done'] };
 
 /** 기록 보기 필터: 이름(에이전트 id) · 상태 묶음 (null = 전체) */
 export function filterActivity(rows: readonly ActivityRow[], agentId: string | null, group: ActivityGroup | null): ActivityRow[] {

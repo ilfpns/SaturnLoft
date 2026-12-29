@@ -183,10 +183,27 @@
   .pa-warn,
   .pa-warn-tile,
   .pa-log-table td,
-  .pa-log-table th {
+  .pa-log-table th,
+  .dh-time,
+  .cft dt,
+  .dh-week-n,
+  .dh-week-d,
+  .dh-bar-rest,
+  .foot-val,
+  .hx-chip-w,
+  .dh-gate-br,
+  .dh-word,
+  .dh-aside,
+  .dh-warn,
+  .dh-proj,
+  .rail-text,
+  .u-dial .u-lvl em,
+  .dh-item-h .dh-warn {
     font-size: var(--fs-meta);
   }
   /* section labels: 12.5 mono caps (KO stays sans, no caps) */
+  .dh-card h2,
+  .dh-wm,
   .lbl,
   .ez-kicker,
   .kpi2-label,
@@ -721,6 +738,31 @@
   }
 }
 
+/* brief-30 / brief-22 touch targets at <= 1023: breadcrumb segments 44 tall (the ▾ list opens from the current
+   segment itself), rail footer rows 44 */
+@media (max-width: 1023px) {
+  .hx-seg-btn {
+    min-height: 44px;
+  }
+  .hx-caret {
+    display: none;
+  }
+  .foot-btn {
+    height: 44px;
+  }
+}
+/* the rail's waiting-count button keeps its small badge look but takes a 44 × 44 touch area (brief-22) */
+@media (max-width: 1023px) {
+  .rail-badge-btn::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
+}
 /* brief-27 first-run card + assign dialog at ≤1023 (brief-22 numbers: meta 13, taps 44) */
 @media (max-width: 1023px) {
   .first-run-n,

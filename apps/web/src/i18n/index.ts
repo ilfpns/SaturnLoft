@@ -64,8 +64,12 @@ export function useLang(): Lang {
 }
 
 /** UI 문자열 */
+/** no-break space before a middle dot: "name ·" stays together, no line starts with "·" (brief-28 §3-6) */
+export const NBSP_DOT = '\u00a0· ';
+export const bindDots = (s: string): string => s.replace(/ · /g, NBSP_DOT);
+
 export function t(key: Key, params?: Params): string {
-  return interpolate(plural(UI[lang][key] ?? en[key] ?? key, params, locale()), params);
+  return bindDots(interpolate(plural(UI[lang][key] ?? en[key] ?? key, params, locale()), params));
 }
 
 const pluralRules = new Map<string, Intl.PluralRules>();

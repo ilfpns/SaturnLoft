@@ -1082,6 +1082,7 @@
   line-height: var(--lh-mono, 20px);
   font-weight: 500;
   white-space: pre-wrap;
+  word-break: normal;
   overflow-wrap: break-word;
   border-radius: 8px;
   color: #f7d98a;

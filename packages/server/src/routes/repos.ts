@@ -8,6 +8,8 @@ export interface RepoSource {
   get(officeId: string): RepoState | undefined;
   diff(officeId: string, path: string, group?: string): Promise<RepoDiff | { error: string; status: number }>;
   commit(officeId: string, sha: string): Promise<RepoCommitDetail | { error: string; status: number }>;
+  /** today / yesterday commit counts (missing = git couldn't tell) */
+  commitCounts?(officeId: string, day0: number): Promise<{ today?: number; yesterday?: number } | { error: string; status: number }>;
 }
 
 const isError = (v: object): v is { error: string; status: number } => 'error' in v && 'status' in v;
@@ -29,6 +31,16 @@ export function registerRepoRoutes(app: FastifyInstance, repos: RepoSource): voi
     if (typeof path !== 'string' || !path) return reply.code(400).send({ error: 'path required' });
     if (group !== undefined && !['staged', 'unstaged', 'untracked', 'conflict'].includes(group)) return reply.code(400).send({ error: 'bad group' });
     const r = await repos.diff(req.params.officeId, path, group);
+    return isError(r) ? reply.code(r.status).send(errBody(r)) : r;
+  });
+
+  // GET /api/repos/:officeId/commit-counts?day0=<local midnight, epoch ms> → { today?, yesterday? } (read-only)
+  app.get<{ Params: { officeId: string }; Querystring: { day0?: string } }>('/api/repos/:officeId/commit-counts', async (req, reply) => {
+    const day0 = Number(req.query.day0);
+    const now = Date.now();
+    if (!Number.isInteger(day0) || day0 <= 0 || day0 > now || now - day0 > 2 * 86_400_000) return reply.code(400).send({ error: 'bad day0' });
+    if (!repos.commitCounts) return reply.code(404).send({ error: 'unknown repo' });
+    const r = await repos.commitCounts(req.params.officeId, day0);
     return isError(r) ? reply.code(r.status).send(errBody(r)) : r;
   });
 

@@ -1,0 +1,130 @@
+import { describe, expect, it } from 'vitest';
+import type { AgentState, Task } from '@oma/shared';
+import { alpha01, DENSE_AT, focusModel, galaxyModel, galaxySpot, GALAXY, GATE_END, planetProgress, planetRadius, stageOrbit, statusOrbit, stepDepth, systemModel, tagFade } from './model.ts';
+import type { OfficeSummary } from '../offices.ts';
+
+const office = { id: 'o1', name: 'acme', path: '/x' };
+const mk = (id: string, status: AgentState['status'], extra: Partial<AgentState> = {}): AgentState => ({ id, name: id, source: 'claude-code', status, lastTs: 1, tokens: { in: 0, out: 0 }, log: [], office, ...extra });
+const rec = (...a: AgentState[]) => Object.fromEntries(a.map((x) => [x.id, x]));
+const task = (id: string, assignee: string, status: Task['status'], extra: Partial<Task> = {}): Task => ({ id, title: id, deps: [], assignee, status, office: 'o1', ...extra });
+const summary = (id: string, extra: Partial<OfficeSummary> = {}): OfficeSummary => ({ id, name: id, path: '', agentIds: [], total: 3, working: 1, waiting: 0, errors: 0, ...extra });
+
+describe('galaxy', () => {
+  it('places an office on the same spot every time (id hash)', () => {
+    expect(galaxySpot('acme-shop')).toEqual(galaxySpot('acme-shop'));
+    expect(galaxySpot('acme-shop')).not.toEqual(galaxySpot('docs-site'));
+  });
+  it('waiting beats stuck beats working; offices keep a minimum gap', () => {
+    const g = galaxyModel([summary('a', { waiting: 2, errors: 1 }), summary('b', { errors: 1 }), summary('c'), summary('d', { working: 0 })]);
+    expect(g.map((s) => s.tone)).toEqual(['wait', 'err', 'work', 'rest']);
+    expect(g[0]!.summary).toMatch(/^waiting/);
+    expect(g[0]!.label).toContain('2');
+    for (const a of g) for (const b of g) if (a !== b) expect(Math.hypot(a.x - b.x, (a.y - b.y) / GALAXY.tilt)).toBeGreaterThanOrEqual(GALAXY.minGap - 1);
+  });
+});
+
+describe('system', () => {
+  const agents = rec(mk('lead', 'thinking', { meta: { herdr: { name: 'x-master' } } }), mk('w', 'waiting-user'), mk('e', 'error'), mk('busy', 'tool'), mk('rest', 'idle'));
+  it('lead = sun, others = planets; Tab order puts needs-you first', () => {
+    const m = systemModel({ officeId: 'o1', agents, tasks: [], mainId: 'lead', gatesPending: 0, harness: false, firstSeen: ['lead', 'rest', 'busy', 'e', 'w'] });
+    expect(m.sun?.id).toBe('lead');
+    expect(m.planets.map((p) => p.id).sort()).toEqual(['busy', 'e', 'rest', 'w']);
+    expect(m.order).toEqual(['w', 'e', 'lead', 'busy', 'rest']);
+    expect(m.gate).toBeUndefined();
+  });
+  it('no harness: status orbits (working inside, waiting/stuck middle, resting outside); waiting planets stop', () => {
+    const m = systemModel({ officeId: 'o1', agents, tasks: [], mainId: 'lead', gatesPending: 0, harness: false });
+    const by = Object.fromEntries(m.planets.map((p) => [p.id, p]));
+    expect([by.busy!.orbit, by.w!.orbit, by.e!.orbit, by.rest!.orbit]).toEqual([0, 1, 1, 2]);
+    expect(by.w!.speed).toBe(0);
+    expect(m.orbits.map((o) => o.key)).toEqual(['working', 'attention', 'resting']);
+    expect(statusOrbit('done')).toBe(2);
+  });
+  it('harness: stage orbits + merge gate lit by pending approvals', () => {
+    const tasks = [task('t1', 'busy', 'running', { phase: 'test' }), task('r', 'rest', 'running', { reviewOf: 't1' })];
+    const m = systemModel({ officeId: 'o1', agents, tasks, mainId: 'lead', gatesPending: 2, harness: true });
+    expect(m.orbits.map((o) => o.key)).toEqual(['build', 'test', 'review', 'merge']);
+    const by = Object.fromEntries(m.planets.map((p) => [p.id, p]));
+    expect(by.busy!.orbit).toBe(1);
+    expect(by.rest!.orbit).toBe(2);
+    expect(m.gate?.pending).toBe(2);
+    expect(stageOrbit(mk('q', 'idle', { meta: { role: 'qa' } }), [])).toBe(1);
+    expect(stageOrbit(mk('q', 'idle'), [])).toBe(0);
+  });
+  it('progress counts finished tasks and the running phase; dense mode above 30 planets', () => {
+    expect(planetProgress([task('a', 'x', 'done'), task('b', 'x', 'running', { phase: 'review' })], undefined)).toBeCloseTo(0.875);
+    expect(planetProgress([], undefined)).toBeUndefined();
+    const many = rec(...Array.from({ length: DENSE_AT + 1 }, (_, i) => mk(`a${i}`, 'idle')));
+    expect(systemModel({ officeId: 'o1', agents: many, tasks: [], mainId: undefined, gatesPending: 0, harness: false }).dense).toBe(true);
+    expect(systemModel({ officeId: 'o1', agents: rec(mk('a', 'idle')), tasks: [], mainId: undefined, gatesPending: 0, harness: false, dense: true }).dense).toBe(true);
+  });
+  it('planet radius grows with today’s tokens, 8..11', () => {
+    expect(planetRadius(0)).toBe(8);
+    expect(planetRadius(1e9)).toBe(11);
+    expect(planetRadius(1e4)).toBeGreaterThan(8);
+  });
+});
+
+describe('close-up', () => {
+  it('recent files, subtask moons (max 5) and the question', () => {
+    const a = mk('w', 'waiting-user', { detail: 'Allow Bash: rm -rf?', work: { touchedFiles: [{ path: 'a.ts', count: 1, lastTs: 900 }], commits: [], prs: [] } });
+    const tasks = Array.from({ length: 7 }, (_, i) => task(`t${i}`, 'w', i % 2 ? 'done' : 'running'));
+    const f = focusModel(a, tasks, 1000);
+    expect(f.files).toEqual([{ path: 'a.ts', ago: 100 }]);
+    expect(f.moons).toHaveLength(5);
+    expect(f.question).toContain('rm -rf');
+  });
+});
+
+describe('links (brief-31) and chip words (brief-30 §7)', () => {
+  const agents = rec(mk('lead', 'thinking'), mk('a', 'tool'), mk('b', 'idle'), mk('c', 'waiting-user', { statusSince: 1000 - 120_000 }), mk('d', 'error'));
+  it('real hand-offs only: Master → worker, dependsOn owner → owner, last → merge; pulse only while the sender is busy', () => {
+    const tasks = [task('t1', 'a', 'running'), task('t2', 'b', 'queued', { deps: ['t1'] }), task('t3', 'c', 'running')];
+    const m = systemModel({ officeId: 'o1', agents, tasks, mainId: 'lead', gatesPending: 1, harness: true, now: 1000 });
+    const by = Object.fromEntries(m.links.map((l) => [l.id, l]));
+    expect(Object.keys(by).sort()).toEqual(['a->b', `b->${GATE_END}`, `c->${GATE_END}`, 'lead->a', 'lead->c'].sort());
+    expect(by['lead->a']!.live).toBe(true);
+    expect(by['a->b']!.live).toBe(true);
+    expect(by[`b->${GATE_END}`]!.live).toBe(false);
+    expect(by['lead->a']!.label).toMatch(/Master.*a/);
+    // no task relation → no line (nothing invented); no gate without pending approvals
+    expect(systemModel({ officeId: 'o1', agents, tasks: [], mainId: 'lead', gatesPending: 0, harness: true }).links).toEqual([]);
+    expect(systemModel({ officeId: 'o1', agents, tasks, mainId: 'lead', gatesPending: 0, harness: true }).links.some((l) => l.to === GATE_END)).toBe(false);
+  });
+  it('tag status lines start with the English chip word, then the detail', () => {
+    const tasks = [task('t1', 'a', 'running'), task('t2', 'b', 'queued', { deps: ['t1'] })];
+    const m = systemModel({ officeId: 'o1', agents, tasks, mainId: 'lead', gatesPending: 0, harness: true, now: 1000 });
+    const by = Object.fromEntries(m.planets.map((p) => [p.id, p]));
+    expect(by.a!.sub).toMatch(/^working\u00a0· t1/);
+    expect(by.b!.sub).toBe('queued');
+    expect(by.c!.sub).toMatch(/^waiting\u00a0· 2/);
+    expect(by.d!.sub).toBe('failing');
+    const free = systemModel({ officeId: 'o1', agents, tasks: [], mainId: 'lead', gatesPending: 0, harness: false });
+    expect(free.planets.find((p) => p.id === 'b')!.sub).toMatch(/^sleeping/);
+  });
+  it('project labels: "<most urgent status> · N agents" (singular 1 agent), no glyph', () => {
+    const g = galaxyModel([summary('w', { waiting: 2, errors: 1, total: 6 }), summary('one', { total: 1 }), summary('e', { working: 0, errors: 1 }), summary('r', { working: 0 })]);
+    const by = Object.fromEntries(g.map((x) => [x.id, x.summary]));
+    expect(by.w).toBe('waiting\u00a0· 6 agents');
+    expect(by.one).toBe('working\u00a0· 1 agent');
+    expect(by.e).toBe('failing\u00a0· 3 agents');
+    expect(by.r).toBe('sleeping\u00a0· 3 agents');
+  });
+});
+
+describe('zoom', () => {
+  it('depth moves at 2.0 s galaxy ⇄ system and reverses from where it is', () => {
+    expect(stepDepth(0, 1, 1)).toBeCloseTo(0.5);
+    expect(stepDepth(0, 2, 2.4)).toBeCloseTo(1.5);
+    const mid = stepDepth(0, 1, 0.6);
+    expect(stepDepth(mid, 0, 0.2)).toBeCloseTo(mid - 0.1);
+    expect(stepDepth(1, 1, 5)).toBe(1);
+  });
+  it('tag cross-fade and safe alpha', () => {
+    expect(tagFade(0)).toEqual({ galaxy: 1, system: 0 });
+    expect(tagFade(0.4)).toEqual({ galaxy: 0, system: 0 });
+    expect(tagFade(1)).toEqual({ galaxy: 0, system: 1 });
+    expect(alpha01(Number.NaN)).toBe(0);
+    expect(alpha01(3)).toBe(1);
+  });
+});

@@ -15,6 +15,7 @@ import { License } from './License.tsx';
 import { ConnTagChip, KindTile, kindName } from '../components/Kind.tsx';
 import { CONN_KINDS, matchesKind, REQUEST_CONNECTOR_URL, SOON, sourceStatusKind, sourceTags, unusedPresets, type KindFilter, type ReadyPreset } from '../connectors.ts';
 import { detailText, t } from '../i18n/index.ts';
+import { LucideIcon } from '../universe/icons.tsx';
 import { tRich } from '../i18n/rich.tsx';
 
 const REFRESH_MS = 10_000;
@@ -87,6 +88,8 @@ export const apiKeysConnected = (list: readonly ConnectionInfo[], agents: Record
 const AGENT_SOURCE_OF: Record<string, string> = { 'api-key': 'api' };
 
 export function Connections() {
+  // universe mode: planet badges + continuous rounded cards (brief-25 addendum 2, brief-26)
+  const classic = useStore((s) => s.classicView);
   const agents = useStore((s) => s.agents);
   const [sources, setSources] = useState<SourceStatus[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -139,6 +142,8 @@ export function Connections() {
   // API 키 어댑터는 늘 켜져 있다 → 등록한 키가 있고 확인이 실패한 키가 없어야 연결됨
   const failed = failedKeys(keys.list, agents);
   const connected = (s: SourceStatus) => isConnected(s) && (s.id !== 'api-key' || apiKeysConnected(keys.list, agents));
+
+  const nOn = all.filter(connected).length;
 
   /** 실패한 키를 다시 확인 (서버가 api:<id> 상태도 갱신한다) */
   const recheck = async () => {
@@ -236,17 +241,32 @@ export function Connections() {
   };
 
   return (
-    <section className="view view-scroll ez-page">
+    <section className={`view view-scroll ez-page ${classic ? '' : 'cx-v2'}`} tabIndex={0} aria-label={t('tab.connections')}>
+      {/* brief-30 §12: CONNECTIONS in the logo style */}
       <BackBar title={t('wm.connections')} label={t('tab.connections')} wordmark>
-        <button className="btn" onClick={rescan.run} disabled={rescan.busy}>
-          {t('ez.findAgain')}
-        </button>
+        {classic && (
+          <button className="btn" onClick={rescan.run} disabled={rescan.busy}>
+            {t('ez.findAgain')}
+          </button>
+        )}
       </BackBar>
+      {/* brief-30 §9: one summary line — how many tools are connected now */}
+      {!classic && sources !== null && (
+        <div className="cx-scan">
+          <span className="cx-scan-tile" aria-hidden>
+            <LucideIcon name="check" size={14} />
+          </span>
+          <b className="ez-grow">{nOn === 0 ? t('scan.summaryNone') : t('scan.summary', { n: nOn })}</b>
+          <button className="btn" onClick={rescan.run} disabled={rescan.busy}>
+            {t('ez.findAgain')}
+          </button>
+        </div>
+      )}
 
       {error && <Notice tone="err" title={<b>{error}</b>} action={<button className="btn sm" onClick={() => void load()}>{t('common.retry')}</button>} />}
       {keyMsg && <Notice tone={keyMsg.ok ? 'done' : 'wait'} glyph={keyMsg.ok ? 'done' : 'err'} title={keyMsg.text} action={<button className="btn sm quiet" onClick={() => setKeyMsg(null)}>{t('common.close')}</button>} />}
 
-      <p className="cx-summary">{summary}</p>
+      {classic && <p className="cx-summary">{summary}</p>}
       <div className="ez-conn">
         <div className="ez-conn-main">
           {sources === null && !error && <p className="muted">{t('common.checking')}</p>}

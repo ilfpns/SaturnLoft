@@ -241,7 +241,7 @@ export function UsageGrid({ agent, now }: { agent: AgentState; now: number }) {
     <div className="usage-grid">
       {cells.context && (
         <div className="usage-ctx">
-          <div className="mini-label">{t('team.context')}</div>
+          <div className="mini-label term" title={t('tip.context')}>{t('team.context')}</div>
           <ContextMeter usage={u} />
         </div>
       )}

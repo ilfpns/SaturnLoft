@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import type { AgentState } from '@oma/shared';
 import { useStore } from '../../store.ts';
 import { agentsInOffice } from '../../offices.ts';
@@ -24,9 +24,9 @@ function useOfficeRows(): { scoped: Record<string, AgentState>; rows: ActivityRo
 }
 
 /** 한 줄: 시각 · 상태 기호 · 이름 · 내용 · 행동(열기). 선택한 에이전트 줄은 강조 */
-function Row({ row, now, selected }: { row: ActivityRow; now: number; selected: boolean }) {
+function Row({ row, now, selected, anim, index = 0 }: { row: ActivityRow; now: number; selected: boolean; anim?: 'in' | 'flash'; index?: number }) {
   return (
-    <li className={`log-row ${selected ? 'hl' : ''}`}>
+    <li className={`log-row ${selected ? 'hl' : ''} ${anim ? `log-${anim}` : ''}`} style={anim === 'in' ? ({ '--ri': Math.min(index, 14) } as CSSProperties) : undefined}>
       <span className="log-t" title={new Date(row.ts).toLocaleString(locale())}>
         {relTime(row.ts, now)}
       </span>
@@ -98,29 +98,106 @@ const GROUPS: { key: ActivityGroup | null; label: () => string }[] = [
   { key: 'attention', label: () => t('dash.fAttention') },
   { key: 'working', label: () => t('dash.fWorking') },
   { key: 'resting', label: () => t('dash.fResting') },
+  { key: 'done', label: () => t('tb.done') },
 ];
+
+/** universe mode chip words (brief-30 §7 / §27): one English word per group, same on KO and EN */
+const SEG_WORD: Record<string, () => string> = {
+  all: () => t('chip.all'),
+  attention: () => `${t('chip.waiting')}\u00a0· ${t('chip.failing')}`,
+  working: () => t('chip.working'),
+  resting: () => t('chip.sleeping'),
+  done: () => t('chip.done'),
+};
+
+/**
+ * Activity status filter as a segmented control (brief-30 §27): a thumb slides behind the chosen item (320 ms, slight
+ * overshoot), the pressed button dips to .96. radiogroup: ←/→ move and choose at once (roving tabindex).
+ */
+function StatusSeg({ value, onChange, counts }: { value: ActivityGroup | null; onChange: (g: ActivityGroup | null) => void; counts: Record<string, number> }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [thumb, setThumb] = useState<{ x: number; w: number } | null>(null);
+  const idx = GROUPS.findIndex((g) => g.key === value);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const b = box.current?.querySelectorAll<HTMLElement>('[role="radio"]')[idx];
+      if (b) setThumb({ x: b.offsetLeft, w: b.offsetWidth });
+    };
+    measure();
+    if (typeof ResizeObserver !== 'function' || !box.current) return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(box.current);
+    return () => ro.disconnect();
+  }, [idx, counts]);
+  const pick = (i: number) => {
+    const g = GROUPS[i]!;
+    if (g.key !== value) onChange(g.key);
+  };
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const next = (idx + step + GROUPS.length) % GROUPS.length;
+    pick(next);
+    box.current?.querySelectorAll<HTMLElement>('[role="radio"]')[next]?.focus();
+  };
+  return (
+    <div ref={box} className="aseg" role="radiogroup" aria-label={t('shell.filterStatus')} onKeyDown={onKey}>
+      {thumb && <span className="aseg-thumb" aria-hidden style={{ transform: `translateX(${thumb.x - 4}px)`, width: thumb.w }} />}
+      {GROUPS.map((g, i) => {
+        const on = i === idx;
+        const k = g.key ?? 'all';
+        return (
+          <button key={k} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} className={`aseg-btn ${on ? 'on' : ''}`} onClick={() => pick(i)}>
+            <span className="aseg-w">{SEG_WORD[k]!()}</span>
+            <span className="aseg-n">{counts[k] ?? 0}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 /** 기록 보기 (머리 줄 탭 "기록"): 활동 기록을 화면 전체 목록으로. 이름·상태 필터 칩 */
 export function LogView() {
   const { scoped, rows } = useOfficeRows();
   const selected = useStore((s) => s.selectedAgentId);
   const [agent, setAgent] = useState<string | null>(null);
-  const [group, setGroup] = useState<ActivityGroup | null>(null);
+  // opened from the dashboard's "Done today › See all": start on that filter (read once, then cleared)
+  const [group, setGroup] = useState<ActivityGroup | null>(() => {
+    const g = useStore.getState().logGroup;
+    if (g) useStore.getState().setLogGroup(null);
+    return g;
+  });
   const now = useNow(15_000);
   const shown = filterActivity(rows, agent, group);
+  const classic = useStore((s) => s.classicView);
+  // §27: after a filter change, rows that weren't shown before rise in; rows that stay only flash
+  const [epoch, setEpoch] = useState(0);
+  const before = useRef<Set<string> | null>(null);
+  const counts = useMemo(() => Object.fromEntries(GROUPS.map((g) => [g.key ?? 'all', filterActivity(rows, agent, g.key).length])), [rows, agent]);
+  const choose = (g: ActivityGroup | null) => {
+    before.current = new Set(shown.map((r) => r.key));
+    setGroup(g);
+    setEpoch((n) => n + 1);
+  };
   const people = Object.values(scoped)
     .filter((a) => a.status !== 'offline')
     .sort((a, b) => a.name.localeCompare(b.name));
   return (
     <section className="log-view glass-rim" aria-label={t('shell.viewLog')}>
       <div className="log-filters">
-        <div className="chips" role="group" aria-label={t('shell.filterStatus')}>
-          {GROUPS.map((g) => (
-            <button key={g.key ?? 'all'} type="button" className={`chip ${group === g.key ? 'on' : ''}`} aria-pressed={group === g.key} onClick={() => setGroup(g.key)}>
-              {g.label()}
-            </button>
-          ))}
-        </div>
+        {classic ? (
+          <div className="chips" role="group" aria-label={t('shell.filterStatus')}>
+            {GROUPS.map((g) => (
+              <button key={g.key ?? 'all'} type="button" className={`chip ${group === g.key ? 'on' : ''}`} aria-pressed={group === g.key} onClick={() => setGroup(g.key)}>
+                {g.label()}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <StatusSeg value={group} onChange={choose} counts={counts} />
+        )}
         <div className="chips" role="group" aria-label={t('shell.filterName')}>
           {people.map((a) => (
             <button key={a.id} type="button" className={`chip ${agent === a.id ? 'on' : ''}`} aria-pressed={agent === a.id} onClick={() => setAgent(agent === a.id ? null : a.id)}>
@@ -130,9 +207,13 @@ export function LogView() {
         </div>
       </div>
       <ol className="log-rows log-full">
-        {shown.map((r) => (
-          <Row key={r.key} row={r} now={now} selected={r.agentId === selected} />
-        ))}
+        {(() => {
+          let fresh = 0;
+          return shown.map((r) => {
+            const anim = epoch && before.current ? (before.current.has(r.key) ? 'flash' : 'in') : undefined;
+            return <Row key={`${r.key}:${epoch}`} row={r} now={now} selected={r.agentId === selected} {...(anim ? { anim } : {})} index={anim === 'in' ? fresh++ : 0} />;
+          });
+        })()}
         {shown.length === 0 && <li className="log-empty muted">{t('shell.logEmpty')}</li>}
       </ol>
     </section>

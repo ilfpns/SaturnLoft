@@ -1,12 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { selectHasHarness, useStore, type OfficeMode, type View } from '../../store.ts';
+import { selectHasHarness, shownMode, useStore, type OfficeMode, type View } from '../../store.ts';
+import { pickMainAgent } from '../../control.ts';
+import { openWaiting } from '../../universe/WaitingPop.tsx';
+import { FindButton, UniverseCrumb } from '../../universe/HeadExtras.tsx';
+import { LucideIcon } from '../../universe/icons.tsx';
+import { agentsInOffice } from '../../offices.ts';
 import { attentionSummary, buildOffices } from '../../offices.ts';
-import { useNow } from '../../hooks.ts';
+import { useMedia, useNow } from '../../hooks.ts';
 import { getLang, selfName, setLang, t, useLang, type Lang } from '../../i18n/index.ts';
 import { useEscLayer } from '../../escape.ts';
 import { AboutMenu } from '../About.tsx';
 import { MenuButton, type MenuItem } from '../ui.tsx';
-import { Icon, type IconName } from './icons.tsx';
+import { Icon, SaturnIcon, type IconName } from './icons.tsx';
 import { OfficePicker } from './OfficePicker.tsx';
 import { REASON_KEYS, REMOTE } from '../../remote/mode.ts';
 import { RemoteChip } from '../../remote/RemoteChrome.tsx';
@@ -27,7 +32,10 @@ const NAV: { view: View; icon: IconName; label: () => string }[] = [
 
 /** Phone (view only, slice 1): home first; no task graph (goal box, harness controls) and no connections (settings) */
 const REMOTE_NAV: typeof NAV = [{ view: 'home', icon: 'home', label: () => t('rm.home') }, ...NAV.filter((n) => n.view === 'lobby' || n.view === 'office' || n.view === 'dashboard')];
-const navItems = () => (REMOTE ? REMOTE_NAV : NAV);
+/** brief-27 §3-4: one "Universe" item (lobby + office are its levels) · Dashboard · Tasks · Connections */
+// brief-27 §3-8: no "Tasks" item — Tasks opens from a dashboard project row or "···" › Tasks
+const UNIVERSE_NAV: typeof NAV = [{ view: 'office', icon: 'office', label: () => t('u.tab') }, ...NAV.filter((n) => n.view !== 'lobby' && n.view !== 'office' && n.view !== 'graph')];
+const navItems = (universe = false) => (REMOTE ? REMOTE_NAV : universe ? UNIVERSE_NAV : NAV);
 /** 위쪽 경로에서 로고 글씨로 쓰는 화면 이름 (brief-30 §12) */
 const WORDMARK: Partial<Record<View, 'wm.space' | 'wm.dashboard' | 'wm.connections'>> = { lobby: 'wm.space', dashboard: 'wm.dashboard', connections: 'wm.connections' };
 
@@ -36,61 +44,6 @@ function useOffices() {
   const pinned = useStore((s) => s.mainPinned);
   const now = useNow(5000);
   return useMemo(() => buildOffices(agents, now, pinned), [agents, now, pinned]);
-}
-
-/** 앱이 지원하는 언어 (메뉴 순서) */
-const LANG_LIST: readonly Lang[] = ['ko', 'en'];
-
-/**
- * 언어 줄 (brief-30 §11): "언어 ······ 한국어". 누르면 줄 위로 작은 메뉴가 열리고, 고르면 바로 바뀌고 닫힌다.
- */
-function LangItem() {
-  const lang = useLang();
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useEscLayer(() => setOpen(false), { active: open });
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: PointerEvent) => {
-      if (!box.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('pointerdown', away);
-    return () => document.removeEventListener('pointerdown', away);
-  }, [open]);
-  const label = `${t('lang.toggle')}: ${selfName(lang)}`;
-  return (
-    <div className="rail-lang" ref={box}>
-      {open && (
-        <ul className="rail-lang-menu" role="menu" aria-label={t('lang.toggle')}>
-          {LANG_LIST.map((l) => (
-            <li key={l} role="none">
-              <button
-                type="button"
-                role="menuitemradio"
-                aria-checked={l === lang}
-                lang={l}
-                autoFocus={l === lang}
-                onClick={() => {
-                  setOpen(false);
-                  if (l !== getLang()) setLang(l);
-                }}
-              >
-                <span>{selfName(l)}</span>
-                {l === lang && <Icon name="check" size={16} />}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <button type="button" className="rail-item" aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen((o) => !o)}>
-        <Icon name="language" size={16} />
-        <span className="rail-text">{t('lang.toggle')}</span>
-        <span className="rail-text rail-aside" lang={lang}>
-          {selfName(lang)}
-        </span>
-      </button>
-    </div>
-  );
 }
 
 export function Rail() {
@@ -104,6 +57,7 @@ export function Rail() {
   const offices = useOffices();
   const current = offices.find((o) => o.id === officeId);
   const nav = useRef<HTMLElement>(null);
+  const universe = useStore((s) => !s.classicView);
   useLang();
 
   // 서랍: Esc로 닫고 메뉴 버튼으로 돌아간다. 열리면 첫 항목으로 포커스
@@ -124,9 +78,11 @@ export function Rail() {
   const badge = (v: View): { n: number; label: string } | undefined => {
     const n = v === 'lobby' ? attention.total : v === 'office' ? (current ? current.waiting + current.errors : 0) : v === 'graph' ? gatesPending : 0;
     if (n <= 0) return undefined;
-    return { n, label: v === 'graph' ? t('shell.approvals', { n }) : t('ez.attn', { n }) };
+    return { n, label: v === 'graph' ? t('shell.approvals', { n }) : v === 'office' && universe ? t('u.waitAria', { n }) : t('ez.attn', { n }) };
   };
   const go = (v: View) => {
+    // universe item while already in the universe: stay on the current level
+    if (universe && v === 'office' && (view === 'lobby' || view === 'office')) return setDrawerOpen(false);
     if (v === 'office' && officeId) useStore.getState().enterOffice(officeId);
     else setView(v);
     setDrawerOpen(false);
@@ -137,60 +93,84 @@ export function Rail() {
       {drawerOpen && <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)} aria-hidden />}
       <nav ref={nav} className={`rail glass-rim ${drawerOpen ? 'open' : ''}`} aria-label={t('shell.nav')}>
         <div className="rail-brand">
+          {/* brief-30 §20-1: the 64 px icon rail shows "S" instead of the word */}
+          {universe && (
+            <span className="rail-s" aria-hidden>
+              S
+            </span>
+          )}
           <span className="rail-text brand-word">
             SATURN<span>LOFT</span>
           </span>
         </div>
         <OfficePicker offices={offices} />
         <ul className="rail-nav">
-          {navItems().map((item) => {
-            const on = view === item.view;
+          {navItems(universe).map((item) => {
+            const on = view === item.view || (universe && item.view === 'office' && view === 'lobby');
             const b = badge(item.view);
             const label = item.label();
             // 하네스가 없는 프로젝트면 "작업"은 흐리게 + 설명 (숨기지 않는다, brief-27 §3-4)
             const dim = item.view === 'graph' && !hasHarness;
-            const tip = dim ? `${label} — ${t('shell.tasksOff')}` : label;
+            const tip = dim ? `${label} — ${t(universe ? 'u.teamModeOff' : 'shell.tasksOff')}` : label;
             return (
               <li key={item.view}>
-                <button type="button" className={`rail-item ${on ? 'on' : ''}${dim ? ' dim' : ''}`} aria-current={on ? 'page' : undefined} title={tip} aria-label={b ? `${tip} — ${b.label}` : tip} onClick={() => go(item.view)}>
-                  <Icon name={item.icon} />
+                <button type="button" className={`rail-item ${on ? 'on' : ''}${dim ? ' dim' : ''}`} aria-current={on ? 'page' : undefined} title={dim && universe ? `${tip}\n${t('tip.harness')}` : tip} aria-label={b && !(universe && item.view === 'office') ? `${tip} — ${b.label}` : tip} onClick={() => go(item.view)}>
+                  {universe && item.view === 'office' ? <SaturnIcon /> : <Icon name={item.icon} />}
                   <span className="rail-text">{label}</span>
-                  {b && (
+                  {b && !(universe && item.view === 'office') && (
                     <span className="rail-badge" aria-hidden="true">
                       {b.n}
                     </span>
                   )}
                 </button>
+                {/* brief-30 §32–33: the waiting count is its own button — it opens the Waiting Agents popover */}
+                {b && universe && item.view === 'office' && !REMOTE && (
+                  <button type="button" className="rail-badge rail-badge-btn" aria-label={b.label} title={b.label} onClick={openWaiting}>
+                    {b.n}
+                  </button>
+                )}
               </li>
             );
           })}
         </ul>
-        <div className="rail-bottom">
-          {/* brief-30 §11: three stacked rows — language · help · settings */}
-          <LangItem />
-          <button type="button" className="rail-item" onClick={() => useStore.getState().setHelpOpen(true)} title={t('shell.help')} aria-label={t('shell.help')}>
-            <Icon name="book" size={16} />
-            <span className="rail-text">{t('shell.helpShort')}</span>
-            <kbd className="rail-text rail-key" aria-hidden="true">
-              ?
-            </kbd>
-          </button>
-          {/* settings write to this computer — laptop only */}
-          {!REMOTE && (
-            <AboutMenu className="rail-item" label={t('shell.settings')}>
-              <Icon name="settings" size={16} />
-              <span className="rail-text">{t('shell.settingsShort')}</span>
-            </AboutMenu>
-          )}
-        </div>
+        <RailFoot />
       </nav>
+      {/* brief-30 §20-1: < 760 px the menu becomes a bottom tab bar (CSS shows it; the rail stays as the ☰ drawer) */}
+      {universe && (
+        <nav className="tabbar" aria-label={t('shell.nav')}>
+          {navItems(true).map((item) => {
+            const on = view === item.view || (item.view === 'office' && view === 'lobby');
+            const b = badge(item.view);
+            const label = item.label();
+            return (
+              <button key={item.view} type="button" className={`tab-item ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} aria-label={b ? `${label} — ${b.label}` : label} onClick={() => go(item.view)}>
+                <span className="tab-ico">
+                  {item.view === 'office' ? <SaturnIcon size={20} /> : <Icon name={item.icon} />}
+                  {b && (
+                    <span className="rail-badge" aria-hidden="true">
+                      {b.n}
+                    </span>
+                  )}
+                </span>
+                <span className="tab-text">{label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
     </>
   );
 }
 
-const MODES: { mode: OfficeMode; label: () => string; short: () => string }[] = [
+type ModeTab = { mode: OfficeMode; label: () => string; short: () => string };
+const CLASSIC_MODES: ModeTab[] = [
   { mode: 'office', label: () => t('shell.viewOffice'), short: () => t('shell.viewOfficeShort') },
   { mode: 'block', label: () => t('shell.viewBlock'), short: () => t('shell.viewBlockShort') },
+  { mode: 'log', label: () => t('shell.viewLog'), short: () => t('shell.viewLogShort') },
+];
+/** brief-25: two tabs only — Universe · Activity */
+const UNIVERSE_MODES: ModeTab[] = [
+  { mode: 'universe', label: () => t('u.tab'), short: () => t('u.tab') },
   { mode: 'log', label: () => t('shell.viewLog'), short: () => t('shell.viewLogShort') },
 ];
 
@@ -207,8 +187,17 @@ function PixelDots() {
 }
 
 function ModeTabs() {
-  const mode = useStore((s) => s.officeMode);
-  const setMode = useStore((s) => s.setOfficeMode);
+  const classic = useStore((s) => s.classicView);
+  const view = useStore((s) => s.view);
+  // the lobby is the universe's galaxy level
+  const mode = useStore((s) => (s.view === 'lobby' ? 'universe' : shownMode(s.officeMode, s.classicView)));
+  const MODES = classic ? CLASSIC_MODES : UNIVERSE_MODES;
+  const setMode = (m: OfficeMode) => {
+    const s = useStore.getState();
+    s.setOfficeMode(m);
+    // Activity from the lobby: the current office's log
+    if (view === 'lobby' && m === 'log' && s.officeId) s.enterOffice(s.officeId);
+  };
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
     if (!step) return;
@@ -244,11 +233,16 @@ export function Head() {
   const runtime = useStore((s) => (s.officeId ? s.runtimes[s.officeId] : undefined));
   const offices = useOffices();
   const current = offices.find((o) => o.id === officeId);
+  const classic = useStore((s) => s.classicView);
+  const dense = useStore((s) => s.denseView);
+  const gsHidden = useStore((s) => s.gettingStartedHidden);
+  const universe = !classic && (view === 'lobby' || view === 'office');
   // 일 맡기기를 지금 쓸 수 없음: 서버와 끊김 · 다른 서버가 이 오피스 하네스를 돌림
   const assignOff = !connected ? t('keys.noServer') : runtime?.state === 'locked' ? t('tg.lockedBanner', { pid: runtime.lockedBy?.pid ?? '?', host: runtime.lockedBy?.host ?? '?' }) : undefined;
   useLang();
   const s = useStore.getState;
-  const here = view === 'phone' ? t('ph.title') : (navItems().find((n) => n.view === view)?.label() ?? '');
+  const phone = useMedia('(max-width: 759px)');
+  const here = view === 'phone' ? t('ph.title') : (navItems(!classic).find((n) => n.view === view)?.label() ?? '');
   const phoneOn = usePhoneStatus((p) => !REMOTE && !!p.status?.running);
   // paused after a restart / idle-off / network change: a toast once per reason + a header hint (b40-api, qa-16 N3)
   // once per pause event (reason + server time) across reloads and tabs (qa-17 B3)
@@ -268,11 +262,19 @@ export function Head() {
   }, [pauseKey]);
 
   const more: MenuItem[] = [
+    // brief-30 §20-1: < 760 px the Universe / Activity tabs and the rail footer live here
+    ...(universe && phone ? [{ label: t('shell.viewLog'), onClick: () => s().setOfficeMode('log') }, { label: t('shell.langSwitch', { lang: selfName(getLang() === 'ko' ? 'en' : 'ko') }), onClick: () => setLang(getLang() === 'ko' ? 'en' : 'ko') }] : []),
     { label: t('shell.help'), onClick: () => s().setHelpOpen(true) },
-    ...(view !== 'lobby' ? [{ label: t('topbar.lobbyAll'), onClick: () => s().setView('lobby') }] : []),
-    ...(!REMOTE ? [{ label: t('fr.menu'), onClick: () => s().setFirstRunHidden(false) }] : []),
+    ...(view !== 'lobby' ? [{ label: classic ? t('topbar.lobbyAll') : t('u.toSpace'), onClick: () => s().setView('lobby') }] : []),
+    ...(!REMOTE && classic ? [{ label: t('fr.menu'), onClick: () => s().setFirstRunHidden(false) }] : []),
     ...(view === 'office' && hasRepo ? [{ label: t('shell.openRepo'), onClick: () => s().setRepoOpen(true) }] : []),
     ...(!REMOTE ? [{ label: t('ph.menu'), onClick: () => s().setView('phone') }] : []),
+    // brief-25 addendum: fit (F) · dense mode · classic view toggles
+    ...(universe ? [{ label: t('u.fitMenu'), onClick: () => window.dispatchEvent(new Event('oma:universe-fit')) }] : []),
+    ...(universe && officeId && !REMOTE ? [{ label: t('tab.graph'), onClick: () => s().openTask(officeId) }] : []),
+    ...(universe && !REMOTE && gsHidden ? [{ label: t('gs.menu'), onClick: () => s().setGettingStartedHidden(false) }] : []),
+    ...(universe ? [{ label: `${dense ? '✓ ' : ''}${t('u.dense')}`, onClick: () => s().setDenseView(!dense) }] : []),
+    ...(!REMOTE ? [{ label: `${classic ? '✓ ' : ''}${t('u.classic')}`, onClick: () => s().setClassicView(!classic) }] : []),
   ];
 
   return (
@@ -281,7 +283,9 @@ export function Head() {
         <Icon name="menu" />
       </button>
       <nav className="crumb" aria-label={t('shell.where')}>
-        {view === 'office' ? (
+        {universe ? (
+          <UniverseCrumb />
+        ) : view === 'office' ? (
           <>
             <button type="button" className="crumb-link wm" onClick={() => s().setView('lobby')} aria-label={t('tab.lobby')}>
               {t('wm.space')}
@@ -291,13 +295,17 @@ export function Head() {
             </span>
             <b aria-current="page">{current?.name ?? (officeId ? t('topbar.emptyOffice') : t('topbar.pickOffice'))}</b>
           </>
+        ) : !classic && (view === 'dashboard' || view === 'connections') ? (
+          <b className="wm-inline" aria-label={here}>
+            <span aria-hidden>{t(view === 'dashboard' ? 'wm.dashboard' : 'wm.connections')}</span>
+          </b>
         ) : (
           <b aria-current="page" className={WORDMARK[view] ? 'wm' : undefined} aria-label={WORDMARK[view] ? here : undefined}>
             {WORDMARK[view] ? t(WORDMARK[view]) : here}
           </b>
         )}
       </nav>
-      {view === 'office' && <ModeTabs />}
+      {(view === 'office' || universe) && <ModeTabs />}
       <div className="head-right">
         {REMOTE && <RemoteChip />}
         {/* laptop: always visible while phones can reach this computer (sec-15 S1) */}
@@ -315,6 +323,7 @@ export function Head() {
             <span className="pa-head-text">{t('ph.headPaused')}</span>
           </button>
         )}
+        {universe && <FindButton onAssign={view === 'office' && officeId && !REMOTE ? () => s().openAssign(officeId) : null} />}
         {/* 주 버튼 1개: 프로젝트 = "일 맡기기" (하네스가 없으면 창이 "하네스 켜기" 안내를 보인다, brief-27 §3-1) */}
         {view === 'office' && officeId && !REMOTE && (
           <button type="button" className="btn head-primary hb" disabled={!!assignOff} title={assignOff} onClick={() => s().openAssign(officeId)}>
@@ -327,5 +336,77 @@ export function Head() {
         <MenuButton label={t('shell.more')} items={more} className="head-more" icon={<PixelDots />} />
       </div>
     </header>
+  );
+}
+
+/**
+ * Rail footer (brief-27 §3-9): a divider, the language switch (한국어 | English, radiogroup, switches at once) and
+ * two buttons side by side — Help (? key) and Settings (About is the first tab inside). Collapsed rail: three icons + tooltips.
+ */
+/**
+ * Rail footer v2 (brief-30 §11, replaces brief-27 §3-9): three stacked rows — Language (current name; opens a small menu
+ * above the row with the supported languages, a check on the current one), Help (? key cap), Settings.
+ */
+const LANGS: readonly Lang[] = ['ko', 'en'];
+function RailFoot() {
+  const lang = useLang();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  useEscLayer(() => setOpen(false), { active: open });
+  useEffect(() => {
+    if (!open) return;
+    menu.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+    const close = (e: MouseEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener('mousedown', close);
+    return () => window.removeEventListener('mousedown', close);
+  }, [open]);
+  const pick = (l: Lang) => {
+    if (getLang() !== l) setLang(l);
+    setOpen(false);
+    box.current?.querySelector<HTMLElement>('.foot-lang')?.focus();
+  };
+  const onMenuKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const items = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])];
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
+  };
+  return (
+    <div className="rail-foot">
+      <div className="foot-lang-wrap" ref={box}>
+        {open && (
+          <div className="foot-menu" role="menu" aria-label={t('lang.toggle')} ref={menu} onKeyDown={onMenuKey}>
+            {LANGS.map((l) => (
+              <button key={l} type="button" role="menuitemradio" aria-checked={lang === l} className="foot-menu-item" lang={l} onClick={() => pick(l)}>
+                <span className="ez-grow">{selfName(l)}</span>
+                {lang === l && <LucideIcon name="check" size={14} />}
+              </button>
+            ))}
+          </div>
+        )}
+        <button type="button" className="foot-btn foot-lang" aria-haspopup="menu" aria-expanded={open} aria-label={`${t('lang.toggle')}: ${selfName(lang)}`} title={`${t('lang.toggle')}: ${selfName(lang)}`} onClick={() => setOpen((o) => !o)}>
+          <LucideIcon name="languages" size={16} />
+          <span className="foot-text">{t('lang.toggle')}</span>
+          <span className="foot-val">{selfName(lang)}</span>
+        </button>
+      </div>
+      <button type="button" className="foot-btn" onClick={() => useStore.getState().setHelpOpen(true)} title={t('shell.help')} aria-label={t('shell.help')} aria-keyshortcuts="?">
+        <LucideIcon name="book-open" size={16} />
+        <span className="foot-text">{t('u.help')}</span>
+        <kbd className="foot-kbd" aria-hidden>
+          ?
+        </kbd>
+      </button>
+      {!REMOTE && (
+        <AboutMenu className="foot-btn" label={t('u.settings')}>
+          <LucideIcon name="settings" size={16} />
+          <span className="foot-text">{t('u.settings')}</span>
+        </AboutMenu>
+      )}
+    </div>
   );
 }
