@@ -234,10 +234,16 @@
     if (gx > -10 && gx < PW + 10) sphere(Math.round(gx), Math.round(gy), 6, ['#8a7a60', '#d8c6a0', '#fff1d6', '#ffffff'], 0, -1);
     const pos = OFF.map((o, oi) => {
       const [ox, oy] = TR(o.x, o.y), x = Math.round(ox), y = Math.round(oy);
-      if (cam.hideFirst && oi === 0) return { x: ox, y: oy };
-      if (o.k === 'wait' && alpha > 0.6 && !reduce) { const ph = (t * 1.1) % 1; ringPx(x, y, 5 + ph * 8, '#f2c14e', (1 - ph) * 0.7); }
+      // brief-27 3-11: the picked star is never hidden — it fades out over e 0 → 0.18 while the sun fades in (and back
+      // in on the way out), so the unzoom ends in a crossfade instead of a pop
+      const fa = cam.hideFirst && oi === 0 ? cl(1 - cam.e / 0.18) : 1;
+      if (!(fa > 0)) return { x: ox, y: oy };
+      BA = alpha * fa;
+      // wait ring: no alpha threshold, alpha² (×BA in ga) so it eases in and out with the layer
+      if (o.k === 'wait' && !reduce) { const ph = (t * 1.1) % 1; ringPx(x, y, 5 + ph * 8, '#f2c14e', (1 - ph) * 0.7 * alpha); }
       ga(1); sphere(x, y, 4, o.k === 'wait' ? ['#6e5122', '#b88c3c', '#f2d79a', '#ffffff'] : ['#1f5a4b', '#3f9a7e', '#9fe0c6', '#ffffff'], -1, -1);
       ringPx(x, y, 7, '#ffffff', 0.25, 0, 1, 4);
+      BA = alpha;
       return { x: ox, y: oy };
     });
     BA = 1; g.globalAlpha = 1;
@@ -329,9 +335,9 @@
     if (mode !== 'system') {
       // the camera flies to acme-shop by re-projecting points (pixels stay crisp); the dust fades as it streaks past
       const fx = OFF[0].x, fy = OFF[0].y;
-      const cam = { f: { x: fx, y: fy }, s: 1 + e * e * 14, o: { x: fx + (SYS.cx - fx) * e, y: fy + (SYS.cy - fy) * e }, hideFirst: e > 0 };
+      const cam = { f: { x: fx, y: fy }, s: 1 + e * e * 14, o: { x: fx + (SYS.cx - fx) * e, y: fy + (SYS.cy - fy) * e }, hideFirst: e > 0, e };
       gal = drawGalaxy(t, cl(1 - e * 1.6), cam);
-      if (e > 0) sys = drawSystem(t, cl(e * 2.2), { ox: cam.o.x, oy: cam.o.y, k: Math.min(1, 0.06 + e * 1.02) }); // the picked star becomes the sun
+      if (e > 0) sys = drawSystem(t, Math.min(1, Math.pow(Math.min(1, e / 0.45), 1.4)), { ox: cam.o.x, oy: cam.o.y, k: Math.min(1, 0.06 + e * 1.02) }); // the picked star becomes the sun (brief-27 3-11 crossfade)
     } else sys = drawSystem(t, 1, null);
 
     // tags crossfade (cosmos3): galaxy tags fade out over the first 20% of the zoom, system tags fade in from 60%
@@ -340,7 +346,7 @@
     const sA = sys ? (mode === 'system' ? 1 : cl((e - 0.6) / 0.4)) : 0;
     layerAlpha(GL, gA); layerAlpha(SL, sA);
     GT.forEach((tg, i) => {
-      if (!(gA > 0) || (i === 0 && e > 0)) { place(tg, 0, 0, false); return; }
+      if (!(gA > 0)) { place(tg, 0, 0, false); return; } // the picked star's tag fades with the layer too (cosmos3), no pop at e = 0
       const o = OFF[i]; // galaxy tags stay where they were and only fade while the camera leaves (cosmos3)
       place(tg, o.x + 17, o.y - 30, true);
       line(o.x + 4, o.y - 4, o.x + 17, o.y - 17, LINE.galaxy, gA);
