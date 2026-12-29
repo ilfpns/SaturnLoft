@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { normalizeTypedCode, type RemoteInterface, type RemoteStatus, REMOTE_WS_PENDING, REMOTE_WS_REVOKED, REMOTE_WS_UNAUTHORIZED, type AgentState } from '@oma/shared';
 import { byteCapacity, dataCapacity, encodeQr, qrArt, qrEcl, qrPath } from './qr.ts';
 import { allowedView, cleanName, defaultPhoneName, isApiRequest, isPairPath, isRemoteHost, isTailscaleIp, NAME_MAX, phaseForClose, REASON_KEYS, REMOTE_WS_OFF, useRemoteSession } from './mode.ts';
 import { codeFromHash, sasDisplay, stateForError, typedDisplay } from './PairPage.tsx';
 import { RemoteApiError } from './api.ts';
-import { mmss, pauseNeedsHint, phonePause } from './status.ts';
+import { markPauseSeen, mmss, pauseEventKey, pauseNeedsHint, pauseSeen, phonePause } from './status.ts';
 import { homeModel } from './RemoteHome.tsx';
 import { ko } from '../i18n/ko.ts';
 import { en } from '../i18n/en.ts';
@@ -273,6 +273,36 @@ describe('phone access paused (qa-16 N3)', () => {
     expect(pauseNeedsHint(st(false, true, 'network-changed'))).toBe(true);
     expect(pauseNeedsHint(st(false, false, 'idle-off'))).toBe(false);
     expect(pauseNeedsHint(st(false, false, 'network-changed'))).toBe(false);
+  });  describe('toast once per pause event (qa-17 B3)', () => {
+    afterEach(() => vi.unstubAllGlobals());
+    it('keys on reason + pausedAt and remembers it across loads', () => {
+      const mem = new Map<string, string>();
+      vi.stubGlobal('localStorage', { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) });
+      const a = { ...st(false, true, 'paused-after-restart'), pausedAt: 100 };
+      expect(pauseEventKey(st(true, true))).toBeNull();
+      expect(pauseEventKey(a)).toBe('paused-after-restart@100');
+      expect(pauseSeen('paused-after-restart@100')).toBe(false);
+      markPauseSeen('paused-after-restart@100');
+      expect(pauseSeen('paused-after-restart@100')).toBe(true);
+      // a new restart (new time) or another reason shows again
+      expect(pauseSeen('paused-after-restart@200')).toBe(false);
+      expect(pauseSeen('network-changed@100')).toBe(false);
+      // an older server without pausedAt: never persisted
+      markPauseSeen(pauseEventKey(st(false, true, 'network-changed'))!);
+      expect(mem.get('oma.phonePauseSeen')).toBe('paused-after-restart@100');
+    });
+    it('blocked storage never throws', () => {
+      vi.stubGlobal('localStorage', {
+        getItem: () => {
+          throw new Error('blocked');
+        },
+        setItem: () => {
+          throw new Error('blocked');
+        },
+      });
+      expect(pauseSeen('idle-off@1')).toBe(false);
+      expect(() => markPauseSeen('idle-off@1')).not.toThrow();
+    });
   });
 });
 

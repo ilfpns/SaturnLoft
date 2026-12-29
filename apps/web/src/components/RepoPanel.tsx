@@ -18,6 +18,7 @@ import { More, Seg } from './ui.tsx';
 import { MenuButton, type MenuItem } from './Menu.tsx';
 import { labels, locale, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
+import { breakable } from './breakable.tsx';
 
 /** 탭 3개 (brief-10 §3-14): 요약 · 바뀐 파일 · 기록. 브랜치·GitHub 목록은 "자세히" 안으로 */
 type Tab = 'overview' | 'changes' | 'commits';
@@ -345,7 +346,7 @@ function Changes({
                     <span className={`chg-st st-${c.status === '?' ? 'new' : c.status}`} title={STATUS_NAME[c.status] ?? c.status}>
                       {c.status}
                     </span>
-                    <span className="chg-path mono-sm">{c.path}</span>
+                    <span className="chg-path mono-sm">{breakable(c.path)}</span>
                     <Avatars ids={who.get(c.path)} agents={agents} />
                     <PlusMinus added={c.added} deleted={c.deleted} binary={c.binary} />
                   </button>

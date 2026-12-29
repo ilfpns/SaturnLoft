@@ -60,7 +60,7 @@ describe('StatusPill / StatusDot (colour + glyph + word)', () => {
       setLang('ko', false);
     }
     expect(html(createElement(AgentPill, { status: 'error' }))).toContain('막힘');
-    expect(html(createElement(AgentPill, { status: 'done' }))).toContain('끝남');
+    expect(html(createElement(AgentPill, { status: 'done' }))).toContain('끝</span>');
   });
   it('a dot without a neighbouring word gets an accessible label', () => {
     expect(html(createElement(StatusDot, { tone: 'err' }))).toContain('aria-hidden="true"');
@@ -145,13 +145,13 @@ describe('Label', () => {
 describe('terms table (brief-10 §3-15)', () => {
   it('uses the plain words in both languages', () => {
     expect([en['tab.graph'], ko['tab.graph']]).toEqual(['Tasks', '작업']);
-    expect([en['st.tool'], ko['st.tool']]).toEqual(['Working', '작업 중']);
+    expect([en['st.tool'], ko['st.tool']]).toEqual(['Working', '일하는 중']);
     expect([en['status.errorShort'], ko['status.errorShort']]).toEqual(['Stuck', '막힘']);
     expect([en['st.idle'], ko['st.idle']]).toEqual(['Resting', '쉬는 중']);
-    expect([en['st.done'], ko['st.done']]).toEqual(['Done', '끝남']);
+    expect([en['st.done'], ko['st.done']]).toEqual(['Done', '끝']);
     expect([en['att.context'], ko['att.context']]).toEqual(['Long conversation', '대화가 길어요']);
     expect([en['gate.title'], ko['gate.title']]).toEqual(['Approvals', '승인']);
-    expect([en['src.stopped'], ko['src.stopped']]).toEqual(['Not running', '실행 중 아님']);
+    expect([en['src.stopped'], ko['src.stopped']]).toEqual(['Not running', '꺼져 있어요']);
   });
 });
 

@@ -295,8 +295,9 @@ function TurnOnDialog({ ifaces, current, port, busy, error, onCancel, onConfirm 
           {tailscale.map(card)}
           {ifaces !== null && tailscale.length === 0 && (
             <div className="pa-net disabled">
-              <div className="pa-net-pick">
-                <input type="radio" disabled aria-label={t('ph.tailscale')} />
+              {/* whole row is the label (44+ target, qa-17 C1); the name says why it is off */}
+              <label className="pa-net-pick">
+                <input type="radio" name="pa-net" disabled aria-label={`${t('ph.tailscale')} · ${t('ph.tailscaleMissing')}`} />
                 <span className="pa-net-body">
                   <span className="pa-net-head">
                     <b className="pa-net-title">{t('ph.tailscale')}</b>
@@ -304,7 +305,7 @@ function TurnOnDialog({ ifaces, current, port, busy, error, onCancel, onConfirm 
                   </span>
                   <span className="pa-facts">{t('ph.tailscaleDesc')}</span>
                 </span>
-              </div>
+              </label>
               {/* not a dead end: short setup steps (brief-22 §3-8) */}
               <button type="button" className="link-btn pa-install" onClick={() => setSheet('install')}>
                 {t('ph.installHow')} ↗

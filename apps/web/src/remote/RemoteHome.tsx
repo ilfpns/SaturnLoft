@@ -11,6 +11,7 @@ import { useDisconnected, useNow } from '../hooks.ts';
 import { detailText, officeLabel, t } from '../i18n/index.ts';
 import { ago } from './PhoneAccess.tsx';
 import { AV_CROP, AV_CROP_SM, UnreachableCard } from './RemoteChrome.tsx';
+import { breakable } from '../components/breakable.tsx';
 
 /**
  * Phone home (remote mode, brief-21 ④ → brief-22 ③): what needs you first —
@@ -109,7 +110,7 @@ export function RemoteHome() {
                 {t('status.waitingShort')}
               </Tag>
             </span>
-            <span className="mono rm-question">{it.text}</span>
+            <span className="mono rm-question">{breakable(it.text)}</span>
           </button>
         ))}
         {m.approvals.map((ap) => (
@@ -142,7 +143,7 @@ export function RemoteHome() {
                 {t('rm.stuck')}
               </Tag>
             </span>
-            <span className="mono rm-question">{it.text}</span>
+            <span className="mono rm-question">{breakable(it.text)}</span>
           </button>
         ))}
       </div>

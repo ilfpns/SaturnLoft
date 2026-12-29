@@ -233,8 +233,8 @@ describe('qa-2 fixes', () => {
     await rt.tick();
     const t = rt.tasks().find((x) => x.id === id)!;
     expect(t).toMatchObject({ status: 'queued', attention: 'role-error' });
-    expect(t.reason).toContain("역할 이름 'worker'이 2개 파일에 있습니다");
-    expect(t.reason).toContain('orchestrator: true 역할이 2개입니다');
+    expect(t.reason).toContain("역할 이름 'worker'이 2개 파일에 있어요");
+    expect(t.reason).toContain('orchestrator: true 역할이 2개예요');
     expect(rt.runtimeState().roleErrors).toHaveLength(2);
     expect(prompts).toEqual([]);
     // 고치면 (경고만 남음: 이름-파일 불일치) 배정

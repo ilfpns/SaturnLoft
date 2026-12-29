@@ -69,7 +69,7 @@ export function RemoteTabs({ onAddHome }: { onAddHome: () => void }) {
           const on = current === tab.key;
           return (
             <button key={tab.key} type="button" className={`rm-tab ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} onClick={() => go(tab.key)}>
-              <Icon name={tab.icon} size={24} />
+              {/* text only, 15px (brief-27 §3-4 phone) */}
               <span>{tab.label()}</span>
             </button>
           );

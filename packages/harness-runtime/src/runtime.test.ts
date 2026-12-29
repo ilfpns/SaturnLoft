@@ -458,7 +458,7 @@ describe('HarnessRuntime', () => {
     for (const body of [{ title: 'x' }, { assigneeName: 'hdemo-worker' }, { scope: 's', doneCriteria: 'd' }, { status: 'skipped' }])
       expect(await rt.patch('a', body)).toMatchObject({ status: 409 });
     expect(rt.tasks()[0]!.pin).toBeUndefined();
-    expect(await rt.patch('b', { status: 'skipped' })).toMatchObject({ status: 'skipped', reason: '사용자가 건너뜀' });
+    expect(await rt.patch('b', { status: 'skipped' })).toMatchObject({ status: 'skipped', reason: '내가 건너뛰었어요' });
     expect(await rt.patch('b', { title: 'y' })).toMatchObject({ status: 409 });
     // 다시 시도는 된다 (함께 고칠 수 있다)
     expect(await rt.patch('b', { status: 'queued', title: 'B2' })).toMatchObject({ status: 'queued', title: 'B2' });
@@ -495,7 +495,7 @@ describe('HarnessRuntime', () => {
     await rt.tick();
     clock += 40_000;
     await rt.tick();
-    expect(rt.tasks()[0]).toMatchObject({ attention: 'approval-waiting', reason: 'hdemo-worker: 40초째 pane에서 내 승인/답을 기다리는 중' });
+    expect(rt.tasks()[0]).toMatchObject({ attention: 'approval-waiting', reason: 'hdemo-worker: 40초째 터미널 창에서 내 승인이나 답을 기다려요' });
     await rt.stop();
   });
 

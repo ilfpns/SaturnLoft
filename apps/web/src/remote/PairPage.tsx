@@ -80,6 +80,8 @@ export function PairPage() {
         const me = await fetchMe(token);
         if (!alive) return;
         setSas(me.device.sas);
+        // after a reload the form state is gone: show the name the laptop got (qa-17 C2)
+        if (me.device.name) setName(me.device.name);
         if (me.device.status === 'approved') setState('approved');
       } catch (e) {
         if (!alive) return;

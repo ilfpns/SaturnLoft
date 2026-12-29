@@ -20,12 +20,20 @@ const PATHS = {
   git: 'M6 3v12M18 9a3 3 0 1 0 0-.01M6 21a3 3 0 1 0 0-.01M18 12c0 4-6 3-11 7',
   home: 'M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-5h4v5',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
+  phone: 'M7.5 3h9v18h-9zM11 18h2',
   eye: 'M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6zM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
 } as const;
 
 export type IconName = keyof typeof PATHS;
 
 export function Icon({ name, size = 18, className = '' }: { name: IconName; size?: number; className?: string }) {
+  // Space (예전 로비) = 우리 픽셀 토성 로고, currentColor (brief-27 사용자 답)
+  if (name === 'lobby')
+    return (
+      <svg className={`sh-icon sh-saturn ${className}`.trim()} width={size} height={size} viewBox="0 0 32 32" fill="currentColor" shapeRendering="crispEdges" aria-hidden="true" focusable="false">
+        <path d={LOGO_PATH} />
+      </svg>
+    );
   return (
     <svg className={`sh-icon ${className}`.trim()} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
       <path d={PATHS[name]} />

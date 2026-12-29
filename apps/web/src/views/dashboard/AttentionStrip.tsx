@@ -99,7 +99,7 @@ export function AttentionStrip({
   return (
     <section className="att" aria-label={t('cp.attention')}>
       <Label className="att-title">
-        {t('cp.attention')} · {total}
+        {t('cp.attention')} · {t('att.count', { n: total })}
       </Label>
       <ul className="att-list">
         {shown.map((c) => {

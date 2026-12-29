@@ -12,6 +12,7 @@ const OFFICE_MODES: readonly OfficeMode[] = ['office', 'block', 'log'];
 export const EVENT_LIMIT = 200;
 export const MAIN_STORAGE_KEY = 'oma.mainAgent';
 export const LAST_OFFICE_KEY = 'oma.lastOffice';
+export const FIRST_RUN_KEY = 'oma.firstRunHidden';
 
 function storageGet(key: string): string | null {
   try {
@@ -165,6 +166,13 @@ export interface Store extends Data {
   notify: (text: string | null) => void;
   /** 단축키 도움말 */
   helpOpen: boolean;
+  /** 일 맡기기 창 (brief-27 §3-1): 열려 있는 프로젝트 id, 닫힘 = null */
+  assignFor: string | null;
+  openAssign: (officeId: string) => void;
+  closeAssign: () => void;
+  /** 처음 쓸 때 "시작하기" 카드 (brief-27 §3-3): 닫으면 localStorage에 남고, 더보기 › 시작하기로 다시 연다 */
+  firstRunHidden: boolean;
+  setFirstRunHidden: (hidden: boolean) => void;
   setHelpOpen: (open: boolean) => void;
   view: View;
   selectedAgentId: string | null;
@@ -237,6 +245,14 @@ export const useStore = create<Store>((set) => ({
   notify: (notice) => set({ notice }),
   helpOpen: false,
   setHelpOpen: (helpOpen) => set({ helpOpen }),
+  assignFor: null,
+  openAssign: (assignFor) => set({ assignFor }),
+  closeAssign: () => set({ assignFor: null }),
+  firstRunHidden: storageGet(FIRST_RUN_KEY) === '1',
+  setFirstRunHidden: (hidden) => {
+    storageSet(FIRST_RUN_KEY, hidden ? '1' : null);
+    set({ firstRunHidden: hidden });
+  },
   view: REMOTE ? 'home' : 'office',
   selectedAgentId: null,
   mainPinned: readPinned(),

@@ -25,11 +25,11 @@ describe('roles model', () => {
   });
   it('pane line and start button', () => {
     const row: RoleRow = { file: 'dev.md', role, issues: [], panes: [] };
-    expect(paneLine(row)).toBe('pane 없음');
+    expect(paneLine(row)).toBe('터미널 창이 없어요');
     expect(canStart(row, true)).toBe(true);
     expect(canStart(row, false)).toBe(false);
     const live = { ...row, panes: [{ name: 'app-dev', status: 'blocked', paneId: 'w1:p2' }] };
-    expect(paneLine(live)).toBe('app-dev · 승인 대기 (w1:p2)');
+    expect(paneLine(live)).toBe('app-dev · 답을 기다려요 (w1:p2)');
     expect(canStart(live, true)).toBe(false);
     expect(canStart({ file: 'bad.md', issues: [], panes: [] }, true)).toBe(false);
   });

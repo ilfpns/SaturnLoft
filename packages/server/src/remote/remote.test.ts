@@ -212,7 +212,7 @@ describe('Tailscale confirmation (sec-16 S16-5)', () => {
     t += 31_000;
     tsIps = ['100.99.9.9'];
     await remote.check();
-    expect((await a.inject('/api/remote')).json()).toMatchObject({ running: false, error: 'network-changed' });
+    expect((await a.inject('/api/remote')).json()).toMatchObject({ running: false, error: 'network-changed', pausedAt: t });
   });
 });
 
@@ -361,7 +361,7 @@ describe('local settings routes', () => {
 
   it('does not reopen after a restart even when saved as on (S1)', async () => {
     const a = await build({ remote: { enabled: true, bind: LAN, port: 4318 } });
-    expect((await a.inject('/api/remote')).json()).toEqual({ settings: { enabled: true, bind: LAN, port: 4318 }, running: false, error: 'paused-after-restart' });
+    expect((await a.inject('/api/remote')).json()).toEqual({ settings: { enabled: true, bind: LAN, port: 4318 }, running: false, error: 'paused-after-restart', pausedAt: expect.any(Number) });
     expect(remote.current).toBeUndefined();
   });
 
@@ -792,7 +792,7 @@ describe('auto-off (S1, S2)', () => {
     await enable(a);
     ifaces = { en0: [iface('192.168.60.1')] };
     await remote.check();
-    expect((await a.inject('/api/remote')).json()).toMatchObject({ running: false, error: 'network-changed' });
+    expect((await a.inject('/api/remote')).json()).toMatchObject({ running: false, error: 'network-changed', pausedAt: t });
   });
 
   it('turns off after 12 h without an authenticated request', async () => {
@@ -806,7 +806,7 @@ describe('auto-off (S1, S2)', () => {
     expect(remote.current).toBeDefined();
     t += 1000;
     await remote.check();
-    expect((await a.inject('/api/remote')).json()).toMatchObject({ running: false, error: 'idle-off', settings: { enabled: false } });
+    expect((await a.inject('/api/remote')).json()).toMatchObject({ running: false, error: 'idle-off', settings: { enabled: false }, pausedAt: t });
   });
 });
 

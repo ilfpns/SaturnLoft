@@ -3,6 +3,7 @@ import { useStore } from '../store.ts';
 import { SaturnMark } from './Brand.tsx';
 import { tRich } from '../i18n/rich.tsx';
 import { t } from '../i18n/index.ts';
+import { reconnectNow } from '../ws.ts';
 
 /** "How it works" 링크 (새 탭) */
 export const README_URL = 'https://github.com/ilfpns/SaturnLoft#readme';
@@ -14,6 +15,8 @@ export interface EmptyCardProps {
   body: string;
   /** primary button */
   action: { label: string; onClick: () => void };
+  /** secondary button (next to the primary) */
+  second?: { label: string; onClick: () => void };
   /** secondary link (new tab, ↗ appended) */
   link?: { label: string; href: string };
   /** small note under the actions */
@@ -23,7 +26,7 @@ export interface EmptyCardProps {
 }
 
 /** 빈 상태 카드 하나 — 오피스·로비·대시보드·작업 그래프가 같은 모양을 쓴다 */
-export function EmptyCard({ title, body, action, link, note, overlay = false }: EmptyCardProps) {
+export function EmptyCard({ title, body, action, second, link, note, overlay = false }: EmptyCardProps) {
   const card = (
     <div className="empty-card" role="region" aria-labelledby="empty-card-title">
       <SaturnMark className="empty-card-mark" />
@@ -35,6 +38,11 @@ export function EmptyCard({ title, body, action, link, note, overlay = false }: 
         <button type="button" className="empty-card-primary" onClick={action.onClick}>
           {action.label}
         </button>
+        {second && (
+          <button type="button" className="empty-card-second" onClick={second.onClick}>
+            {second.label}
+          </button>
+        )}
         {link && (
           <a className="empty-card-link" href={link.href} target="_blank" rel="noopener noreferrer">
             {link.label} ↗
@@ -58,7 +66,8 @@ export function EmptyState({ overlay = false }: { overlay?: boolean }) {
       overlay={overlay}
       title={t('empty.title')}
       body={t('empty.body')}
-      action={{ label: t('empty.open'), onClick: () => setView('connections') }}
+      action={{ label: t('empty.rescan'), onClick: reconnectNow }}
+      second={{ label: t('empty.open'), onClick: () => setView('connections') }}
       link={{ label: t('empty.how'), href: README_URL }}
     />
   );

@@ -121,7 +121,7 @@ describe('harness 3-step wizard', () => {
     setLang('en', false);
     expect(advancedSummary({ lang: { user: 'en', worker: 'en' }, prefix: 'my-app', testCommand: 'npm test', budget: null })).toBe('Language (English) · Name (my-app) · Test (npm test) · Daily budget (none)');
     setLang('ko', false);
-    expect(advancedSummary({ lang: { user: 'ko', worker: 'en' }, prefix: 'my-app', testCommand: '', budget: 5 })).toBe('언어(한국어) · 이름(my-app) · 테스트(없음) · 일일 예산($5)');
+    expect(advancedSummary({ lang: { user: 'ko', worker: 'en' }, prefix: 'my-app', testCommand: '', budget: 5 })).toBe('언어(한국어) · 이름(my-app) · 테스트(없음) · 하루 예산($5)');
     setLang('en', false);
   });
 });
@@ -150,9 +150,10 @@ describe('render: board, attention strip, menu', () => {
       createElement(TaskBoard, { tasks: [task({ id: 'a', status: 'queued' }), task({ id: 'b', status: 'failed', branch: 'oma/b', attention: 'gate-failed' })], gates: [gate], agents: {}, onApprove: () => undefined, onReview: () => undefined }),
     );
     expect(html.match(/class="tb-col /g)).toHaveLength(4);
-    expect(html).toContain('To do · 1');
-    expect(html).toContain('In progress · 1');
-    expect(html).toContain('Needs my approval · 1');
+    // counts carry a unit (brief-27: "3 tasks", no bare numbers)
+    expect(html).toContain('To do<span class="tb-count">1 task</span>');
+    expect(html).toContain('In progress<span class="tb-count">1 task</span>');
+    expect(html).toContain('Needs my approval<span class="tb-count">1 task</span>');
     expect(html).toContain('Merge into main?');
     expect(html).toContain('Check (tests) failed');
     expect(html.match(/btn sm primary/g)).toHaveLength(1);

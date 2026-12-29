@@ -36,7 +36,7 @@ describe('rate-limit detectors (D32)', () => {
   it('codex session lines', () => {
     const tc = (used: number, resets?: number) => ({ type: 'event_msg', timestamp: new Date(now).toISOString(), payload: { type: 'token_count', info: null, rate_limits: { primary: { used_percent: used, window_minutes: 300, ...(resets ? { resets_at: resets } : {}) }, secondary: null } } });
     expect(detectCodexLimit(tc(42), now)).toBeNull();
-    expect(detectCodexLimit(tc(100, now / 1000 + 3600), now)).toMatchObject({ until: now + 3_600_000, reason: 'Codex primary 한도 100% 사용', reasonMsg: { code: 'limit.codex' } });
+    expect(detectCodexLimit(tc(100, now / 1000 + 3600), now)).toMatchObject({ until: now + 3_600_000, reason: 'Codex primary 한도의 100%를 썼어요', reasonMsg: { code: 'limit.codex' } });
     expect(detectCodexLimit(tc(100), now)).toMatchObject({ until: now + LIMIT_COOLDOWN_MS });
     expect(detectCodexLimit({ type: 'event_msg', payload: { type: 'error', message: "You've hit your usage limit. Try again in 2h 5m." } }, now)).not.toBeNull();
     expect(detectCodexLimit({ type: 'event_msg', payload: { type: 'error', message: 'stream disconnected' } }, now)).toBeNull();
