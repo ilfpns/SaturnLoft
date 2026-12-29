@@ -1,9 +1,9 @@
-import { readdir, readFile, writeFile, rename } from 'node:fs/promises';
+import { readdir, writeFile, rename } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { isOpenConflict, type AgentOffice, type AgentState, type Conflict, type HarnessConfig, type HarnessLimit, type OfficeConflicts, type RoleDef, type Task } from '@oma/shared';
 import { checkPrefix, isOmaError, OMA_DIR, omaError, parseRole, serializeRole, type OmaError } from '@oma/harness-core';
-import { parseWorktreeList, readConfig, writeConfig, type ConflictHolds } from '@oma/harness-runtime';
+import { parseWorktreeList, readConfig, readRegularText, writeConfig, type ConflictHolds } from '@oma/harness-runtime';
 import { detectAll } from './detectors.ts';
 import { firstSeen, loadConflicts, mergeFindings, saveConflicts, type ConflictFile } from './store.ts';
 import type { Effect, Finding, OtherOffice, ScanPane, ScanWorld } from './types.ts';
@@ -368,7 +368,7 @@ async function editRole(root: string, name: string, change: (role: RoleDef) => v
   }
   for (const file of files) {
     const path = join(dir, file);
-    const { role } = parseRole(await readFile(path, 'utf8'), { file });
+    const { role } = parseRole(await readRegularText(path), { file });
     if (!role || role.name !== name) continue;
     change(role);
     const tmp = `${path}.${process.pid}.tmp`;

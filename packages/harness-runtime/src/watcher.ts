@@ -1,7 +1,7 @@
-import { readFile } from 'node:fs/promises';
 import { basename, join, relative, sep } from 'node:path';
 import { watch, type FSWatcher } from 'chokidar';
 import { TASKS_DIR } from './instruction.ts';
+import { OMA_STATE_MAX, readRegularText } from './safeRead.ts';
 
 export interface ResultFile {
   /** 저장소 기준 상대 경로 (`.oma/tasks/<agent>-<N>-result.md`) */
@@ -63,7 +63,7 @@ export class TaskFileWatcher {
     this.root = opts.root;
     this.onResult = opts.onResult;
     this.stableMs = opts.stableMs ?? 500;
-    this.read = opts.read ?? ((p) => readFile(p, 'utf8'));
+    this.read = opts.read ?? ((p) => readRegularText(p, OMA_STATE_MAX));
   }
 
   start(): void {

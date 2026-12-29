@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, rename, writeFile } from 'node:fs/promises';
+import { OMA_STATE_MAX, readRegularText } from '@oma/harness-runtime';
 import { dirname, join } from 'node:path';
 import { CONFLICT_ITEMS, type Conflict } from '@oma/shared';
 import { OMA_DIR } from '@oma/harness-core';
@@ -40,7 +41,7 @@ const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string =>
 
 export async function loadConflicts(root: string): Promise<ConflictFile> {
   try {
-    const j = JSON.parse(await readFile(join(root, CONFLICTS_FILE), 'utf8')) as Partial<ConflictFile>;
+    const j = JSON.parse(await readRegularText(join(root, CONFLICTS_FILE), OMA_STATE_MAX)) as Partial<ConflictFile>;
     if (j.version !== 1) return emptyFile();
     const f: ConflictFile = {
       version: 1,

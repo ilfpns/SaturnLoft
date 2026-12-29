@@ -180,6 +180,54 @@ describe('committed .oma/ is untrusted (no auto-dispatch from cloned repos)', ()
   });
 });
 
+describe('repo-controlled .oma/ files are read as small regular files only (sec-24 S24-1)', () => {
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+  const office = (): AgentOffice => ({ id: 'o-fx', name: 'fx', path: dir }) as AgentOffice;
+
+  // A cloned repo can commit symlinks to /dev/zero: a plain readFile reads ~0.5 GB per file, 8 role files in parallel
+  // killed the server ("JavaScript heap out of memory") when the office's harness card was opened
+  it.skipIf(process.platform === 'win32')('a committed .oma/ and package.json pointing at /dev/zero: status and runtimeInfo answer at once', async () => {
+    const { symlink } = await import('node:fs/promises');
+    git(dir, 'init', '-q', '-b', 'main');
+    await mkdir(join(dir, '.oma', 'roles'), { recursive: true });
+    await symlink('/dev/zero', join(dir, '.oma', 'config.json'));
+    await symlink('/dev/zero', join(dir, '.oma', 'lock'));
+    for (let i = 0; i < 8; i++) await symlink('/dev/zero', join(dir, '.oma', 'roles', `r${i}.md`));
+    await symlink('/dev/zero', join(dir, 'package.json'));
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-qm', 'hostile harness');
+    const svc = new OmaService({ offices: () => [office()], runner: new GitRunner() });
+    const before = process.memoryUsage().rss;
+    const t0 = Date.now();
+    const status = await svc.status('o-fx');
+    const info = await svc.runtimeInfo('o-fx');
+    expect(Date.now() - t0).toBeLessThan(5_000);
+    expect(process.memoryUsage().rss - before).toBeLessThan(200 * 1024 * 1024);
+    expect(isOmaError(status)).toBe(false);
+    if (isOmaError(status)) return;
+    expect(status.configError).toMatch(/not a regular file/);
+    expect(status.roles).toHaveLength(8);
+    for (const r of status.roles) expect(r.issues[0]?.message).toMatch(/not a regular file/);
+    expect(status.suggestedTestCommand).toBe('');
+    expect(isOmaError(info) && info.status).toBe(409);
+  });
+
+  it('an oversized role file is refused, not read; at most 64 role files are read', async () => {
+    git(dir, 'init', '-q', '-b', 'main');
+    await mkdir(join(dir, '.oma', 'roles'), { recursive: true });
+    await writeFile(join(dir, '.oma', 'roles', 'big.md'), 'x'.repeat(1024 * 1024 + 1));
+    for (let i = 0; i < 70; i++) await writeFile(join(dir, '.oma', 'roles', `r${String(i).padStart(2, '0')}.md`), `---\nname: r${String(i).padStart(2, '0')}\nkind: claude\n---\nbody\n`);
+    const svc = new OmaService({ offices: () => [office()], runner: new GitRunner() });
+    const status = await svc.status('o-fx');
+    expect(isOmaError(status)).toBe(false);
+    if (isOmaError(status)) return;
+    expect(status.roles).toHaveLength(64);
+    expect(status.roles.find((r) => r.file === 'big.md')?.issues[0]?.message).toMatch(/too large/);
+    expect(status.roles.filter((r) => r.role)).toHaveLength(63);
+  });
+});
+
 describe('untracked symlinks in the diff view', () => {
   it('does not show the content a symlink points to', async () => {
     const { symlink } = await import('node:fs/promises');

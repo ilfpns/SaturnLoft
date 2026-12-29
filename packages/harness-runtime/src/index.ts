@@ -11,6 +11,7 @@ export * from './rateLimit.ts';
 export * from './retry.ts';
 export * from './runner.ts';
 export * from './runtime.ts';
+export * from './safeRead.ts';
 export * from './stall.ts';
 export * from './store.ts';
 export * from './turn.ts';

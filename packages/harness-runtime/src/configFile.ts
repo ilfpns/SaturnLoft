@@ -1,12 +1,13 @@
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { rename, writeFile } from 'node:fs/promises';
 import { configPath, validateConfig } from '@oma/harness-core';
 import { isMsg, koText, msg, type HarnessConfig, type Msg } from '@oma/shared';
+import { readRegularText } from './safeRead.ts';
 
 /** 없으면 null, 읽거나 검증에 실패하면 { error, errorMsg? } */
 export async function readConfig(root: string): Promise<HarnessConfig | null | { error: string; errorMsg?: Msg }> {
   let text: string;
   try {
-    text = await readFile(configPath(root), 'utf8');
+    text = await readRegularText(configPath(root));
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
     return { error: (e as Error).message };

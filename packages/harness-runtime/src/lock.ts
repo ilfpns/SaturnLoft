@@ -1,5 +1,6 @@
 import { hostname } from 'node:os';
-import { readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { rename, rm, writeFile } from 'node:fs/promises';
+import { readRegularText } from './safeRead.ts';
 import { join } from 'node:path';
 import type { HarnessLock } from '@oma/shared';
 import { OMA_DIR } from '@oma/harness-core';
@@ -46,7 +47,7 @@ export function isStale(lock: HarnessLock | undefined, env: LockEnv = {}): boole
 export async function readLock(root: string, env: LockEnv = {}): Promise<(HarnessLock & { stale: boolean }) | null> {
   let text: string;
   try {
-    text = await readFile(lockPath(root), 'utf8');
+    text = await readRegularText(lockPath(root));
   } catch {
     return null;
   }
@@ -72,7 +73,7 @@ export async function acquireLock(root: string, env: LockEnv = {}): Promise<Acqu
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
   }
-  const text = await readFile(lockPath(root), 'utf8').catch(() => '');
+  const text = await readRegularText(lockPath(root)).catch(() => '');
   const held = parseLock(text);
   if (held && held.pid === mine.pid && held.host === mine.host) return { ok: true, lock: held, reclaimed: false };
   if (held && !isStale(held, env)) return { ok: false, heldBy: held };
@@ -84,7 +85,7 @@ export async function acquireLock(root: string, env: LockEnv = {}): Promise<Acqu
 
 /** 내 잠금일 때만 지운다 */
 export async function releaseLock(root: string, env: LockEnv = {}): Promise<boolean> {
-  const held = parseLock(await readFile(lockPath(root), 'utf8').catch(() => ''));
+  const held = parseLock(await readRegularText(lockPath(root)).catch(() => ''));
   if (!held || held.pid !== (env.pid ?? process.pid) || held.host !== (env.host ?? hostname())) return false;
   await rm(lockPath(root), { force: true });
   return true;
