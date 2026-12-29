@@ -221,6 +221,8 @@ describe('phone home model', () => {
     expect(m.waiting[0]!.text).toBe('Bash: pnpm migrate');
     expect(m.errors.map((i) => i.agent.id)).toEqual(['e']);
     expect(m.approvals).toEqual([{ officeId: 'o1', name: 'acme', n: 2 }]);
+    // title count = laptop count: 1 waiting + 2 approvals, the stuck agent is not "waiting" (qa-20 N2)
+    expect(m.waitingN).toBe(3);
     expect(m.working.map((a) => a.id)).toEqual(['a', 'b']);
     expect(m.costUsd).toBeCloseTo(1.75);
     expect(m.budget).toEqual({ todayUsd: 4.2, limitUsd: 10 });

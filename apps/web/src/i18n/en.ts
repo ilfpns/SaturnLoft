@@ -1578,7 +1578,7 @@ export const en = {
   'u.linkLive': "{a} is handing work to {b}",
   'u.links': "Connections",
   'u.gate': "Merge gate",
-  'u.gateNone': "needs my approval",
+  'u.gateNone': "nothing to approve",
   'u.lvGalaxy': "Space",
   'u.lvSystem': "Project",
   'u.lvClose': "Agent",

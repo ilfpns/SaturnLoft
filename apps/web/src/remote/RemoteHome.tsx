@@ -1,6 +1,7 @@
 import { useMemo, type CSSProperties } from 'react';
 import type { AgentState, HarnessBudget } from '@oma/shared';
 import { useStore } from '../store.ts';
+import { waitingTotal } from '../offices.ts';
 import { attentionItems, type AttentionItem } from '../views/dashModel.ts';
 import { WORKING_KINDS } from '../views/dashboardModel.ts';
 import { moneyUsage, officeHasApi, paysPerToken } from '../control.ts';
@@ -23,6 +24,8 @@ import { breakable } from '../components/breakable.tsx';
 
 export interface HomeModel {
   waiting: AttentionItem[];
+  /** the "Waiting Agents" title count — the laptop rail/popover/dashboard number (waiting agents + pending approvals; stuck agents not counted, qa-20 N2) */
+  waitingN: number;
   errors: AttentionItem[];
   working: AgentState[];
   /** office id → approvals waiting; name = the project name (from its agents), never the raw office id (qa-19 C7) */
@@ -43,6 +46,7 @@ export function homeModel(agents: Record<string, AgentState>, runtimes: Record<s
     .filter((b): b is HarnessBudget & { limitUsd: number } => !!b && b.limitUsd !== null);
   return {
     waiting: items.filter((i) => i.kind === 'waiting'),
+    waitingN: waitingTotal(agents, runtimes),
     errors: items.filter((i) => i.kind === 'error'),
     working: list.filter((a) => WORKING_KINDS.has(a.status)).sort((a, b) => a.name.localeCompare(b.name)),
     approvals: Object.entries(runtimes)
@@ -101,7 +105,7 @@ export function RemoteHome() {
             {t('rm.viewOnlyNote')}
           </p>
         )}
-        <Label>{t('rm.needsYou', { n: needs })}</Label>
+        <Label>{t('rm.needsYou', { n: m.waitingN })}</Label>
         {needs === 0 && <p className="rm-meta rm-empty">{t('rm.nothing')}</p>}
         {m.waiting.map((it) => (
           <button key={it.agent.id} type="button" className="rm-card rm-wait" onClick={() => open(it.agent)}>

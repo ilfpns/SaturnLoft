@@ -124,7 +124,7 @@ export function attentionSummary(offices: readonly OfficeSummary[]): { total: nu
  * Universe waiting count (qa-19 B2): every agent waiting for a reply + every pending merge approval, across all
  * projects. One number for the rail count, the Waiting popover and the dashboard "Waiting for you" card.
  */
-export function waitingTotal(agents: Record<string, AgentState>, runtimes: Record<string, HarnessRuntimeState>): number {
+export function waitingTotal(agents: Record<string, AgentState>, runtimes: Record<string, Pick<HarnessRuntimeState, 'gatesPending'>>): number {
   let n = 0;
   for (const a of Object.values(agents)) if (a.status === 'waiting-user') n++;
   for (const r of Object.values(runtimes)) n += Math.max(0, r.gatesPending ?? 0);
