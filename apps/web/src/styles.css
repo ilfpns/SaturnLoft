@@ -12064,7 +12064,8 @@ html.dh-minanim .dh-card {
 }
 
 /* qa-19 B1: head fit steps (Head.tsx adds them one by one while the crumb is squeezed, at any width / language / data):
-   hf-words = chips without words · hf-find = Find as an icon · hf-chips = no chips · hf-assign = "Hand off" as an icon.
+   hf-words = chips without words · hf-find = Find as an icon · hf-chips = no chips · hf-assign = "Hand off" as an icon ·
+   hf-phone = the "mobile access on" chip at 36 · hf-root = SPACE as the Saturn mark (qa-20 N4: the project name stays readable).
    Past the last step the crumb itself clips (project / agent names end in …) — it never runs under the buttons */
 .shell.u-mode .head .crumb,
 .shell.u-mode .head .crumb:has(.hx-seg) {
@@ -12122,9 +12123,40 @@ html.dh-minanim .dh-card {
   overflow: hidden;
   clip: rect(0 0 0 0);
 }
+/* the mobile-access chip keeps its phone glyph + state square (never a bare square, qa-17 B2) */
+.head.hf-phone .btn.pa-head-on {
+  min-width: 36px;
+  width: 36px;
+  padding: 0;
+}
+.hx-root-ico {
+  display: none;
+}
+.head.hf-root .crumb > .hx-seg:first-child:not(.here) .hx-seg-btn {
+  padding: 0 6px;
+}
+.head.hf-root .crumb > .hx-seg:first-child:not(.here) .wm-inline {
+  display: none;
+}
+.head.hf-root .crumb > .hx-seg:first-child:not(.here) .hx-root-ico {
+  display: inline-flex;
+  align-items: center;
+}
+.head.hf-root .crumb .crumb-sep {
+  margin: 0 2px;
+}
+/* mouse only (touch keeps 44): ☰ and ⋯ at 36 like Find / Hand off */
+@media (pointer: fine) {
+  .head.hf-root .head-menu.icon-btn,
+  .head.hf-root .head-more .ez-menu-btn {
+    width: 36px;
+    min-width: 36px;
+  }
+}
 @media (pointer: coarse) {
   .head.hf-find .hx-findbox,
-  .head.hf-assign .btn.head-primary {
+  .head.hf-assign .btn.head-primary,
+  .head.hf-phone .btn.pa-head-on {
     width: 44px;
   }
 }

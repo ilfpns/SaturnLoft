@@ -1578,7 +1578,7 @@ export const ko: Record<keyof typeof en, string> = {
   'u.linkLive': "{a}이(가) {b}에게 작업을 넘기는 중",
   'u.links': "연결",
   'u.gate': "merge 게이트",
-  'u.gateNone': "승인 필요",
+  'u.gateNone': "승인할 것 없음",
   'u.lvGalaxy': "Space",
   'u.lvSystem': "Project",
   'u.lvClose': "Agent",

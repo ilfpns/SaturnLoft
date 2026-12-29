@@ -10,6 +10,7 @@ import { toneOf, type Tone } from '../components/ui.tsx';
 import { REMOTE } from '../remote/mode.ts';
 import { groupOf, TONE_HEX } from './model.ts';
 import { LucideIcon, StatusTile } from './icons.tsx';
+import { SaturnIcon } from '../components/shell/icons.tsx';
 import { chipOf, chipSrCount, chipWord, GROUP_CHIP } from './chips.ts';
 
 /** ⌘ on Apple platforms, Ctrl elsewhere (key caps only — both shortcuts work everywhere) */
@@ -152,9 +153,15 @@ export function UniverseCrumb() {
           }}
         >
           {shown ? (
-            <span className="wm-inline" aria-hidden>
-              {shown}
-            </span>
+            <>
+              <span className="wm-inline" aria-hidden>
+                {shown}
+              </span>
+              {/* last head fit step (hf-root): the wordmark becomes the Saturn mark so the project name stays readable (qa-20 N4) */}
+              <span className="hx-root-ico" aria-hidden>
+                <SaturnIcon size={16} />
+              </span>
+            </>
           ) : (
             label
           )}

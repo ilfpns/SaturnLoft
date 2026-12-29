@@ -247,8 +247,11 @@ export function sortAgents(list: readonly AgentState[], key: SortKey, dir: SortD
     const va = sortValue(a, key);
     const vb = sortValue(b, key);
     let c = typeof va === 'string' ? va.localeCompare(vb as string) : (va as number) - (vb as number);
-    // 오늘 비용이 같으면 누적 비용으로
-    if (c === 0 && key === 'cost') c = (a.usage?.costUsd ?? -1) - (b.usage?.costUsd ?? -1);
+    if (key === 'cost') {
+      // only the dollars the table can show (API-key agents, qa-20 N5): today → total → name
+      if (c === 0) c = (moneyUsage(a)?.costUsd ?? -1) - (moneyUsage(b)?.costUsd ?? -1);
+      return c !== 0 ? c * sign : a.name.localeCompare(b.name);
+    }
     if (c !== 0) return c * sign;
     return statusRank(a.status) - statusRank(b.status) || lastActivity(b) - lastActivity(a) || a.name.localeCompare(b.name);
   });

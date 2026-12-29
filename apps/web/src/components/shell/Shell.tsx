@@ -231,7 +231,7 @@ function ModeTabs() {
  * buttons, step the head down one class at a time (see styles.css "head fit steps"); re-fit on resize, content change
  * (names, chip counts, language) and after the entrance animations. Past the last step the crumb clips with "…".
  */
-const HEAD_FIT = ['hf-words', 'hf-find', 'hf-chips', 'hf-assign'] as const;
+const HEAD_FIT = ['hf-words', 'hf-find', 'hf-chips', 'hf-assign', 'hf-phone', 'hf-root'] as const;
 function useHeadFit(ref: RefObject<HTMLElement | null>, on: boolean) {
   useLayoutEffect(() => {
     const head = ref.current;

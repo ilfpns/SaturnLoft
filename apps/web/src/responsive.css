@@ -406,8 +406,9 @@
     flex: none;
     font-size: var(--fs-meta);
   }
+  /* rows grow to the clamped 2-line card: max-content, not the min-content of an auto row (qa-20 N1) */
   .log-full {
-    grid-auto-rows: auto;
+    grid-auto-rows: max-content;
   }
   .log-row,
   .log-full .log-row {
@@ -443,6 +444,7 @@
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
+    min-height: min-content;
   }
   /* "Open" becomes the whole card (same button, stretched and see-through) */
   .log-row .log-act {
