@@ -16,6 +16,20 @@ describe('goal panel summary (brief-27 §3-6)', () => {
     expect(s).toMatchObject({ title: 'n1', total: 1, pct: 0, filled: 0 });
   });
 
+  it('groups by the server goal batch, not by time: two goals sent within 60 s stay apart (qa-18 C3)', () => {
+    const a = { id: 'a1', goal: 'add coupons' };
+    const b = { id: 'b1', goal: 'fix login' };
+    const s = goalSummary([
+      task('a1', 'running', { createdAt: 1000, goalBatch: a }),
+      task('a2', 'queued', { createdAt: 1000, goalBatch: a }),
+      task('b1', 'queued', { createdAt: 30_000, goalBatch: b }),
+    ]);
+    expect(s).toMatchObject({ title: 'fix login', total: 1, others: ['add coupons'] });
+    // a finished goal is not listed
+    const done = goalSummary([task('a1', 'done', { createdAt: 1000, goalBatch: a }), task('b1', 'queued', { createdAt: 30_000, goalBatch: b })]);
+    expect(done!.others).toEqual([]);
+  });
+
   it('no tasks → null', () => {
     expect(goalSummary([])).toBeNull();
   });

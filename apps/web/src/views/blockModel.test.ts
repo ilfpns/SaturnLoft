@@ -39,32 +39,32 @@ describe('buildBlocks', () => {
     const tasks = [task('a', 'api', 'running', [], { title: 'Apply coupon' }), task('b', 'ui', 'running', [], { title: long }), task('c', 'db', 'running', [], { title: 'Orders migration' }), task('t', 'test', 'running', ['a'], { title: 'Checks' }), task('r', 'rev', 'queued', ['t'], { title: 'Review' })];
     const g = buildBlocks({ agents, tasks, mainId: 'lead', gatesPending: 0 });
     const by = Object.fromEntries(g.blocks.map((b) => [b.id, b]));
-    expect(by.lead!.sub).toBe('Leader · Splitting work');
-    expect(by.api!.sub).toBe('Apply coupon · Working');
+    expect(by.lead!.sub).toBe('planning · Master');
+    expect(by.api!.sub).toBe('working · Apply coupon');
     expect(by.ui!.task).toBe(long);
-    expect(by.ui!.word).toBe('Writing');
-    expect(by.db!.sub).toBe('Orders migration · Waiting for me');
-    expect(by.test!.sub).toBe('Checks · Stuck');
-    expect(by.rev!.sub).toBe('Review · Idle');
+    expect(by.ui!.word).toBe('working');
+    expect(by.db!.sub).toBe('waiting · Orders migration');
+    expect(by.test!.sub).toBe('failing · Checks');
+    expect(by.rev!.sub).toBe('queued · Review');
     expect(by.idle!.task).toBeUndefined();
-    expect(by.idle!.sub).toBe('Resting');
+    expect(by.idle!.sub).toBe('sleeping');
     for (const b of g.blocks) expect(b.sub).not.toContain('Webhook');
     setLang('ko', false);
     const ko = Object.fromEntries(buildBlocks({ agents, tasks, mainId: 'lead', gatesPending: 0 }).blocks.map((b) => [b.id, b.sub]));
-    expect(ko.lead).toBe('리더 · 일 나누는 중');
-    expect(ko.api).toBe('Apply coupon · 일하는 중');
-    expect(ko.db).toBe('Orders migration · 답을 기다려요');
-    expect(ko.test).toBe('Checks · 막힘');
-    expect(ko.rev).toBe('Review · 차례 기다림');
+    expect(ko.lead).toBe('planning · Master');
+    expect(ko.api).toBe('working · Apply coupon');
+    expect(ko.db).toBe('waiting · Orders migration');
+    expect(ko.test).toBe('failing · Checks');
+    expect(ko.rev).toBe('queued · Review');
   });
 
   it('line word rules: busy lead splits work, a resting member with a queued task waits', () => {
     setLang('en', false);
-    expect(blockLineWord('thinking', { lead: true })).toBe('Splitting work');
-    expect(blockLineWord('idle', { lead: true })).toBe('Resting');
-    expect(blockLineWord('idle', { queued: true })).toBe('Idle');
-    expect(blockLineWord('tool', { queued: true })).toBe('Working');
-    expect(blockLineWord('error')).toBe('Stuck');
+    expect(blockLineWord('thinking', { lead: true })).toBe('planning');
+    expect(blockLineWord('idle', { lead: true })).toBe('sleeping');
+    expect(blockLineWord('idle', { queued: true })).toBe('queued');
+    expect(blockLineWord('tool', { queued: true })).toBe('working');
+    expect(blockLineWord('error')).toBe('failing');
   });
 
   it('lead → direct tasks with labels, deps hand off between members, depth columns', () => {
@@ -131,7 +131,7 @@ describe('buildBlocks', () => {
 
   it('status words and aria text', () => {
     const g = buildBlocks({ agents: team(), tasks: [], mainId: undefined, gatesPending: 0 });
-    expect(g.blocks.find((b) => b.id === 'db')!.word).toMatch(/me|답을 기다려요/);
+    expect(g.blocks.find((b) => b.id === 'db')!.word).toBe('waiting');
     expect(g.wires).toEqual([]);
     expect(g.goal).toBeUndefined();
   });

@@ -268,6 +268,8 @@ describe('HarnessRuntime', () => {
     await rt.start();
     const [t] = await rt.plan('Create hello.txt');
     expect(t).toMatchObject({ status: 'queued', role: 'worker', office: 'o-demo', goal: 'Create hello.txt', attempts: 0 });
+    // one plan = one goal batch (the Tasks goal panel groups by it, qa-18 C3)
+    expect(t!.goalBatch).toEqual({ id: t!.id, goal: 'Create hello.txt' });
     await rt.tick();
     const running = rt.tasks()[0]!;
     expect(running).toMatchObject({
@@ -495,7 +497,7 @@ describe('HarnessRuntime', () => {
     await rt.tick();
     clock += 40_000;
     await rt.tick();
-    expect(rt.tasks()[0]).toMatchObject({ attention: 'approval-waiting', reason: 'hdemo-worker: 40초째 터미널 창에서 내 승인이나 답을 기다려요' });
+    expect(rt.tasks()[0]).toMatchObject({ attention: 'approval-waiting', reason: 'hdemo-worker 에이전트가 40초째 터미널 창에서 승인이나 응답을 기다려요' });
     await rt.stop();
   });
 

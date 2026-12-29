@@ -5211,6 +5211,11 @@ button.palert:hover {
   outline: none;
   box-shadow: var(--hw-focus-ring);
 }
+.btn.primary:focus-visible,
+.head .btn.head-primary:focus-visible,
+.empty-card-primary:focus-visible {
+  box-shadow: var(--hw-focus-ring-light);
+}
 
 /* 상태 알약 (.st): 높이 28, 반경 999, 바탕 16% · 테두리 42% */
 .st {
@@ -6776,6 +6781,8 @@ button.tb-card:focus-visible {
   line-height: 1;
   font-size: 11.5px;
   flex: none;
+  /* status tile corner (brief-26, qa-18 C2) */
+  border-radius: var(--r-tile);
 }
 /* ≤900: Git 보드는 화면 전체 폭 (왼쪽에 정거장이 띠로 남지 않게) */
 @media (max-width: 900px) {
@@ -7112,7 +7119,9 @@ button.tb-card:focus-visible {
   --r-tile: 6px;
   --r-pill: 999px;
   --hw-focus: #8fb2ff;
-  --hw-focus-ring: inset 0 0 0 1px var(--hw-focus);
+  --hw-focus-ring: inset 0 0 0 2px var(--hw-focus);
+  /* light primaries (#eef0f6): the blue ring is only ~1.9:1 there, so a dark inner ring (≈7:1) + the blue edge outside (qa-18 B4) */
+  --hw-focus-ring-light: inset 0 0 0 2px #2448b8, 0 0 0 2px var(--hw-focus);
   --radius-card: 12px;
   --radius-ctl: 10px;
   --radius-panel: 16px;
@@ -8830,7 +8839,7 @@ button.tb-card:focus-visible {
   /* 상태 단어가 먼저지만, 단어 혼자서도 줄보다 길면 마지막에 말줄임 — 줄 밖으로 넘치지 않게 */
   flex: 0 1 auto;
   min-width: 0;
-  margin-left: 0.25em;
+  margin-right: 0.25em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -9051,7 +9060,8 @@ button.tb-card:focus-visible {
   place-items: center;
   background: #5b8def;
   color: #07080d;
-  font-size: 11px;
+  /* ≥ 13 px (brief-22 small text, qa-18 C1) */
+  font-size: 13px;
   font-weight: 700;
 }
 .assign-sum {
@@ -9141,7 +9151,7 @@ button.tb-card:focus-visible {
 .assign-go kbd {
   margin-left: 8px;
   opacity: 0.55;
-  font: 600 11px var(--mono);
+  font: 600 13px var(--mono);
 }
 @media (max-width: 700px) {
   .modal.assign-dlg {
@@ -9182,6 +9192,32 @@ button.tb-card:focus-visible {
 .first-run-head h2 {
   margin: 0;
   font-size: 15px;
+}
+/* ≤700 접힌 시작하기: 머리 한 줄만 (qa-18 C5) */
+.first-run.folded {
+  padding-block: 6px;
+}
+.first-run.folded .first-run-head {
+  margin-bottom: 0;
+}
+.first-run-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.first-run-steps[hidden] {
+  display: none;
+}
+.first-run-count {
+  font: 600 13px var(--mono);
+  color: var(--dim);
 }
 .first-run-steps {
   list-style: none;
@@ -9319,6 +9355,16 @@ button.tb-card:focus-visible {
   font-size: 13.5px;
   color: #c9cede;
 }
+/* 동시에 도는 다른 목표 (qa-18 C3): 2줄까지, 넘치면 말줄임 */
+.gp-others {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--dim);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 .gp-cells {
   display: grid;
   grid-template-columns: repeat(40, minmax(0, 1fr));
@@ -9417,4 +9463,120 @@ kbd,
   box-shadow: none;
   padding: 0;
   color: inherit;
+}
+
+/* "다시 찾는 중..." 점 자리: 폭 고정 (글자가 흔들리지 않게, brief-30 §8) */
+.rescan-dots {
+  display: inline-block;
+  width: 1.2em;
+  text-align: left;
+}
+
+/* ── 왼쪽 메뉴 아래 세 줄: 언어 · 도움말 · 설정 (brief-30 §11) ── */
+.rail-bottom .rail-item {
+  height: 38px;
+  gap: 10px;
+  font-size: 13.5px;
+}
+.rail-bottom .rail-item:hover {
+  background: #141826;
+  color: #fff;
+}
+.rail-bottom .rail-aside {
+  font-size: 12.5px;
+  color: var(--dim);
+}
+.rail-key {
+  margin-left: auto;
+  font: 600 12px var(--mono);
+  min-width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  padding: 0 5px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px #2c3248;
+  color: var(--dim);
+  background: none;
+}
+.rail-lang {
+  position: relative;
+}
+.rail-lang-menu {
+  position: absolute;
+  z-index: 40;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 4px);
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border-radius: 12px;
+  background: #0f121a;
+  box-shadow:
+    inset 0 0 0 1px #232838,
+    0 12px 32px rgb(0 0 0 / 45%);
+}
+.rail-lang-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: #c9cede;
+  font: inherit;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+.rail-lang-menu button:hover,
+.rail-lang-menu button[aria-checked='true'] {
+  background: #141826;
+  color: #fff;
+}
+.rail-lang-menu button:focus-visible {
+  outline: none;
+  box-shadow: var(--hw-focus-ring);
+}
+/* ≤1023: 44px 터치 칸 (brief-22) */
+@media (max-width: 1023px) {
+  .rail-bottom .rail-item,
+  .rail-lang-menu button {
+    height: 44px;
+  }
+}
+
+/* ── 화면 제목 = 로고 글씨 (brief-30 §12): mono 700, 대문자, .22em, 한 색 ── */
+.view-title.wordmark {
+  font: 700 22px/1 var(--mono);
+  letter-spacing: 0.22em;
+  color: #f6f5f2;
+  padding: 6px 0 2px;
+}
+.crumb .wm {
+  font: 700 13px var(--mono);
+  letter-spacing: 0.22em;
+}
+.crumb b.wm {
+  color: #fff;
+}
+.cx-summary {
+  margin: 0 0 12px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+/* 기다린 시간: 가운뎃점으로 잇지 않고 작은 칸에 (brief-30 §15) */
+.time-pill {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #151927;
+  font-size: 11.5px;
+  color: var(--dim);
+  white-space: nowrap;
 }

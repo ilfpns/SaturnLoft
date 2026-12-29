@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useStore } from '../../store.ts';
-import type { OfficeSummary } from '../../offices.ts';
+import { projectStatusLine, type OfficeSummary } from '../../offices.ts';
 import { t } from '../../i18n/index.ts';
 import { useEscLayer } from '../../escape.ts';
 import { usePresence } from '../../presence.ts';
@@ -104,7 +104,7 @@ export function OfficePicker({ offices }: { offices: readonly OfficeSummary[] })
         </span>
         <span className="office-btn-text rail-text">
           <span className="office-btn-name">{name}</span>
-          <small>{current ? t('shell.officeCount', { n: current.total }) : t('tab.office')}</small>
+          <small>{current ? projectStatusLine(current) : t('tab.office')}</small>
         </span>
         <span className="caret rail-text" aria-hidden="true">
           ⌄
@@ -124,11 +124,10 @@ export function OfficePicker({ offices }: { offices: readonly OfficeSummary[] })
             >
               <span className="om-name">{o.name}</span>
               <span className="muted small">
-                {t('topbar.people', { n: o.total })}
-                {o.working ? ` · ${t('topbar.working', { n: o.working })}` : ''}
+                {projectStatusLine(o)}
               </span>
-              {o.waiting > 0 && <span className="pill warn">{t('topbar.waiting', { n: o.waiting })}</span>}
-              {o.errors > 0 && <span className="pill err">{t('topbar.errors', { n: o.errors })}</span>}
+              {o.waiting > 0 && <span className="pill warn" role="img" aria-label={t('chip.aria.waiting', { n: o.waiting })}>{t('topbar.waiting', { n: o.waiting })}</span>}
+              {o.errors > 0 && <span className="pill err" role="img" aria-label={t('chip.aria.failing', { n: o.errors })}>{t('topbar.errors', { n: o.errors })}</span>}
             </li>
           ))}
           <li

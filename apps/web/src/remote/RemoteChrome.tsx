@@ -38,7 +38,7 @@ type NavKey = 'home' | 'office' | 'dashboard' | 'more';
 /** Slice 1 = view only: four tabs. Assign and Terminal (control) come with slice 2 (brief-21) */
 const TABS: { key: NavKey; icon: IconName; label: () => string }[] = [
   { key: 'home', icon: 'home', label: () => t('rm.home') },
-  { key: 'office', icon: 'office', label: () => t('tab.office') },
+  { key: 'office', icon: 'office', label: () => t('tab.officeLevel') },
   { key: 'dashboard', icon: 'dashboard', label: () => t('tab.dashboard') },
   { key: 'more', icon: 'more', label: () => t('rm.moreTab') },
 ];

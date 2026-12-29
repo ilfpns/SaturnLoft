@@ -8,8 +8,6 @@ import { HarnessDialog } from './HarnessDialog.tsx';
 
 /** 입력칸 예시 문장이 바뀌는 간격 (brief-27 §3-1) */
 export const EXAMPLE_ROTATE_MS = 3000;
-/** 최대 비용 기본값의 위 한도: 하루 예산에서 남은 금액, 많아도 $5 */
-export const DEFAULT_COST_CAP_USD = 5;
 
 const EXAMPLES = ['as.ex1', 'as.ex2', 'as.ex3'] as const;
 const CHIPS = [
@@ -20,10 +18,10 @@ const CHIPS = [
 
 const isMac = () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
-/** 설정 줄의 최대 비용: 하루 예산에서 남은 금액(많아도 $5). 예산이 없으면 null (= 정하지 않음) */
+/** 설정 줄의 비용: 오늘 남은 하루 예산 (서버가 실제로 막는 한도). 예산이 없으면 null (= 정하지 않음). 작업별 한도는 아직 없다 */
 export function costCap(budget: HarnessBudget | undefined): number | null {
   if (!budget || budget.limitUsd === null) return null;
-  return Math.max(0, Math.min(DEFAULT_COST_CAP_USD, budget.limitUsd - budget.todayUsd));
+  return Math.max(0, budget.limitUsd - budget.todayUsd);
 }
 
 const money = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
@@ -173,7 +171,7 @@ function AssignBox({ officeId, onClose, onSetup }: { officeId: string; onClose: 
               <dt>{t('as.cost')}</dt>
               <dd>
                 <span className="assign-val">{cap === null ? t('as.costNoneShort') : money(cap)}</span>
-                <span className="assign-help">{cap === null ? t('as.costNoneHelp') : t('as.costHelp')}</span>
+                <span className="assign-help">{cap === null ? t('as.costNoneHelp') : t('as.costHelp', { usd: money(cap) })}</span>
               </dd>
             </div>
             <div>

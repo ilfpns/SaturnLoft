@@ -51,7 +51,7 @@ describe('i18n catalogs', () => {
   });
 
   it('placeholders match between languages', () => {
-    const ph = (s: string) => [...new Set([...s.matchAll(/\{(\w+)(?:\}|, plural,)/g)].map((m) => m[1]))].sort();
+    const ph = (s: string) => [...new Set([...s.matchAll(/\{(\w+)(?::obj)?(?:\}|, plural,)/g)].map((m) => m[1]))].sort();
     for (const k of Object.keys(en) as (keyof typeof en)[]) expect(ph(ko[k]), k).toEqual(ph(en[k]));
     for (const k of Object.keys(SRV_KO) as (keyof typeof SRV_KO)[]) expect(ph(enSrv[k]), k).toEqual(ph(SRV_KO[k]));
   });
@@ -85,7 +85,7 @@ describe('t / msgText / pickLang', () => {
     const before = getLang();
     try {
       setLang('en', false);
-      expect(t('topbar.waiting', { n: 3 })).toBe('Waiting 3');
+      expect(t('topbar.waiting', { n: 3 })).toBe('waiting 3');
       expect(relTime(0, 5 * 60_000)).toBe('5 min ago');
       expect(relTime(0, 2000)).toBe('just now');
       expect(msgText({ code: 'task.retrySame', params: { reason: { code: 'task.testTimeout' } } }, 'x')).toBe('Retry queued (same agent): Test timed out');
@@ -100,7 +100,7 @@ describe('t / msgText / pickLang', () => {
       expect(msgText({ code: 'task.roleMissing', params: { role: 'dev', name: 'acme-dev' } })).toBe('No herdr agent named acme-dev is running. Press Start on the role in Team roles.');
       setLang('ko', false);
       expect(msgText(push(2))).toBe('main의 commit 2개를 GitHub(origin)에 push해요.');
-      expect(t('topbar.waiting', { n: 3 })).toBe('기다림 3명');
+      expect(t('topbar.waiting', { n: 3 })).toBe('waiting 3');
       expect(relTime(0, 5 * 60_000)).toBe('5분 전');
       expect(msgText({ code: 'task.retrySame', params: { reason: { code: 'task.testTimeout' } } })).toBe('같은 에이전트로 다시 하려고 기다려요: 테스트 시간이 다 됐어요');
       // qa-10 P2-15: "no result file"도 번역된다

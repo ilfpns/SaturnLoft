@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore, type Data } from '../store.ts';
 import { t } from '../i18n/index.ts';
+import { useMedia } from '../hooks.ts';
 import { HarnessDialog } from './HarnessDialog.tsx';
 
 /** 세 단계를 다 끝낸 적이 있나 (한 번 저절로 닫힌 뒤에는 더보기 › 시작하기로만 다시 연다) */
@@ -46,6 +47,9 @@ export function FirstRun() {
   const steps = useStore(useShallow((s) => firstRunSteps(s, s.officeId)));
   const officeHarness = useStore((s) => !!(s.officeId && s.runtimes[s.officeId]));
   const [setup, setSetup] = useState(false);
+  // ≤700: folded to one line by default so it doesn't cover the attention list / activity (qa-18 C5)
+  const narrow = useMedia('(max-width: 700px)');
+  const [open, setOpen] = useState(false);
   const done = allDone(steps);
 
   useEffect(() => {
@@ -80,14 +84,24 @@ export function FirstRun() {
   ];
 
   return (
-    <section className="first-run" aria-labelledby="first-run-title">
+    <section className={`first-run${narrow && !open ? ' folded' : ''}`} aria-labelledby="first-run-title">
       <header className="first-run-head">
-        <h2 id="first-run-title">{t('fr.title')}</h2>
+        {narrow ? (
+          <h2 id="first-run-title">
+            <button type="button" className="first-run-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+              {t('fr.title')}
+              <span className="first-run-count">{t('fr.count', { done: rows.filter((r) => r.ok).length, total: rows.length })}</span>
+              <span aria-hidden>{open ? '▾' : '▸'}</span>
+            </button>
+          </h2>
+        ) : (
+          <h2 id="first-run-title">{t('fr.title')}</h2>
+        )}
         <button type="button" className="close" onClick={() => setHidden(true)} aria-label={t('fr.close')} title={t('fr.close')}>
           ×
         </button>
       </header>
-      <ol className="first-run-steps">
+      <ol className="first-run-steps" hidden={narrow && !open}>
         {rows.map((r, i) => (
           <li key={r.key} className={r.ok ? 'ok' : ''}>
             <span className="first-run-n" aria-hidden>

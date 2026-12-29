@@ -18,6 +18,8 @@ export interface GoalSummary {
   pct: number;
   /** 채울 칸 수 = round(pct × 칸) */
   filled: number;
+  /** 아직 안 끝난 다른 목표들 (오래된 것 → 최신). 둘 이상 동시에 돌 때 판 아래에 적는다 (qa-18 C3) */
+  others: string[];
 }
 
 export function taskProgress(task: Task): number {
@@ -26,26 +28,41 @@ export function taskProgress(task: Task): number {
   return 0;
 }
 
+const ACTIVE: ReadonlySet<Task['status']> = new Set(['pending', 'queued', 'running']);
+
 /**
  * 작업 화면 목표 판: 가장 최근 목표에서 나온 작업 묶음 (리뷰 작업은 빼고 센다).
- * 서버가 목표 묶음을 따로 알려 주지 않아서, 생긴 시각이 가까운 작업을 한 묶음으로 본다.
+ * 서버가 붙인 goalBatch로 묶는다. goalBatch가 없는 예전 작업만 생긴 시각이 가까운 것끼리 (GOAL_BATCH_MS) 한 묶음으로 본다.
  */
 export function goalSummary(tasks: readonly Task[], cells = GOAL_CELLS): GoalSummary | null {
   const own = tasks.filter((t) => !t.reviewOf);
   if (!own.length) return null;
-  const latest = Math.max(...own.map((t) => t.createdAt ?? 0));
-  const batch = own.filter((t) => (t.createdAt ?? 0) >= latest - GOAL_BATCH_MS).sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
+  const newest = own.reduce((a, b) => ((b.createdAt ?? 0) >= (a.createdAt ?? 0) ? b : a));
+  const key = newest.goalBatch?.id;
+  const latest = newest.createdAt ?? 0;
+  const batch = (key ? own.filter((t) => t.goalBatch?.id === key) : own.filter((t) => !t.goalBatch && (t.createdAt ?? 0) >= latest - GOAL_BATCH_MS)).sort(
+    (a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0),
+  );
   const first = batch[0]!;
   const done = batch.filter((t) => t.status === 'done').length;
   const running = batch.filter((t) => t.status === 'running').length;
   const avg = batch.reduce((n, t) => n + taskProgress(t), 0) / batch.length;
   const pct = Math.round(avg * 100);
+  // 다른 목표 중 아직 하는 중인 것 (같은 묶음은 한 번만)
+  const seen = new Map<string, { goal: string; at: number }>();
+  for (const t of own) {
+    const g = t.goalBatch;
+    if (!g || g.id === key || !ACTIVE.has(t.status)) continue;
+    const at = Math.min(seen.get(g.id)?.at ?? Infinity, t.createdAt ?? 0);
+    seen.set(g.id, { goal: g.goal, at });
+  }
   return {
-    title: first.goal ?? first.title,
+    title: first.goalBatch?.goal ?? first.goal ?? first.title,
     total: batch.length,
     done,
     running,
     pct,
     filled: Math.round((pct / 100) * cells),
+    others: [...seen.values()].sort((a, b) => a.at - b.at).map((o) => o.goal),
   };
 }

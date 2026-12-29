@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { REMOTE_DEFAULT_PORT, type RemoteAccessEntry, type RemoteDevice, type RemoteInterface, type RemotePairing } from '@oma/shared';
 import { BackBar } from '../components/BackBar.tsx';
+import { breakable } from '../components/breakable.tsx';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
 import { CopyButton } from '../components/CopyButton.tsx';
 import { Modal } from '../components/RepoActions.tsx';
@@ -156,7 +157,7 @@ export function PhoneAccess() {
         <>
           <div className="card pa-strip" role="status">
             <span className="pa-on-sq" aria-hidden />
-            <span className="mono pa-strip-text">{t('ph.onStrip', { addr, net: netName(kind) })}</span>
+            <span className="mono pa-strip-text">{breakable(t('ph.onStrip', { addr, net: netName(kind) }))}</span>
             <StatusPill tone="rest" glyph="dot" className="pa-chip">
               {t('ph.viewOnlyChip')}
             </StatusPill>
@@ -704,7 +705,7 @@ function Devices({ onToast, onError, onPaired }: { onToast: (text: string) => vo
       {pending.map((d) => (
         <div key={d.id} className="pa-pending" role="group" aria-label={d.name}>
           <div className="pa-pending-head">
-            <StatusPill tone="wait">{t('att.waiting')}</StatusPill>
+            <StatusPill tone="wait" aria={t('sta.wait')}>{t('att.waiting')}</StatusPill>
             <span className="ez-grow">{t('ph.wants', { name: d.name, ago: ago(now - d.createdAt) })}</span>
           </div>
           {d.sas && (

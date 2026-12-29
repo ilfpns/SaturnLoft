@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { selectHasHarness, useStore, type OfficeMode, type View } from '../../store.ts';
 import { attentionSummary, buildOffices } from '../../offices.ts';
 import { useNow } from '../../hooks.ts';
-import { getLang, selfName, setLang, t, useLang } from '../../i18n/index.ts';
+import { getLang, selfName, setLang, t, useLang, type Lang } from '../../i18n/index.ts';
 import { useEscLayer } from '../../escape.ts';
 import { AboutMenu } from '../About.tsx';
 import { MenuButton, type MenuItem } from '../ui.tsx';
@@ -19,7 +19,7 @@ import { markPauseSeen, pauseEventKey, pauseNeedsHint, pauseSeen, phonePause, us
 
 const NAV: { view: View; icon: IconName; label: () => string }[] = [
   { view: 'lobby', icon: 'lobby', label: () => t('tab.lobby') },
-  { view: 'office', icon: 'office', label: () => t('tab.office') },
+  { view: 'office', icon: 'office', label: () => t('tab.officeLevel') },
   { view: 'dashboard', icon: 'dashboard', label: () => t('tab.dashboard') },
   { view: 'graph', icon: 'graph', label: () => t('tab.graph') },
   { view: 'connections', icon: 'connections', label: () => t('tab.connections') },
@@ -28,6 +28,8 @@ const NAV: { view: View; icon: IconName; label: () => string }[] = [
 /** Phone (view only, slice 1): home first; no task graph (goal box, harness controls) and no connections (settings) */
 const REMOTE_NAV: typeof NAV = [{ view: 'home', icon: 'home', label: () => t('rm.home') }, ...NAV.filter((n) => n.view === 'lobby' || n.view === 'office' || n.view === 'dashboard')];
 const navItems = () => (REMOTE ? REMOTE_NAV : NAV);
+/** 위쪽 경로에서 로고 글씨로 쓰는 화면 이름 (brief-30 §12) */
+const WORDMARK: Partial<Record<View, 'wm.space' | 'wm.dashboard' | 'wm.connections'>> = { lobby: 'wm.space', dashboard: 'wm.dashboard', connections: 'wm.connections' };
 
 function useOffices() {
   const agents = useStore((s) => s.agents);
@@ -36,21 +38,58 @@ function useOffices() {
   return useMemo(() => buildOffices(agents, now, pinned), [agents, now, pinned]);
 }
 
-/** 언어 한 줄: 지금 언어 이름 + 오른쪽에 바꿀 언어 (누르면 바뀐다) */
+/** 앱이 지원하는 언어 (메뉴 순서) */
+const LANG_LIST: readonly Lang[] = ['ko', 'en'];
+
+/**
+ * 언어 줄 (brief-30 §11): "언어 ······ 한국어". 누르면 줄 위로 작은 메뉴가 열리고, 고르면 바로 바뀌고 닫힌다.
+ */
 function LangItem() {
   const lang = useLang();
-  const other = lang === 'ko' ? 'en' : 'ko';
-  const otherName = other === 'en' ? 'EN' : selfName('ko');
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEscLayer(() => setOpen(false), { active: open });
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [open]);
+  const label = `${t('lang.toggle')}: ${selfName(lang)}`;
   return (
-    <button type="button" className="rail-item" onClick={() => setLang(getLang() === 'ko' ? 'en' : 'ko')} title={t('shell.langSwitch', { lang: selfName(other) })} aria-label={`${t('lang.toggle')}: ${selfName(lang)} — ${t('shell.langSwitch', { lang: selfName(other) })}`}>
-      <Icon name="globe" />
-      <span className="rail-text" lang={lang}>
-        {selfName(lang)}
-      </span>
-      <span className="rail-text rail-aside" lang={other}>
-        {otherName}
-      </span>
-    </button>
+    <div className="rail-lang" ref={box}>
+      {open && (
+        <ul className="rail-lang-menu" role="menu" aria-label={t('lang.toggle')}>
+          {LANG_LIST.map((l) => (
+            <li key={l} role="none">
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={l === lang}
+                lang={l}
+                autoFocus={l === lang}
+                onClick={() => {
+                  setOpen(false);
+                  if (l !== getLang()) setLang(l);
+                }}
+              >
+                <span>{selfName(l)}</span>
+                {l === lang && <Icon name="check" size={16} />}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <button type="button" className="rail-item" aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen((o) => !o)}>
+        <Icon name="language" size={16} />
+        <span className="rail-text">{t('lang.toggle')}</span>
+        <span className="rail-text rail-aside" lang={lang}>
+          {selfName(lang)}
+        </span>
+      </button>
+    </div>
   );
 }
 
@@ -127,16 +166,20 @@ export function Rail() {
           })}
         </ul>
         <div className="rail-bottom">
-          <button type="button" className="rail-item" onClick={() => useStore.getState().setHelpOpen(true)} title={t('shell.help')} aria-label={t('shell.help')}>
-            <Icon name="help" />
-            <span className="rail-text">{t('shell.help')}</span>
-          </button>
+          {/* brief-30 §11: three stacked rows — language · help · settings */}
           <LangItem />
+          <button type="button" className="rail-item" onClick={() => useStore.getState().setHelpOpen(true)} title={t('shell.help')} aria-label={t('shell.help')}>
+            <Icon name="book" size={16} />
+            <span className="rail-text">{t('shell.helpShort')}</span>
+            <kbd className="rail-text rail-key" aria-hidden="true">
+              ?
+            </kbd>
+          </button>
           {/* settings write to this computer — laptop only */}
           {!REMOTE && (
             <AboutMenu className="rail-item" label={t('shell.settings')}>
-              <Icon name="settings" />
-              <span className="rail-text">{t('shell.settings')}</span>
+              <Icon name="settings" size={16} />
+              <span className="rail-text">{t('shell.settingsShort')}</span>
             </AboutMenu>
           )}
         </div>
@@ -240,8 +283,8 @@ export function Head() {
       <nav className="crumb" aria-label={t('shell.where')}>
         {view === 'office' ? (
           <>
-            <button type="button" className="crumb-link" onClick={() => s().setView('lobby')}>
-              {t('tab.lobby')}
+            <button type="button" className="crumb-link wm" onClick={() => s().setView('lobby')} aria-label={t('tab.lobby')}>
+              {t('wm.space')}
             </button>
             <span className="crumb-sep" aria-hidden>
               ›
@@ -249,7 +292,9 @@ export function Head() {
             <b aria-current="page">{current?.name ?? (officeId ? t('topbar.emptyOffice') : t('topbar.pickOffice'))}</b>
           </>
         ) : (
-          <b aria-current="page">{here}</b>
+          <b aria-current="page" className={WORDMARK[view] ? 'wm' : undefined} aria-label={WORDMARK[view] ? here : undefined}>
+            {WORDMARK[view] ? t(WORDMARK[view]) : here}
+          </b>
         )}
       </nav>
       {view === 'office' && <ModeTabs />}

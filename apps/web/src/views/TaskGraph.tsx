@@ -164,6 +164,11 @@ export function GoalPanel({ tasks, budget }: { tasks: readonly Task[]; budget?: 
           <i key={i} className={i < g.filled ? 'on' : ''} />
         ))}
       </div>
+      {g.others.length > 0 && (
+        <p className="gp-others" title={g.others.join('\n')}>
+          {t('gp.others', { n: g.others.length, list: g.others.join(' · ') })}
+        </p>
+      )}
     </section>
   );
 }
@@ -238,6 +243,12 @@ export function TaskGraph() {
     if (mode !== 'harness' || !taskFocus || taskFocus.officeId !== officeId) return;
     if (taskFocus.taskId) setSelectedId(taskFocus.taskId);
     if (taskFocus.gates) setGatesOpen(true);
+    // merge 표시를 눌렀을 때 (brief-30 §33): "Merge <branch>를 열었어요" — 조사는 branch 끝소리로
+    if (taskFocus.mergeToast) {
+      const pending = (useStore.getState().gates[taskFocus.officeId] ?? []).find((g) => g.status === 'pending');
+      const branch = pending?.detail?.from ?? 'oma/integration';
+      setToast({ text: t('gate.opened', { branch }), kind: 'ok' });
+    }
     if (taskFocus.conflicts) setConflictsOpen(true);
     if (taskFocus.roles) setRolesOpen(true);
     // 머리 줄 "일 맡기기": 목표 칸으로 (보드가 그려진 뒤)

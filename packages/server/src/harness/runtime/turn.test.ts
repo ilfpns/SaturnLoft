@@ -127,13 +127,13 @@ describe('B1: idle while a background shell runs is not "no result"', () => {
       await rt.tick();
     }
     // 마지막 이벤트(end_turn, +5초)부터 35초 조용 → 멈춤 경고 (초 단위)
-    expect(rt.tasks()[0]).toMatchObject({ status: 'running', attention: 'stalled', reason: 'hdemo-worker: 35초 동안 소식이 없어요 (쉬는 중, 백그라운드 작업 1개가 기다려요)' });
+    expect(rt.tasks()[0]).toMatchObject({ status: 'running', attention: 'stalled', reason: 'hdemo-worker 에이전트가 35초 동안 소식이 없어요 (쉬는 중, 백그라운드 작업 1개가 기다려요)' });
     for (const at of [70, 80]) {
       clock = T0 + at * S;
       await rt.tick();
     }
     // 예전에는 여기서(idle 60초) 결과 없음 → 같은 담당에게 다시 prompt
-    expect(rt.tasks()[0]).toMatchObject({ status: 'running', attempts: 1, reason: 'hdemo-worker: 1분 동안 소식이 없어요 (쉬는 중, 백그라운드 작업 1개가 기다려요)' });
+    expect(rt.tasks()[0]).toMatchObject({ status: 'running', attempts: 1, reason: 'hdemo-worker 에이전트가 1분 동안 소식이 없어요 (쉬는 중, 백그라운드 작업 1개가 기다려요)' });
     expect(h.prompts()).toHaveLength(1);
     expect(h.calls.some((c) => c[1] === 'read')).toBe(false);
 

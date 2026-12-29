@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { AgentState, ConnectionInfo, SourceStatus } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { guardedFetch } from '../api.ts';
 import { BackBar } from '../components/BackBar.tsx';
+import { useRescan } from '../components/RescanToast.tsx';
 import { CopyButton } from '../components/CopyButton.tsx';
 import { HERDR_URL } from '../components/HerdrStatus.tsx';
 import { Label, More, Notice, Seg, StatusPill } from '../components/ui.tsx';
@@ -89,7 +90,6 @@ export function Connections() {
   const agents = useStore((s) => s.agents);
   const [sources, setSources] = useState<SourceStatus[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
   /** 열린 키 추가 창의 처음 프리셋 (null = 닫힘) */
   const [keyOpen, setKeyOpenRaw] = useState<PresetId | null>(null);
   const setKeyOpen = (open: boolean | PresetId) => setKeyOpenRaw(open === true ? 'openai' : open === false ? null : open);
@@ -102,19 +102,21 @@ export function Connections() {
   const [rechecking, setRechecking] = useState(false);
   const keys = useApiKeys();
 
+  const fetchSources = useCallback(async () => {
+    const res = await fetch('/api/sources');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const list = (await res.json()) as SourceStatus[];
+    setSources(list);
+    setError(null);
+    return list;
+  }, []);
   const load = useCallback(async () => {
-    setLoading(true);
     try {
-      const res = await fetch('/api/sources');
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setSources((await res.json()) as SourceStatus[]);
-      setError(null);
+      await fetchSources();
     } catch (e) {
       setError(t('src.loadFailed', { error: e instanceof Error ? e.message : String(e) }));
-    } finally {
-      setLoading(false);
     }
-  }, []);
+  }, [fetchSources]);
 
   useEffect(() => {
     void load();
@@ -159,8 +161,23 @@ export function Connections() {
       void load();
     }
   };
+  // "다시 찾기": 진행 알림 → 같은 알림에서 새로 연결된 도구 수 (brief-30 §8)
+  const connectedRef = useRef<(s: SourceStatus) => boolean>(connected);
+  connectedRef.current = connected;
+  const sourcesRef = useRef(sources);
+  sourcesRef.current = sources;
+  const rescan = useRescan(
+    useCallback(async () => {
+      const before = new Set((sourcesRef.current ?? []).filter(connectedRef.current).map((s) => s.id));
+      const after = await fetchSources();
+      return after.filter(connectedRef.current).filter((s) => !before.has(s.id)).length;
+    }, [fetchSources]),
+  );
   const byKind = (s: SourceStatus) => matchesKind(kind, sourceStatusKind(s.id));
   const on = all.filter(connected).filter(byKind);
+  // brief-30 §9: one summary line (all kinds, not the filter); until the first scan, the old explainer
+  const connectedCount = all.filter(connected).length;
+  const summary = sources === null ? t('ez.connSub') : connectedCount ? t('cx.summary', { n: connectedCount }) : t('cx.summaryNone');
   const off = all.filter((s) => !connected(s)).filter(byKind);
   // 찾기 결과가 오기 전에는 프리셋·곧 지원도 숨긴다 (연결된 것이 아래로 밀려 보이지 않게)
   const presets = sources === null ? [] : unusedPresets(keys.list).filter((p) => matchesKind(kind, p.kind));
@@ -220,15 +237,16 @@ export function Connections() {
 
   return (
     <section className="view view-scroll ez-page">
-      <BackBar title={t('tab.connections')} sub={t('ez.connSub')}>
-        <button className="btn" onClick={() => void load()} disabled={loading}>
-          {loading ? t('common.checking') : t('ez.findAgain')}
+      <BackBar title={t('wm.connections')} label={t('tab.connections')} wordmark>
+        <button className="btn" onClick={rescan.run} disabled={rescan.busy}>
+          {t('ez.findAgain')}
         </button>
       </BackBar>
 
       {error && <Notice tone="err" title={<b>{error}</b>} action={<button className="btn sm" onClick={() => void load()}>{t('common.retry')}</button>} />}
       {keyMsg && <Notice tone={keyMsg.ok ? 'done' : 'wait'} glyph={keyMsg.ok ? 'done' : 'err'} title={keyMsg.text} action={<button className="btn sm quiet" onClick={() => setKeyMsg(null)}>{t('common.close')}</button>} />}
 
+      <p className="cx-summary">{summary}</p>
       <div className="ez-conn">
         <div className="ez-conn-main">
           {sources === null && !error && <p className="muted">{t('common.checking')}</p>}
@@ -459,6 +477,7 @@ export function Connections() {
           }}
         />
       )}
+      {rescan.toast}
     </section>
   );
 }
