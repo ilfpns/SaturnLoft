@@ -5,6 +5,7 @@ import { chmodSync, cpSync, existsSync, readdirSync, readFileSync, rmSync, statS
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { canReuseWebDist } from './web-dist.mjs';
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), '..');
 const root = join(pkg, '..', '..');
@@ -24,7 +25,13 @@ const newest = (p) => {
 };
 const webIndex = join(webDir, 'dist', 'index.html');
 const webInputs = [webDir, join(root, 'packages', 'shared'), join(root, 'pnpm-lock.yaml')];
-if (existsSync(webIndex) && statSync(webIndex).mtimeMs >= Math.max(...webInputs.map(newest))) {
+// 배포 경로(npm pack/publish → prepack)와 직접 실행은 늘 새로 빌드한다 (sec-21 S21-1: 오래되거나 심어 둔 dist를 싣지 않는다)
+const reuse = canReuseWebDist({
+  lifecycle: process.env.npm_lifecycle_event,
+  indexMtime: existsSync(webIndex) ? statSync(webIndex).mtimeMs : null,
+  inputsMtime: Math.max(...webInputs.map(newest)),
+});
+if (reuse) {
   console.log('saturnloft: apps/web/dist is up to date, reusing it');
 } else {
   execFileSync('pnpm', ['--filter', '@oma/web', 'build'], { cwd: root, stdio: 'inherit' });
