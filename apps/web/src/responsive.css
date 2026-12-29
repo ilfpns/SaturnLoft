@@ -166,9 +166,7 @@
   .blk-lead,
   .blk-sub,
   .wire-label,
-  .tree-card-sub,
-  .tree-main-tag,
-  .tree-hint p,
+  .blk-hint p,
   .rail:not(.open) .rail-badge,
   .conn-tag,
   .cx-ok,
@@ -675,18 +673,6 @@
   .stage-box:focus-visible {
     outline: none;
     box-shadow: var(--hw-focus-ring);
-  }
-}
-
-/* ── block view (§3-7): name 15, second line 13; blocks keep their size ── */
-@media (max-width: 1023px) {
-  .tree-card-name b {
-    font-size: var(--fs-ui);
-    line-height: var(--lh-ui);
-  }
-  .tree-card-sub {
-    font-size: var(--fs-meta);
-    line-height: var(--lh-meta);
   }
 }
 

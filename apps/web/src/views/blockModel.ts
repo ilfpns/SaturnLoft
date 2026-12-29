@@ -2,7 +2,7 @@ import type { AgentKind, AgentState, Task } from '@oma/shared';
 import { toneOf, type Tone } from '../components/ui.tsx';
 import { STATUS_LABELS } from '../office/palette.ts';
 import { harnessTaskTitle } from '../meta.ts';
-import { t } from '../i18n/index.ts';
+import { detailText, t } from '../i18n/index.ts';
 import { sourceName } from '../easy.ts';
 import { agentKind, type ConnKind } from '../connectors.ts';
 
@@ -83,6 +83,8 @@ export interface BlockGraph {
   blocks: Block[];
   wires: Wire[];
   goal?: BlockGoal;
+  /** status 배치: 묶음 라벨 (빈 묶음은 없다) */
+  sections?: StatusSection[];
   /** 블록 전체 크기 (캔버스 좌표, 맞춤용) */
   width: number;
   height: number;
@@ -213,6 +215,11 @@ export interface BlockInput {
   firstSeen?: readonly string[];
   /** 위→아래 배치 (좁은 화면). 기본은 왼쪽→오른쪽 */
   vertical?: boolean;
+  /**
+   * 하네스 없는 오피스 (dev3-34): 리더 위 + 상태별 줄. availW = 쓸 수 있는 폭 (그림 px, 배율 1), narrow = ≤700.
+   * 보조 줄은 최근 활동(없으면 맡은 작업·역할) · 상태 단어, 선은 실제 작업 관계가 있을 때만 (아래로 가는 선)
+   */
+  status?: { availW: number; narrow: boolean };
 }
 
 export function buildBlocks(input: BlockInput): BlockGraph {
@@ -280,8 +287,12 @@ export function buildBlocks(input: BlockInput): BlockGraph {
     const tone = toneOf(a.status);
     const mine = input.tasks.filter((x) => x.assignee === a.id && OPEN_TASK.has(x.status)).sort((x, y) => Number(y.status === 'running') - Number(x.status === 'running'))[0];
     // 한 줄로 접고 앞뒤 빈칸을 없앤다 — 말줄임 앞에 빈칸이 남지 않게
-    const doing = (a.id === lead ? t('ez.roleLead') : (mine?.title ?? harnessTaskTitle(a.meta?.harnessTask) ?? (typeof a.meta?.role === 'string' ? a.meta.role : undefined)))?.replace(/\s+/g, ' ').trim() || undefined;
-    const word = blockLineWord(a.status, { lead: a.id === lead, queued: !!mine && mine.status !== 'running' });
+    const assigned = mine?.title ?? harnessTaskTitle(a.meta?.harnessTask) ?? (typeof a.meta?.role === 'string' ? a.meta.role : undefined);
+    // 하네스 없는 오피스: 리더도 팀원도 최근 활동 (예: "Bash: …"), 상태 단어는 그대로 (일 나누기·차례 대기는 하네스 말)
+    const word = input.status ? blockWord(a.status) : blockLineWord(a.status, { lead: a.id === lead, queued: !!mine && mine.status !== 'running' });
+    const said = (input.status ? (detailText(a.detail) ?? assigned) : a.id === lead ? t('ez.roleLead') : assigned)?.replace(/\s+/g, ' ').trim() || undefined;
+    // 활동 글자가 상태 단어와 같으면(예: "생각 중 · 생각 중") 한 번만
+    const doing = said && said.toLowerCase() !== word.toLowerCase() ? said : undefined;
     const sub = doing ? `${doing} · ${word}` : word;
     return {
       id: a.id,
@@ -301,6 +312,7 @@ export function buildBlocks(input: BlockInput): BlockGraph {
       y: 0,
     };
   });
+  if (input.status) return statusGraph(input, blocks, pairs, toneOfId, lead);
   if (gate) {
     blocks.push({
       id: MERGE_ID,
@@ -372,12 +384,7 @@ export function buildBlocks(input: BlockInput): BlockGraph {
     height = blocks.length ? (tallest - 1) * BLOCK_ROW_H + BLOCK_SIZE : 0;
   }
 
-  const wires: Wire[] = [...pairs.values()].map((p) => {
-    const tone = toneOfId.get(p.from) ?? 'rest';
-    const wire: Wire = { id: `${p.from}->${p.to}`, from: p.from, to: p.to, tone, live: LIVE_TONES.has(tone), blocked: tone === 'err', toErr: toneOfId.get(p.to) === 'err' };
-    if (p.label && p.from === lead) wire.label = ellipsize(p.label);
-    return wire;
-  });
+  const wires = toWires([...pairs.values()], toneOfId, lead);
 
   const goal = blockGoal(input.tasks);
   return {
@@ -387,6 +394,31 @@ export function buildBlocks(input: BlockInput): BlockGraph {
     width,
     height,
   };
+}
+
+type Pair = { from: string; to: string; label?: string };
+
+function toWires(pairs: readonly Pair[], toneOfId: ReadonlyMap<string, Tone>, lead: string | undefined): Wire[] {
+  return pairs.map((p) => {
+    const tone = toneOfId.get(p.from) ?? 'rest';
+    const wire: Wire = { id: `${p.from}->${p.to}`, from: p.from, to: p.to, tone, live: LIVE_TONES.has(tone), blocked: tone === 'err', toErr: toneOfId.get(p.to) === 'err' };
+    if (p.label && p.from === lead) wire.label = ellipsize(p.label);
+    return wire;
+  });
+}
+
+/** 하네스 없는 오피스 그래프: 상태별 줄 배치 + 실제 관계 선만 (위 줄 → 아래 줄; 같은 줄·위로 가는 선은 위→아래 경로로 못 그려 뺀다) */
+function statusGraph(input: BlockInput, blocks: Block[], pairs: ReadonlyMap<string, Pair>, toneOfId: ReadonlyMap<string, Tone>, lead: string | undefined): BlockGraph {
+  const { availW, narrow } = input.status!;
+  const placed = layoutByStatus(blocks, statusCols(availW, narrow), narrow);
+  const at = new Map(placed.blocks.map((b) => [b.id, b]));
+  const down = [...pairs.values()].filter((p) => {
+    const a = at.get(p.from);
+    const b = at.get(p.to);
+    return !!a && !!b && b.y > a.y;
+  });
+  const goal = blockGoal(input.tasks);
+  return { blocks: placed.blocks, wires: toWires(down, toneOfId, lead), sections: placed.sections, ...(goal ? { goal } : {}), width: placed.width, height: placed.height };
 }
 
 /**
@@ -423,103 +455,94 @@ export function wirePath(from: Pick<Block, 'x' | 'y'>, to: Pick<Block, 'x' | 'y'
   };
 }
 
-// ─── 하네스 없는 오피스 (brief-13 §3-5): 메인 + 상태별 묶음 3개 ───
+// ─── 하네스 없는 오피스 (dev3-34): 같은 블록, 리더 위 + 상태별 줄 ───
 
-export type TreeGroupKey = 'attention' | 'working' | 'resting';
+export type StatusGroupKey = 'attention' | 'working' | 'resting';
 
-export interface TreeGroup {
-  key: TreeGroupKey;
-  tone: Tone;
-  agents: AgentState[];
-}
+/** 상태 묶음 순서: 확인 필요(대기·막힘·오류) → 일하는 중 → 쉬는 중 */
+export const STATUS_GROUPS: readonly { key: StatusGroupKey; tone: Tone; tones: readonly Tone[] }[] = [
+  { key: 'attention', tone: 'wait', tones: ['wait', 'err'] },
+  { key: 'working', tone: 'work', tones: ['work', 'think'] },
+  { key: 'resting', tone: 'rest', tones: ['rest', 'done'] },
+];
 
-/** 메인을 뺀 에이전트를 확인 필요(대기·막힘) · 일하는 중 · 쉬는 중으로 나눈다 (빈 묶음도 둔다) */
-export function treeGroups(agents: Record<string, AgentState>, mainId: string | undefined): TreeGroup[] {
-  const live = Object.values(agents).filter((a) => a.status !== 'offline' && a.id !== mainId);
-  const pick = (tones: Tone[]) => live.filter((a) => tones.includes(toneOf(a.status))).sort((a, b) => b.lastTs - a.lastTs);
-  return [
-    { key: 'attention', tone: 'wait', agents: pick(['wait', 'err']) },
-    { key: 'working', tone: 'work', agents: pick(['work', 'think']) },
-    { key: 'resting', tone: 'rest', agents: pick(['rest', 'done']) },
-  ];
-}
+export const statusGroupOf = (tone: Tone): StatusGroupKey => STATUS_GROUPS.find((g) => g.tones.includes(tone))?.key ?? 'resting';
 
 /**
- * 하네스 없는 오피스 나무 배치 (§3-5, 시안 n8n/b-fF): 넓은 메인 카드(고정 240×72)를 위 가운데,
- * 아래에 묶음 3개를 옆으로(row). 좁은 화면(≤700)은 위→아래로 쌓는다(stack, 화면 폭 그대로 — 줄이지 않는다).
+ * 상태별 배치 치수. 칸 폭 = 블록 + 이름 줄 (넓은 화면 170px 이름, 좁은 화면 128px — .slim),
+ * 줄 높이 = 블록 + 이름·보조 두 줄 + 여백. 묶음 라벨은 줄 위 작은 글자 한 줄.
  */
-export const TREE = {
-  rootW: 240,
-  rootH: 72,
-  groupMax: 330,
-  groupMin: 240,
-  gap: 45,
-  /** row: 메인 카드 아래 ~ 묶음 위 사이 (선 자리) */
-  lineGap: 64,
-  /** stack: 묶음 왼쪽 들여쓰기 (줄기 선 자리) · 줄기 x */
-  indent: 24,
-  trunkX: 10,
-  /** stack: 가지 선이 묶음에 닿는 높이 (머리 줄 가운데) */
-  branchY: 24,
+export const STATUS = {
+  colW: 190,
+  colWNarrow: 140,
+  /** 넓은 화면 한 줄 최대 칸 수 · 좁은 화면 */
+  maxCols: 8,
+  maxColsNarrow: 3,
+  rowH: 156,
+  labelH: 30,
+  /** 묶음 사이 (앞 묶음 마지막 줄 글자 아래 ~ 다음 라벨) */
+  sectionGap: 10,
+  /** 리더 블록 아래 ~ 첫 라벨 (리더 이름 줄 + 선 자리) */
+  leadGap: 64,
+  /** 이름 줄이 블록 밖으로 나가는 폭 (넓게 170 − 96 / 2, 좁게 128 − 96 / 2) — 그림 왼쪽 여백 */
+  textOut: 37,
+  textOutNarrow: 16,
+  /** 라벨이 들어갈 최소 폭 */
+  minW: 300,
 } as const;
 
-export type TreeMode = 'row' | 'stack';
-
-export interface TreeLayout {
-  mode: TreeMode;
-  /** 나무 전체 폭 (그림 px) */
-  width: number;
-  /** 묶음 하나의 폭 */
-  groupW: number;
-}
-
-/** row가 들어가는 가장 작은 폭 (묶음 240×3 + 사이) */
-export const TREE_ROW_MIN_W = TREE.groupMin * 3 + TREE.gap * 2;
-
-/**
- * 쓸 수 있는 폭(availW, 화면 px, 배율 1 기준)에 맞춘 배치. row는 묶음 폭을 240~330 사이로 줄였다 늘였다 한다.
- * 넓은 화면이어도 가장 좁은 row가 맞춤 최소 배율(minScale, 0 = 끔)로도 안 들어가면 쌓는다 (예: 768 + 레일, qa-11 P2-A).
- */
-export function treeLayout(availW: number, narrow: boolean, minScale = 0): TreeLayout {
-  const avail = Math.max(0, Math.floor(availW));
-  if (narrow || avail < TREE_ROW_MIN_W * minScale) {
-    const width = Math.max(TREE.rootW, avail);
-    return { mode: 'stack', width, groupW: width - TREE.indent };
-  }
-  const groupW = Math.min(TREE.groupMax, Math.max(TREE.groupMin, Math.floor((avail - TREE.gap * 2) / 3)));
-  return { mode: 'row', width: groupW * 3 + TREE.gap * 2, groupW };
-}
-
-export interface Box {
+export interface StatusSection {
+  key: StatusGroupKey;
+  tone: Tone;
+  count: number;
+  /** 라벨 왼쪽 위 · 폭 (그림 좌표) */
   x: number;
   y: number;
   w: number;
-  h: number;
+}
+
+/** 칸 수: 쓸 수 있는 폭(그림 px, 배율 1)에 맞게, 1 ~ 최대 */
+export function statusCols(availW: number, narrow: boolean): number {
+  const colW = narrow ? STATUS.colWNarrow : STATUS.colW;
+  const out = 2 * (narrow ? STATUS.textOutNarrow : STATUS.textOut);
+  const fit = Math.floor((Math.max(0, availW) - out - BLOCK_SIZE) / colW) + 1;
+  return Math.max(1, Math.min(narrow ? STATUS.maxColsNarrow : STATUS.maxCols, fit));
 }
 
 /**
- * 메인 카드 → 묶음 선 (SVG path d). 실제 요소 상자(나무 기준 좌표)로 계산한다.
- * row: 메인 아래 가운데 → 가운데 높이의 가로줄 → 각 묶음 위 가운데로 직각.
- * stack: 메인 아래 가운데 → 왼쪽 줄기 → 각 묶음 왼쪽 머리 줄 높이로 가지.
+ * 블록을 상태별 줄로 놓는다 (제자리 수정): 리더는 맨 위 가운데, 그 아래 빈 묶음은 빼고 확인 필요 → 일하는 중 → 쉬는 중.
+ * 묶음마다 cols칸씩 줄을 채우고 줄은 가운데 맞춤. 블록 배열 순서도 화면 순서(키보드 Tab 순서)로 바꾼다.
  */
-export function treeLinks(root: Box | undefined, groups: Box[], mode: TreeMode): string {
-  if (!root || groups.length === 0) return '';
-  const r = (n: number) => Math.round(n * 2) / 2;
-  const rx = r(root.x + root.w / 2);
-  const ry = r(root.y + root.h);
-  if (mode === 'row') {
-    const top = Math.min(...groups.map((g) => g.y));
-    const midY = r(ry + (top - ry) / 2);
-    const xs = groups.map((g) => r(g.x + g.w / 2));
-    const parts = [`M${rx} ${ry} V${midY}`, `M${Math.min(rx, ...xs)} ${midY} H${Math.max(rx, ...xs)}`];
-    groups.forEach((g, i) => parts.push(`M${xs[i]} ${midY} V${r(g.y)}`));
-    return parts.join(' ');
+function layoutByStatus(blocks: Block[], cols: number, narrow: boolean): { blocks: Block[]; sections: StatusSection[]; width: number; height: number } {
+  const colW = narrow ? STATUS.colWNarrow : STATUS.colW;
+  const pad = narrow ? STATUS.textOutNarrow : STATUS.textOut;
+  const lead = blocks.find((b) => b.lead);
+  const groups = STATUS_GROUPS.map((g) => ({ ...g, list: blocks.filter((b) => !b.lead && statusGroupOf(b.tone) === g.key) })).filter((g) => g.list.length > 0);
+  const used = Math.max(1, ...groups.map((g) => Math.min(cols, g.list.length)));
+  // 라벨 자리(minW)는 남기되 쓸 수 있는 칸 폭보다 넓히지 않는다
+  const inner = Math.max((used - 1) * colW + BLOCK_SIZE, Math.min(STATUS.minW - pad * 2, (cols - 1) * colW + BLOCK_SIZE));
+  const ordered: Block[] = [];
+  const sections: StatusSection[] = [];
+  let y = 0;
+  if (lead) {
+    lead.x = pad + (inner - BLOCK_SIZE) / 2;
+    lead.y = 0;
+    ordered.push(lead);
+    y = BLOCK_SIZE + STATUS.leadGap;
   }
-  const tx = TREE.trunkX;
-  const first = Math.min(...groups.map((g) => g.y));
-  const elbowY = r(ry + (first - ry) / 2);
-  const ys = groups.map((g) => r(g.y + TREE.branchY));
-  const parts = [`M${rx} ${ry} V${elbowY} H${tx} V${Math.max(...ys)}`];
-  groups.forEach((g, i) => parts.push(`M${tx} ${ys[i]} H${r(g.x)}`));
-  return parts.join(' ');
+  for (const g of groups) {
+    sections.push({ key: g.key, tone: g.tone, count: g.list.length, x: pad, y, w: inner });
+    y += STATUS.labelH;
+    g.list.forEach((b, i) => {
+      const r = Math.floor(i / cols);
+      const inRow = Math.min(cols, g.list.length - r * cols);
+      b.row = r;
+      b.x = pad + (inner - ((inRow - 1) * colW + BLOCK_SIZE)) / 2 + (i % cols) * colW;
+      b.y = y + r * STATUS.rowH;
+      ordered.push(b);
+    });
+    y += Math.ceil(g.list.length / cols) * STATUS.rowH + STATUS.sectionGap;
+  }
+  const height = groups.length ? y - STATUS.sectionGap - (STATUS.rowH - BLOCK_SIZE) : lead ? BLOCK_SIZE : 0;
+  return { blocks: ordered, sections, width: ordered.length ? inner + pad * 2 : 0, height };
 }

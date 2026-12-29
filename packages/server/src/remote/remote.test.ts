@@ -629,13 +629,15 @@ describe('remote allowlist (M6)', () => {
     const a = await build();
     const l = await enable(a);
     const { token, device } = await pairDevice(a, l);
-    await rq(l, '/api/offices/abc/tasks?secret=1', { token });
+    // non-hex office id so it can't collide with the random hex deviceId
+    await rq(l, '/api/offices/zq-office/tasks?secret=xyzzy', { token });
     const entries = (await a.inject('/api/remote/log?limit=2')).json<{ entries: unknown[] }>().entries;
     expect(entries[0]).toEqual({ ts: t, deviceId: device.id, ip: '127.0.0.1', method: 'GET', route: '/api/offices/:id/tasks', status: 404 });
     const raw = await readFile(join(dir, 'remote-access.log'), 'utf8');
     expect(raw).not.toContain('secret');
+    expect(raw).not.toContain('xyzzy');
     expect(raw).not.toContain(token);
-    expect(raw).not.toContain('abc');
+    expect(raw).not.toContain('zq-office');
     expect((await stat(join(dir, 'remote-access.log'))).mode & 0o777).toBe(0o600);
   });
 });

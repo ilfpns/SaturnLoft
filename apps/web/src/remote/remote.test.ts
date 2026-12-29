@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { normalizeTypedCode, type RemoteInterface, type RemoteStatus, REMOTE_WS_PENDING, REMOTE_WS_REVOKED, REMOTE_WS_UNAUTHORIZED, type AgentState } from '@oma/shared';
-import { byteCapacity, dataCapacity, encodeQr, qrPath } from './qr.ts';
+import { byteCapacity, dataCapacity, encodeQr, qrArt, qrEcl, qrPath } from './qr.ts';
 import { allowedView, cleanName, defaultPhoneName, isApiRequest, isPairPath, isRemoteHost, isTailscaleIp, NAME_MAX, phaseForClose, REASON_KEYS, REMOTE_WS_OFF, useRemoteSession } from './mode.ts';
 import { codeFromHash, sasDisplay, stateForError, typedDisplay } from './PairPage.tsx';
 import { RemoteApiError } from './api.ts';
@@ -20,13 +20,13 @@ const fingerprint = (m: boolean[][]) =>
 describe('QR encoder (level M, byte mode)', () => {
   // reference matrices from an independent encoder (python-qrcode 8.3, ERROR_CORRECT_M, fixed mask), compared bit for bit
   it('matches reference matrices', () => {
-    const url = encodeQr('http://192.168.0.12:4318/pair#c=AbCdEfGhIjKlMnOpQrStUv', 2);
+    const url = encodeQr('http://192.168.0.12:4318/pair#c=AbCdEfGhIjKlMnOpQrStUv', 'M', 2);
     expect(url.length).toBe(33);
     expect(fingerprint(url)).toBe('f884e43e2e9d5b80089b0fe3f750e91c4a2def898df7c8be9a85402132a2bca4');
-    const v10 = encodeQr('z'.repeat(200), 5);
+    const v10 = encodeQr('z'.repeat(200), 'M', 5);
     expect(v10.length).toBe(57);
     expect(fingerprint(v10)).toBe('0ed821ba2a62f3bdfc80aa02b10f52eefde6a4cfe50f71ec4999aeaef4a9edd3');
-    expect(fingerprint(encodeQr('hi', 0))).toBe('043e4c6b95be73010f0355a174ee67fb19b6c12b3996de0af1b42a405b437733');
+    expect(fingerprint(encodeQr('hi', 'M', 0))).toBe('043e4c6b95be73010f0355a174ee67fb19b6c12b3996de0af1b42a405b437733');
   });
 
   it('picks the smallest version and refuses too-long text', () => {
@@ -48,6 +48,50 @@ describe('QR encoder (level M, byte mode)', () => {
     expect(size).toBe(21 + 8);
     expect(path.startsWith('M4 4h7v1h-7z')).toBe(true);
     expect(qrPath(m, 0).size).toBe(21);
+  });
+});
+
+describe('QR encoder level H + option C art (brief-23)', () => {
+  // worst-case pairing URL: longest IPv4 + 5-digit port + 22-char code = 58 bytes
+  const LONGEST = 'http://100.101.102.103:65535/pair#c=AbCdEfGhIjKlMnOpQrStUv';
+
+  // reference matrices from python-qrcode 8.3 (ERROR_CORRECT_H, fixed mask), compared bit for bit
+  it('matches reference matrices', () => {
+    const url = encodeQr(LONGEST, 'H', 3);
+    expect(url.length).toBe(41);
+    expect(fingerprint(url)).toBe('d102ce610b513d156857f580ef279229cc6bd241e441d6c719a7bfc5d9463d35');
+    const v10 = encodeQr('z'.repeat(119), 'H', 6);
+    expect(v10.length).toBe(57);
+    expect(fingerprint(v10)).toBe('b21532187fbb9f5110301d332094e0d7c10343fbd072eb86df7ace744ad492fb');
+    expect(fingerprint(encodeQr('hi', 'H', 1))).toBe('f4ed55d9f82244739c0e5ca6969463924bc1e1ebd8adcbd804828324bf5405e6');
+  });
+
+  it('H capacities (ISO table) and the pairing URL always lands on version 6', () => {
+    expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((v) => byteCapacity(v, 'H'))).toEqual([7, 14, 24, 34, 44, 58, 64, 84, 98, 119]);
+    expect(LONGEST.length).toBe(58);
+    expect(encodeQr(LONGEST, 'H').length).toBe(41);
+    expect(encodeQr(`http://10.0.0.2:4318/pair#c=${'A'.repeat(22)}`, 'H').length).toBe(41);
+    expect(() => encodeQr('x'.repeat(120), 'H')).toThrow();
+  });
+
+  it('reads the level back from the format bits', () => {
+    expect(qrEcl(encodeQr(LONGEST, 'H'))).toBe('H');
+    expect(qrEcl(encodeQr(LONGEST))).toBe('M');
+  });
+
+  it('centre logo: 9×9 at version 6 (4.8 %), clear of every function pattern, only at level H', () => {
+    const m = encodeQr(LONGEST, 'H');
+    const art = qrArt(m, { logo: true });
+    expect(art.logo).toEqual({ x: 16, y: 16, side: 9 });
+    expect((9 * 9) / (41 * 41)).toBeLessThan(0.07);
+    // no dot is drawn inside the pad; finders are drawn as rings + cores only
+    const centres = [...art.dots.matchAll(/M([\d.]+) ([\d.]+)a/g)].map((x) => [Number(x[1]) + 0.46 - 0.5, Number(x[2]) - 0.5]);
+    expect(centres.length).toBeGreaterThan(0);
+    for (const [x, y] of centres) expect(x! >= 16 && x! < 25 && y! >= 16 && y! < 25).toBe(false);
+    expect(art.finderRings.match(/h7v7h-7z/g)).toHaveLength(3);
+    expect(qrArt(encodeQr(LONGEST), { logo: true }).logo).toBeNull();
+    // version 7+ has an alignment pattern in the middle: no room, no logo
+    expect(qrArt(encodeQr('x'.repeat(60), 'H'), { logo: true }).logo).toBeNull();
   });
 });
 

@@ -114,14 +114,14 @@
   flex: none;
 }
 .pa-qr-tile {
-  padding: 8px;
-  background: #fff;
+  /* the QR svg brings its own star card and light plate (brief-23 option C); stepped corners only on the card */
   line-height: 0;
   clip-path: var(--hw-step-sm);
   transition: opacity 200ms;
 }
 .pa-qr .qr {
-  image-rendering: pixelated;
+  max-width: 100%;
+  height: auto;
 }
 .pa-qr.expired .pa-qr-tile {
   opacity: 0.15;
