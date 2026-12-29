@@ -149,9 +149,12 @@ describe('stall & budget', () => {
     const day1 = new Date(2026, 11, 27, 23, 50).getTime();
     const day2 = new Date(2026, 11, 28, 0, 5).getTime();
     const agents = [
-      { id: 'a', office: { id: 'o', name: 'o', path: '/o' }, usage: { daily: { [dayKey(day1)]: { costUsd: 3 }, '2026-12-26': { costUsd: 99 } } } },
-      { id: 'b', office: { id: 'o', name: 'o', path: '/o' }, usage: { daily: { [dayKey(day1)]: { costUsd: 1.5 }, [dayKey(day2)]: { costUsd: 0.25 } } } },
-      { id: 'c', office: { id: 'other', name: 'x', path: '/x' }, usage: { daily: { [dayKey(day1)]: { costUsd: 50 } } } },
+      { id: 'a', source: 'api', office: { id: 'o', name: 'o', path: '/o' }, usage: { daily: { [dayKey(day1)]: { costUsd: 3 }, '2026-12-26': { costUsd: 99 } } } },
+      { id: 'b', source: 'api', office: { id: 'o', name: 'o', path: '/o' }, usage: { daily: { [dayKey(day1)]: { costUsd: 1.5 }, [dayKey(day2)]: { costUsd: 0.25 } } } },
+      { id: 'c', source: 'api', office: { id: 'other', name: 'x', path: '/x' }, usage: { daily: { [dayKey(day1)]: { costUsd: 50 } } } },
+      // subscription CLI / webhook: tokens priced by model, but not money — never in the budget (dev3-39)
+      { id: 'cli', source: 'claude-code', office: { id: 'o', name: 'o', path: '/o' }, usage: { daily: { [dayKey(day1)]: { costUsd: 40 } } } },
+      { id: 'wh', source: 'webhook', office: { id: 'o', name: 'o', path: '/o' }, usage: { daily: { [dayKey(day1)]: { costUsd: 7 } } } },
       { id: 'd' },
     ] as unknown as AgentState[];
     expect(officeCostToday(agents, 'o', day1)).toBe(4.5);
@@ -531,7 +534,7 @@ describe('HarnessRuntime H3', () => {
     const states: string[] = [];
     config = cfg({ dailyBudgetUsd: 1 });
     const spend = (usd: number) => {
-      agents = [{ id: 'cc:s1', office: { id: 'o', name: 'o', path: root }, log: [], usage: { daily: { [dayKey(clock)]: { costUsd: usd } } } } as unknown as AgentState];
+      agents = [{ id: 'api:s1', source: 'api', office: { id: 'o', name: 'o', path: root }, log: [], usage: { daily: { [dayKey(clock)]: { costUsd: usd } } } } as unknown as AgentState];
     };
     spend(0.5);
     const rt = make(h, { planner: planner([task({ id: 'a' }), task({ id: 'b' })]), onState: (s) => states.push(s.budget!.state) });
@@ -575,6 +578,22 @@ describe('HarnessRuntime H3', () => {
     expect(rt2.runtimeState().budget).toMatchObject({ todayUsd: 0, state: 'ok' });
     expect(rt2.tasks().find((t) => t.id === 'c')).toMatchObject({ status: 'running' });
     await rt2.stop();
+  });
+
+  it('budget: subscription CLI workers never trigger budget-stop (API-key spend only, dev3-39)', async () => {
+    const h = fakeHerdr();
+    h.agents.set('h3-worker', { status: 'idle', session: 's1' });
+    config = cfg({ dailyBudgetUsd: 1 });
+    // Claude Code worker whose tokens would price at $25 today — not money
+    agents = [{ id: 'cc:s1', source: 'claude-code', office: { id: 'o', name: 'o', path: root }, log: [], usage: { daily: { [dayKey(clock)]: { costUsd: 25 } } } } as unknown as AgentState];
+    const rt = make(h, { planner: planner([task({ id: 'a' })]) });
+    await rt.start();
+    expect(rt.runtimeState().budget).toEqual({ todayUsd: 0, limitUsd: 1, state: 'ok' });
+    await rt.plan('g');
+    await rt.tick();
+    expect(rt.tasks()[0]).toMatchObject({ status: 'running' });
+    expect(rt.tasks()[0]!.attention).toBeUndefined();
+    await rt.stop();
   });
 
   it('rate limit: limited kind gets no new work; detected from a blocked screen', async () => {

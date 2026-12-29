@@ -1,0 +1,613 @@
+/* ── Universe view (brief-25) ── one zoomable picture: galaxy → system → close-up */
+.universe {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+}
+.universe.u-off {
+  visibility: hidden;
+  pointer-events: none;
+}
+/* the unobstructed area (shell chrome excluded): the picture is centred and fitted here. The side panel overlays (no inset) */
+.u-fit {
+  position: absolute;
+  left: var(--stage-left);
+  top: var(--content-top);
+  right: var(--gap);
+  bottom: var(--content-bottom);
+  visibility: hidden;
+  pointer-events: none;
+}
+.u-host {
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+}
+.u-host.panning {
+  cursor: grabbing;
+}
+.u-cv {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+.u-px {
+  image-rendering: pixelated;
+}
+.u-host.u-fade {
+  animation: u-fade 0.2s ease-out;
+}
+@keyframes u-fade {
+  from {
+    opacity: 0;
+  }
+}
+.u-tags,
+.u-group {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.u-tags {
+  overflow: hidden;
+}
+.u-lines {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.u-lines line {
+  stroke: #3a4058;
+  stroke-width: 1;
+}
+.u-lines line.t-wait {
+  stroke: #8a6d28;
+}
+.u-lines line.t-err {
+  stroke: #7a2a20;
+}
+/* station equipment tag: glyph cell + name + "task · status" (text ≥ 13 px, brief-22) */
+.u-tag {
+  position: absolute;
+  user-select: none;
+  -webkit-user-select: none;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 6px 6px;
+  background: rgb(12 14 22 / 92%);
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 1px #2a3045;
+  white-space: nowrap;
+  will-change: transform;
+}
+.u-tag i {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  color: #07080d;
+  font: 800 12px/1 var(--mono);
+  font-style: normal;
+}
+.u-tag b {
+  display: block;
+  color: #fff;
+  font: 600 13.5px/17px var(--sans);
+}
+.u-tag b em {
+  margin-left: 4px;
+  color: #c9b06a;
+  font: 600 11.5px var(--mono);
+  font-style: normal;
+}
+.u-tag small {
+  display: block;
+  color: #a9afc0;
+  font: 500 13px/16px var(--sans);
+}
+.u-tag.wait,
+.u-tag.err {
+  z-index: 1;
+}
+.u-tag.wait {
+  background: rgb(26 22 10 / 94%);
+  box-shadow: inset 0 0 0 1px #8a6d28;
+}
+.u-tag.err {
+  background: rgb(28 12 10 / 94%);
+  box-shadow: inset 0 0 0 1px #7a2a20;
+}
+.u-tag.on {
+  box-shadow: inset 0 0 0 1px #6a7498;
+}
+/* hover: white tag border (brief-25 picking) */
+.u-tag.hov {
+  box-shadow: inset 0 0 0 1px #fff;
+}
+/* keyboard focus: white 2 px ring + tag highlight */
+.u-tag.kbd {
+  box-shadow: inset 0 0 0 2px #fff;
+}
+.u-tag.focus {
+  z-index: 3;
+}
+.u-ftag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: #b8c4d8;
+  font: 500 13px var(--mono);
+  white-space: nowrap;
+}
+.u-ftag em {
+  color: #7c849c;
+  font-style: normal;
+}
+.u-ftag.moon {
+  color: #dfe3ee;
+  font-family: var(--sans);
+}
+.u-hint {
+  position: absolute;
+  left: calc(var(--content-left) + 16px);
+  top: calc(var(--content-top) + 12px);
+  margin: 0;
+  font-size: 13px;
+  pointer-events: none;
+}
+/* close-up: the question next to the planet */
+.u-bubble {
+  position: absolute;
+  z-index: 5;
+  display: grid;
+  gap: 8px;
+  width: max-content;
+  max-width: 300px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #1d1a10;
+  box-shadow: inset 0 0 0 1px #6b5520, inset 0 1px 0 rgb(255 255 255 / 5%);
+}
+.u-bubble-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #f7d98a;
+  font-weight: 600;
+}
+.u-bubble-h i,
+.u-sheet-head i,
+.u-card-h i {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  color: #07080d;
+  font: 800 12px/1 var(--mono);
+  font-style: normal;
+}
+.u-bubble-q {
+  color: #eef0f6;
+  font-size: 13px;
+  overflow-wrap: break-word;
+}
+.u-add {
+  position: absolute;
+  border-radius: 10px;
+  clip-path: none;
+  z-index: 15;
+  top: calc(var(--content-top) + 10px);
+  right: calc(var(--gap) + 12px);
+}
+.has-panel .u-add {
+  display: none;
+}
+
+/* phone (≤599): tags show glyph + name (second line when tapped / focused), "needs you" sheet, zoom buttons top right */
+.u-narrow .u-tag small {
+  display: none;
+}
+.u-narrow .u-tag:is(.on, .kbd, .focus) small {
+  display: block;
+}
+.u-narrow .u-hint {
+  display: none;
+}
+.u-narrow .u-add {
+  top: auto;
+  right: auto;
+  left: calc(var(--content-left) + 8px);
+  bottom: calc(var(--content-bottom) + 96px);
+}
+.u-sheet {
+  position: absolute;
+  z-index: 16;
+  left: var(--gap);
+  right: var(--gap);
+  bottom: var(--content-bottom);
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px 20px 0 0;
+  background: #10131c;
+  box-shadow: inset 0 0 0 1px #262c3d, inset 0 1px 0 rgb(255 255 255 / 5%);
+}
+.u-sheet.h-half {
+  height: 48%;
+}
+.u-sheet.h-full {
+  top: var(--content-top);
+}
+.u-sheet-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 64px;
+  padding: 14px 16px 10px;
+  border: 0;
+  background: none;
+  color: #fff;
+  font-size: 16px;
+  text-align: left;
+}
+.u-sheet-grip {
+  position: absolute;
+  left: 50%;
+  top: 6px;
+  width: 40px;
+  height: 4px;
+  margin-left: -20px;
+  background: #3a4058;
+}
+.u-sheet-body {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 0 14px 14px;
+  overflow: auto;
+}
+.u-card {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 0;
+  border-radius: 12px;
+  background: #0c0e15;
+  box-shadow: inset 0 0 0 1px #262c3d;
+  color: inherit;
+  text-align: left;
+}
+.u-card.wait {
+  box-shadow: inset 0 0 0 1px #6b5520;
+}
+.u-card.err {
+  box-shadow: inset 0 0 0 1px #7a2a20;
+}
+.u-card-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+}
+.u-card-h .muted {
+  margin-left: auto;
+  font-size: 13px;
+}
+.u-card-q {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #07080d;
+  color: #f7d98a;
+  font-size: 13px;
+  overflow-wrap: break-word;
+}
+
+/* ── telescope dial (brief-25 appendix): replaces the zoom bar + level buttons ── */
+.u-dial {
+  position: absolute;
+  z-index: 15;
+  /* brief-30 §35: the box's left edge = the activity bar's left edge (same --stage-left) */
+  left: var(--stage-left);
+  bottom: calc(var(--content-bottom) + 2px);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 60px;
+  padding: 6px 8px;
+  border-radius: 16px;
+  background: #0e1119;
+  box-shadow: inset 0 0 0 1px #262c3d, inset 0 1px 0 rgb(255 255 255 / 5%);
+}
+/* 1 px ruler ticks along the top edge */
+.u-dial::before {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 4px;
+  height: 1px;
+  background: repeating-linear-gradient(90deg, #3a4160 0 1px, transparent 1px 6px);
+  opacity: 0.7;
+}
+.u-dial svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+  shape-rendering: crispEdges;
+}
+.u-sb {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: 10px;
+  color: #c9cede;
+  cursor: pointer;
+}
+.u-sb:hover:not(:disabled) {
+  background: #171b28;
+  color: #fff;
+}
+.u-sb:disabled {
+  color: #3a4058;
+  cursor: default;
+}
+.u-sb:focus-visible,
+.u-lvl:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px #8fb2ff;
+}
+.u-track {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 48px;
+  padding: 0 4px;
+  border-radius: 12px;
+  background: #07080d;
+  box-shadow: inset 0 0 0 1px #1c2030;
+}
+.u-lvl-wrap {
+  display: flex;
+  align-items: center;
+}
+.u-lvl {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 2px;
+  width: 64px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: #5d6476;
+  cursor: pointer;
+  transition: color 0.25s;
+}
+.u-lvl:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.u-lvl svg {
+  width: 20px;
+  height: 20px;
+  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.u-lvl em {
+  font: 600 10.5px var(--mono);
+  font-style: normal;
+  letter-spacing: 0.06em;
+}
+.u-lvl:hover:not(:disabled) {
+  color: #a9afc0;
+}
+.u-lvl.on {
+  color: #f6f5f2;
+}
+.u-lvl.on svg {
+  transform: scale(1.15);
+}
+.u-link {
+  z-index: 1;
+  width: 14px;
+  height: 2px;
+  background: repeating-linear-gradient(90deg, #3a4160 0 2px, transparent 2px 4px);
+}
+/* the lens: 4 green corner brackets + a faint glow, slides between levels */
+.u-lens {
+  position: absolute;
+  z-index: 1;
+  top: 2px;
+  left: 4px;
+  width: 64px;
+  height: 44px;
+  background: radial-gradient(60% 70% at 50% 40%, rgb(111 207 106 / 14%), transparent 70%);
+  transform: translateX(calc(var(--lv) * 78px));
+  transition: transform 0.45s cubic-bezier(0.7, 0, 0.2, 1);
+}
+.u-lens i {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border: 2px solid #6fcf6a;
+}
+.u-lens i:nth-child(1) {
+  left: 0;
+  top: 0;
+  border-right: 0;
+  border-bottom: 0;
+}
+.u-lens i:nth-child(2) {
+  right: 0;
+  top: 0;
+  border-left: 0;
+  border-bottom: 0;
+}
+.u-lens i:nth-child(3) {
+  left: 0;
+  bottom: 0;
+  border-right: 0;
+  border-top: 0;
+}
+.u-lens i:nth-child(4) {
+  right: 0;
+  bottom: 0;
+  border-left: 0;
+  border-top: 0;
+}
+.u-dial.moving .u-lens {
+  animation: u-focus 0.45s steps(3);
+}
+@keyframes u-focus {
+  50% {
+    filter: brightness(1.8);
+  }
+}
+/* phone: vertical dial top right (+ / galaxy / system / close-up / − / fit, 44 × 44 each) */
+.u-dial.vert {
+  left: auto;
+  right: calc(var(--gap) + 6px);
+  top: calc(var(--content-top) + 8px);
+  bottom: auto;
+  flex-direction: column;
+  height: auto;
+  padding: 8px 6px;
+}
+.u-dial.vert::before,
+.u-dial.vert .u-link,
+.u-dial.vert .u-lvl em,
+.u-dial.vert .u-lens {
+  display: none;
+}
+.u-dial.vert .u-track {
+  flex-direction: column;
+  height: auto;
+  padding: 2px 0;
+}
+.u-dial.vert .u-lvl-wrap {
+  flex-direction: column;
+}
+.u-dial.vert .u-lvl {
+  width: 44px;
+  height: 44px;
+}
+.u-dial.vert .u-lvl.on {
+  box-shadow: inset 0 0 0 2px #6fcf6a, 0 0 12px rgb(111 207 106 / 30%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .u-lens,
+  .u-lvl svg {
+    transition: none;
+  }
+  .u-dial.moving .u-lens {
+    animation: none;
+  }
+}
+
+/* ── brief-27: Getting started card (top left of the universe), no-agents card ── */
+.gs-card {
+  position: absolute;
+  z-index: 14;
+  top: calc(var(--content-top) + 12px);
+  left: calc(var(--content-left) + 12px);
+  width: min(340px, calc(100% - var(--content-left) - 24px));
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #10131c;
+  box-shadow: inset 0 0 0 1px #262c3d, inset 0 1px 0 rgb(255 255 255 / 5%);
+}
+.gs-card header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.gs-card h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.gs-x {
+  border-radius: 10px;
+}
+.gs-card ol {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gs-step {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.gs-check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: #1a1f2c;
+  color: #c9cede;
+  font: 700 12px var(--mono);
+}
+.gs-step.done .gs-check {
+  background: #6fcf6a;
+  color: #07080d;
+}
+.gs-step b {
+  display: block;
+  font-size: 14px;
+}
+.gs-step.done b {
+  color: var(--muted);
+}
+.gs-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.gs-card .btn {
+  border-radius: 10px;
+  clip-path: none;
+  white-space: nowrap;
+}
+.u-narrow .gs-card {
+  display: none;
+}
+.u-empty {
+  border-radius: 14px;
+}
+/* commands never break inside a word (brief-27 §3-4) */
+.u-bubble-q,
+.u-card-q {
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+/* status highlight (brief-27 §3-5): other tags fade to 20 % */
+.u-tag.dimmed {
+  opacity: 0.2;
+}

@@ -13,6 +13,7 @@ import { StarIcon } from './StarIcon.tsx';
 import { StatusBadge } from './panel/parts.tsx';
 import { detailText, locale, msgText, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
+import { breakable } from './breakable.tsx';
 
 // ─── 상태 (패널 하나당 하나) ─────────────────────────────────
 
@@ -455,8 +456,8 @@ function ConfirmDialog({ preview, ctl }: { preview: GitActionPreview; ctl: Actio
           </label>
         </div>
       )}
-      <p className="modal-cmd mono-sm" title={t('ra.command')}>
-        $ {msgText(preview.commandMsg, preview.command)}
+      <p className="modal-cmd mono-sm breakable" title={t('ra.command')}>
+        $ {breakable(msgText(preview.commandMsg, preview.command))}
       </p>
       {/* 되돌릴 수 있는지 (기본 브랜치 경고 상자가 이미 말하면 생략) */}
       {need === undefined && <p className="ez-dim confirm-note">{CONFIRM_UNDO[preview.kind]}</p>}

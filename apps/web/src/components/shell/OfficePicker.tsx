@@ -17,6 +17,7 @@ export function officeInitials(name: string): string {
  * 목록은 listbox — ↑/↓·Home·End로 옮기고 Enter로 고른다. 맨 아래 = 로비 (전체 지도)
  */
 export function OfficePicker({ offices }: { offices: readonly OfficeSummary[] }) {
+  const classic = useStore((s) => s.classicView);
   const officeId = useStore((s) => s.officeId);
   const enterOffice = useStore((s) => s.enterOffice);
   const setView = useStore((s) => s.setView);
@@ -104,14 +105,14 @@ export function OfficePicker({ offices }: { offices: readonly OfficeSummary[] })
         </span>
         <span className="office-btn-text rail-text">
           <span className="office-btn-name">{name}</span>
-          <small>{current ? projectStatusLine(current) : t('tab.office')}</small>
+          <small>{current ? projectStatusLine(current) : t(classic ? 'tab.office' : 'u.project')}</small>
         </span>
         <span className="caret rail-text" aria-hidden="true">
           ⌄
         </span>
       </button>
       {menuPop.mounted && (
-        <ul className="office-menu" role="listbox" aria-label={t('tab.office')} ref={list} onKeyDown={onMenuKey} data-state={menuPop.state} onAnimationEnd={menuPop.onAnimationEnd} inert={!open}>
+        <ul className="office-menu" role="listbox" aria-label={t(classic ? 'tab.office' : 'u.project')} ref={list} onKeyDown={onMenuKey} data-state={menuPop.state} onAnimationEnd={menuPop.onAnimationEnd} inert={!open}>
           {offices.map((o, i) => (
             <li
               key={o.id}

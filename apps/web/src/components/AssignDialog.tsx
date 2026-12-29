@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { HarnessBudget } from '@oma/shared';
 import { useStore } from '../store.ts';
+import { officeHasApi } from '../control.ts';
 import { ApiError, postOfficeGoal } from '../api.ts';
 import { t } from '../i18n/index.ts';
 import { Modal } from './RepoActions.tsx';
@@ -53,6 +54,8 @@ export function AssignDialog() {
 function AssignBox({ officeId, onClose, onSetup }: { officeId: string; onClose: () => void; onSetup: () => void }) {
   const runtime = useStore((s) => s.runtimes[officeId]);
   const connected = useStore((s) => s.connected);
+  // the daily budget counts API-key spend only — no API-key agent here = no cost line (dev3-39)
+  const api = useStore((s) => officeHasApi(s.agents, officeId));
   const [goal, setGoal] = useState('');
   const [ex, setEx] = useState(0);
   const [open, setOpen] = useState(false);
@@ -154,7 +157,7 @@ function AssignBox({ officeId, onClose, onSetup }: { officeId: string; onClose: 
         </p>
         <button type="button" className="assign-sum" aria-expanded={open} aria-controls="assign-adv" onClick={() => setOpen((o) => !o)}>
           <span className="assign-sum-label">{t('as.settings')}</span>
-          <span className="assign-sum-value">{t('as.summary', { cost: capText })}</span>
+          <span className="assign-sum-value">{api ? t('as.summary', { cost: capText }) : t('as.summaryNoCost')}</span>
           <span className="assign-sum-chev" aria-hidden>
             ›
           </span>
@@ -167,13 +170,15 @@ function AssignBox({ officeId, onClose, onSetup }: { officeId: string; onClose: 
                 <span className="assign-val">{t('as.whoTeam')}</span>
               </dd>
             </div>
-            <div>
-              <dt>{t('as.cost')}</dt>
-              <dd>
-                <span className="assign-val">{cap === null ? t('as.costNoneShort') : money(cap)}</span>
-                <span className="assign-help">{cap === null ? t('as.costNoneHelp') : t('as.costHelp', { usd: money(cap) })}</span>
-              </dd>
-            </div>
+            {api && (
+              <div>
+                <dt>{t('as.cost')}</dt>
+                <dd>
+                  <span className="assign-val">{cap === null ? t('as.costNoneShort') : money(cap)}</span>
+                  <span className="assign-help">{cap === null ? t('as.costNoneHelp') : t('as.costHelp', { usd: money(cap) })}</span>
+                </dd>
+              </div>
+            )}
             <div>
               <dt>{t('as.approve')}</dt>
               <dd>

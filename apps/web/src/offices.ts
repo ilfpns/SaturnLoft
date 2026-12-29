@@ -1,4 +1,4 @@
-import { LOUNGE_OFFICE, type AgentOffice, type AgentState } from '@oma/shared';
+import { LOUNGE_OFFICE, type AgentOffice, type AgentState, type HarnessRuntimeState } from '@oma/shared';
 import { visibleInOffice } from './office/layout.ts';
 import { pickMainAgent } from './control.ts';
 import { WORKING_KINDS } from './views/dashboardModel.ts';
@@ -118,6 +118,17 @@ export function neighborOffice(offices: readonly OfficeSummary[], current: strin
 export function attentionSummary(offices: readonly OfficeSummary[]): { total: number; names: string } {
   const hit = offices.filter((o) => o.waiting + o.errors > 0);
   return { total: hit.reduce((n, o) => n + o.waiting + o.errors, 0), names: hit.map((o) => `${o.name} · ${o.waiting + o.errors}`).join(', ') };
+}
+
+/**
+ * Universe waiting count (qa-19 B2): every agent waiting for a reply + every pending merge approval, across all
+ * projects. One number for the rail count, the Waiting popover and the dashboard "Waiting for you" card.
+ */
+export function waitingTotal(agents: Record<string, AgentState>, runtimes: Record<string, Pick<HarnessRuntimeState, 'gatesPending'>>): number {
+  let n = 0;
+  for (const a of Object.values(agents)) if (a.status === 'waiting-user') n++;
+  for (const r of Object.values(runtimes)) n += Math.max(0, r.gatesPending ?? 0);
+  return n;
 }
 
 export function otherOfficeAlerts(offices: readonly OfficeSummary[], current: string | null): OfficeSummary[] {

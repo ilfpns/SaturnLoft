@@ -3,7 +3,7 @@ import type { AgentEvent, AgentKind, AgentResources, AgentState, AgentUsage } fr
 import { cssColor, STATUS_COLORS, STATUS_LABELS } from '../../office/palette.ts';
 import { AgentPill } from '../ui.tsx';
 import { costToday } from '@oma/shared';
-import { contextRatio, formatUsd, gaugeLevel } from '../../control.ts';
+import { contextRatio, formatUsd, gaugeLevel, paysPerToken } from '../../control.ts';
 import { compact } from '../../views/dashboardModel.ts';
 import { relTime } from '../../time.ts';
 import { tokenShares } from '../../panelLayout.ts';
@@ -223,12 +223,13 @@ export function ResourceStat({ r }: { r: AgentResources | undefined }) {
 }
 
 /** 사용량 카드에 보일 칸: 값이 없는 칸은 숨긴다 (webhook·api 에이전트는 보통 아무것도 보내지 않는다) */
-export function usageCells(agent: Pick<AgentState, 'usage' | 'tokens'>): { context: boolean; tokens: boolean; cost: boolean } {
+// cost: API-key agents only — subscription / webhook tokens are tokens, not dollars (qa-19 B8)
+export function usageCells(agent: Pick<AgentState, 'usage' | 'tokens' | 'source'>): { context: boolean; tokens: boolean; cost: boolean } {
   const u = agent.usage;
   return {
     context: contextRatio(u) !== undefined,
     tokens: !!u || agent.tokens.in + agent.tokens.out > 0,
-    cost: !!u,
+    cost: !!u && paysPerToken(agent),
   };
 }
 
@@ -241,7 +242,7 @@ export function UsageGrid({ agent, now }: { agent: AgentState; now: number }) {
     <div className="usage-grid">
       {cells.context && (
         <div className="usage-ctx">
-          <div className="mini-label">{t('team.context')}</div>
+          <div className="mini-label term" title={t('tip.context')}>{t('team.context')}</div>
           <ContextMeter usage={u} />
         </div>
       )}

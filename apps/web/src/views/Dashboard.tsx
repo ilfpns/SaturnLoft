@@ -5,11 +5,13 @@ import { cssColor, STATUS_COLORS } from '../office/palette.ts';
 import { clock } from '../time.ts';
 import { useNow } from '../hooks.ts';
 import { compact, cpuCores, presentSources, WORKING_KINDS } from './dashboardModel.ts';
-import { formatUsd, teamTotals } from '../control.ts';
+import { formatUsd, moneyUsage, teamTotals } from '../control.ts';
 import { officeOf } from '../offices.ts';
 import { costTip, useSystem } from '../components/Usage.tsx';
 import { attentionItems, dashFilterCounts, harnessAttentionItems, matchesDashFilter, matchesQuery } from './dashModel.ts';
 import { AttentionStrip } from './dashboard/AttentionStrip.tsx';
+import { DashHome } from './dashboard/DashHome.tsx';
+import { EnteringProvider, useEntrance } from './dashboard/entrance.tsx';
 import { AgentTable } from './dashboard/AgentTable.tsx';
 import { Swimlanes } from './dashboard/Swimlanes.tsx';
 import { detailText, t } from '../i18n/index.ts';
@@ -142,6 +144,9 @@ export function Dashboard() {
   const [logAgent, setLogAgent] = useState('');
   const [view, setViewPref] = usePref<DashView>(DASH_VIEW_KEY, DEFAULT_DASH_VIEW, isDashView);
   const filter = useStore((s) => s.dashFilter);
+  // universe mode: ring gauges · needs-you rows · star-system cards (brief-25 addendum 2). Classic view keeps the KPI cards
+  const classic = useStore((s) => s.classicView);
+
   const setFilter = useStore((s) => s.setDashFilter);
 
   const all = useMemo(() => Object.values(agentsById), [agentsById]);
@@ -193,7 +198,8 @@ export function Dashboard() {
   const working = live.filter((a) => WORKING_KINDS.has(a.status)).length;
   const tokensIn = scoped.reduce((s, a) => s + a.tokens.in, 0);
   const tokensOut = scoped.reduce((s, a) => s + a.tokens.out, 0);
-  const priced = scoped.filter((a) => a.usage?.costUsd !== undefined);
+  // dollars only for API-key agents (qa-19 B8)
+  const priced = scoped.filter((a) => moneyUsage(a)?.costUsd !== undefined);
   const costs = teamTotals(scoped, now);
   const top = [...priced].sort((a, b) => b.usage!.costUsd! - a.usage!.costUsd!)[0];
   const waiting = attention.filter((i) => i.kind === 'waiting').length;
@@ -218,8 +224,32 @@ export function Dashboard() {
     setKindFilter('all');
     setFilter('all');
   };
+  // brief-30 §22: entrance each time the Dashboard is entered (this view mounts)
+  const entrance = useEntrance();
   const scopeName = officeFilter ? offices.find(([id]) => id === officeFilter)?.[1] : undefined;
 
+  // universe mode: dashboard v3, rebuilt from scratch (brief-27 §3-7). Classic view keeps the table dashboard below
+  if (!classic)
+    return (
+      // tabIndex: the scroll area is reachable by keyboard even with its scrollbar hidden (brief-30 §21)
+      <section className={`view view-scroll dash dash-v3 ${entrance.entering ? (entrance.reduced ? 'dh-in-rm' : 'dh-in') : ''}`} tabIndex={0} aria-label={t('tab.dashboard')}>
+        {/* brief-30 §12: DASHBOARD in the logo style; screen readers hear the UI-language name */}
+        <h1 className="view-title wm-title" aria-label={t('tab.dashboard')}>
+          <span aria-hidden>{t('wm.dashboard')}</span>
+        </h1>
+        {!loaded ? (
+          <div className="dash-loading" aria-busy="true">
+            {t('dash.loading')}
+          </div>
+        ) : all.length === 0 ? (
+          connected && <EmptyState />
+        ) : (
+          <EnteringProvider value={entrance.entering && !entrance.reduced}>
+            <DashHome />
+          </EnteringProvider>
+        )}
+      </section>
+    );
   return (
     <section className="view view-scroll dash">
       <header className="dash-head">

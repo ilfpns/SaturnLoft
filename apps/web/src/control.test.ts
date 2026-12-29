@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentState } from '@oma/shared';
-import { alertsFor, contextRatio, formatDuration, formatUsd, gaugeLevel, pickMainAgent, teamRows, teamTotals } from './control.ts';
+import { alertsFor, contextRatio, formatDuration, formatUsd, gaugeLevel, officeHasApi, pickMainAgent, teamRows, teamTotals } from './control.ts';
 
 const A = (id: string, extra: Partial<AgentState> = {}): AgentState => ({
   id,
@@ -66,21 +66,35 @@ describe('alerts / totals / format', () => {
 
   it('totals count live agents and sum tokens/cost (offline costs still count)', () => {
     const t = teamTotals([
-      A('a', { status: 'tool', tokens: { in: 10, out: 1 }, usage: usage(1, 0.5) }),
-      A('b', { status: 'waiting-user', tokens: { in: 5, out: 5 } }),
-      A('c', { status: 'offline', tokens: { in: 1, out: 1 }, usage: usage(1, 0.25) }),
+      A('a', { source: 'api', status: 'tool', tokens: { in: 10, out: 1 }, usage: usage(1, 0.5) }),
+      A('b', { source: 'api', status: 'waiting-user', tokens: { in: 5, out: 5 } }),
+      A('c', { source: 'api', status: 'offline', tokens: { in: 1, out: 1 }, usage: usage(1, 0.25) }),
     ]);
-    expect(t).toEqual({ agents: 2, working: 1, waiting: 1, tokensIn: 16, tokensOut: 7, costUsd: 0.75, costToday: 0, costWeek: 0, unpriced: 1 });
+    expect(t).toEqual({ agents: 2, working: 1, waiting: 1, tokensIn: 16, tokensOut: 7, apiAgents: 3, costUsd: 0.75, costToday: 0, costWeek: 0, unpriced: 1 });
+  });
+
+  it('money only from API-key agents: subscription / webhook tokens are tokens, not dollars (qa-19 B8)', () => {
+    const t = teamTotals([A('cli', { tokens: { in: 10, out: 1 }, usage: usage(1, 2.66) }), A('wh', { source: 'webhook', tokens: { in: 4, out: 0 }, usage: usage(1, 1) }), A('api', { source: 'api', tokens: { in: 1, out: 1 }, usage: usage(1, 0.9) })]);
+    expect(t).toMatchObject({ tokensIn: 15, tokensOut: 2, apiAgents: 1, costUsd: 0.9, unpriced: 0 });
+    expect(teamTotals([A('cli', { tokens: { in: 10, out: 1 } })])).toMatchObject({ apiAgents: 0, costUsd: 0, unpriced: 0 });
   });
 
   it('totals split today / this week (Mon-start, local) from usage.daily at read time', () => {
     const now = new Date(2026, 11, 27, 12).getTime(); // 일요일
     const day = (costUsd: number) => ({ input: 0, output: 0, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0, costUsd });
     const withDaily = { ...usage(1, 10), daily: { '2026-12-20': day(1), '2026-12-22': day(2), '2026-12-27': day(3) } };
-    const list = [A('a', { usage: withDaily }), A('b', { usage: { ...withDaily, costUsd: 5, daily: { '2026-12-27': day(0.5) } } })];
+    const list = [A('a', { source: 'api', usage: withDaily }), A('b', { source: 'api', usage: { ...withDaily, costUsd: 5, daily: { '2026-12-27': day(0.5) } } })];
     expect(teamTotals(list, now)).toMatchObject({ costUsd: 15, costToday: 3.5, costWeek: 5.5 });
     // 다음 날(다음 주 월요일)로 넘어가면 다시 계산만으로 0
     expect(teamTotals(list, new Date(2026, 11, 28, 0, 5).getTime())).toMatchObject({ costToday: 0, costWeek: 0, costUsd: 15 });
+  });
+
+  it('officeHasApi: the dollar budget UI shows only for projects with an API-key agent (dev3-39)', () => {
+    const office = { id: 'o', name: 'o', path: '/o' };
+    const agents = { c: A('c', { office }), k: A('k', { source: 'api', office: { id: 'p', name: 'p', path: '/p' } }) };
+    expect(officeHasApi(agents, 'o')).toBe(false);
+    expect(officeHasApi(agents, 'p')).toBe(true);
+    expect(officeHasApi(agents, null)).toBe(false);
   });
 
   it('formats', () => {

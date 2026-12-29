@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentEvent, AgentState, ConnectionInfo, SourceStatus } from '@oma/shared';
+import type { AgentEvent, AgentState, ConnectionInfo, HarnessRuntimeState, SourceStatus } from '@oma/shared';
 import { hooksLive, recentActivity, resumeCommand, sourceName, teamGroups } from './easy.ts';
-import { attentionSummary, type OfficeSummary } from './offices.ts';
+import { attentionSummary, waitingTotal, type OfficeSummary } from './offices.ts';
 import { roleLine, roleParts, roleTitle } from './views/rolesModel.ts';
 import { conflictKey } from './views/ConflictsPanel.tsx';
 import { apiKeysConnected, failedKeys, isConnected, missingWord } from './views/Connections.tsx';
@@ -59,6 +59,16 @@ describe('attentionSummary (top-bar pill)', () => {
   it('sums waiting + stuck across offices; 0 hides the pill', () => {
     expect(attentionSummary([o('acme', 1, 1), o('docs', 0, 0), o('wx', 1, 0)])).toEqual({ total: 3, names: 'acme · 2, wx · 1' });
     expect(attentionSummary([o('docs', 0, 0)]).total).toBe(0);
+  });
+});
+
+describe('waitingTotal (rail count = popover = dashboard, qa-19 B2)', () => {
+  const a = (id: string, office: string, status: string) => ({ id, office: { id: office, name: office, path: '' }, status }) as unknown as AgentState;
+  const r = (officeId: string, gatesPending: number) => ({ officeId, gatesPending }) as unknown as HarnessRuntimeState;
+  it('counts every waiting agent across projects plus every pending approval; failing agents are not waiting', () => {
+    const agents = { a: a('a', 'acme', 'waiting-user'), b: a('b', 'blk', 'waiting-user'), c: a('c', 'blk', 'error'), d: a('d', 'perf', 'working') };
+    expect(waitingTotal(agents, { acme: r('acme', 2), perf: r('perf', 0) })).toBe(4);
+    expect(waitingTotal({ d: agents.d }, {})).toBe(0);
   });
 });
 

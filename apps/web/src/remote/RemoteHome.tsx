@@ -1,8 +1,10 @@
 import { useMemo, type CSSProperties } from 'react';
 import type { AgentState, HarnessBudget } from '@oma/shared';
 import { useStore } from '../store.ts';
+import { waitingTotal } from '../offices.ts';
 import { attentionItems, type AttentionItem } from '../views/dashModel.ts';
 import { WORKING_KINDS } from '../views/dashboardModel.ts';
+import { moneyUsage, officeHasApi, paysPerToken } from '../control.ts';
 import { StarIcon } from '../components/StarIcon.tsx';
 import { Label } from '../components/ui.tsx';
 import { Icon } from '../components/shell/icons.tsx';
@@ -22,28 +24,37 @@ import { breakable } from '../components/breakable.tsx';
 
 export interface HomeModel {
   waiting: AttentionItem[];
+  /** the "Waiting Agents" title count — the laptop rail/popover/dashboard number (waiting agents + pending approvals; stuck agents not counted, qa-20 N2) */
+  waitingN: number;
   errors: AttentionItem[];
   working: AgentState[];
-  /** office id → approvals waiting */
-  approvals: { officeId: string; n: number }[];
+  /** office id → approvals waiting; name = the project name (from its agents), never the raw office id (qa-19 C7) */
+  approvals: { officeId: string; name: string; n: number }[];
   costUsd: number;
+  /** any API-key agent — the only dollars (dev3-39); none = no Cost card */
+  api: boolean;
   budget?: { todayUsd: number; limitUsd: number };
 }
 
 export function homeModel(agents: Record<string, AgentState>, runtimes: Record<string, { gatesPending?: number; budget?: HarnessBudget }>): HomeModel {
   const list = Object.values(agents);
   const items = attentionItems(list);
-  const budgets = Object.values(runtimes)
-    .map((r) => r.budget)
+  // budgets of projects with an API-key agent only (the budget counts API-key spend only, dev3-39)
+  const budgets = Object.entries(runtimes)
+    .filter(([officeId]) => officeHasApi(agents, officeId))
+    .map(([, r]) => r.budget)
     .filter((b): b is HarnessBudget & { limitUsd: number } => !!b && b.limitUsd !== null);
   return {
     waiting: items.filter((i) => i.kind === 'waiting'),
+    waitingN: waitingTotal(agents, runtimes),
     errors: items.filter((i) => i.kind === 'error'),
     working: list.filter((a) => WORKING_KINDS.has(a.status)).sort((a, b) => a.name.localeCompare(b.name)),
     approvals: Object.entries(runtimes)
       .filter(([, r]) => (r.gatesPending ?? 0) > 0)
-      .map(([officeId, r]) => ({ officeId, n: r.gatesPending! })),
-    costUsd: list.reduce((n, a) => n + (a.usage?.costUsd ?? 0), 0),
+      .map(([officeId, r]) => ({ officeId, name: list.find((a) => a.office?.id === officeId)?.office?.name ?? officeId, n: r.gatesPending! })),
+    // dollars only from API-key agents (qa-19 B8)
+    costUsd: list.reduce((n, a) => n + (moneyUsage(a)?.costUsd ?? 0), 0),
+    api: list.some(paysPerToken),
     ...(budgets.length ? { budget: { todayUsd: budgets.reduce((n, b) => n + b.todayUsd, 0), limitUsd: budgets.reduce((n, b) => n + b.limitUsd, 0) } } : {}),
   };
 }
@@ -94,7 +105,7 @@ export function RemoteHome() {
             {t('rm.viewOnlyNote')}
           </p>
         )}
-        <Label>{t('rm.needsYou', { n: needs })}</Label>
+        <Label>{t('rm.needsYou', { n: m.waitingN })}</Label>
         {needs === 0 && <p className="rm-meta rm-empty">{t('rm.nothing')}</p>}
         {m.waiting.map((it) => (
           <button key={it.agent.id} type="button" className="rm-card rm-wait" onClick={() => open(it.agent)}>
@@ -121,7 +132,7 @@ export function RemoteHome() {
               </span>
               <span className="rm-grow">
                 <span className="rm-name">{t('rm.approvalsName', { n: ap.n })}</span>
-                <span className="rm-meta rm-ell">{officeLabel({ id: ap.officeId, name: ap.officeId.split('/').pop() ?? ap.officeId })}</span>
+                <span className="rm-meta rm-ell">{officeLabel({ id: ap.officeId, name: ap.name })}</span>
               </span>
               <Tag tone="wait" glyph="?">
                 {t('rm.approval')}
@@ -166,17 +177,19 @@ export function RemoteHome() {
             ))}
           </ul>
         )}
-        <div className="card rm-cost">
-          <div className="rm-row-line">
-            <span className="rm-grow rm-meta">{t('rm.costToday')}</span>
-            <b className="mono rm-cost-n">{m.budget ? `${usd(m.budget.todayUsd)} / ${usd(m.budget.limitUsd)}` : usd(m.costUsd)}</b>
-          </div>
-          {ratio !== undefined && (
-            <div className="rm-bar" role="img" aria-label={`${Math.round(ratio * 100)}%`}>
-              <span className={ratio >= 1 ? 'over' : ratio >= 0.8 ? 'warn' : ''} style={{ '--w': `${Math.min(100, ratio * 100)}%` } as CSSProperties} />
+        {m.api && (
+          <div className="card rm-cost">
+            <div className="rm-row-line">
+              <span className="rm-grow rm-meta">{t('rm.costToday')}</span>
+              <b className="mono rm-cost-n">{m.budget ? `${usd(m.budget.todayUsd)} / ${usd(m.budget.limitUsd)}` : usd(m.costUsd)}</b>
             </div>
-          )}
-        </div>
+            {ratio !== undefined && (
+              <div className="rm-bar" role="img" aria-label={`${Math.round(ratio * 100)}%`}>
+                <span className={ratio >= 1 ? 'over' : ratio >= 0.8 ? 'warn' : ''} style={{ '--w': `${Math.min(100, ratio * 100)}%` } as CSSProperties} />
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </section>
   );

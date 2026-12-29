@@ -37,4 +37,14 @@ describe('을/를 (brief-30 §33)', () => {
     expect(withObj('feat/coupons/')).toBe('feat/coupons/를');
     expect(objParticle('')).toBe('를');
   });
+
+  it('branch-like names (ex-web helper cases, now the one shared helper)', () => {
+    expect(objParticle('결제')).toBe('를');
+    expect(objParticle('fix/pool')).toBe('을');
+    expect(objParticle('feat/swing')).toBe('을');
+    expect(objParticle('release-3')).toBe('을');
+    expect(objParticle('v2')).toBe('를');
+    expect(objParticle('hotfix-10')).toBe('을');
+    expect(objParticle('feat/coupons)')).toBe('를');
+  });
 });

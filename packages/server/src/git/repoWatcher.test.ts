@@ -73,6 +73,13 @@ describe('RepoWatcher (real git, read-only)', () => {
     try {
       expect((await app.inject('/api/repos')).json()).toHaveLength(1);
       expect((await app.inject('/api/repos/nope')).statusCode).toBe(404);
+      // "Done today" commit counts (brief-27 §3-7a): read-only, day0 validated
+      const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+      const cc = await app.inject(`/api/repos/o-test/commit-counts?day0=${midnight.getTime()}`);
+      expect(cc.statusCode).toBe(200);
+      expect(cc.json()).toMatchObject({ today: 2, yesterday: 0 });
+      expect((await app.inject('/api/repos/o-test/commit-counts?day0=abc')).statusCode).toBe(400);
+      expect((await app.inject(`/api/repos/nope/commit-counts?day0=${midnight.getTime()}`)).statusCode).toBe(404);
       const d = (await app.inject(`/api/repos/o-test/diff?path=a.txt`)).json() as RepoDiff;
       expect(d).toMatchObject({ path: 'a.txt', group: 'unstaged', binary: false, truncated: false });
       expect(d.diff).toContain('+four');

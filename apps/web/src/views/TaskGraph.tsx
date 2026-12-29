@@ -27,6 +27,10 @@ import { MenuButton, type MenuItem } from '../components/Menu.tsx';
 import { isTaskViewMode, TASK_VIEW_KEY, usePref, type TaskViewMode } from '../prefs.ts';
 import { TaskBoard } from './TaskBoard.tsx';
 import { TaskLoader } from '../taskLoad.ts';
+import { TaskGoalPanel } from './TaskGoalPanel.tsx';
+import { goalPanel } from './taskGoal.ts';
+import { officeHasApi, pickMainAgent } from '../control.ts';
+import { agentsInOffice } from '../offices.ts';
 import { GOAL_CELLS, goalSummary } from './goalPanel.ts';
 import { termTip } from '../components/Term.tsx';
 import { breakable } from '../components/breakable.tsx';
@@ -187,6 +191,8 @@ export function TaskGraph() {
   const allTasks = useStore((s) => s.tasks);
   const agents = useStore((s) => s.agents);
   const runtime = useStore((s) => (officeId ? s.runtimes[officeId] : undefined));
+  // dollar budget = API-key spend only: no API-key agent in this project → no budget meter / goal cost (dev3-39)
+  const budget = runtime?.budget && officeHasApi(agents, officeId) ? runtime.budget : undefined;
   const apply = useStore((s) => s.apply);
   const setView = useStore((s) => s.setView);
   const taskFocus = useStore((s) => s.taskFocus);
@@ -338,6 +344,15 @@ export function TaskGraph() {
   };
 
   const paused = runtime?.state === 'paused';
+  // brief-27 §3-6 goal panel (universe mode; classic keeps the old page)
+  const classic = useStore((s) => s.classicView);
+  const goalView = useMemo(() => (mode === 'harness' ? goalPanel(tasks) : undefined), [mode, tasks]);
+  const officeName = useStore((s) => (s.officeId ? Object.values(s.agents).find((a) => a.office?.id === s.officeId)?.office?.name : undefined));
+  const leadName = useStore((s) => {
+    if (!officeId) return undefined;
+    const id = pickMainAgent(agentsInOffice(s.agents, officeId), s.mainPinned);
+    return id ? s.agents[id]?.name : undefined;
+  });
   // 하네스가 없고 작업도 없으면 그래프 자리에 안내 카드 (외부 하네스가 Task를 올렸으면 그래프만). 일 맡기기는 창으로 (brief-27)
   const noHarness = mode === 'legacy' && tasks.length === 0;
   const stationEmpty = useStationEmpty();
@@ -355,6 +370,13 @@ export function TaskGraph() {
   return (
     <section className="view view-graph tasks">
       <header className="tasks-head">
+        {/* universe mode: "‹ Dashboard  project  Tasks" (no top bar on this page, brief-27 §3-8) */}
+        {!classic && (
+          <button type="button" className="link-btn tasks-back" onClick={() => setView('dashboard')} aria-label={t('tab.dashboard')}>
+            ‹ <span className="wm-inline" aria-hidden>{t('wm.dashboard')}</span>
+          </button>
+        )}
+        {!classic && officeName && <span className="tasks-project">{officeName}</span>}
         <h1 className="view-title">{t('tab.graph')}</h1>
         {mode === 'locked' && runtime ? (
           <StatusPill tone="wait" title={t('hx.chipPrefix', { p: runtime.prefix })}>
@@ -365,7 +387,7 @@ export function TaskGraph() {
             <StatusPill tone={paused ? 'rest' : 'work'} title={t('tg.rtTip', { p: runtime.prefix })}>
               {paused ? t('tb.harnessPaused') : t('tb.harnessRunning')}
             </StatusPill>
-            {runtime.budget && <BudgetMeter budget={runtime.budget} />}
+            {budget && <BudgetMeter budget={budget} />}
             <LimitChips limits={runtime.limits ?? []} now={now} />
           </>
         ) : null}
@@ -404,6 +426,7 @@ export function TaskGraph() {
           )
         )}
       </header>
+      {goalView && !classic && <TaskGoalPanel goal={goalView} {...(leadName ? { lead: leadName } : {})} {...(budget ? { budget } : {})} />}
       {mode === 'harness' && runtime?.herdrMissing && <HerdrBanner />}
       {mode === 'harness' && runtime?.roleErrors?.length ? (
         <div className="rt-warn" role="alert">
@@ -417,7 +440,7 @@ export function TaskGraph() {
         </div>
       )}
 
-      {(mode === 'harness' || mode === 'locked' || mode === 'unreachable') && tasks.length > 0 && <GoalPanel tasks={tasks} budget={runtime?.budget} />}
+      {classic && (mode === 'harness' || mode === 'locked' || mode === 'unreachable') && tasks.length > 0 && <GoalPanel tasks={tasks} budget={budget} />}
       <div className="graph-wrap">
         <div className="graph-area">
           {noHarness ? (

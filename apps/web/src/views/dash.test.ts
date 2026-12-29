@@ -75,7 +75,7 @@ describe('attention strip cap (B12)', () => {
     expect(html.match(/class="att-card/g)).toHaveLength(ATTENTION_CAP);
     expect(html.match(/class="att-card harness/g)).toHaveLength(3);
     expect(html).toContain(`나머지 ${8 - ATTENTION_CAP}개 보기`);
-    expect(html).toContain('Agents Waiting · 8</span></p>');
+    expect(html).toContain('Waiting Agents · 8</span></p>');
   });
 });
 
@@ -99,7 +99,12 @@ describe('table grouping / sorting / search', () => {
 
   it('sorts by column and direction', () => {
     expect(sortAgents(list, 'tokens', 'desc').map((a) => a.id).slice(0, 2)).toEqual(['dev', 'git']);
-    expect(sortAgents(list, 'cost', 'asc').map((a) => a.id).slice(-2)).toEqual(['git', 'dev']);
+    // subscription agents show no dollars, so their hidden cost never orders them (qa-20 N5): ties by name
+    expect(sortAgents(list, 'cost', 'asc').map((a) => a.id)).toEqual(['bot', 'dev', 'git', 'lounge', 'old']);
+    expect(sortAgents(list, 'cost', 'desc').map((a) => a.id)).toEqual(['bot', 'dev', 'git', 'lounge', 'old']);
+    const api = [A('k2', { source: 'api', usage: usage(1, 100, 3) }), A('hook', { source: 'webhook', usage: usage(1, 100, 30) }), A('k1', { source: 'api', usage: usage(1, 100, 0.5) }), A('a-hook', { source: 'webhook' })];
+    expect(sortAgents(api, 'cost', 'desc').map((a) => a.id)).toEqual(['k2', 'k1', 'a-hook', 'hook']);
+    expect(sortAgents(api, 'cost', 'asc').map((a) => a.id)).toEqual(['a-hook', 'hook', 'k1', 'k2']);
     expect(sortAgents(list, 'name', 'asc').map((a) => a.id)).toEqual(['bot', 'dev', 'git', 'lounge', 'old']);
     expect(sortAgents(list, 'context', 'desc')[0]!.id).toBe('dev');
   });

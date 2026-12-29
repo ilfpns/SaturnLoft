@@ -324,6 +324,7 @@ body,
   margin: 0;
   font-size: 17px;
   font-weight: 600;
+  word-break: normal;
   overflow-wrap: break-word;
 }
 
@@ -332,6 +333,7 @@ body,
   font-family: var(--mono);
   font-size: 11px;
   color: var(--muted);
+  word-break: normal;
   overflow-wrap: break-word;
 }
 
@@ -387,6 +389,7 @@ body,
 .mono {
   font-family: var(--mono);
   font-size: 12px;
+  word-break: normal;
   overflow-wrap: break-word;
 }
 
@@ -3984,6 +3987,7 @@ table.branches {
 .modal-cmd {
   margin: 4px 0 0;
   color: var(--p-label);
+  word-break: normal;
   overflow-wrap: break-word;
 }
 .modal-foot {
@@ -7137,6 +7141,8 @@ button.tb-card:focus-visible {
   --gap: 10px;
   --rail-w: 212px;
   --content-left: calc(var(--rail-w) + var(--gap) * 2);
+  /* brief-30 §35: one left edge shared by the activity bar, the zoom switch and the universe canvas */
+  --stage-left: var(--content-left);
   --head-h: 52px;
   --content-top: calc(var(--head-h) + var(--gap) * 2);
   --logs-h: 44px;
@@ -7661,6 +7667,12 @@ button.tb-card:focus-visible {
 .head .btn.head-primary:active:not(:disabled) {
   box-shadow: none;
 }
+/* qa-18 B4 / qa-19 B6: on the white plate the 1 px .hb ring is ~1.9:1 — use the 2 px dark-blue + light-blue ring (≥ 3:1),
+   more specific than `.head .btn.hb:focus-visible` so it wins in Classic and Universe alike */
+.head .btn.hb.head-primary:focus-visible {
+  outline: none;
+  box-shadow: var(--hw-focus-ring-light);
+}
 .head .btn.head-primary:disabled {
   background: #232733;
   color: #6e7587;
@@ -7694,7 +7706,7 @@ button.tb-card:focus-visible {
 .logs {
   position: absolute;
   z-index: 20;
-  left: var(--content-left);
+  left: var(--stage-left);
   right: var(--gap);
   bottom: var(--gap);
   display: flex;
@@ -8283,8 +8295,8 @@ button.tb-card:focus-visible {
   }
 }
 
-/* ── 좁은 화면: ≤1100 메뉴는 아이콘만, ≤700 서랍 ── */
-@media (max-width: 1100px) {
+/* ── 좁은 화면: ≤1099 메뉴는 아이콘만 (brief-30 §20-1: ≥ 1100 full rail), ≤700 서랍 ── */
+@media (max-width: 1099px) {
   .shell {
     --rail-w: 64px;
   }
@@ -9579,4 +9591,2572 @@ kbd,
   font-size: 11.5px;
   color: var(--dim);
   white-space: nowrap;
+}
+
+/* ── Universe breadcrumb + Settings › Display (brief-25) ── */
+.crumb-link {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.crumb-link:hover {
+  color: #fff;
+}
+.crumb-link:focus-visible {
+  outline: none;
+  box-shadow: var(--hw-focus-ring);
+}
+.crumb-sep {
+  margin: 0 6px;
+  color: #3a4058;
+}
+.crumb-sum {
+  margin-left: 8px;
+  font-size: 12.5px;
+}
+.about-display {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0;
+}
+.about-display-h {
+  color: var(--label);
+  font: 700 10.5px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.about-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+.about-toggle input {
+  margin-top: 3px;
+}
+.about-toggle b,
+.about-toggle small {
+  display: block;
+}
+
+/* ── Connections v2 (brief-25 addendum 2, universe mode): round planet badges with the brief-15 pixel glyph, one-line sub lines ── */
+/* brief-30 §9: summary banner — "현재 N개 도구 연결됨." + Search again */
+.cx-scan {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 18px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: #0b0d14;
+  box-shadow: inset 0 0 0 1px #1f2433;
+  font-size: 13.5px;
+}
+.cx-scan .btn {
+  white-space: nowrap;
+}
+.cx-scan-tile {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--st-work);
+  color: #0b0d14;
+  flex: none;
+}
+/* brief-30 §8: one rescan toast; the dot slot has a fixed width so the text doesn't shift */
+.cx-toast {
+  position: fixed;
+  z-index: 60;
+  left: 50%;
+  bottom: 80px;
+  transform: translateX(-50%);
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #10131c;
+  box-shadow: inset 0 0 0 1px #2c3248;
+  color: #dfe3ee;
+  font-size: 13.5px;
+  white-space: nowrap;
+  visibility: hidden;
+}
+.cx-toast.on {
+  visibility: visible;
+}
+.cx-dots {
+  display: inline-block;
+  width: 1.2em;
+  text-align: left;
+}
+.cx-v2 .card.ez-src {
+  justify-content: center;
+  border: 0;
+  border-radius: 12px;
+  clip-path: none;
+  background: #0c0e15;
+  box-shadow: inset 0 0 0 1px #262c3d, inset 0 1px 0 rgb(255 255 255 / 5%);
+}
+.cx-v2 .cx-head .kind-tile,
+.cx-v2 .cx-soon-chip .kind-tile {
+  border: 0;
+  border-radius: 50%;
+  clip-path: none;
+  background: radial-gradient(circle at 34% 30%, color-mix(in srgb, var(--k) 38%, #1a2030), #0b0d14 72%);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--k) 28%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--k) 38%, transparent);
+}
+.cx-v2 .cx-head .kind-tile {
+  --s: 40px !important;
+}
+.cx-v2 .cx-head .kind-tile > svg {
+  width: 50%;
+  height: 50%;
+}
+.cx-v2 .cx-indent {
+  padding-left: 50px;
+}
+.cx-v2 .ez-src .ez-sub,
+.cx-v2 .ez-src .ez-dim {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx-v2 .cx-soon-chip {
+  border-radius: 999px;
+  clip-path: none;
+}
+.cx-v2 .cx-request {
+  border-radius: 12px;
+  clip-path: none;
+}
+
+/* ── Assign dialog v2 (labelled rows) — brief-26 corners ── */
+.as-dialog {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.modal:has(.as-dialog) {
+  width: min(600px, calc(100vw - 32px));
+  max-width: none;
+  border-radius: 14px;
+}
+.as-sub {
+  margin: -6px 0 0;
+}
+.as-goal {
+  min-height: 96px;
+  border-radius: 12px;
+  font-size: 16px;
+  resize: vertical;
+}
+.as-rows {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+.as-row {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+.as-row dt {
+  color: var(--muted);
+}
+.as-row dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+}
+.as-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: #0c0e15;
+  box-shadow: inset 0 0 0 1px #262c3d;
+  font-weight: 600;
+}
+.as-err {
+  margin: 0;
+}
+.as-kbd {
+  margin-left: 8px;
+  color: #6e7587;
+  font: 600 11px var(--mono);
+}
+@media (max-width: 599px) {
+  .as-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+}
+.rail-item.dim {
+  opacity: 0.5;
+}
+
+/* ── Hand-off dialog v3 (brief-27 §3-1) ── */
+.modal:has(.as-dialog) h2 {
+  font-size: 22px;
+}
+.as-sub {
+  margin: -6px 0 0;
+  color: var(--muted);
+}
+.as-goal {
+  min-height: 110px;
+}
+.as-examples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.as-pill {
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: #0c0e15;
+  box-shadow: inset 0 0 0 1px #262c3d;
+  color: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.as-pill:hover {
+  box-shadow: inset 0 0 0 1px #4a5272;
+}
+.as-pill:focus-visible,
+.as-fold:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px #8fb2ff;
+}
+.as-next {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #0c0e15;
+  box-shadow: inset 0 0 0 1px #262c3d;
+}
+.as-next i {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: #07080d;
+  font: 800 12px var(--mono);
+  font-style: normal;
+}
+.as-fold {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  box-shadow: inset 0 0 0 1px #262c3d;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.as-fold-h {
+  color: var(--muted);
+}
+.as-chev {
+  transition: transform 0.2s;
+}
+.as-chev.on {
+  transform: rotate(90deg);
+}
+.modal:has(.as-dialog) .modal-foot .btn {
+  border-radius: 10px;
+  clip-path: none;
+  white-space: nowrap;
+}
+
+/* brief-27: the top bar (hand off · ···) only on Universe and Activity. Dashboard / Tasks / Connections put their own
+   page title at the top instead (< 760 keeps the bar: it holds the ☰ drawer button, brief-30 §20-1) */
+@media (min-width: 760px) {
+  .shell.u-mode:is(.view-dashboard, .view-graph, .view-connections) {
+    --content-top: var(--gap);
+  }
+  .shell.u-mode:is(.view-dashboard, .view-graph, .view-connections) .head {
+    display: none;
+  }
+  .shell.u-mode:is(.view-dashboard, .view-graph, .view-connections) .view .view-title {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip: auto;
+    margin: 6px 0 2px;
+    font-family: var(--sans);
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: normal;
+    text-transform: none;
+  }
+}
+
+/* ── Universe top bar extras (brief-27 §3-5): breadcrumb ▾ popovers · status chips · find ⌘K ── */
+.hx-seg {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 10px;
+}
+.hx-seg.here {
+  background: #1a1f2c;
+}
+.hx-seg-btn,
+.hx-caret {
+  height: 32px;
+  padding: 0 4px 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.hx-seg.here .hx-seg-btn {
+  color: #fff;
+  font-weight: 600;
+}
+.hx-caret {
+  padding: 0 8px 0 2px;
+  font-size: 10px;
+}
+.hx-seg-btn:hover,
+.hx-caret:hover {
+  color: #fff;
+}
+.hx-seg-btn:focus-visible,
+.hx-caret:focus-visible,
+.hx-chip:focus-visible,
+.hx-row:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px #8fb2ff;
+}
+.hx-tile {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  color: #07080d;
+  font: 800 11px/1 var(--mono);
+  font-style: normal;
+}
+.hx-chips {
+  display: flex;
+  gap: 6px;
+  margin-left: 12px;
+}
+.hx-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px 0 6px;
+  border: 0;
+  border-radius: 999px;
+  background: #0c0e15;
+  box-shadow: inset 0 0 0 1px #262c3d;
+  color: #c9cede;
+  font: 600 13px var(--mono);
+  cursor: pointer;
+}
+.hx-chip {
+  white-space: nowrap;
+}
+/* brief-30 §7: chip = icon + English word + count */
+.hx-chip-w {
+  font: 600 12px var(--mono);
+  color: #9aa1b4;
+}
+.hx-chip.on .hx-chip-w {
+  color: #dfe3ee;
+}
+.hx-chip.on {
+  background: #1b2030;
+  box-shadow: inset 0 0 0 1px #8fb2ff;
+  color: #fff;
+}
+.hx-pop {
+  position: fixed;
+  z-index: 60;
+  width: 340px;
+  max-height: 60vh;
+  overflow: auto;
+  padding: 10px;
+  border-radius: 14px;
+  background: #10131c;
+  box-shadow: inset 0 0 0 1px #262c3d, inset 0 1px 0 rgb(255 255 255 / 5%), 0 16px 40px rgb(0 0 0 / 50%);
+}
+.hx-pop-h {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 6px 8px;
+  color: var(--label);
+  font: 600 11px var(--mono);
+  letter-spacing: 0.04em;
+}
+.hx-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hx-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.hx-row:hover,
+.hx-row.on {
+  background: #1a1f2c;
+}
+.hx-row b {
+  flex: none;
+  max-width: 45%;
+  font-weight: 600;
+}
+.hx-dim {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.hx-right {
+  text-align: right;
+}
+.hx-word {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.hx-ratio {
+  display: flex;
+  flex: none;
+  gap: 1px;
+  width: 60px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #1c2030;
+}
+.hx-ratio i {
+  display: block;
+}
+.hx-search kbd {
+  color: #6e7587;
+  font: 600 11px var(--mono);
+}
+.hx-find-back {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 12vh;
+  background: rgb(3 4 10 / 55%);
+}
+.hx-palette {
+  width: min(620px, calc(100vw - 32px));
+  padding: 8px;
+  border-radius: 14px;
+  background: #10131c;
+  box-shadow: inset 0 0 0 1px #2e3550, 0 24px 60px rgb(0 0 0 / 60%);
+}
+.hx-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 52px;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: #07080d;
+  box-shadow: inset 0 0 0 1px #262c3d;
+}
+.hx-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: #fff;
+  font-size: 16px;
+}
+.hx-results {
+  max-height: 56vh;
+  margin: 6px 0 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.hx-group {
+  padding: 10px 8px 4px;
+  color: var(--label);
+  font: 600 11px var(--mono);
+}
+.hx-none {
+  padding: 16px 10px;
+  color: var(--muted);
+}
+@media (max-width: 1100px) {
+  .hx-chips {
+    display: none;
+  }
+}
+
+
+/* brief-27 §3-6 entrance: "› project" slides in from the left, then the 4 status chips drop in one by one with a pop */
+.hx-enter {
+  display: inline-flex;
+  align-items: center;
+  animation: hx-slide 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) 0.26s both;
+}
+@keyframes hx-slide {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+}
+.hx-chips .hx-chip {
+  animation: hx-drop 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(0.38s + var(--i, 0) * 0.06s);
+}
+.hx-chips .hx-chip:nth-child(2) {
+  --i: 1;
+}
+.hx-chips .hx-chip:nth-child(3) {
+  --i: 2;
+}
+.hx-chips .hx-chip:nth-child(4) {
+  --i: 3;
+}
+.hx-chips .hx-chip .hx-tile {
+  animation: hx-pop 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(0.42s + var(--i, 0) * 0.06s);
+}
+@keyframes hx-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.86);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(0) scale(1.04);
+  }
+}
+@keyframes hx-pop {
+  0% {
+    transform: scale(0.4);
+  }
+  60% {
+    transform: scale(1.15);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hx-enter,
+  .hx-chips .hx-chip,
+  .hx-chips .hx-chip .hx-tile {
+    animation: none;
+  }
+}
+.crumb:has(.hx-seg) {
+  display: flex;
+  align-items: center;
+  overflow: visible;
+  /* the universe crumb spaces its own segments (the classic crumb's 6 px gap would push the chips under the tabs) */
+  gap: 0;
+}
+
+/* ── Tasks goal panel v2 (brief-27 §3-6): monochrome ── */
+.tgp {
+  display: grid;
+  gap: 14px;
+  margin: 0 0 14px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: #0c0e15;
+  box-shadow: inset 0 0 0 1px #262c3d, inset 0 1px 0 rgb(255 255 255 / 5%);
+}
+.tgp-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #1a1f2c;
+}
+.tgp-k {
+  color: var(--label);
+  font: 600 11px var(--mono);
+  letter-spacing: 0.06em;
+}
+.tgp-title {
+  margin: 4px 0 2px;
+  font-size: 17px;
+  font-weight: 600;
+}
+.tgp-sub,
+.tgp-count {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.tgp-cost {
+  flex: none;
+  color: #c9cede;
+  font-size: 13px;
+}
+.tgp-mid {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+.tgp-pct {
+  color: #fff;
+  font-size: 40px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 599px) {
+    }
+
+/* ── Dashboard v3 (brief-27 §3-7): one question per card, monochrome cell bars ── */
+.dash-v3 .view-title + .dh .dh-sub {
+  margin-top: -2px;
+}
+.dh-sub {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.dh-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+/* brief-30 §20-2: a row of cards; the 12 px gutters between them are the resize handles (≥ 1100 px) */
+.dh-rrow {
+  display: grid;
+  grid-template-columns: var(--cols);
+  align-items: stretch;
+}
+.dh-gutter {
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+.dh-gutter::before,
+.dh-gutter::after {
+  content: '';
+  position: absolute;
+  background: transparent;
+}
+.dh-gutter::before {
+  top: 0;
+  bottom: 0;
+  left: 5px;
+  width: 2px;
+}
+.dh-gutter::after {
+  top: 50%;
+  left: 3px;
+  width: 6px;
+  height: 28px;
+  margin-top: -14px;
+  border-radius: 3px;
+}
+.dh-gutter:hover::before,
+.dh-gutter:active::before {
+  background: #3a4156;
+}
+.dh-gutter:hover::after,
+.dh-gutter:active::after {
+  background: #262c3d;
+}
+.dh-gutter:focus-visible::before {
+  background: #8fb2ff;
+}
+html.dh-resizing,
+html.dh-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+.dh-card {
+  container-type: inline-size;
+}
+.dh-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: #0b0d14;
+  box-shadow: inset 0 0 0 1px #1f2433;
+}
+.dh-card > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.dh-card h2 {
+  margin: 0;
+  color: #c9cede;
+  font-size: 13px;
+  font-weight: 600;
+}
+.dh-aside {
+  color: var(--label);
+  font-size: 12px;
+}
+.dh-big {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+.dh-big b {
+  color: #fff;
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.dh-big b {
+  white-space: nowrap;
+}
+.dh-big b small {
+  font-size: 0.5em;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.dh-warn {
+  color: #f2c14e;
+  font-style: normal;
+}
+/* brief-30 §16: merge approval details as a list */
+.dh-gate-br {
+  margin-top: 6px;
+  color: #dfe3ee;
+  font: 600 12.5px var(--mono);
+}
+.dh-gate-list {
+  display: grid;
+  gap: 3px;
+  margin: 4px 0 0;
+  padding: 0 0 0 14px;
+  list-style: none;
+  color: #c9cede;
+  font: 13px var(--sans);
+}
+.dh-gate-list li {
+  position: relative;
+  padding-left: 12px;
+}
+.dh-gate-list li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 5px;
+  height: 1px;
+  background: #6e7587;
+}
+.dh-gate-list li.bad {
+  color: #ff7a66;
+}
+.dh-did {
+  font-weight: 600;
+  color: #dfe3ee;
+}
+/* brief-30 §15: time / count in a small muted pill (no middle-dot suffix) */
+.dh-time {
+  flex: none;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #151927;
+  color: #7a8194;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.dh-rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dh-rows li + li {
+  border-top: 1px solid #161a26;
+}
+.dh-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1.2fr) minmax(0, 0.8fr) minmax(0, 1.6fr) 100px 104px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dh-row:hover {
+  background: #121624;
+}
+.dh-row:focus-visible,
+.dh-project:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px #8fb2ff;
+}
+.dh-proj {
+  color: #6e7587;
+  font-size: 12px;
+}
+.dh-task {
+  color: #c9cede;
+  font-size: 13px;
+}
+.dh-word {
+  color: var(--muted);
+  font-size: 12.5px;
+  text-align: right;
+  white-space: nowrap;
+}
+.dh-item {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #16140d;
+  box-shadow: inset 0 0 0 1px #4a3d1c;
+}
+.dh-item-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.dh-item-h .dh-warn {
+  margin-left: auto;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.dh-cmd {
+  color: #eef0f6;
+  font-size: 13px;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+.dh-btns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.dh-btns .btn {
+  border-radius: 10px;
+  clip-path: none;
+  white-space: nowrap;
+}
+.dh-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.dh-answered {
+  display: grid;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid #161a26;
+}
+.dh-k {
+  color: var(--label);
+  font-size: 12px;
+}
+.dh-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: #c9cede;
+  font-size: 13px;
+}
+.dh-line .mono {
+  color: #6e7587;
+  font-size: 12px;
+}
+.dh-hours {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 72px;
+  border-bottom: 1px dashed #262c3d;
+}
+.dh-hours i {
+  flex: 1 1 0;
+  border-radius: 2px 2px 0 0;
+  background: #262c3d;
+}
+.dh-hours i.now {
+  background: #eef0f6;
+}
+.dh-axis {
+  display: flex;
+  justify-content: space-between;
+  color: #6e7587;
+  font-size: 11px;
+}
+.dh-tip {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+.dh-proj-rows {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dh-project {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) 64px minmax(0, 3fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #0e1119;
+  box-shadow: inset 0 0 0 1px #1f2433;
+}
+.dh-project-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dh-tasks-link {
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.dh-pct {
+  color: #fff;
+  font-size: 18px;
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+/* brief-30 §20-1: 760–1099 = Working / Waiting stacked, Cost + Did side by side, Token full width; < 760 = one column */
+@media (max-width: 1099px) {
+  .dh-rrow {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .dh-gutter {
+    display: none;
+  }
+  .dh-rrow-mid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dh-rrow-mid > .dh-tokens {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 759px) {
+  .dh-grid,
+  .dh-rrow {
+    gap: 10px;
+  }
+  .dh-rrow-mid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* waiting for you first */
+  .dh-wait {
+    order: -1;
+  }
+}
+/* brief-30 §20-3: card content follows the card's own width (container queries), never the window */
+@container (max-width: 720px) {
+  .dh-row {
+    grid-template-columns: 18px minmax(0, 1.2fr) minmax(0, 1.6fr) 100px 104px;
+  }
+  .dh-row .dh-proj {
+    display: none;
+  }
+}
+@container (max-width: 560px) {
+  .dh-row {
+    grid-template-columns: 18px minmax(0, 1.2fr) minmax(0, 1.6fr) 104px;
+  }
+  .dh-row .dh-mini {
+    display: none;
+  }
+}
+@container (max-width: 400px) {
+  .dh-row {
+    grid-template-columns: 18px minmax(0, 1fr) auto;
+  }
+  .dh-row .dh-task {
+    display: none;
+  }
+}
+@container (max-width: 340px) {
+  .dh-btns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dh-btns .btn {
+    width: 100%;
+  }
+  .dh-item-h {
+    flex-wrap: wrap;
+  }
+}
+@container (max-width: 300px) {
+  .dh-bar-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 4px;
+  }
+  .dh-bar-row .dh-bar {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .cft dd {
+    font-size: 14px;
+  }
+  .cft dt {
+    font-size: 11px;
+  }
+}
+@container (max-width: 280px) {
+  .dh-week-col i {
+    max-width: 22px;
+  }
+}
+
+/* progress bar v2 — thin ticks (brief-27 §3-8) */
+.ticks {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+}
+.ticks i {
+  flex: 1 1 0;
+  min-width: 1px;
+  background: #1d2230;
+}
+.ticks i.on {
+  background: #eef0f6;
+}
+.ticks i.here {
+  background: #3a4156;
+}
+.tasks-back {
+  color: var(--muted);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.tasks-project {
+  color: #c9cede;
+  font-size: 22px;
+  font-weight: 600;
+}
+.tb-ticks {
+  margin-top: 4px;
+}
+
+/* ── Rail footer v2 (brief-30 §11): three stacked rows — Language · Help · Settings ── */
+.rail-foot {
+  display: grid;
+  gap: 2px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid #1a1f2c;
+}
+.rail-foot .about {
+  display: grid;
+}
+.foot-lang-wrap {
+  position: relative;
+  display: grid;
+}
+.foot-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 38px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.foot-btn > svg {
+  flex: none;
+}
+.foot-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.foot-btn:hover,
+.foot-btn[aria-expanded='true'] {
+  background: #141826;
+  color: #fff;
+}
+.foot-btn:focus-visible,
+.foot-menu-item:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px #8fb2ff;
+}
+.foot-val {
+  color: #7a8194;
+  font-size: 12.5px;
+}
+.foot-kbd {
+  padding: 0 5px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px #2e3448;
+  color: #8a91a8;
+  font: 600 11px var(--mono);
+}
+/* the language menu opens above its row */
+.foot-menu {
+  position: absolute;
+  z-index: 70;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  display: grid;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #10131c;
+  box-shadow: inset 0 0 0 1px #2c3248, 0 12px 28px rgb(0 0 0 / 45%);
+}
+.foot-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: #c9cede;
+  font: inherit;
+  font-size: 13.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.foot-menu-item:hover,
+.foot-menu-item[aria-checked='true'] {
+  background: #141826;
+  color: #fff;
+}
+.about-tabs {
+  display: flex;
+  gap: 16px;
+  margin: -2px 0 12px;
+  box-shadow: inset 0 -1px 0 #1f2433;
+}
+.about-tabs button {
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.about-tabs button.on {
+  color: #fff;
+  box-shadow: inset 0 -2px 0 #6fcf6a;
+}
+/* collapsed rail: just the three icons (names in tooltips) */
+@media (max-width: 1099px) {
+  .rail:not(.open) .foot-btn {
+    justify-content: center;
+    padding: 0;
+  }
+  .rail:not(.open) .foot-text,
+  .rail:not(.open) .foot-val,
+  .rail:not(.open) .foot-kbd {
+    display: none;
+  }
+  .rail:not(.open) .foot-menu {
+    right: auto;
+    min-width: 140px;
+  }
+}
+
+/* Find box (brief-27 §3-12): a search-field look that opens the ⌘K palette */
+.hx-findbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: 184px;
+  height: 36px;
+  padding: 0 8px 0 11px;
+  border: 0;
+  border-radius: 10px;
+  background: #0a0c13;
+  box-shadow: inset 0 0 0 1px #1f2536;
+  color: #7d8499;
+  font: inherit;
+  cursor: pointer;
+}
+.hx-findbox-label {
+  flex: 1;
+  font-size: 13.5px;
+  text-align: left;
+}
+.hx-keys {
+  display: inline-flex;
+  gap: 3px;
+}
+.hx-keys kbd {
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: #141826;
+  box-shadow: inset 0 0 0 1px #262c3e, 0 1px 0 #05060a;
+  color: #9aa1b4;
+  font: 600 11px var(--mono);
+}
+.hx-findbox:hover {
+  background: #0e111a;
+  box-shadow: inset 0 0 0 1px #2e3550;
+  color: #b9bfd0;
+}
+.hx-findbox:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px #8fb2ff, 0 0 0 3px rgb(143 178 255 / 22%);
+}
+@media (max-width: 1099px) {
+  .hx-findbox {
+    justify-content: center;
+    width: 36px;
+    padding: 0;
+  }
+  .hx-findbox-label,
+  .hx-keys {
+    display: none;
+  }
+}
+@media (max-width: 1099px) and (pointer: coarse) {
+  .hx-findbox {
+    width: 44px;
+    height: 44px;
+  }
+}
+/* technical term with a short explainer tooltip (harness · context · gate) */
+.term {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+
+/* ── Line breaks (brief-28 §3-6) ── */
+:root:lang(ko),
+[lang='ko'] {
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  line-break: strict;
+}
+h1,
+h2,
+h3,
+.view-title,
+.empty-card-title,
+.modal h2 {
+  text-wrap: balance;
+}
+p,
+.empty-card-body,
+.app-notice,
+.dh-empty,
+.u-nothing {
+  text-wrap: pretty;
+}
+/* never wrap: chips, buttons, tabs, menu items, key caps, badges, status cells */
+.btn,
+.icon-btn,
+.rail-item,
+.head-tabs button,
+.ptabs span,
+.about-tabs button,
+.menu-item,
+.hx-chip,
+.hx-seg,
+.u-lvl em,
+.foot-btn,
+.as-pill,
+.as-chip,
+kbd,
+.st,
+.pill,
+.rail-badge,
+.conn-tag,
+.dh-word,
+.hx-word,
+.dh-pct,
+.tgp-pct,
+.tgp-cost,
+.u-tag b,
+.u-tag small {
+  white-space: nowrap;
+}
+/* commands · paths · branches: break only at <wbr> (breakable()); a too-long token scrolls inside the block */
+.breakable {
+  overflow-wrap: normal;
+  word-break: normal;
+  white-space: pre-wrap;
+  overflow-x: auto;
+}
+/* phone: the dialog is a bottom sheet — let it use the sheet width (no fixed 600px box) */
+@media (max-width: 700px) {
+  .modal:has(.as-dialog) {
+    width: auto;
+  }
+}
+.as-goal {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+}
+.as-dialog > * {
+  min-width: 0;
+}
+.as-fold .ez-ell {
+  min-width: 0;
+}
+/* phone: the breadcrumb stays inside the top bar — segments shorten with an ellipsis (full name in the list popover) */
+@media (max-width: 700px) {
+  .crumb:has(.hx-seg) {
+    overflow: hidden;
+  }
+  .hx-seg-btn {
+    max-width: 112px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .hx-seg:not(.here):first-child .hx-caret {
+    display: none;
+  }
+}
+.dh-ico {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+}
+
+/* ── brief-30 §12: page titles in the logo-wordmark style (one colour, uppercase, wide tracking) ── */
+.view-title.wm-title,
+.ez-page .view-title.wm-title,
+.dash-v3 .view-title.wm-title,
+.shell.u-mode:is(.view-dashboard, .view-graph, .view-connections) .view .view-title.wm-title {
+  margin: 0;
+  padding: 6px 0 2px;
+  color: #f6f5f2;
+  font: 700 22px/1 var(--mono);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+.wm-inline {
+  font: 700 13px var(--mono);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+.hx-seg:not(.here) .wm-inline {
+  color: var(--muted);
+}
+.hx-seg.here .wm-inline {
+  color: #fff;
+}
+
+/* ── brief-30 §17: middle-row cards — rows, delta chips, 7-day bars, pinned period footers ── */
+.dh-big {
+  align-items: baseline;
+}
+.dh-big b small {
+  vertical-align: baseline;
+}
+/* brief-30 §18-2: plain arrow + number on the big number's baseline (no chip); §20-5: 4 px from the number */
+.dh-big > .dh-delta {
+  margin-left: -8px;
+}
+.dh-delta {
+  position: relative;
+  align-self: baseline;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  border-radius: 4px;
+  font: 600 15px var(--sans);
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+}
+.dh-delta svg {
+  align-self: center;
+}
+/* qa-19 C2: Done count while git's commit counts load */
+.dh-pending {
+  color: var(--muted);
+}
+.dh-delta.good {
+  color: #6fcf6a;
+}
+.dh-delta.bad {
+  color: #ff7a66;
+}
+.dh-delta.neutral {
+  color: #8b92a6;
+}
+.dh-delta:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px #8fb2ff;
+}
+.dh-delta:hover::after,
+.dh-delta:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  z-index: 20;
+  left: 0;
+  bottom: calc(100% + 6px);
+  width: max-content;
+  max-width: 280px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: #10131c;
+  box-shadow: inset 0 0 0 1px #2c3248;
+  color: #dfe3ee;
+  font: 500 12.5px var(--sans);
+  white-space: normal;
+}
+.dh-bars {
+  display: grid;
+  gap: 7px;
+}
+.dh-bar-row {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  color: #c9cede;
+  font-size: 13px;
+}
+.dh-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: #1d2230;
+  overflow: hidden;
+}
+.dh-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: #8b92a6;
+}
+.dh-bar i.top {
+  background: #eef0f6;
+}
+.dh-bar-v {
+  min-width: 52px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: #dfe3ee;
+}
+.dh-bar-rest {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.dh-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  align-items: end;
+  height: 110px;
+  /* the shared 2px baseline sits under the bars, above the day labels */
+  background: linear-gradient(#3a4156, #3a4156) left calc(100% - 21px) / 100% 2px no-repeat;
+}
+.dh-week-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  height: 100%;
+}
+.dh-week-col i {
+  width: 70%;
+  max-width: 34px;
+  border-radius: 3px 3px 0 0;
+  background: #2a3040;
+  margin-bottom: 4px;
+}
+.dh-week-col.today i {
+  background: #eef0f6;
+}
+.dh-week-col.today .dh-week-d {
+  color: #fff;
+  font-weight: 600;
+}
+.dh-week-col.future .dh-week-d {
+  color: #454c5e;
+}
+.dh-week-n {
+  margin-bottom: 2px;
+  color: #9aa1b4;
+  font: 600 11.5px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.dh-week-d {
+  height: 16px;
+  color: #7a8194;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.cft {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: auto -18px -16px;
+  padding: 0;
+  border-top: 1px solid #1a1f2c;
+}
+.cft > div {
+  padding: 10px 14px 12px;
+  min-width: 0;
+}
+.cft > div + div {
+  box-shadow: inset 1px 0 0 #1a1f2c;
+}
+.cft dt {
+  color: #7a8194;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.cft dd {
+  margin: 3px 0 0;
+  color: #eef0f6;
+  font: 600 16px var(--sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* brief-30 §19: dashboard card titles = a small logo wordmark */
+.dh-card h2,
+.dh-wm {
+  color: #f6f5f2;
+  font: 700 12px/1.2 var(--mono);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+.dh-card h2 .dh-tip {
+  text-decoration: none;
+  padding-bottom: 2px;
+  border-bottom: 1px dashed #6e7587;
+}
+
+/* ── brief-30 §22: Dashboard entrance (~1.6 s, on entering the tab; `dh-in` is removed at the end or on any input) ── */
+.dh-in .wm-title {
+  transform-origin: left center;
+  animation: dh-title 520ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.dh-in .dh-card {
+  animation: dh-unroll 620ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(120ms + var(--c, 0) * 80ms);
+}
+.dh-in .dh-card > * {
+  animation: dh-rise 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(320ms + var(--c, 0) * 80ms + var(--k, 0) * 60ms);
+}
+.dh-in .dh-card > *:nth-child(2) {
+  --k: 1;
+}
+.dh-in .dh-card > *:nth-child(3) {
+  --k: 2;
+}
+.dh-in .dh-card > *:nth-child(4) {
+  --k: 3;
+}
+.dh-in .dh-card > *:nth-child(5) {
+  --k: 4;
+}
+.dh-in .dh-card > *:nth-child(6) {
+  --k: 5;
+}
+.dh-in .dh-card > *:nth-child(7) {
+  --k: 6;
+}
+.dh-in .dh-card > *:nth-child(8) {
+  --k: 7;
+}
+.dh-in :is(.dh-rows > li, .dh-item, .dh-line, .dh-bar-row, .dh-proj-rows > li) {
+  animation: dh-slide 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(420ms + var(--c, 0) * 80ms + var(--r, 0) * 60ms);
+}
+.dh-in :is(.dh-rows > li, .dh-item, .dh-line, .dh-bar-row, .dh-proj-rows > li):nth-child(2) {
+  --r: 1;
+}
+.dh-in :is(.dh-rows > li, .dh-item, .dh-line, .dh-bar-row, .dh-proj-rows > li):nth-child(3) {
+  --r: 2;
+}
+.dh-in :is(.dh-rows > li, .dh-item, .dh-line, .dh-bar-row, .dh-proj-rows > li):nth-child(4) {
+  --r: 3;
+}
+.dh-in :is(.dh-rows > li, .dh-item, .dh-line, .dh-bar-row, .dh-proj-rows > li):nth-child(5) {
+  --r: 4;
+}
+.dh-in :is(.dh-rows > li, .dh-item, .dh-line, .dh-bar-row, .dh-proj-rows > li):nth-child(6) {
+  --r: 5;
+}
+.dh-in :is(.dh-rows > li, .dh-item, .dh-line, .dh-bar-row, .dh-proj-rows > li):nth-child(7) {
+  --r: 6;
+}
+.dh-in :is(.dh-rows > li, .dh-item, .dh-line, .dh-bar-row, .dh-proj-rows > li):nth-child(8) {
+  --r: 7;
+}
+.dh-in :is(.dh-rows > li, .dh-item, .dh-line, .dh-bar-row, .dh-proj-rows > li):nth-child(9) {
+  --r: 8;
+}
+.dh-in :is(.dh-rows > li, .dh-item, .dh-line, .dh-bar-row, .dh-proj-rows > li):nth-child(10) {
+  --r: 9;
+}
+.dh-in .ticks i.on {
+  animation: dh-tick 120ms linear both;
+  animation-delay: calc(540ms + var(--c, 0) * 80ms + var(--i, 0) * 14ms);
+}
+.dh-in :is(.dh-week-col i, .dh-hours i) {
+  transform-origin: bottom;
+  animation: dh-grow-y 480ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(600ms + var(--b, 0) * 40ms);
+}
+.dh-in .dh-week-col:nth-child(2) {
+  --b: 1;
+}
+.dh-in .dh-week-col:nth-child(3) {
+  --b: 2;
+}
+.dh-in .dh-week-col:nth-child(4) {
+  --b: 3;
+}
+.dh-in .dh-week-col:nth-child(5) {
+  --b: 4;
+}
+.dh-in .dh-week-col:nth-child(6) {
+  --b: 5;
+}
+.dh-in .dh-week-col:nth-child(7) {
+  --b: 6;
+}
+.dh-in .dh-bar i {
+  transform-origin: left;
+  animation: dh-grow-x 480ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: 620ms;
+}
+.dh-in .dh-delta {
+  animation: dh-lift 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: 1000ms;
+}
+.dh-in-rm .dh-card {
+  animation: dh-fade 150ms linear both;
+}
+@keyframes dh-title {
+  from {
+    opacity: 0;
+    transform: scaleX(1.18);
+  }
+}
+/* the top 2px edge shows first, then the card unrolls downward (clip-path only — no layout) */
+@keyframes dh-unroll {
+  from {
+    clip-path: inset(0 0 calc(100% - 2px) 0 round 14px);
+  }
+  to {
+    clip-path: inset(0 0 0 0 round 14px);
+  }
+}
+@keyframes dh-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes dh-slide {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+}
+@keyframes dh-tick {
+  from {
+    opacity: 0.15;
+  }
+}
+@keyframes dh-grow-y {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes dh-grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes dh-lift {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes dh-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ── brief-30 §20-1: shell steps — ≥ 1100 full rail · 760–1099 64 px icons ("S") · < 760 bottom tab bar ── */
+.rail-s {
+  display: none;
+  color: #f6f5f2;
+  font: 700 16px/1 var(--mono);
+}
+@media (max-width: 1099px) {
+  .rail:not(.open) .rail-s {
+    display: block;
+  }
+}
+.tabbar {
+  display: none;
+}
+@media (max-width: 759px) {
+  .shell.u-mode {
+    --rail-w: 0px;
+    --content-left: var(--gap);
+    --tabbar-h: calc(64px + env(safe-area-inset-bottom, 0px));
+    --content-bottom: calc(var(--tabbar-h) + var(--gap));
+  }
+  /* the rail is the ☰ drawer here (brand, project, language, help, settings) */
+  .shell.u-mode .rail {
+    width: 240px;
+    transform: translateX(calc(-100% - 20px));
+    visibility: hidden;
+    transition:
+      transform 220ms var(--ease-out, ease-out),
+      visibility 0s 220ms;
+  }
+  .shell.u-mode .rail.open {
+    z-index: 57;
+    transform: none;
+    visibility: visible;
+    transition: transform 220ms var(--ease-out, ease-out);
+  }
+  .shell.u-mode .rail .rail-s {
+    display: none;
+  }
+  .shell.u-mode .head-menu {
+    display: inline-grid;
+  }
+  .shell.u-mode .head {
+    top: 8px;
+  }
+  .shell.u-mode .head .head-tabs {
+    display: none;
+  }
+  .shell.u-mode .logs {
+    display: none;
+  }
+  .shell.u-mode .tabbar {
+    position: fixed;
+    z-index: 55;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    height: var(--tabbar-h);
+    padding: 0 6px env(safe-area-inset-bottom, 0px);
+    background: #0b0d14;
+    box-shadow: inset 0 1px 0 #1a1f2c;
+  }
+  .tab-item {
+    position: relative;
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 44px;
+    margin: 6px 2px;
+    border: 0;
+    border-radius: 12px;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    cursor: pointer;
+  }
+  .tab-item.on {
+    background: #161a26;
+    color: #fff;
+  }
+  /* the current tab: a 2 px green bar over the middle 40 % */
+  .tab-item.on::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 30%;
+    right: 30%;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--st-work);
+  }
+  .tab-item:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 2px #8fb2ff;
+  }
+  .tab-ico {
+    position: relative;
+    display: grid;
+    place-items: center;
+  }
+  .tab-ico .rail-badge {
+    position: absolute;
+    top: -4px;
+    right: -12px;
+  }
+  .tab-text {
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  /* universe: the zoom dial sits centred, 12 px above the tab bar */
+  .shell.u-mode .u-dial {
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: calc(var(--tabbar-h) + 12px);
+  }
+  /* …and above the "Waiting Agents" sheet when it's there; "add agent" moves up with it */
+  .shell.u-mode .u-narrow:has(.u-sheet) .u-dial {
+    bottom: calc(var(--content-bottom) + 76px);
+  }
+  .shell.u-mode .u-narrow:has(.u-sheet) .u-add {
+    bottom: calc(var(--content-bottom) + 148px);
+  }
+  /* touch targets ≥ 44 px; stacked full-width actions in cards */
+  .shell.u-mode .dh-btns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .shell.u-mode .dh-btns .btn {
+    min-height: 44px;
+  }
+}
+
+/* ── brief-30 §21: scroll areas scroll but show no bar; the bottom 28 px fades while there is more below ── */
+* {
+  scrollbar-width: none;
+}
+*::-webkit-scrollbar {
+  display: none;
+}
+.sf-more {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+}
+/* keyboard users can still reach (and see) a focused scroll area */
+.view-scroll:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px #8fb2ff;
+}
+/* §20-4: bars ease to their new length / height (not while a gutter is dragged) */
+.dh-bar i {
+  transition: width 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.dh-week-col i,
+.dh-hours i {
+  transition: height 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+html.dh-resizing * {
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dh-bar i,
+  .dh-week-col i,
+  .dh-hours i {
+    transition: none;
+  }
+}
+
+/* ── brief-30 §26: universe side panel — in from 28 px (420 ms), content rises 120 + 45·i ms, ticks light 12 ms/cell;
+   out to the right with acceleration (240 ms). Reduced motion keeps the fade-only rules above ── */
+@media (prefers-reduced-motion: no-preference) {
+  .u-mode .side.resizable[data-state='open'][data-enter='enter'] {
+    animation: m-u-panel-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  .u-mode .side.resizable[data-state='closing'] {
+    animation: m-u-panel-out 240ms cubic-bezier(0.4, 0, 1, 1) both;
+  }
+  /* §36: only the content under the tabs staggers in — the header row (icon · name · ✕) and the tabs arrive with the
+     panel itself and are never animated on their own, so no path or timing can leave them blank */
+  .u-mode .side.resizable[data-state='open'][data-enter='enter'] :is(.ez-tab-body, .mp-body) > :nth-child(-n + 8) {
+    animation: m-u-rise 340ms cubic-bezier(0.2, 0.8, 0.2, 1) calc(120ms + var(--ri, 0) * 45ms) both;
+  }
+  .u-mode .side.resizable :is(.ez-tab-body, .mp-body) > :nth-child(2) {
+    --ri: 1;
+  }
+  .u-mode .side.resizable :is(.ez-tab-body, .mp-body) > :nth-child(3) {
+    --ri: 2;
+  }
+  .u-mode .side.resizable :is(.ez-tab-body, .mp-body) > :nth-child(4) {
+    --ri: 3;
+  }
+  .u-mode .side.resizable :is(.ez-tab-body, .mp-body) > :nth-child(5) {
+    --ri: 4;
+  }
+  .u-mode .side.resizable :is(.ez-tab-body, .mp-body) > :nth-child(6) {
+    --ri: 5;
+  }
+  .u-mode .side.resizable :is(.ez-tab-body, .mp-body) > :nth-child(7) {
+    --ri: 6;
+  }
+  .u-mode .side.resizable :is(.ez-tab-body, .mp-body) > :nth-child(8) {
+    --ri: 7;
+  }
+  .u-mode .side.resizable[data-state='open'][data-enter='enter'] .ticks i.on {
+    animation: dh-tick 120ms linear calc(300ms + var(--i, 0) * 12ms) both;
+  }
+}
+/* §36: the panel's direct rows (header · tabs · tab body) never carry their own animation — this also cancels the
+   classic per-row rise for universe panels — so they are always opacity 1 once the panel is in */
+.u-mode .side.resizable[data-state][data-enter] .panel-body > :nth-child(n) {
+  animation: none;
+  opacity: 1;
+}
+@keyframes m-u-panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+@keyframes m-u-panel-out {
+  to {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+@keyframes m-u-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* ── brief-30 §25-4: Main goal panel (Master) ── */
+.mp-tile {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  flex: none;
+}
+.mp-body {
+  display: grid;
+  gap: 10px;
+  padding: 4px 2px 12px;
+}
+.mp-k {
+  color: #8fb2ff;
+  font: 700 12px/1.2 var(--mono);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+.mp-k2 {
+  margin-top: 8px;
+  color: #f6f5f2;
+}
+.mp-goal {
+  margin: 0;
+  color: #eef0f6;
+  font-size: 16px;
+  font-weight: 600;
+  text-wrap: pretty;
+}
+.mp-mid {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.mp-pct {
+  color: #fff;
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.mp-use {
+  margin: 0;
+}
+.mp-rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mp-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 0.9fr) minmax(0, 1.3fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mp-row:hover {
+  background: #141826;
+}
+.mp-row:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px #8fb2ff;
+}
+.mp-word {
+  color: #8a91a8;
+  font: 600 12.5px var(--mono);
+  white-space: nowrap;
+}
+.mp-tasks {
+  justify-self: start;
+  margin-top: 6px;
+}
+
+/* ── brief-30 §32–33: the rail waiting count is its own button; the Waiting Agents popover sits bottom right ── */
+.rail-nav li {
+  position: relative;
+}
+.rail-badge-btn {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  margin: 0;
+  border: 0;
+  transform: translateY(-50%);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.rail-badge-btn:hover {
+  background: #3a3216;
+}
+.rail-badge-btn:focus-visible {
+  outline: 2px solid #8fb2ff;
+  outline-offset: 1px;
+}
+@media (max-width: 1099px) {
+  .rail:not(.open) .rail-badge-btn {
+    top: 1px;
+    right: 3px;
+    transform: none;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    font-size: 10.5px;
+  }
+}
+.wpop {
+  position: fixed;
+  z-index: 58;
+  right: calc(16px + var(--panel-inset, 0px));
+  bottom: 72px;
+  display: grid;
+  gap: 10px;
+  width: 400px;
+  max-height: calc(100vh - 160px);
+  overflow: auto;
+  padding: 14px;
+  border-radius: 16px;
+  background: #10131c;
+  box-shadow: inset 0 0 0 1px #262c3d, 0 18px 40px rgb(0 0 0 / 45%);
+  transform-origin: 100% 100%;
+}
+.wpop-h {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.wpop-h .dh-wm {
+  flex: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wpop[data-state='open'] {
+    animation: wpop-in 340ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  .wpop[data-state='open'] .wpop-item {
+    animation: m-u-rise 340ms cubic-bezier(0.2, 0.8, 0.2, 1) calc(80ms + var(--wi, 0) * 60ms) both;
+  }
+  .wpop[data-state='closing'] {
+    animation: wpop-out 200ms cubic-bezier(0.4, 0, 1, 1) both;
+    pointer-events: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wpop[data-state='closing'] {
+    animation: dh-fade 150ms linear reverse both;
+  }
+}
+@keyframes wpop-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+}
+@keyframes wpop-out {
+  to {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+}
+@media (max-width: 759px) {
+  .wpop {
+    left: 8px;
+    right: 8px;
+    bottom: calc(var(--tabbar-h, 64px) + 8px);
+    width: auto;
+  }
+}
+
+/* ── brief-30 §27: Activity status filter — segmented control with a sliding thumb ── */
+.aseg {
+  position: relative;
+  display: inline-flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #0b0d14;
+  box-shadow: inset 0 0 0 1px #1f2433;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.aseg-thumb {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  height: 32px;
+  border-radius: 9px;
+  background: #1d2232;
+  box-shadow: inset 0 0 0 1px #343b55;
+  pointer-events: none;
+  transition:
+    transform 320ms cubic-bezier(0.3, 1.25, 0.4, 1),
+    width 320ms cubic-bezier(0.3, 1.25, 0.4, 1);
+}
+.aseg-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  font: 600 12.5px var(--mono);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 120ms ease-out;
+}
+.aseg-btn:active {
+  transform: scale(0.96);
+}
+.aseg-w {
+  color: #8b92a6;
+}
+.aseg-n {
+  color: #5d6476;
+  font-variant-numeric: tabular-nums;
+}
+.aseg-btn:hover .aseg-w {
+  color: #c9cede;
+}
+.aseg-btn.on .aseg-w {
+  color: #fff;
+}
+.aseg-btn.on .aseg-n {
+  color: #c9cede;
+}
+.aseg-btn:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px #8fb2ff;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .log-row.log-in {
+    animation: m-u-rise 300ms cubic-bezier(0.2, 0.8, 0.2, 1) calc(var(--ri, 0) * 35ms) both;
+  }
+  .log-row.log-flash {
+    animation: log-flash 180ms ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .aseg-thumb,
+  .aseg-btn {
+    transition: none;
+  }
+}
+@keyframes log-flash {
+  from {
+    background-color: rgb(143 178 255 / 14%);
+  }
+}
+@media (max-width: 1023px) {
+  .aseg-btn {
+    height: 44px;
+    font-size: 13px;
+  }
+  .aseg-thumb {
+    height: 44px;
+  }
+}
+
+/* ── brief-30 §34-1: Cost without API keys = empty state ── */
+.dh-noapi {
+  flex: 1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  min-height: 160px;
+  color: #6e7587;
+  text-align: center;
+}
+.dh-noapi p {
+  margin: 0;
+  color: #c9cede;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* ── brief-30 §34-2: minimize a card to a 56 px vertical strip (≥ 1100); a 44 px title bar when stacked ── */
+.dh-card > header .dh-minbtn {
+  margin-left: auto;
+}
+.dh-card > header .dh-aside + .dh-minbtn,
+.dh-card > header .link-btn + .dh-minbtn {
+  margin-left: 6px;
+}
+.dh-minbtn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: #6e7587;
+  cursor: pointer;
+}
+.dh-minbtn:hover:not(:disabled) {
+  background: #171b28;
+  color: #c9cede;
+}
+.dh-minbtn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.dh-minbtn:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px #8fb2ff;
+}
+.dh-gutter.off {
+  pointer-events: none;
+}
+.dh-gutter.off::before,
+.dh-gutter.off::after {
+  display: none;
+}
+.dh-card.dh-min {
+  cursor: pointer;
+  overflow: hidden;
+}
+.dh-card.dh-min:hover {
+  background: #121622;
+}
+.dh-card.dh-min > :not(header) {
+  display: none;
+}
+.dh-card.dh-min > header > :not(h2, .dh-minbtn) {
+  display: none;
+}
+@media (min-width: 1100px) {
+  .dh-card.dh-min {
+    padding: 12px 0;
+    align-items: center;
+  }
+  .dh-card.dh-min > header {
+    flex-direction: column-reverse;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 14px;
+  }
+  .dh-card.dh-min > header .dh-minbtn {
+    margin: 0;
+  }
+  .dh-card.dh-min h2 {
+    writing-mode: vertical-rl;
+    letter-spacing: 0.3em;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 1099px) {
+  .dh-card.dh-min {
+    min-height: 44px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+    justify-content: center;
+  }
+}
+@media (max-width: 1023px) {
+  .dh-minbtn {
+    width: 44px;
+    height: 44px;
+  }
+}
+/* §34 fix: content fades out before a card narrows to a strip, and back in after it widens */
+.dh-card > * {
+  transition: opacity 120ms ease-out;
+}
+.dh-card.dh-fading > :not(header),
+.dh-card.dh-fading > header > :not(h2, .dh-minbtn) {
+  opacity: 0;
+}
+html.dh-minanim .dh-card {
+  pointer-events: none;
+}
+
+/* ── brief-30 §36: one close (✕) button — side panel, Master panel and the Waiting Agents popover ── */
+.u-mode .icon-btn.u-x,
+.wpop .icon-btn.u-x {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px #262c3d;
+  color: #8b92a6;
+}
+.u-mode .icon-btn.u-x:hover,
+.wpop .icon-btn.u-x:hover {
+  background: #171b28;
+  color: #fff;
+}
+
+/* brief-30 §20-2 fix: the dashboard never scrolls sideways (a drag past the window edge can't push the left card out) */
+.view.dash-v3 {
+  overflow-x: hidden;
+}
+
+/* universe head (≥ 760): the status chips (English words, brief-30 §7) made the crumb wider than its half of the row —
+   the Universe · Activity tabs now follow the crumb instead of sitting in the centre, so they can never sit under the chips */
+/* qa-19 B1: the right group keeps its own column (it never shrinks and so can never slide over the tabs); only the
+   crumb gives way. Head.tsx steps the head down (hf-* classes, below) until the crumb isn't squeezed */
+@media (min-width: 760px) {
+  .shell.u-mode .head {
+    grid-template-columns: auto minmax(0, max-content) auto minmax(0, 1fr) auto;
+  }
+  .shell.u-mode .head .head-tabs {
+    justify-self: start;
+    margin-left: 14px;
+  }
+  .shell.u-mode .head .head-right {
+    grid-column: 5;
+    padding-left: 12px;
+  }
+}
+/* not enough room for the words: chips keep tile + number (the word stays in title / aria-label) */
+@media (max-width: 1419px) {
+  .hx-chips .hx-chip-w {
+    display: none;
+  }
+}
+
+/* ── brief-30 §38: at ≥ 1100 each dashboard row has a FIXED height — a width change or a collapse can never change
+   it (no text-wrap growth pushing the rows below). Cards fill the row and scroll inside (no bar, bottom fade §21) ── */
+@media (min-width: 1100px) {
+  .dh-rrow-top {
+    height: 528px;
+  }
+  .dh-rrow-mid {
+    height: 480px;
+  }
+  .dh-rrow-top > .dh-card,
+  .dh-rrow-mid > .dh-card {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+/* qa-19 B1: head fit steps (Head.tsx adds them one by one while the crumb is squeezed, at any width / language / data):
+   hf-words = chips without words · hf-find = Find as an icon · hf-chips = no chips · hf-assign = "Hand off" as an icon ·
+   hf-phone = the "mobile access on" chip at 36 · hf-root = SPACE as the Saturn mark (qa-20 N4: the project name stays readable).
+   Past the last step the crumb itself clips (project / agent names end in …) — it never runs under the buttons */
+.shell.u-mode .head .crumb,
+.shell.u-mode .head .crumb:has(.hx-seg) {
+  min-width: 0;
+  overflow: hidden;
+}
+.shell.u-mode .head .crumb > :is(.hx-enter, .hx-seg),
+.shell.u-mode .head .crumb .hx-enter > .hx-seg {
+  min-width: 0;
+}
+.shell.u-mode .head .crumb > .hx-seg:first-child,
+.shell.u-mode .head .hx-chips,
+.shell.u-mode .head .crumb-sep,
+.shell.u-mode .head .hx-caret {
+  flex: none;
+}
+.shell.u-mode .head .hx-seg,
+.shell.u-mode .head .hx-enter {
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+}
+.shell.u-mode .head .hx-seg-btn {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.head.hf-measure .crumb :is(.hx-enter, .hx-seg, .hx-seg-btn) {
+  flex-shrink: 0;
+  min-width: max-content;
+}
+.head.hf-words .hx-chips .hx-chip-w {
+  display: none;
+}
+.head.hf-find .hx-findbox {
+  justify-content: center;
+  width: 36px;
+  padding: 0;
+}
+.head.hf-find :is(.hx-findbox-label, .hx-keys) {
+  display: none;
+}
+.head.hf-chips .hx-chips {
+  display: none;
+}
+.head.hf-assign .btn.head-primary {
+  justify-content: center;
+  width: 36px;
+  padding: 0;
+}
+.head.hf-assign .head-primary .hb-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+/* the mobile-access chip keeps its phone glyph + state square (never a bare square, qa-17 B2) */
+.head.hf-phone .btn.pa-head-on {
+  min-width: 36px;
+  width: 36px;
+  padding: 0;
+}
+.hx-root-ico {
+  display: none;
+}
+.head.hf-root .crumb > .hx-seg:first-child:not(.here) .hx-seg-btn {
+  padding: 0 6px;
+}
+.head.hf-root .crumb > .hx-seg:first-child:not(.here) .wm-inline {
+  display: none;
+}
+.head.hf-root .crumb > .hx-seg:first-child:not(.here) .hx-root-ico {
+  display: inline-flex;
+  align-items: center;
+}
+.head.hf-root .crumb .crumb-sep {
+  margin: 0 2px;
+}
+/* mouse only (touch keeps 44): ☰ and ⋯ at 36 like Find / Hand off */
+@media (pointer: fine) {
+  .head.hf-root .head-menu.icon-btn,
+  .head.hf-root .head-more .ez-menu-btn {
+    width: 36px;
+    min-width: 36px;
+  }
+}
+@media (pointer: coarse) {
+  .head.hf-find .hx-findbox,
+  .head.hf-assign .btn.head-primary,
+  .head.hf-phone .btn.pa-head-on {
+    width: 44px;
+  }
 }

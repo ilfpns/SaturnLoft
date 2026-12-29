@@ -8,7 +8,7 @@ import { AgentPill, StatusPill } from '../../components/ui.tsx';
 import { relTime } from '../../time.ts';
 import { useMedia } from '../../hooks.ts';
 import { compact } from '../dashboardModel.ts';
-import { formatUsd } from '../../control.ts';
+import { formatUsd, moneyUsage } from '../../control.ts';
 import { ContextGauge, costTip } from '../../components/Usage.tsx';
 import { DEFAULT_DIR, groupByOffice, lastActivity, type SortDir, type SortKey } from '../dashModel.ts';
 import { detailText, locale, t } from '../../i18n/index.ts';
@@ -84,8 +84,8 @@ function Row({ a, now, onOpen, index, cols }: { a: AgentState; now: number; onOp
         </td>
       )}
       {cols.has('cost') && (
-        <td className="num" title={a.usage?.costUsd !== undefined ? `${t('cost.todayTotal', { total: formatUsd(a.usage.costUsd) })}\n${costTip()}` : t('cost.unpricedModel')}>
-          {formatUsd(costToday(a.usage, now))}
+        <td className="num" title={moneyUsage(a)?.costUsd !== undefined ? `${t('cost.todayTotal', { total: formatUsd(a.usage!.costUsd) })}\n${costTip()}` : t(moneyUsage(a) ? 'cost.unpricedModel' : 'cost.notApi')}>
+          {formatUsd(costToday(moneyUsage(a), now))}
         </td>
       )}
       {cols.has('repo') && (
@@ -237,6 +237,7 @@ export function AgentTable({ agents, now, onOpen, columns = [] }: { agents: Agen
               <th
                 key={c.id}
                 className={c.className}
+                title={c.id === 'context' ? t('tip.context') : undefined}
                 aria-sort={c.key && sort.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}
               >
                 {c.key ? (
