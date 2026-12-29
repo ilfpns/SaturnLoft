@@ -27,6 +27,10 @@ import { MenuButton, type MenuItem } from '../components/Menu.tsx';
 import { isTaskViewMode, TASK_VIEW_KEY, usePref, type TaskViewMode } from '../prefs.ts';
 import { TaskBoard } from './TaskBoard.tsx';
 import { TaskLoader } from '../taskLoad.ts';
+import { TaskGoalPanel } from './TaskGoalPanel.tsx';
+import { goalPanel } from './taskGoal.ts';
+import { pickMainAgent } from '../control.ts';
+import { agentsInOffice } from '../offices.ts';
 
 export const TASK_COLORS: Record<TaskStatus, number> = {
   pending: 0x8d8a83,
@@ -307,6 +311,15 @@ export function TaskGraph() {
   };
 
   const paused = runtime?.state === 'paused';
+  // brief-27 §3-6 goal panel (universe mode; classic keeps the old page)
+  const classic = useStore((s) => s.classicView);
+  const goalView = useMemo(() => (mode === 'harness' ? goalPanel(tasks) : undefined), [mode, tasks]);
+  const officeName = useStore((s) => (s.officeId ? Object.values(s.agents).find((a) => a.office?.id === s.officeId)?.office?.name : undefined));
+  const leadName = useStore((s) => {
+    if (!officeId) return undefined;
+    const id = pickMainAgent(agentsInOffice(s.agents, officeId), s.mainPinned);
+    return id ? s.agents[id]?.name : undefined;
+  });
   // 하네스가 없으면 목표 입력이 없다. 작업도 없으면 그래프 자리에 안내 카드 (외부 하네스가 Task를 올렸으면 그래프만)
   const showGoal = mode === 'harness' || mode === 'locked' || mode === 'loading';
   const noHarness = mode === 'legacy' && tasks.length === 0;
@@ -325,6 +338,13 @@ export function TaskGraph() {
   return (
     <section className="view view-graph tasks">
       <header className="tasks-head">
+        {/* universe mode: "‹ Dashboard  project  Tasks" (no top bar on this page, brief-27 §3-8) */}
+        {!classic && (
+          <button type="button" className="link-btn tasks-back" onClick={() => setView('dashboard')} aria-label={t('tab.dashboard')}>
+            ‹ <span className="wm-inline" aria-hidden>{t('wm.dashboard')}</span>
+          </button>
+        )}
+        {!classic && officeName && <span className="tasks-project">{officeName}</span>}
         <h1 className="view-title">{t('tab.graph')}</h1>
         {mode === 'locked' && runtime ? (
           <StatusPill tone="wait" title={t('hx.chipPrefix', { p: runtime.prefix })}>
@@ -385,6 +405,7 @@ export function TaskGraph() {
           </button>
         </form>
       )}
+      {goalView && !classic && <TaskGoalPanel goal={goalView} {...(leadName ? { lead: leadName } : {})} {...(runtime?.budget ? { budget: runtime.budget } : {})} />}
       {mode === 'harness' && runtime?.herdrMissing && <HerdrBanner />}
       {mode === 'harness' && runtime?.roleErrors?.length ? (
         <div className="rt-warn" role="alert">

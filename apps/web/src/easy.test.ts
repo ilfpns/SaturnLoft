@@ -77,7 +77,7 @@ describe('roles in plain words', () => {
     }
     expect(roleLine({ orchestrator: true, permissions: { write: false, git: 'read' } })).toBe('나와 대화하고, 일을 나누고, 결과를 검토해요 · 코드 읽기만 · git 읽기만');
     // 카드: 하는 일은 한 줄, 권한은 칩 2개
-    expect(roleParts({ orchestrator: false, permissions: { write: true, git: 'none' } })).toEqual({ duty: '작업 하나를 구현하고 확인해요', perms: ['코드 수정 가능', 'git 사용 안 함'] });
+    expect(roleParts({ orchestrator: false, permissions: { write: true, git: 'none' } })).toEqual({ duty: '작업 하나를 구현하고 확인해요', perms: ['코드 수정 가능', 'git을 쓰지 않아요'] });
   });
 });
 

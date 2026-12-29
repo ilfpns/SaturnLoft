@@ -279,7 +279,7 @@ describe('shared', () => {
     const u3 = fs.find((f) => f.code === 'U3')!;
     expect(u3.actions[0]!.id).toBe('skip-held');
     expect(u3.what).toMatch(/^다른 도구\(herdr `code`\)가 \d+분째 이 저장소의 메인 폴더에서 작업 중이에요\.$/);
-    expect(u3.with).toBe('이 오피스의 쓰기 작업이 기다리는 중');
+    expect(u3.with).toBe('이 프로젝트의 쓰기 작업이 기다리는 중');
     expectMessage(u3);
   });
   it('harness branch checked out elsewhere; reclaimed lock recorded', () => {

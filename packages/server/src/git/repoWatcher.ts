@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { watch, type FSWatcher } from 'chokidar';
 import { koText, msg, type AgentOffice, type ChangeGroup, type RepoCommitDetail, type RepoDiff, type RepoRemote, type RepoState } from '@oma/shared';
 import type { GitRunner } from './exec.ts';
-import { collectGithub, collectLocal, commitDetail, fileDiff, newLocalCache, resolveRepo, type LocalCache, type RepoDirs } from './collect.ts';
+import { collectGithub, collectLocal, commitCount, commitDetail, fileDiff, newLocalCache, resolveRepo, type LocalCache, type RepoDirs } from './collect.ts';
 
 export interface RepoWatcherOptions {
   runner: GitRunner;
@@ -167,6 +167,15 @@ export class RepoWatcher {
     } catch (err) {
       return { error: (err as Error).message, status: 500 };
     }
+  }
+
+  /** commits in this repo today (since day0) and yesterday (the day before day0) — "Done today" comparison (brief-27 §3-7a) */
+  async commitCounts(officeId: string, day0: number, now: number = Date.now()): Promise<{ today?: number; yesterday?: number } | { error: string; status: number }> {
+    const e = this.entries.get(officeId);
+    if (!e?.state) return { error: 'unknown repo', status: 404 };
+    const DAY = 86_400_000;
+    const [today, yesterday] = await Promise.all([commitCount(this.opts.runner, e.dirs.root, day0, Math.max(day0 + 1000, now + 1000)), commitCount(this.opts.runner, e.dirs.root, day0 - DAY, day0)]);
+    return { ...(today !== undefined ? { today } : {}), ...(yesterday !== undefined ? { yesterday } : {}) };
   }
 
   async commit(officeId: string, sha: string): Promise<RepoCommitDetail | { error: string; status: number }> {

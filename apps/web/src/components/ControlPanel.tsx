@@ -189,7 +189,8 @@ export function ControlPanel({ agentId, officeId }: { agentId: string; officeId:
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && useStore.getState().view === 'office') select(null);
+      // universe mode: Esc is handled in one place (UniverseView), one step at a time (brief-30 §30-1)
+      if (e.key === 'Escape' && useStore.getState().view === 'office' && useStore.getState().classicView) select(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

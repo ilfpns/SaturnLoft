@@ -145,7 +145,7 @@ describe('Label', () => {
 describe('terms table (brief-10 §3-15)', () => {
   it('uses the plain words in both languages', () => {
     expect([en['tab.graph'], ko['tab.graph']]).toEqual(['Tasks', '작업']);
-    expect([en['st.tool'], ko['st.tool']]).toEqual(['Working', '작업 중']);
+    expect([en['st.tool'], ko['st.tool']]).toEqual(['Working', '일하는 중']);
     expect([en['status.errorShort'], ko['status.errorShort']]).toEqual(['Stuck', '막힘']);
     expect([en['st.idle'], ko['st.idle']]).toEqual(['Resting', '쉬는 중']);
     expect([en['st.done'], ko['st.done']]).toEqual(['Done', '끝남']);

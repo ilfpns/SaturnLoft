@@ -1,0 +1,1374 @@
+import { alpha01, ease, GATE_END, groupOf, FOCUS_SEGMENTS, GALAXY, PLANET_PALETTES, stepDepth, tagFade, TONE_HEX, type FocusModel, type GalaxyStar, type Planet, type SystemModel } from './model.ts';
+import { BAYER, PixBuf, prng, rgb, ringBuf, ringPx, sphere, type RGB } from './pixels.ts';
+import type { Tone } from '../components/ui.tsx';
+import { statusSvg } from './icons.tsx';
+
+/**
+ * Universe renderer (brief-25 §3-4, from the cosmos3 mock): three stacked canvases —
+ * back (hi-res: stars, orbit dust, planets behind the sun) · pixel buffer ×2 pixelated (galaxy dust, office stars, sun, gate) ·
+ * front (hi-res: planets in front, the close-up planet). Planets are drawn into small sprites on an integer grid and placed
+ * with drawImage at fractional positions (crisp but smooth). One clock, one continuous depth d (0 galaxy … 1 system … 2 close-up),
+ * tags are DOM nodes created once, measured, relaxed and eased into place.
+ */
+
+export type Hit = { kind: 'office'; id: string } | { kind: 'planet'; id: string } | { kind: 'sun'; id: string } | { kind: 'gate' };
+
+export interface RendererCallbacks {
+  /** close-up planet position (CSS px in the root) once it has settled, null while moving / not in close-up */
+  onAnchor?: (a: { x: number; y: number; r: number } | null) => void;
+}
+
+/** 1 pixel-buffer cell = 2 CSS px */
+const K = 2;
+/** revolutions per second of a working planet on the inner orbit */
+const BASE_REV = 0.022;
+const SPR = 72;
+const SPR_BIG = 200;
+const BG = '#03040a';
+const TAG_LERP = 0.08;
+const RELAX_ITERS = 90;
+const SUN_PAL = ['#6a76b8', '#a9b6ee', '#dfe6ff', '#ffffff'] as const;
+const CORE_PAL = ['#8a7a60', '#d8c6a0', '#fff1d6', '#ffffff'] as const;
+const MOON_DONE = ['#2a4a30', '#3f7a48', '#7fd08a', '#d8f5dc'] as const;
+const MOON_OPEN = ['#2b2f3d', '#4a5068', '#8a91a8', '#cfd4e2'] as const;
+const OFFICE_PAL: Record<Tone, readonly string[]> = {
+  wait: ['#6e5122', '#b88c3c', '#f2d79a', '#ffffff'],
+  err: ['#5e2a20', '#a2503c', '#f0b39e', '#ffffff'],
+  work: ['#1f5a4b', '#3f9a7e', '#9fe0c6', '#ffffff'],
+  think: ['#1f2f5a', '#3f5a9a', '#9fb6e0', '#ffffff'],
+  rest: ['#2f3546', '#5a6278', '#b8c0d4', '#ffffff'],
+  done: ['#2f3546', '#5a6278', '#b8c0d4', '#ffffff'],
+};
+const AMBER: RGB = rgb('#f2c14e');
+const RED: RGB = rgb('#e0533f');
+const WHITE: RGB = [255, 255, 255];
+
+interface PState {
+  ang: number;
+  orb: number;
+  r: number;
+}
+
+interface Tag {
+  el: HTMLDivElement;
+  line: SVGLineElement | null;
+  key: string;
+  w: number;
+  h: number;
+  x: number;
+  y: number;
+  placed: boolean;
+  shown: boolean;
+  dirty: boolean;
+}
+
+interface Placed {
+  x: number;
+  y: number;
+  r: number;
+  z: number;
+}
+
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+const svgNS = 'http://www.w3.org/2000/svg';
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+}
+
+export class UniverseRenderer {
+  private back: HTMLCanvasElement;
+  private px: HTMLCanvasElement;
+  private front: HTMLCanvasElement;
+  private bctx: CanvasRenderingContext2D;
+  private fctx: CanvasRenderingContext2D;
+  private buf: PixBuf;
+  private svg: SVGSVGElement;
+  private groups: { g: HTMLDivElement; s: HTMLDivElement; f: HTMLDivElement };
+  private spr: CanvasRenderingContext2D;
+  private sprBig: CanvasRenderingContext2D;
+  private W = 0;
+  private H = 0;
+  private dpr = 1;
+  private stage = { x: 0, y: 0, w: 0, h: 0 };
+  private panelW = 0;
+  private galaxy: GalaxyStar[] = [];
+  private sys: SystemModel | null = null;
+  /** next office's system while the camera backs out of the current one (undefined = none waiting) */
+  private pendingSys: SystemModel | null | undefined = undefined;
+  private focus: FocusModel | null = null;
+  private focusId: string | null = null;
+  private target = 0;
+  private d = 0;
+  private T = 0;
+  private last = 0;
+  private raf = 0;
+  private active = true;
+  private inView = true;
+  private reduced = false;
+  private narrow = false;
+  private u = 1;
+  private uT = 1;
+  private pan = { x: 0, y: 0 };
+  private panT = { x: 0, y: 0 };
+  private hoverKey: string | null = null;
+  /** status highlight: other planets 22 %, other tags 20 % */
+  private filter: 'work' | 'wait' | 'err' | 'rest' | null = null;
+  private kbdKey: string | null = null;
+  /** brief-30 §23: pointer in pixel-buffer coords — speed (decays ×0.6 per 50 ms) and turning direction around the galaxy core */
+  private gm = { x: 0, y: 0, v: 0, sx: 1, on: false };
+  private gCore = { x: 0, y: 0 };
+  /** per-dust displacement (x, y) pushed by the pointer; springs back ×0.93 per frame */
+  private dustOff = new Float32Array(0);
+  private states = new Map<string, PState>();
+  private tags = new Map<string, Tag>();
+  private stars: [number, number, number, number][] = [];
+  private dust: [number, number, number][] = [];
+  /** this frame's screen positions (CSS px) for hit tests */
+  private hits: { planets: Map<string, Placed>; offices: Map<string, Placed>; sun: Placed | null; gate: Placed | null; tagRects: Map<string, { x: number; y: number; w: number; h: number }> } = {
+    planets: new Map(),
+    offices: new Map(),
+    sun: null,
+    gate: null,
+    tagRects: new Map(),
+  };
+  private anchor: { x: number; y: number; r: number } | null = null;
+  private ro: ResizeObserver | null = null;
+  private io: IntersectionObserver | null = null;
+  private fitEl: HTMLElement | null = null;
+  private fileTags: HTMLDivElement[] = [];
+  private moonTags: HTMLDivElement[] = [];
+  private fpsFrames = 0;
+  private fpsT0 = 0;
+  /** measured frames per second (dev checks) */
+  fps = 0;
+
+  constructor(
+    private root: HTMLElement,
+    private cb: RendererCallbacks = {},
+  ) {
+    const mk = (cls: string) => {
+      const c = document.createElement('canvas');
+      c.className = cls;
+      c.setAttribute('aria-hidden', 'true');
+      root.appendChild(c);
+      return c;
+    };
+    this.back = mk('u-cv u-back');
+    this.px = mk('u-cv u-px');
+    this.front = mk('u-cv u-front');
+    this.bctx = this.back.getContext('2d')!;
+    this.fctx = this.front.getContext('2d')!;
+    this.buf = new PixBuf(this.px.getContext('2d')!);
+    const tagLayer = document.createElement('div');
+    tagLayer.className = 'u-tags';
+    tagLayer.setAttribute('aria-hidden', 'true');
+    this.svg = document.createElementNS(svgNS, 'svg');
+    this.svg.setAttribute('class', 'u-lines');
+    tagLayer.appendChild(this.svg);
+    const grp = (cls: string) => {
+      const g = document.createElement('div');
+      g.className = `u-group ${cls}`;
+      tagLayer.appendChild(g);
+      return g;
+    };
+    this.groups = { g: grp('u-g'), s: grp('u-s'), f: grp('u-f') };
+    root.appendChild(tagLayer);
+    const sc = (n: number) => {
+      const c = document.createElement('canvas');
+      c.width = c.height = n;
+      const g = c.getContext('2d')!;
+      g.imageSmoothingEnabled = false;
+      return g;
+    };
+    this.spr = sc(SPR);
+    this.sprBig = sc(SPR_BIG);
+    const r = prng(7);
+    for (let i = 0; i < 420; i++) this.stars.push([r(), r(), r(), r()]);
+    const q = prng(11);
+    // brief-30 §24-2: four arms 90° apart, 4200 grains, spread 0.42; arms trail the clockwise spin (angle = −r/34 + arm·90°)
+    for (let i = 0; i < 4200; i++) {
+      const arm = i % 4;
+      const rr = Math.pow(q(), 0.7) * 150;
+      this.dust.push([rr, -rr / 34 + arm * (Math.PI / 2) + q() * 0.42, q()]);
+    }
+    if (typeof ResizeObserver === 'function') {
+      this.ro = new ResizeObserver(() => this.resize());
+      this.ro.observe(root);
+    }
+    if (typeof IntersectionObserver === 'function') {
+      this.io = new IntersectionObserver((es) => {
+        this.inView = es.some((e) => e.isIntersecting);
+        this.kick();
+      });
+      this.io.observe(root);
+    }
+    document.addEventListener('visibilitychange', this.kick);
+    this.resize();
+    this.kick();
+  }
+
+  destroy() {
+    cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    this.ro?.disconnect();
+    this.io?.disconnect();
+    document.removeEventListener('visibilitychange', this.kick);
+    this.root.replaceChildren();
+  }
+
+  // ─── inputs ───────────────────────────────────────────
+
+  /** the unobstructed area (shell chrome excluded) — the picture is centred and fitted here */
+  setFitElement(el: HTMLElement | null) {
+    this.fitEl = el;
+    if (el) this.ro?.observe(el);
+    this.resize();
+  }
+
+  setPanelWidth(px: number) {
+    this.panelW = px;
+  }
+
+  setOptions(o: { reduced: boolean; narrow: boolean; active: boolean }) {
+    const was = this.reduced;
+    this.reduced = o.reduced;
+    this.narrow = o.narrow;
+    this.active = o.active;
+    this.kick();
+  }
+
+  setGalaxy(stars: GalaxyStar[]) {
+    this.galaxy = stars;
+    const keep = new Set(stars.map((s) => `g:${s.id}`));
+    for (const s of stars) this.tagContent(`g:${s.id}`, this.groups.g, s.tone, s.name, s.summary);
+    this.dropTags((k) => k.startsWith('g:') && !keep.has(k));
+  }
+
+  /** this office's system. A different office while zoomed in: the camera first backs out to the galaxy, then flies in */
+  setSystem(sys: SystemModel | null) {
+    const cur = this.pendingSys !== undefined ? this.pendingSys : this.sys;
+    if (cur && sys && cur.officeId !== sys.officeId && this.d > 0 && !this.reduced) {
+      this.pendingSys = sys;
+      return;
+    }
+    if (this.pendingSys !== undefined && sys && this.pendingSys && this.pendingSys.officeId === sys.officeId) {
+      this.pendingSys = sys;
+      return;
+    }
+    this.pendingSys = undefined;
+    this.applySystem(sys);
+  }
+
+  setFocus(f: FocusModel | null) {
+    // brief-30 §31: leaving the close-up keeps the last picture (planet, moons, file trail) so it shrinks back onto
+    // its orbit while the system fades in — the same flight as going in, reversed. Labels already hide below e 0.8
+    if (!f) return;
+    this.focus = f;
+    this.focusId = f.id;
+  }
+
+  /** wanted depth: 0 galaxy · 1 system · 2 close-up */
+  setTarget(level: number) {
+    if (level !== this.target) {
+      this.uT = 1;
+      this.panT = { x: 0, y: 0 };
+      if (this.reduced) {
+        this.u = 1;
+        this.pan = { x: 0, y: 0 };
+      }
+    }
+    this.target = level;
+    this.kick();
+  }
+
+  setStatusFilter(f: 'work' | 'wait' | 'err' | 'rest' | null) {
+    this.filter = f;
+    this.kick();
+  }
+
+  /** pointer over the canvas (CSS px in the host), or null when it leaves / a touch ends. Off under reduced motion */
+  pointer(p: { x: number; y: number } | null) {
+    const g = this.gm;
+    if (!p || this.reduced) {
+      g.on = false;
+      return;
+    }
+    const nx = p.x / K;
+    const ny = p.y / K;
+    const dx = nx - g.x;
+    const dy = ny - g.y;
+    g.v = Math.min(40, g.on ? Math.hypot(dx, dy) : 0);
+    g.sx = (g.x - this.gCore.x) * dy - (g.y - this.gCore.y) * dx > 0 ? 1 : -1;
+    g.x = nx;
+    g.y = ny;
+    g.on = true;
+  }
+
+  setHover(key: string | null) {
+    this.hoverKey = key;
+  }
+
+  /** keyboard focus (hidden list): planet / sun id, or `o:<officeId>` */
+  setKeyboardFocus(key: string | null) {
+    this.kbdKey = key;
+  }
+
+  /** wheel / buttons: zoom inside the level. Returns -1 / +1 when already at the limit (the caller changes level) */
+  zoomBy(f: number, at?: { x: number; y: number }): -1 | 0 | 1 {
+    const MIN = 0.6;
+    const MAX = 2.4;
+    if (f < 1 && this.uT <= MIN + 1e-6) return -1;
+    if (f > 1 && this.uT >= MAX - 1e-6) return 1;
+    const next = Math.max(MIN, Math.min(MAX, this.uT * f));
+    const c = this.center();
+    const p = at ? { x: at.x / K, y: at.y / K } : c;
+    const k = next / this.uT;
+    this.panT = { x: p.x - c.x - (p.x - c.x - this.panT.x) * k, y: p.y - c.y - (p.y - c.y - this.panT.y) * k };
+    this.uT = next;
+    this.kick();
+    return 0;
+  }
+
+  panBy(dx: number, dy: number) {
+    this.panT = { x: this.panT.x + dx / K, y: this.panT.y + dy / K };
+    this.pan = { ...this.panT };
+    this.kick();
+  }
+
+  resetView() {
+    this.uT = 1;
+    this.panT = { x: 0, y: 0 };
+    this.kick();
+  }
+
+  /** zoom inside the level, 100 = fitted */
+  get zoomPercent(): number {
+    return Math.round(this.uT * 100);
+  }
+
+  get depth(): number {
+    return this.d;
+  }
+
+  /** what is under (x, y) CSS px in the root */
+  hitTest(x: number, y: number): Hit | null {
+    // brief-25 picking rules (logical px): tags first, then the nearest body within its radius —
+    // planet r+18 (ring and moons included), gate 16, sun 26, office 22
+    const d = this.d;
+    if (d < 0.5) {
+      for (const [id, r] of this.hits.tagRects) if (id.startsWith('g:') && inside(r, x, y)) return { kind: 'office', id: id.slice(2) };
+      let best: { id: string; dist: number } | null = null;
+      for (const [id, p] of this.hits.offices) {
+        const dist = Math.hypot(p.x - x, p.y - y);
+        if (dist <= 22 * K && (!best || dist < best.dist)) best = { id, dist };
+      }
+      return best ? { kind: 'office', id: best.id } : null;
+    }
+    if (d < 1.5) {
+      for (const [id, r] of this.hits.tagRects) {
+        if (!inside(r, x, y)) continue;
+        if (id.startsWith('p:')) return { kind: 'planet', id: id.slice(2) };
+        if (id.startsWith('s:')) return { kind: 'sun', id: id.slice(2) };
+        if (id === 'gate') return { kind: 'gate' };
+      }
+      // brief-30 §25-4: inside 19 px (buffer) of the sun, the sun wins over any planet passing near it
+      const sun0 = this.hits.sun;
+      if (sun0 && this.sys?.sun && Math.hypot(sun0.x - x, sun0.y - y) <= 19 * K) return { kind: 'sun', id: this.sys.sun.id };
+      let best: { hit: Hit; dist: number } | null = null;
+      const take = (hit: Hit, px: number, py: number, radius: number) => {
+        const dist = Math.hypot(px - x, py - y);
+        if (dist <= radius && (!best || dist < best.dist)) best = { hit, dist };
+      };
+      for (const [id, p] of this.hits.planets) take({ kind: 'planet', id }, p.x, p.y, Math.max(p.r + 18 * K, 22));
+      const s = this.hits.sun;
+      if (s && this.sys?.sun) take({ kind: 'sun', id: this.sys.sun.id }, s.x, s.y, Math.max((s.r / 22) * 26, 22));
+      const g = this.hits.gate;
+      if (g) take({ kind: 'gate' }, g.x, g.y, 16 * K);
+      return (best as { hit: Hit } | null)?.hit ?? null;
+    }
+    return null;
+  }
+
+  /** office nearest to (x, y) CSS px at the galaxy level */
+  nearestOffice(x: number, y: number): string | null {
+    let best: { id: string; d: number } | null = null;
+    for (const [id, p] of this.hits.offices) {
+      const dd = Math.hypot(p.x - x, p.y - y);
+      if (!best || dd < best.d) best = { id, d: dd };
+    }
+    return best?.id ?? null;
+  }
+
+  // ─── loop ─────────────────────────────────────────────
+
+  private running(): boolean {
+    return this.active && this.inView && !(typeof document !== 'undefined' && document.hidden);
+  }
+
+  private kick = () => {
+    if (this.raf || !this.running()) return;
+    this.last = performance.now();
+    this.raf = requestAnimationFrame(this.frame);
+  };
+
+  private frame = (now: number) => {
+    this.raf = 0;
+    if (!this.running()) return;
+    // one clock: performance.now; dt is clamped so a paused tab resumes without planets jumping
+    const dt = Math.min(0.1, Math.max(0, (now - this.last) / 1000));
+    this.last = now;
+    if (!this.reduced) this.T += dt;
+    let tgt = this.target;
+    if (this.pendingSys !== undefined) {
+      if (this.d <= 0) {
+        const next = this.pendingSys;
+        this.pendingSys = undefined;
+        this.applySystem(next);
+      } else tgt = 0;
+    }
+    if (this.reduced) {
+      if (this.d !== tgt) {
+        this.d = tgt;
+        this.root.classList.remove('u-fade');
+        void this.root.offsetWidth;
+        this.root.classList.add('u-fade');
+      }
+    } else this.d = stepDepth(this.d, tgt, dt);
+    const k = 1 - Math.pow(0.85, dt * 60);
+    this.u += (this.uT - this.u) * k;
+    this.pan.x += (this.panT.x - this.pan.x) * k;
+    this.pan.y += (this.panT.y - this.pan.y) * k;
+    this.draw(now, dt);
+    this.fpsFrames++;
+    if (now - this.fpsT0 >= 1000) {
+      this.fps = Math.round((this.fpsFrames * 1000) / (now - this.fpsT0));
+      this.fpsFrames = 0;
+      this.fpsT0 = now;
+    }
+    this.raf = requestAnimationFrame(this.frame);
+  };
+
+  private resize() {
+    const W = this.root.clientWidth;
+    const H = this.root.clientHeight;
+    const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+    if (W !== this.W || H !== this.H || dpr !== this.dpr) {
+      this.W = W;
+      this.H = H;
+      this.dpr = dpr;
+      for (const c of [this.back, this.front]) {
+        c.width = Math.max(1, Math.round(W * dpr));
+        c.height = Math.max(1, Math.round(H * dpr));
+        c.style.width = `${W}px`;
+        c.style.height = `${H}px`;
+      }
+      const pw = Math.ceil(W / K);
+      const ph = Math.ceil(H / K);
+      this.px.width = Math.max(1, pw);
+      this.px.height = Math.max(1, ph);
+      this.px.style.width = `${pw * K}px`;
+      this.px.style.height = `${ph * K}px`;
+      this.buf.resize(pw, ph);
+    }
+    const f = this.fitEl;
+    if (f) {
+      const a = f.getBoundingClientRect();
+      const b = this.root.getBoundingClientRect();
+      this.stage = { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height };
+    } else this.stage = { x: 0, y: 0, w: W, h: H };
+    this.kick();
+  }
+
+  // ─── geometry (logical px = CSS / 2) ──────────────────
+
+  private center() {
+    // phone: the "needs you" sheet covers the bottom — the picture sits higher (brief-25 addendum)
+    return { x: (this.stage.x + this.stage.w / 2) / K, y: (this.stage.y + this.stage.h * (this.narrow ? 0.4 : 0.5)) / K };
+  }
+
+  private galaxyScale(): number {
+    const w = this.stage.w / K / 2 - (this.narrow ? 30 : 70);
+    const h = this.stage.h / K / 2 - 26;
+    const fit = Math.max(0.4, Math.min(1.8, w / GALAXY.rMax, h / (GALAXY.rMax * GALAXY.tilt)));
+    // brief-30 §18-5: the galaxy is drawn 1.3× (centre-anchored), still inside the stage
+    return Math.max(0.4, Math.min(fit * 1.3, (this.stage.w / K / 2 - 16) / GALAXY.rMax, (this.stage.h / K / 2 - 16) / (GALAXY.rMax * GALAXY.tilt)));
+  }
+
+  private tilt(): number {
+    return this.narrow ? 0.42 : 0.34;
+  }
+
+  private systemScale(): number {
+    const sys = this.sys;
+    const maxR = sys ? Math.max(...sys.orbits.map((o) => o.r)) : 236;
+    // phone: the system is laid out on a 1020 px wide virtual stage (bigger than the screen; pan / pinch to see the edges)
+    const w = (this.narrow ? Math.max(this.stage.w, 1020) : this.stage.w) / K / 2 - (this.narrow ? 16 : 44);
+    const h = this.stage.h / K / 2 - (this.narrow ? 30 : 34);
+    return Math.max(0.25, Math.min(1.3, w / maxR, h / (maxR * this.tilt())));
+  }
+
+  private applySystem(sys: SystemModel | null) {
+    this.sys = sys;
+    if (!sys) {
+      this.states.clear();
+      this.dropTags((k) => k.startsWith('p:') || k.startsWith('s:') || k === 'gate' || k === 'focus');
+      return;
+    }
+    // new planets: spread evenly over their orbit (seat order); kept planets keep their angle (no teleport)
+    const byOrbit = new Map<number, Planet[]>();
+    for (const p of sys.planets) byOrbit.set(p.orbit, [...(byOrbit.get(p.orbit) ?? []), p]);
+    for (const [orbit, list] of byOrbit) {
+      list.sort((a, b) => a.seat - b.seat);
+      const base = (orbit * 0.37 + 0.08) * 2 * Math.PI;
+      list.forEach((p, i) => {
+        if (!this.states.has(p.id)) this.states.set(p.id, { ang: base + (i / list.length) * 2 * Math.PI, orb: p.orbit, r: p.r });
+      });
+    }
+    const ids = new Set(sys.planets.map((p) => p.id));
+    for (const id of [...this.states.keys()]) if (!ids.has(id)) this.states.delete(id);
+    for (const p of sys.planets) this.tagContent(`p:${p.id}`, this.groups.s, p.tone, p.name, p.sub);
+    if (sys.sun) this.tagContent(`s:${sys.sun.id}`, this.groups.s, sys.sun.tone, sys.sun.name, sys.sun.sub, sys.sun.chip);
+    if (sys.gate) this.tagContent('gate', this.groups.s, sys.gate.pending > 0 ? 'wait' : 'rest', sys.gate.label, sys.gate.sub, undefined, '✓');
+    const keep = new Set([...sys.planets.map((p) => `p:${p.id}`), ...(sys.sun ? [`s:${sys.sun.id}`] : []), ...(sys.gate ? ['gate'] : []), 'focus']);
+    this.dropTags((k) => (k.startsWith('p:') || k.startsWith('s:') || k === 'gate') && !keep.has(k));
+  }
+
+  // ─── tags (DOM made once, only position changes per frame) ──
+
+  private tagContent(key: string, group: HTMLDivElement, tone: Tone, name: string, sub: string, chip?: string, glyph?: string) {
+    const g = glyph ?? { work: '▶', think: '…', wait: '?', err: '!', rest: 'z', done: '✓' }[tone];
+    const content = `${tone}|${name}|${sub}|${chip ?? ''}|${g}`;
+    let tg = this.tags.get(key);
+    if (!tg) {
+      const el = document.createElement('div');
+      el.className = 'u-tag';
+      group.appendChild(el);
+      let line: SVGLineElement | null = null;
+      if (key !== 'focus') {
+        line = document.createElementNS(svgNS, 'line');
+        this.svg.appendChild(line);
+      }
+      tg = { el, line, key: '', w: 0, h: 0, x: 0, y: 0, placed: false, shown: true, dirty: true };
+      this.tags.set(key, tg);
+    }
+    if (tg.key === content) return;
+    tg.key = content;
+    tg.dirty = true;
+    tg.el.className = `u-tag t-${tone}${tone === 'wait' ? ' wait' : tone === 'err' ? ' err' : ''}${key.startsWith('s:') ? ' sun' : ''}`;
+    tg.el.innerHTML = `<i style="background:${TONE_HEX[tone]}">${statusSvg(g === '✓' && tone !== 'done' ? 'done' : tone)}</i><span><b>${escapeHtml(name)}${chip ? ` <em>♛ ${escapeHtml(chip)}</em>` : ''}</b><small>${escapeHtml(sub)}</small></span>`;
+    if (tg.line) tg.line.setAttribute('class', `t-${tone}`);
+  }
+
+  private dropTags(drop: (key: string) => boolean) {
+    for (const [k, tg] of [...this.tags]) {
+      if (!drop(k)) continue;
+      tg.el.remove();
+      tg.line?.remove();
+      this.tags.delete(k);
+    }
+  }
+
+  private show(tg: Tag, on: boolean) {
+    if (tg.shown === on) return;
+    tg.shown = on;
+    tg.el.style.display = on ? '' : 'none';
+    if (tg.line) tg.line.style.display = on ? '' : 'none';
+    if (!on) tg.placed = false;
+  }
+
+  private measure() {
+    for (const tg of this.tags.values()) {
+      if (!tg.dirty || !tg.shown) continue;
+      tg.w = tg.el.offsetWidth;
+      tg.h = tg.el.offsetHeight;
+      if (tg.w > 0) tg.dirty = false;
+    }
+  }
+
+  private moveTag(tg: Tag, x: number, y: number, snap: boolean) {
+    const k = snap || !tg.placed || this.reduced ? 1 : TAG_LERP;
+    const nx = tg.x + (x - tg.x) * k;
+    const ny = tg.y + (y - tg.y) * k;
+    if (!tg.placed || Math.abs(nx - tg.x) > 0.05 || Math.abs(ny - tg.y) > 0.05) tg.el.style.transform = `translate(${nx.toFixed(1)}px, ${ny.toFixed(1)}px)`;
+    tg.x = nx;
+    tg.y = ny;
+    tg.placed = true;
+  }
+
+  /** leader line from the body edge to the tag edge that faces it (0 px gap) */
+  private leader(tg: Tag, px: number, py: number, pr: number) {
+    if (!tg.line) return;
+    const left = tg.x + tg.w / 2 < px;
+    const ax = left ? tg.x + tg.w : tg.x;
+    const ay = Math.max(tg.y + 3, Math.min(tg.y + tg.h - 3, py));
+    const dx = ax - px;
+    const dy = ay - py;
+    const len = Math.hypot(dx, dy) || 1;
+    const sx = px + (dx / len) * (pr + 3);
+    const sy = py + (dy / len) * (pr + 3);
+    const set = (n: string, v: number) => tg.line!.setAttribute(n, v.toFixed(1));
+    if (len <= pr + 4) {
+      tg.line.style.visibility = 'hidden';
+      return;
+    }
+    tg.line.style.visibility = '';
+    set('x1', sx);
+    set('y1', sy);
+    set('x2', ax);
+    set('y2', ay);
+  }
+
+  // ─── drawing ──────────────────────────────────────────
+
+  private lastDt = 1 / 60;
+
+  private draw(now: number, dt: number) {
+    this.lastDt = dt;
+    this.gm.v *= Math.pow(0.6, dt / 0.05);
+    const b = this.bctx;
+    const f = this.fctx;
+    const s = this.dpr * K;
+    b.setTransform(1, 0, 0, 1, 0, 0);
+    b.clearRect(0, 0, this.back.width, this.back.height);
+    f.setTransform(1, 0, 0, 1, 0, 0);
+    f.clearRect(0, 0, this.front.width, this.front.height);
+    b.setTransform(s, 0, 0, s, 0, 0);
+    f.setTransform(s, 0, 0, s, 0, 0);
+    b.imageSmoothingEnabled = false;
+    f.imageSmoothingEnabled = false;
+    this.buf.clear();
+    this.hits.planets.clear();
+    this.hits.offices.clear();
+    this.hits.sun = null;
+    this.hits.gate = null;
+    this.hits.tagRects.clear();
+    this.measure();
+
+    const zg = ease(clamp01(this.d));
+    const zf = ease(clamp01(this.d - 1));
+    this.drawStars();
+    const C = this.center();
+    const gs = this.galaxyScale();
+    const sysId = this.sys?.officeId ?? null;
+    // the picked office: the camera flies toward it, its star becomes the sun
+    const atLevel0 = this.d < 1;
+    const gu = atLevel0 ? this.u : 1;
+    const gp = atLevel0 ? this.pan : { x: 0, y: 0 };
+    const G = (x: number, y: number) => ({ x: C.x + x * gs * gu + gp.x, y: C.y + y * gs * gu + gp.y });
+    const picked = this.galaxy.find((o) => o.id === sysId);
+    const F = picked ? G(picked.x, picked.y) : C;
+    const sysPan = this.d > 0.5 ? this.pan : { x: 0, y: 0 };
+    const C2 = { x: C.x + sysPan.x, y: C.y + sysPan.y };
+    const O = { x: F.x + (C2.x - F.x) * zg, y: F.y + (C2.y - F.y) * zg };
+    const scl = 1 + zg * zg * 14;
+    const cam = (p: { x: number; y: number }) => ({ x: (p.x - F.x) * scl + O.x, y: (p.y - F.y) * scl + O.y });
+
+    const fade = tagFade(zg);
+    if (zg < 1) this.drawGalaxy(alpha01(1 - zg * 1.6), G, cam, sysId, zg, fade.galaxy);
+    else for (const [k, tg] of this.tags) if (k.startsWith('g:')) this.show(tg, false);
+    const sysVisible = zg > 0 && !!this.sys;
+    // brief-27 §3-11: the system fades with (e / 0.45)^1.4 while the picked star fades back in (crossfade, no pop)
+    if (sysVisible) this.drawSystem(alpha01(Math.pow(zg / 0.45, 1.4)), O, Math.min(1, 0.06 + zg * 1.02), zf, fade.system, now, dt);
+    else for (const [k, tg] of this.tags) if (k.startsWith('p:') || k.startsWith('s:') || k === 'gate') this.show(tg, false);
+    this.drawFocus(sysVisible ? zf : 0);
+    this.buf.put();
+    this.setOpacity(this.groups.g, zg < 1 ? fade.galaxy : 0);
+    this.setOpacity(this.groups.s, sysVisible ? fade.system * (1 - clamp01(zf * 1.6)) : 0);
+    this.setOpacity(this.groups.f, sysVisible && zf > 0.8 ? (zf - 0.8) / 0.2 : 0);
+    this.svg.style.opacity = String(sysVisible ? fade.system * (1 - clamp01(zf * 1.6)) : zg < 1 ? fade.galaxy : 0);
+  }
+
+  private setOpacity(el: HTMLElement, a: number) {
+    const v = alpha01(a).toFixed(3);
+    if (el.style.opacity !== v) el.style.opacity = v;
+    const vis = a > 0.001 ? '' : 'hidden';
+    if (el.style.visibility !== vis) el.style.visibility = vis;
+  }
+
+  private drawStars() {
+    const b = this.bctx;
+    const W = this.W / K;
+    const H = this.H / K;
+    const t = this.T;
+    for (let i = 0; i < this.stars.length; i++) {
+      const [x, y, br, ph] = this.stars[i]!;
+      const tw = this.reduced ? 0.8 : 0.55 + 0.45 * Math.sin(t * (0.5 + ph * 1.5) + i);
+      const a = (br > 0.93 ? 1 : br > 0.7 ? 0.5 : 0.22) * tw;
+      b.globalAlpha = alpha01(a);
+      b.fillStyle = br > 0.97 ? '#ffecc8' : br > 0.9 ? '#c8d2ff' : '#aab4dc';
+      b.fillRect(Math.round(x * W), Math.round(y * H), 1, 1);
+    }
+    b.globalAlpha = 1;
+  }
+
+  private drawGalaxy(alpha: number, G: (x: number, y: number) => { x: number; y: number }, cam: (p: { x: number; y: number }) => { x: number; y: number }, picked: string | null, zg: number, tagAlpha: number) {
+    const p = this.buf;
+    const gs = this.galaxyScale();
+    const t = this.T;
+    const PW = p.w;
+    const PH = p.h;
+    if (alpha > 0) {
+      const col: [RGB, RGB, RGB] = [rgb('#ffecd2'), rgb('#aa96ff'), rgb('#6eaae6')];
+      // brief-30 §23: dust near the pointer is pushed out (and swirled by fast strokes), then springs back.
+      // Only the dust moves — project stars, tags and the core stay put (hit targets never shake)
+      if (this.dustOff.length !== this.dust.length * 2) this.dustOff = new Float32Array(this.dust.length * 2);
+      const off = this.dustOff;
+      const M = this.gm;
+      const live = M.on && zg === 0 && !this.reduced;
+      // brief-30 §28-2: the softer constants (replace §23)
+      const R = 22 + Math.min(16, M.v * 0.8);
+      const push = 1.0 + M.v * 0.05;
+      const swirl = M.v * 0.03 * M.sx;
+      const spring = Math.pow(0.9, Math.min(4, this.lastDt * 60));
+      let i = -1;
+      for (const [r, a, b] of this.dust) {
+        i++;
+        // a slow clockwise turn on screen (y down: +angle = clockwise; 0.045 rad/s ≈ 140 s a turn); still under reduced motion
+        const aa = a + t * 0.045;
+        const q = cam(G(Math.cos(aa) * r, Math.sin(aa) * r * GALAXY.tilt));
+        let ox = off[2 * i]!;
+        let oy = off[2 * i + 1]!;
+        let lit = 0;
+        if (live) {
+          const ddx = q.x + ox - M.x;
+          const ddy = q.y + oy - M.y;
+          const d2 = ddx * ddx + ddy * ddy;
+          if (d2 < R * R) {
+            const d = Math.sqrt(d2) || 1;
+            const f = 1 - d / R;
+            ox += (ddx / d) * f * push - (ddy / d) * f * swirl;
+            oy += (ddy / d) * f * push + (ddx / d) * f * swirl;
+            lit = f;
+          }
+        }
+        if (ox !== 0 || oy !== 0) {
+          ox *= spring;
+          oy *= spring;
+          if (Math.abs(ox) < 0.05) ox = 0;
+          if (Math.abs(oy) < 0.05) oy = 0;
+          off[2 * i] = ox;
+          off[2 * i + 1] = oy;
+          q.x += ox;
+          q.y += oy;
+        }
+        if (q.x < 0 || q.y < 0 || q.x >= PW || q.y >= PH) continue;
+        const v = Math.min(1.2, (1 - r / 160) * (0.25 + b * 0.75) * alpha + (lit * 0.4 + Math.min(0.22, Math.hypot(ox, oy) * 0.08)) * alpha);
+        const th = BAYER[Math.round(q.y) & 3]![Math.round(q.x) & 3]!;
+        if (th > v * 1.4) continue;
+        p.plot(q.x, q.y, r < 30 ? col[0] : b > 0.6 ? col[1] : col[2], Math.min(1, v * 1.2));
+      }
+      const core = cam(G(0, 0));
+      this.gCore = core;
+      if (core.x > -10 && core.x < PW + 10) p.blit(sphere(CORE_PAL, 8 * Math.min(1.4, gs), 0, -1), core.x, core.y, alpha);
+    }
+    const lines = alpha > 0 && tagAlpha > 0;
+    const rects: { x: number; y: number; w: number; h: number; fixed?: boolean; key?: string; ax?: number; ay?: number }[] = [];
+    for (const o of this.galaxy) {
+      const q = cam(G(o.x, o.y));
+      const tg = this.tags.get(`g:${o.id}`);
+      // the picked star becomes the sun: it fades out over e 0 → 0.18 (and back in when zooming out) instead of vanishing
+      const pickedA = o.id === picked ? alpha01(1 - zg / 0.18) : 1;
+      if (o.id === picked && zg > 0) {
+        if (tg) this.show(tg, false);
+        if (pickedA <= 0) continue;
+      }
+      const sx = q.x * K;
+      const sy = q.y * K;
+      if (o.id !== picked || zg === 0) this.hits.offices.set(o.id, { x: sx, y: sy, r: 12, z: 0 });
+      const a0 = alpha;
+      alpha = a0 * pickedA;
+      if (alpha > 0) {
+        const kbd = this.kbdKey === `o:${o.id}`;
+        if (o.tone === 'wait') {
+          const ph = this.reduced ? 0.4 : (t * 1.1) % 1;
+          ringBuf(p, q.x, q.y, 6 + ph * 9, AMBER, (1 - ph) * 0.7 * alpha * alpha);
+        }
+        if (o.tone === 'err') ringBuf(p, q.x, q.y, 7, RED, 0.8 * alpha, 0, 1, 3);
+        // brightness = working agents: a faint glow that grows with the count
+        for (let rr = 6; rr < 6 + o.bright * 6; rr++) ringBuf(p, q.x, q.y, rr, [160, 230, 200], 0.08 * alpha * (1 - (rr - 6) / 7));
+        p.blit(sphere(OFFICE_PAL[o.tone], 5, -1, -1), q.x, q.y, alpha);
+        // hover: the dotted ring turns solid white
+        if (this.hoverKey === `o:${o.id}`) ringBuf(p, q.x, q.y, 8, WHITE, 0.9 * alpha);
+        else ringBuf(p, q.x, q.y, 8, WHITE, 0.25 * alpha, 0, 1, 4);
+        if (kbd) {
+          ringBuf(p, q.x, q.y, 10, WHITE, alpha);
+          ringBuf(p, q.x, q.y, 10.5, WHITE, alpha);
+        }
+      }
+      alpha = a0;
+      if (!tg) continue;
+      if (o.id === picked && zg > 0) continue;
+      this.show(tg, lines);
+      if (!lines) continue;
+      tg.el.classList.toggle('kbd', this.kbdKey === `o:${o.id}`);
+      tg.el.classList.toggle('hov', this.hoverKey === `o:${o.id}`);
+      rects.push({ x: sx + 22, y: sy - 46, w: tg.w, h: tg.h, key: `g:${o.id}`, ax: sx, ay: sy });
+      rects.push({ x: sx - 10, y: sy - 10, w: 20, h: 20, fixed: true });
+    }
+    this.relax(rects);
+    for (const r of rects) {
+      if (!r.key) continue;
+      const tg = this.tags.get(r.key)!;
+      this.moveTag(tg, r.x, r.y, false);
+      this.leader(tg, r.ax!, r.ay!, 8);
+      this.hits.tagRects.set(r.key, { x: tg.x, y: tg.y, w: tg.w, h: tg.h });
+    }
+  }
+
+  /** push overlapping tags apart vertically (fixed rects stay), clamp inside the stage */
+  private relax(rects: { x: number; y: number; w: number; h: number; fixed?: boolean; key?: string }[]) {
+    const st = this.stage;
+    const movable = rects.filter((r) => !r.fixed);
+    for (let it = 0; it < RELAX_ITERS; it++) {
+      let moved = false;
+      for (const A of movable) {
+        for (const B of rects) {
+          if (A === B) continue;
+          const ox = Math.min(A.x + A.w, B.x + B.w) - Math.max(A.x, B.x);
+          const oy = Math.min(A.y + A.h, B.y + B.h) - Math.max(A.y, B.y);
+          if (ox <= 0 || oy <= 0) continue;
+          const up = A.y + A.h - B.y;
+          const dn = B.y + B.h - A.y;
+          const sgn = up < dn ? -1 : 1;
+          const mv = Math.min(up, dn);
+          if (B.fixed && ox < mv) A.x += (A.x + A.w / 2 < B.x + B.w / 2 ? -1 : 1) * (ox + 2);
+          else if (B.fixed) A.y += sgn * (mv + 2);
+          else {
+            A.y += sgn * (mv / 2 + 1);
+            B.y -= sgn * (mv / 2 + 1);
+          }
+          moved = true;
+        }
+        A.x = Math.max(st.x + 6, Math.min(st.x + st.w - A.w - 6, A.x));
+        A.y = Math.max(st.y + 6, Math.min(st.y + st.h - A.h - 6, A.y));
+      }
+      if (!moved) break;
+    }
+  }
+
+  private drawSystem(alpha: number, O: { x: number; y: number }, k: number, zf: number, tagAlpha: number, now: number, dt: number) {
+    const sys = this.sys!;
+    const b = this.bctx;
+    const f = this.fctx;
+    const tilt = this.tilt();
+    const u = this.d > 0.5 ? this.u : 1;
+    const S = this.systemScale() * k * u;
+    const t = this.T;
+    const others = alpha01(alpha * (1 - zf));
+    const hoverPlanet = this.hoverKey?.startsWith('p:') ? sys.planets.find((p) => `p:${p.id}` === this.hoverKey) : undefined;
+    const hoverOrbit = hoverPlanet ? Math.round(this.states.get(hoverPlanet.id)?.orb ?? hoverPlanet.orbit) : -1;
+
+    // the sun: in close-up it drifts to a distant light at the upper left
+    const far = { x: (this.stage.x + Math.min(120, this.stage.w * 0.12)) / K, y: (this.stage.y + this.stage.h * 0.24) / K };
+    const sunPos = { x: O.x + (far.x - O.x) * zf, y: O.y + (far.y - O.y) * zf };
+    const q = Math.max(0.27, k) * (1 - zf * 0.62) * Math.min(1.15, Math.max(0.75, Math.sqrt(S / Math.max(0.01, k))));
+
+    // planets: integrate angles (one clock), ease orbit changes
+    const placed = new Map<string, Placed>();
+    for (const p of sys.planets) {
+      const st = this.states.get(p.id);
+      if (!st) continue;
+      if (!this.reduced) {
+        const orbitK = 1 + st.orb * 0.35;
+        st.ang += dt * 2 * Math.PI * BASE_REV * p.speed / orbitK;
+        st.orb += (p.orbit - st.orb) * Math.min(1, dt * 1.5);
+        st.r += (p.r - st.r) * Math.min(1, dt * 3);
+      } else {
+        st.orb = p.orbit;
+        st.r = p.r;
+      }
+      const lo = Math.floor(st.orb);
+      const hi = Math.min(sys.orbits.length - 1, lo + 1);
+      const R = (sys.orbits[lo]?.r ?? 78) + ((sys.orbits[hi]?.r ?? 78) - (sys.orbits[lo]?.r ?? 78)) * (st.orb - lo);
+      placed.set(p.id, { x: O.x + Math.cos(st.ang) * R * S, y: O.y + Math.sin(st.ang) * R * S * tilt, r: st.r, z: Math.sin(st.ang) });
+    }
+    // orbits: fine dust, back half .32 / 1.4 px (brief-30 §25-2), front half .42 / 1.6 px, slow drift. No stage labels (§25-3).
+    // §29: each dot tints toward the nearest planet's own body colour (not the merge orbit), within RR = 75 · S
+    if (others > 0) {
+      const RR = 75 * S;
+      const tints = sys.planets
+        .filter((p) => placed.has(p.id))
+        .map((p) => ({ at: placed.get(p.id)!, c: rgb(PLANET_PALETTES[p.palette]![2]) }));
+      const base: RGB = [180, 190, 235];
+      sys.orbits.forEach((o, i) => {
+        const rx = o.r * S;
+        const ry = rx * tilt;
+        const n = Math.round(rx * 1.8);
+        const hot = i === hoverOrbit ? 2.2 : 1;
+        for (let j = 0; j < n; j++) {
+          const a = (j / n) * 2 * Math.PI + (this.reduced ? 0 : t * 0.02 * (i % 2 ? 1 : -1));
+          const front = Math.sin(a) > 0;
+          const tw = this.reduced ? 0.8 : 0.6 + 0.4 * Math.sin(j * 1.7 + t);
+          const x = O.x + Math.cos(a) * rx;
+          const y = O.y + Math.sin(a) * ry;
+          let al = (o.gate ? (front ? 0.5 : 0.36) : front ? 0.42 : 0.32) * tw * others * hot;
+          let fill = o.gate ? (sys.gate && sys.gate.pending > 0 ? '#f2c14e' : '#8a7a58') : '#b4beeb';
+          if (!o.gate && tints.length) {
+            let best = Infinity;
+            let col: RGB | null = null;
+            for (const p of tints) {
+              const d = Math.hypot(p.at.x - x, p.at.y - y);
+              if (d < best) {
+                best = d;
+                col = p.c;
+              }
+            }
+            if (col && best < RR) {
+              const w = Math.pow(1 - best / RR, 1.15);
+              fill = `rgb(${Math.round(base[0] + (col[0] - base[0]) * w)},${Math.round(base[1] + (col[1] - base[1]) * w)},${Math.round(base[2] + (col[2] - base[2]) * w)})`;
+              al *= 1 + 2.4 * w;
+            }
+          }
+          b.globalAlpha = alpha01(Math.min(1, al));
+          b.fillStyle = fill;
+          const sz = front ? 0.8 : 0.7;
+          b.fillRect(x - sz / 2, y - sz / 2, sz, sz);
+        }
+      });
+      b.globalAlpha = 1;
+    }
+
+    const gateA = -0.12 * Math.PI * 2;
+    const gateOrbit = sys.orbits.find((o) => o.gate);
+    const gatePos = gateOrbit ? { x: O.x + Math.cos(gateA) * gateOrbit.r * S, y: O.y + Math.sin(gateA) * gateOrbit.r * S * tilt } : null;
+
+    const kShrink = Math.max(0.3, k) * (this.narrow ? 0.85 : 1);
+    if (others > 0) this.drawLinks(sys, placed, sunPos, 15 * q, gatePos, kShrink, others);
+
+    const order = sys.planets.filter((p) => placed.has(p.id) && !(zf > 0 && p.id === this.focusId)).sort((a, b2) => placed.get(a.id)!.z - placed.get(b2.id)!.z);
+    for (const p of order) {
+      const pos = placed.get(p.id)!;
+      const ctx = pos.z < 0 ? b : f;
+      const dimmed = !!this.filter && groupOf(p.tone) !== this.filter;
+      const r = this.drawPlanet(ctx, p, pos, sunPos, kShrink, dimmed ? others * 0.22 : others);
+      this.hits.planets.set(p.id, { x: pos.x * K, y: pos.y * K, r: r * K, z: pos.z });
+    }
+    this.drawSun(sunPos, q, alpha, sys);
+    this.hits.sun = { x: sunPos.x * K, y: sunPos.y * K, r: 22 * q * K, z: 0 };
+    if (gatePos && others > 0) {
+      this.drawGate(gatePos, sys.gate!.pending > 0, others);
+      this.hits.gate = { x: gatePos.x * K, y: gatePos.y * K, r: 10, z: 0 };
+    }
+    // focus planet's system position for the close-up flight
+    const fp = this.focusId ? placed.get(this.focusId) : undefined;
+    this.focusFrom = fp ? { x: fp.x, y: fp.y, r: fp.r * kShrink } : null;
+    this.sunNow = sunPos;
+    this.layoutSystemTags(sys, placed, sunPos, q, gatePos, O, tagAlpha > 0 && others > 0);
+  }
+
+  /**
+   * Agent connections, link style 5 (brief-31): on the back canvas (behind the planets, the sun and the tags).
+   * Every line = dashed [3,5] 1.2 px in the sender's status colour (α .42) + an arrowhead 8 px before the receiver.
+   * While the sender is working / planning / waiting, three pulse rings travel sender → receiver (~3.3 s per line);
+   * reduced motion: the rings rest at the middle. Hover / keyboard focus lights the lines touching that body (α .75,
+   * 1.6 px) and dims the rest to 35 %; the status filter dims lines touching filtered-out planets to 22 %.
+   * Sizes are CSS px (÷K: the canvas is in logical px).
+   */
+  private drawLinks(sys: SystemModel, placed: Map<string, Placed>, sun: { x: number; y: number }, sunR: number, gate: { x: number; y: number } | null, kShrink: number, alpha: number) {
+    if (!sys.links.length) return;
+    const b = this.bctx;
+    const t = this.T;
+    const sunId = sys.sun?.id;
+    const end = (id: string): { x: number; y: number; r: number; tone: Tone } | undefined => {
+      if (id === GATE_END) return gate ? { x: gate.x, y: gate.y, r: 4, tone: 'wait' } : undefined;
+      if (id === sunId) return { x: sun.x, y: sun.y, r: sunR, tone: sys.sun!.tone };
+      const pos = placed.get(id);
+      const p = pos && sys.planets.find((x) => x.id === id);
+      return pos && p ? { x: pos.x, y: pos.y, r: pos.r * kShrink * (0.8 + 0.2 * (pos.z + 1) / 2), tone: p.tone } : undefined;
+    };
+    const hotId = this.kbdKey ?? (this.hoverKey?.startsWith('p:') || this.hoverKey?.startsWith('s:') ? this.hoverKey.slice(2) : this.hoverKey === 'gate' ? GATE_END : null);
+    const px = 1 / K;
+    sys.links.forEach((l, i) => {
+      const A = end(l.from);
+      const B = end(l.to);
+      if (!A || !B) return;
+      const dx = B.x - A.x;
+      const dy = B.y - A.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 1) return;
+      const hot = !!hotId && (l.from === hotId || l.to === hotId);
+      const filtered = !!this.filter && ((l.from !== GATE_END && groupOf(A.tone) !== this.filter) || (l.to !== GATE_END && groupOf(B.tone) !== this.filter));
+      const k = alpha * (hotId && !hot ? 0.35 : 1) * (filtered ? 0.22 : 1);
+      if (k <= 0.002) return;
+      // the Master's lines are its "planning" blue
+      const tone: Tone = l.from === sunId && l.tone === 'work' ? 'think' : l.tone;
+      const [r, g, bl] = rgb(TONE_HEX[tone]);
+      const col = (a: number) => `rgba(${r},${g},${bl},${alpha01(a * k)})`;
+      b.strokeStyle = col(hot ? 0.75 : 0.42);
+      b.lineWidth = (hot ? 1.6 : 1.2) * px;
+      b.setLineDash([3 * px, 5 * px]);
+      b.beginPath();
+      b.moveTo(A.x, A.y);
+      b.lineTo(B.x, B.y);
+      b.stroke();
+      b.setLineDash([]);
+      if (l.live) {
+        const f = this.reduced ? 0.5 : (t * 0.3 + i * 0.13) % 1;
+        const cx = A.x + dx * f;
+        const cy = A.y + dy * f;
+        b.lineWidth = px;
+        for (let n = 0; n < 3; n++) {
+          b.strokeStyle = col(0.6 - n * 0.18);
+          b.beginPath();
+          b.arc(cx, cy, (3 + n * 3 + (this.reduced ? 0 : (f * 4) % 3)) * px, 0, Math.PI * 2);
+          b.stroke();
+        }
+      }
+      // arrowhead: 8 px before the receiver's edge, 8 px long, ±0.5 rad
+      const ang = Math.atan2(dy, dx);
+      const back = B.r + 8 * px;
+      if (back < len - 4 * px) {
+        const tx = B.x - Math.cos(ang) * back;
+        const ty = B.y - Math.sin(ang) * back;
+        b.fillStyle = col(0.9);
+        b.beginPath();
+        b.moveTo(tx, ty);
+        b.lineTo(tx - Math.cos(ang - 0.5) * 8 * px, ty - Math.sin(ang - 0.5) * 8 * px);
+        b.lineTo(tx - Math.cos(ang + 0.5) * 8 * px, ty - Math.sin(ang + 0.5) * 8 * px);
+        b.fill();
+      }
+    });
+  }
+
+  private focusFrom: { x: number; y: number; r: number } | null = null;
+  private sunNow: { x: number; y: number } = { x: 0, y: 0 };
+
+  /** one planet → sprite → drawImage at a fractional position. Returns the drawn body radius (logical px) */
+  private drawPlanet(ctx: CanvasRenderingContext2D, p: Planet, pos: Placed, sun: { x: number; y: number }, kShrink: number, alpha: number): number {
+    const g = this.spr;
+    const c = SPR / 2;
+    const zf = (pos.z + 1) / 2;
+    const sc = 0.8 + 0.2 * zf;
+    const r = Math.max(1, Math.round(p.r * sc * kShrink));
+    const t = this.T;
+    g.clearRect(0, 0, SPR, SPR);
+    if (p.tone === 'wait') {
+      const ph = this.reduced ? 0.45 : (t * 1.1) % 1;
+      ringPx(g, c, c, r + 3 + ph * 7, `rgba(242,193,78,${alpha01((1 - ph) * 0.7)})`);
+    }
+    if (p.tone === 'err') {
+      for (let k = 0; k < 6; k++) {
+        const da = t * 0.9 + k * 1.05;
+        g.fillStyle = k % 2 ? '#ff8f80' : '#a2503c';
+        g.fillRect(Math.round(c + Math.cos(da) * (r + 4 + (k % 3))), Math.round(c + Math.sin(da) * (r + 3)), 1, 1);
+      }
+    }
+    const pal = PLANET_PALETTES[p.palette]!;
+    const sp = sphere(pal, r, sun.x - pos.x, sun.y - pos.y, p.palette % 3 === 0 ? 7 : 0, 1 - zf, this.reduced ? undefined : this.T * 0.2 + p.seat);
+    g.drawImage(sp.canvas, c - sp.r, c - sp.r);
+    const col = TONE_HEX[p.tone];
+    ringPx(g, c, c, r + 2, 'rgba(255,255,255,.08)');
+    if (p.progress !== undefined && p.progress > 0) ringPx(g, c, c, r + 2, col, 0, p.progress);
+    else ringPx(g, c, c, r + 2, col, 0, 1, 6);
+    if (p.tone === 'work' && !this.reduced) {
+      const ma = t * 1.4;
+      g.fillStyle = '#d6dbea';
+      g.fillRect(Math.round(c + Math.cos(ma) * (r + 6)), Math.round(c + Math.sin(ma) * (r + 6) * 0.5), 1, 1);
+    }
+    if (this.kbdKey === p.id) ringPx(g, c, c, r + 5, '#ffffff');
+    else if (this.hoverKey === `p:${p.id}`) {
+      ringPx(g, c, c, r + 6, 'rgba(255,255,255,.9)');
+      ringPx(g, c, c, r + 7, 'rgba(255,255,255,.35)');
+    }
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(g.canvas, pos.x - c, pos.y - c, SPR, SPR);
+    ctx.globalAlpha = 1;
+    return r;
+  }
+
+  private drawSun(at: { x: number; y: number }, q: number, alpha: number, sys: SystemModel) {
+    const p = this.buf;
+    const { x: cx, y: cy } = at;
+    const t = this.T;
+    const corona = rgb('#96aaff');
+    for (let r = Math.round(46 * q); r > Math.round(10 * q); r--) {
+      const a = Math.pow(clamp01(1 - (r - 10 * q) / (36 * q)), 2.2) * 0.55;
+      if (!(a > 0.003)) continue;
+      const th = BAYER[r % 4]![(r * 3) % 4]!;
+      if (th > a * 1.6) continue;
+      ringBuf(p, cx, cy, r, corona, a * alpha);
+    }
+    const ray = rgb('#d2dcff');
+    for (let i = 0; i < 16; i++) {
+      const ang = (i / 16) * 2 * Math.PI + t * 0.05;
+      const len = (6 + ((i * 7) % 5) + (this.reduced ? 0 : Math.sin(t * 1.5 + i) * 2)) * q;
+      for (let k = 0; k < len; k++) p.plot(cx + Math.cos(ang) * (17 * q + k), cy + Math.sin(ang) * (17 * q + k), ray, (1 - k / len) * 0.6 * alpha);
+    }
+    p.blit(sphere(SUN_PAL, Math.round(15 * q), 0, -1), cx, cy, alpha);
+    // lead ring (saturn motif): the back half is hidden behind the body. No lead → just the office star
+    if (!sys.sun) return;
+    const ringFront = rgb('#e9ecff');
+    const ringBack = rgb('#8f9ad0');
+    for (let i = 0; i < 120; i++) {
+      const a = (i / 120) * 2 * Math.PI;
+      if (Math.sin(a) < 0 && Math.abs(Math.cos(a)) < 0.62) continue;
+      p.plot(cx + Math.cos(a) * 24 * q, cy + Math.sin(a) * 6 * q, Math.sin(a) > 0 ? ringFront : ringBack, alpha);
+    }
+    // goal progress arc (harness)
+    if (sys.goal && sys.goal.total > 0) {
+      const done = sys.goal.done / sys.goal.total;
+      const blue = rgb('#5b8cff');
+      ringBuf(p, cx, cy, 20 * q, blue, alpha, 0, done);
+      ringBuf(p, cx, cy, 20 * q, blue, 0.18 * alpha, done, 1, 4);
+    }
+    if (sys.sun && this.kbdKey === sys.sun.id) {
+      ringBuf(p, cx, cy, 27 * q, WHITE, alpha);
+      ringBuf(p, cx, cy, 27 * q + 0.6, WHITE, alpha);
+    }
+  }
+
+  private drawGate(at: { x: number; y: number }, lit: boolean, alpha: number) {
+    const p = this.buf;
+    const c = lit ? AMBER : rgb('#8a7a58');
+    for (let i = -4; i <= 4; i++) {
+      p.plot(at.x + i, at.y, c, alpha);
+      p.plot(at.x, at.y + i, c, alpha);
+    }
+    for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) p.plot(at.x + x, at.y + y, Math.abs(x) <= 1 && Math.abs(y) <= 1 ? c : rgb('#2a2410'), alpha);
+    if (this.kbdKey === 'gate') ringBuf(p, at.x, at.y, 8, WHITE, alpha);
+  }
+
+  private layoutSystemTags(sys: SystemModel, placed: Map<string, Placed>, sun: { x: number; y: number }, q: number, gate: { x: number; y: number } | null, O: { x: number; y: number }, on: boolean) {
+    type R = { x: number; y: number; w: number; h: number; fixed?: boolean; key?: string; ax?: number; ay?: number; ar?: number };
+    const rects: R[] = [];
+    const tilt = this.tilt();
+    const sunTag = sys.sun ? this.tags.get(`s:${sys.sun.id}`) : undefined;
+    const sx = sun.x * K;
+    const sy = sun.y * K;
+    if (sunTag) {
+      this.show(sunTag, on);
+      if (on) {
+        sunTag.el.classList.toggle('kbd', this.kbdKey === sys.sun!.id);
+        sunTag.el.classList.toggle('hov', this.hoverKey === `s:${sys.sun!.id}`);
+        rects.push({ x: sx - sunTag.w / 2, y: sy + 58 * q * K * 0.62 + 14, w: sunTag.w, h: sunTag.h, fixed: true, key: `s:${sys.sun!.id}`, ax: sx, ay: sy, ar: 17 * q * K });
+      }
+    }
+    // the sun body is a fixed obstacle
+    rects.push({ x: sx - 26 * q * K, y: sy - 18 * q * K, w: 52 * q * K, h: 36 * q * K, fixed: true });
+    const gateTag = this.tags.get('gate');
+    if (gateTag) {
+      this.show(gateTag, on && !!gate);
+      if (on && gate) {
+        gateTag.el.classList.toggle('kbd', this.kbdKey === 'gate');
+        gateTag.el.classList.toggle('hov', this.hoverKey === 'gate');
+        rects.push({ x: gate.x * K + 16, y: gate.y * K - 60, w: gateTag.w, h: gateTag.h, key: 'gate', ax: gate.x * K, ay: gate.y * K, ar: 8 });
+      }
+    }
+    for (const p of sys.planets) {
+      const tg = this.tags.get(`p:${p.id}`);
+      const pos = placed.get(p.id);
+      if (!tg) continue;
+      const hot = this.hoverKey === `p:${p.id}` || this.kbdKey === p.id;
+      const visible = on && !!pos && (!sys.dense || p.tone === 'wait' || p.tone === 'err' || hot);
+      this.show(tg, visible);
+      if (!visible || !pos) continue;
+      tg.el.classList.toggle('kbd', this.kbdKey === p.id);
+      tg.el.classList.toggle('hov', this.hoverKey === `p:${p.id}`);
+      tg.el.classList.toggle('on', hot);
+      const dim = !!this.filter && groupOf(p.tone) !== this.filter;
+      tg.el.classList.toggle('dimmed', dim);
+      if (tg.line) tg.line.style.opacity = dim ? '0.2' : '';
+      const px = pos.x * K;
+      const py = pos.y * K;
+      let dx = pos.x - O.x;
+      let dy = (pos.y - O.y) / tilt;
+      const len = Math.hypot(dx, dy) || 1;
+      dx /= len;
+      dy /= len;
+      const dist = (p.r + 16) * K;
+      rects.push({ x: px + dx * dist + (dx < 0 ? -tg.w : 0), y: py + dy * dist * 0.6 - tg.h / 2 + (dy < 0 ? -16 : 16), w: tg.w, h: tg.h, key: `p:${p.id}`, ax: px, ay: py, ar: (p.r + 2) * K });
+      // dense: too many bodies to dodge — tags only avoid each other and the sun
+      if (!sys.dense) rects.push({ x: px - (p.r + 3) * K, y: py - (p.r + 3) * K, w: (p.r + 3) * 2 * K, h: (p.r + 3) * 2 * K, fixed: true });
+    }
+    if (!on) return;
+    this.relax(rects);
+    for (const r of rects) {
+      if (!r.key) continue;
+      const tg = this.tags.get(r.key)!;
+      this.moveTag(tg, r.x, r.y, !!r.fixed);
+      this.leader(tg, r.ax!, r.ay!, r.ar!);
+      this.hits.tagRects.set(r.key, { x: tg.x, y: tg.y, w: tg.w, h: tg.h });
+      // hovered / focused tag comes to the front
+      tg.el.style.zIndex = tg.el.classList.contains('on') ? '2' : '';
+    }
+  }
+
+  // ─── close-up ─────────────────────────────────────────
+
+  private drawFocus(zf: number) {
+    const sys = this.sys;
+    const planet = sys && this.focusId ? sys.planets.find((p) => p.id === this.focusId) : undefined;
+    const ftag = this.tags.get('focus');
+    if (!(zf > 0) || !planet || !this.focusFrom) {
+      for (const el of [...this.fileTags, ...this.moonTags]) el.style.display = 'none';
+      if (ftag) this.show(ftag, false);
+      this.emitAnchor(null);
+      return;
+    }
+    const f = this.fctx;
+    const b = this.bctx;
+    const t = this.T;
+    const from = this.focusFrom;
+    const sun = this.sunNow;
+    const availW = this.narrow ? this.stage.w : this.stage.w - this.panelW;
+    const R0 = Math.max(18, Math.min(52, (this.stage.h / K) * 0.2, (availW / K) * 0.2));
+    const target = { x: (this.stage.x + availW * (this.focus?.question && !this.narrow ? 0.4 : 0.5)) / K, y: (this.stage.y + this.stage.h * (this.narrow ? 0.36 : 0.5)) / K };
+    const cx = from.x + (target.x - from.x) * zf;
+    const cy = from.y + (target.y - from.y) * zf;
+    const R = Math.round(from.r + (R0 - from.r) * zf);
+    const pal = PLANET_PALETTES[planet.palette]!;
+    const col = TONE_HEX[planet.tone];
+
+    // file trail: dots behind the planet (toward the sun side, sloping down), white squares = recent files
+    // the trail streams back toward the lower left (where the planet came from). Files sit 40 steps apart:
+    // labels end at their dot and run left; the horizontal step shrinks so the longest label stays on the stage
+    const files = this.focus?.files ?? [];
+    const light = rgb(pal[3]);
+    const kOf = (i: number) => 40 + i * 40;
+    const left = this.stage.x / K + 8;
+    let sx = 1.5;
+    files.forEach((fl, i) => {
+      const w = (this.fileTag(i).offsetWidth || 220) / K;
+      sx = Math.min(sx, (cx - R - 6 - left - w) / kOf(i));
+    });
+    sx = Math.max(0.25, sx);
+    const SY = 0.28;
+    for (let k = 1; k < 150; k++) {
+      const wig = this.reduced ? 0 : Math.sin(k * 0.08 + t) * 1.5;
+      this.buf.plot(cx - R - 6 - k * sx, cy + R * 0.35 + k * SY + wig, light, (1 - k / 150) * 0.6 * zf);
+    }
+    files.forEach((fl, i) => {
+      const k = kOf(i);
+      const x = cx - R - 6 - k * sx;
+      const y = cy + R * 0.35 + k * SY;
+      for (let yy = -1; yy <= 1; yy++) for (let xx = -1; xx <= 1; xx++) this.buf.plot(x + xx, y + yy, rgb('#eef0f6'), zf);
+      const el = this.fileTag(i);
+      el.style.display = zf > 0.8 ? '' : 'none';
+      // no room for the full path: keep the file name (…/coupon.ts)
+      const room = (x - 3 - left) * K;
+      if (el.dataset.p !== fl.path) {
+        el.dataset.p = fl.path;
+        el.dataset.short = '';
+        el.dataset.k = '';
+      }
+      const short = el.dataset.short === '1' || (el.offsetWidth > room && fl.path.includes('/'));
+      const shown = short ? `…/${fl.path.split('/').pop()}` : fl.path;
+      if (el.dataset.k !== shown + fl.ago) {
+        el.dataset.k = shown + fl.ago;
+        el.dataset.short = short ? '1' : '';
+        el.title = fl.path;
+        el.replaceChildren(document.createTextNode(shown));
+        const em = document.createElement('em');
+        em.textContent = `\u00a0· ${agoText(fl.ago)}`;
+        el.appendChild(em);
+      }
+      el.style.transform = `translate(${((x - 3) * K).toFixed(1)}px, ${((y + 3) * K).toFixed(1)}px) translateX(-100%)`;
+    });
+    for (let i = files.length; i < this.fileTags.length; i++) this.fileTags[i]!.style.display = 'none';
+
+    // moons = subtasks (behind the planet when on the far side)
+    const moons = this.focus?.moons ?? [];
+    const moonPos = moons.map((m, i) => {
+      const an = (this.reduced ? 0 : t * 0.6) + i * 2.1;
+      return { m, x: cx + Math.cos(an) * (R + 22), y: cy + Math.sin(an) * (R + 22) * 0.42, z: Math.sin(an) };
+    });
+    const drawMoon = (mp: (typeof moonPos)[number]) => {
+      const sp = sphere(mp.m.done ? MOON_DONE : MOON_OPEN, 3, cx - mp.x, cy - mp.y);
+      const ctx = mp.z < 0 ? b : f;
+      ctx.globalAlpha = alpha01(zf);
+      ctx.drawImage(sp.canvas, mp.x - sp.r, mp.y - sp.r);
+      ctx.globalAlpha = 1;
+    };
+    moonPos.filter((m) => m.z < 0).forEach(drawMoon);
+
+    // the planet: big sprite with the 10-segment work ring
+    const g = this.sprBig;
+    const c = SPR_BIG / 2;
+    g.clearRect(0, 0, SPR_BIG, SPR_BIG);
+    if (planet.tone === 'wait') {
+      const ph = this.reduced ? 0.4 : (t * 1.1) % 1;
+      ringPx(g, c, c, R + 9 + ph * 10, `rgba(242,193,78,${alpha01((1 - ph) * 0.6)})`);
+    }
+    if (planet.tone === 'err') {
+      for (let k = 0; k < 10; k++) {
+        const da = t * 0.9 + k * 0.63;
+        g.fillStyle = k % 2 ? '#ff8f80' : '#a2503c';
+        g.fillRect(Math.round(c + Math.cos(da) * (R + 9 + (k % 3))), Math.round(c + Math.sin(da) * (R + 7)), 1, 1);
+      }
+    }
+    const sp = sphere(pal, R, sun.x - cx, sun.y - cy, planet.palette % 3 === 0 ? 7 : 0, 0, this.reduced ? undefined : this.T * 0.2 + planet.seat);
+    g.drawImage(sp.canvas, c - sp.r, c - sp.r);
+    const prog = planet.progress;
+    const seg = zf > 0.5 ? FOCUS_SEGMENTS : 0;
+    if (seg) {
+      for (let i = 0; i < seg; i++) {
+        const lit = prog !== undefined ? i / seg < prog : !this.reduced && planet.tone === 'work' && i === Math.floor(t * 2) % seg;
+        ringPx(g, c, c, R + 5, lit ? col : '#262b3b', i / seg + 0.01, (i + 1) / seg - 0.01);
+      }
+    } else {
+      ringPx(g, c, c, R + 2, col, 0, prog ?? 1, prog === undefined ? 6 : 0);
+    }
+    if (this.kbdKey === planet.id) ringPx(g, c, c, R + 8, '#ffffff');
+    f.drawImage(g.canvas, cx - c, cy - c, SPR_BIG, SPR_BIG);
+    moonPos.filter((m) => m.z >= 0).forEach(drawMoon);
+    moonPos.forEach((mp, i) => {
+      const el = this.moonTag(i);
+      const vis = zf > 0.8 && Math.abs(mp.x - cx) > R * 1.05;
+      el.style.display = vis ? '' : 'none';
+      if (!vis) return;
+      const txt = `${mp.m.done ? '✓' : '○'} ${mp.m.title}`;
+      if (el.textContent !== txt) el.textContent = txt;
+      const left = mp.x < cx;
+      el.classList.toggle('left', left);
+      el.style.transform = `translate(${((left ? mp.x - 6 : mp.x + 6) * K).toFixed(1)}px, ${((mp.y - 6) * K).toFixed(1)}px)${left ? ' translateX(-100%)' : ''}`;
+    });
+    for (let i = moons.length; i < this.moonTags.length; i++) this.moonTags[i]!.style.display = 'none';
+
+    // close-up tag above the planet
+    this.tagContent('focus', this.groups.f, planet.tone, planet.name, planet.sub);
+    const tg = this.tags.get('focus')!;
+    this.show(tg, true);
+    tg.el.classList.add('focus');
+    this.moveTag(tg, cx * K - tg.w / 2, (cy - R - 12) * K - tg.h, true);
+    this.emitAnchor(zf >= 0.98 ? { x: cx * K, y: cy * K, r: (R + 6) * K } : null);
+  }
+
+  private fileTag(i: number): HTMLDivElement {
+    while (this.fileTags.length <= i) {
+      const el = document.createElement('div');
+      el.className = 'u-ftag';
+      this.groups.f.appendChild(el);
+      this.fileTags.push(el);
+    }
+    return this.fileTags[i]!;
+  }
+
+  private moonTag(i: number): HTMLDivElement {
+    while (this.moonTags.length <= i) {
+      const el = document.createElement('div');
+      el.className = 'u-ftag moon';
+      this.groups.f.appendChild(el);
+      this.moonTags.push(el);
+    }
+    return this.moonTags[i]!;
+  }
+
+  private emitAnchor(a: { x: number; y: number; r: number } | null) {
+    const p = this.anchor;
+    if (!a && !p) return;
+    if (a && p && Math.abs(a.x - p.x) < 1 && Math.abs(a.y - p.y) < 1 && Math.abs(a.r - p.r) < 1) return;
+    this.anchor = a;
+    this.cb.onAnchor?.(a);
+  }
+}
+
+/** set by the view so file ages use the app's relative-time words */
+let agoText: (ms: number) => string = (ms) => `${Math.round(ms / 1000)}s`;
+export function setAgoFormatter(fn: (ms: number) => string) {
+  agoText = fn;
+}
+
+function inside(r: { x: number; y: number; w: number; h: number }, x: number, y: number) {
+  return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+}

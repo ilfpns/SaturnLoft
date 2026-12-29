@@ -56,6 +56,16 @@ const RING_MASK = `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='htt
  * 왼쪽 메뉴 맨 위 로고: 호버하면 고리가 흐르는 우주 그라데이션으로 바뀌고 로고가 살짝 기울며 빛난다 (§3-8).
  * 그라데이션은 고리 모양 마스크 안에서 transform으로만 흐른다. reduced-motion이면 색만 바뀐다 (CSS)
  */
+/** our pixel Saturn logo as a plain menu icon (currentColor, brief-27: the rail "Universe" item) */
+export function SaturnIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg className="icon saturn-icon" viewBox="0 0 32 32" shapeRendering="crispEdges" width={size} height={size} fill="currentColor" aria-hidden="true">
+      <path d={LOGO_PLANET} />
+      <path d={LOGO_RING} />
+    </svg>
+  );
+}
+
 export function RailLogo({ size = 26 }: { size?: number }) {
   return (
     <span className="rail-logo" style={{ width: size, height: size }} aria-hidden="true">

@@ -68,7 +68,7 @@ describe('connector kinds (brief-15)', () => {
     expect(t('kind.local')).toBe('로컬 모델');
     expect(t('tag.observe')).toBe('보기 전용');
     setLang('en');
-    expect(t('kind.mux')).toBe('Multiplexer');
+    expect(t('kind.mux')).toBe('Terminal manager'); // brief-27 plain words
     expect(t('tag.harness')).toBe('Runs the harness');
     expect(t('cx.request')).toBe('Request a connector');
   });

@@ -150,9 +150,9 @@ describe('render: board, attention strip, menu', () => {
       createElement(TaskBoard, { tasks: [task({ id: 'a', status: 'queued' }), task({ id: 'b', status: 'failed', branch: 'oma/b', attention: 'gate-failed' })], gates: [gate], agents: {}, onApprove: () => undefined, onReview: () => undefined }),
     );
     expect(html.match(/class="tb-col /g)).toHaveLength(4);
-    expect(html).toContain('To do · 1');
-    expect(html).toContain('In progress · 1');
-    expect(html).toContain('Needs my approval · 1');
+    expect(html).toContain('To do\u00a0· 1');
+    expect(html).toContain('In progress\u00a0· 1');
+    expect(html).toContain('Needs my approval\u00a0· 1');
     expect(html).toContain('Merge into main?');
     expect(html).toContain('Check (tests) failed');
     expect(html.match(/btn sm primary/g)).toHaveLength(1);

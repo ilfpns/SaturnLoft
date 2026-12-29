@@ -6,18 +6,20 @@ SaturnLoft (formerly Oh-my-Agents) is licensed under AGPL-3.0-only (see `LICENSE
 
 | Component | Version | License | Source | Location |
 |---|---|---|---|---|
+| Lucide icons — 16 SVG paths only (play, bell, triangle-alert, moon, split, check, languages, book-open, settings, search, git-commit, arrow-up, arrow-down, key-round, minimize-2, maximize-2) in the web app | lucide.dev (paths copied 2026-12) | ISC (portions MIT, from Feather) | https://github.com/lucide-icons/lucide | `apps/web/src/universe/icons.tsx` (license text: `apps/web/src/universe/LICENSE-lucide.txt`) |
 | Silkscreen font (regular, woff2 subsets) | @fontsource/silkscreen 6.0.0 | SIL Open Font License 1.1 | https://github.com/googlefonts/silkscreen | `apps/web/src/assets/fonts/` (license text: `OFL.txt` in the same folder) |
 | Space Grotesk font (variable 300–700, Latin subset, woff2) — landing site | 2.000 | SIL Open Font License 1.1 | https://github.com/floriankarsten/space-grotesk | `site/src/fonts/SpaceGrotesk-var.woff2` (license text: `site/src/fonts/OFL-SpaceGrotesk.txt`) |
 | JetBrains Mono font (variable 400–700, Latin subset, woff2) — landing site and web app | 2.211 | SIL Open Font License 1.1 | https://github.com/JetBrains/JetBrainsMono | `site/src/fonts/JetBrainsMono-var.woff2` and `apps/web/src/assets/fonts/JetBrainsMono-var.woff2` (license text: `OFL-JetBrainsMono.txt` in each folder) |
 | Pretendard font (variable, weight axis limited to 400–700, subset to the Hangul used on the Korean landing page, woff2), shipped renamed as "OMA Sans KR" — landing site | 1.3.9 | SIL Open Font License 1.1 | https://github.com/orioncactus/pretendard | `site/src/fonts/OMASansKR-var.woff2` (license text: `site/src/fonts/OFL-Pretendard.txt`; rebuild script: `site/tools/subset-ko-font.py`) |
 
 Copyright 2001 The Silkscreen Project Authors. The font files are unmodified.
+Lucide: Copyright (c) Lucide Contributors 2022; portions Copyright (c) 2013-2023 Cole Bemis (Feather, MIT). The sixteen icon paths are unmodified.
 Copyright 2020 The Space Grotesk Project Authors. Copyright 2020 The JetBrains Mono Project Authors. The Space Grotesk and JetBrains Mono files (landing site; JetBrains Mono also in the web app) are Latin subsets of the originals; their font names are unchanged, as the OFL permits (no Reserved Font Names are declared).
 Copyright (c) 2021, Kil Hyung-jin, with Reserved Font Name Pretendard. The landing-site Hangul file is a modified (subset, weight-limited) version of Pretendard, so per OFL 1.1 §3 it does not use the Reserved Font Name and is named "OMA Sans KR".
 
 ## Trademarks
 
-Claude Code, Codex, herdr and Ollama are named in the app and on the landing site only to indicate compatibility; the trademarks belong to their owners. No third-party logos are included — all icons and glyphs are original. SaturnLoft is an independent project and is not affiliated with or endorsed by them.
+Claude Code, Codex, herdr and Ollama are named in the app and on the landing site only to indicate compatibility; the trademarks belong to their owners. No third-party logos are included — all icons and glyphs are original, except the sixteen Lucide icons listed above (ISC). SaturnLoft is an independent project and is not affiliated with or endorsed by them.
 
 ## Runtime npm dependencies
 

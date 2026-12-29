@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { formatMsg, interpolate, isMsg, SRV_KO, type Conflict, type ConflictAction, type Msg } from '@oma/shared';
 import { en, enSrv } from './en.ts';
+import { objParticle } from './particle.ts';
 import { ko, koSrv } from './ko.ts';
 
 /** Tiny in-house i18n: t(key, params), `{name}` interpolation, ICU-style `{n, plural, one {# file} other {# files}}`. */
@@ -64,8 +65,18 @@ export function useLang(): Lang {
 }
 
 /** UI 문자열 */
+/** no-break space before a middle dot: "name ·" stays together, no line starts with "·" (brief-28 §3-6) */
+export const NBSP_DOT = '\u00a0· ';
+export const bindDots = (s: string): string => s.replace(/ · /g, NBSP_DOT);
+
+/** `{name|을를}` → the value + 을 or 를 chosen for it (brief-30 §33 addendum; one shared helper: ./particle.ts) */
+function josa(tpl: string, params?: Params): string {
+  if (!params || !tpl.includes('|')) return tpl;
+  return tpl.replace(/\{(\w+)\|\u{C744}\u{B97C}\}/gu, (m, k: string) => (params[k] === undefined ? m : `${params[k]}${objParticle(String(params[k]))}`));
+}
+
 export function t(key: Key, params?: Params): string {
-  return interpolate(plural(UI[lang][key] ?? en[key] ?? key, params, locale()), params);
+  return bindDots(interpolate(josa(plural(UI[lang][key] ?? en[key] ?? key, params, locale()), params), params));
 }
 
 const pluralRules = new Map<string, Intl.PluralRules>();

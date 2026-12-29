@@ -19,6 +19,9 @@ export function AboutMenu({ children, className = 'about-btn', label }: { childr
   const panel = useRef<HTMLDivElement>(null);
   const coffee = safeHttpsUrl(SPONSOR_URL);
   const pop = usePresence(open);
+  // universe mode (brief-27 §3-9): the popover is "Settings" with About as its first tab
+  const tabbed = !useStore((s) => s.classicView);
+  const [tab, setTab] = useState<'about' | 'display'>('about');
 
   useEffect(() => {
     if (!open) return;
@@ -67,6 +70,17 @@ export function AboutMenu({ children, className = 'about-btn', label }: { childr
       </button>
       {pop.mounted && (
         <div className="about-pop" role="dialog" aria-label={t('about.open')} ref={panel} data-state={pop.state} onAnimationEnd={pop.onAnimationEnd} inert={!open}>
+          {tabbed && (
+            <div className="about-tabs" role="tablist" aria-label={t('u.settings')}>
+              {(['about', 'display'] as const).map((k) => (
+                <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
+                  {k === 'about' ? t('u.about') : t('u.display')}
+                </button>
+              ))}
+            </div>
+          )}
+          {(!tabbed || tab === 'about') && (
+            <>
           <p className="about-title">{t('about.title')}</p>
           <p className="about-tagline muted">{t('about.tagline')}</p>
           <dl className="about-meta">
@@ -90,6 +104,12 @@ export function AboutMenu({ children, className = 'about-btn', label }: { childr
               </a>
             )}
           </p>
+            </>
+          )}
+          {(!tabbed || tab === 'display') && (
+            <>
+          {/* Settings › Display › Classic view (brief-25 §3-7): the station office and block view, kept for one release */}
+          <ClassicToggle />
           {/* Settings > Phone access (B40, laptop only — the phone never sees this menu) */}
           <p className="about-links ez-row ez-wrap">
             <button
@@ -103,6 +123,10 @@ export function AboutMenu({ children, className = 'about-btn', label }: { childr
               {t('ph.menu')}
             </button>
           </p>
+            </>
+          )}
+          {(!tabbed || tab === 'about') && (
+            <>
           {/* 문제가 있을 때: 버그 제보 · 진단 정보 복사 (dev-39) — 같은 작은 버튼 줄 */}
           <p className="about-links about-bug ez-row ez-wrap">
             <ReportBugLink className="btn sm" />
@@ -117,9 +141,27 @@ export function AboutMenu({ children, className = 'about-btn', label }: { childr
               {t('bug.diagnostics')}
             </button>
           </p>
+            </>
+          )}
         </div>
       )}
       {diag && <DiagnosticsDialog onClose={() => setDiag(false)} />}
+    </div>
+  );
+}
+
+function ClassicToggle() {
+  const on = useStore((s) => s.classicView);
+  return (
+    <div className="about-display">
+      <span className="about-display-h">{t('u.display')}</span>
+      <label className="about-toggle">
+        <input type="checkbox" checked={on} onChange={(e) => useStore.getState().setClassicView(e.target.checked)} />
+        <span>
+          <b>{t('u.classic')}</b>
+          <small className="muted">{t('u.classicSub')}</small>
+        </span>
+      </label>
     </div>
   );
 }

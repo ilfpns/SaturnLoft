@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { useStore } from '../store.ts';
+import { shownMode, useStore } from '../store.ts';
 import { useDisconnected } from '../hooks.ts';
 import { detailText, selfName, setLang, t, useLang } from '../i18n/index.ts';
 import { useEscLayer } from '../escape.ts';
@@ -88,7 +88,7 @@ export const AV_CROP_SM = { cell: 2, max: 18 };
 /** One card at the bottom of the phone office: the selected agent, else the office's main agent. Tap = the read-only sheet */
 function RemotePick() {
   const view = useStore((s) => s.view);
-  const mode = useStore((s) => s.officeMode);
+  const mode = useStore((s) => shownMode(s.officeMode, s.classicView));
   const selected = useStore((s) => s.selectedAgentId);
   const agent = useStore((s) => {
     if (s.view !== 'office' || !s.officeId) return undefined;

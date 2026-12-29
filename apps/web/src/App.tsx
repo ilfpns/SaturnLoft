@@ -1,5 +1,7 @@
 import { Suspense, useEffect, useState } from 'react';
-import { useStore, type View } from './store.ts';
+import { MasterPanel } from './universe/MasterPanel.tsx';
+import { WaitingPop } from './universe/WaitingPop.tsx';
+import { shownMode, useStore, type View } from './store.ts';
 import { Head, Rail } from './components/shell/Shell.tsx';
 import { Starfield } from './components/shell/Starfield.tsx';
 import { ActivityBar, LogView } from './components/shell/ActivityLog.tsx';
@@ -30,6 +32,7 @@ const routes = {
   connections: retryableLazy(() => import('./views/Connections.tsx').then((m) => ({ default: m.Connections }))),
   lobby: retryableLazy(() => import('./views/Lobby.tsx').then((m) => ({ default: m.Lobby }))),
   block: retryableLazy(() => import('./views/BlockView.tsx').then((m) => ({ default: m.BlockView }))),
+  universe: retryableLazy(() => import('./universe/UniverseView.tsx').then((m) => ({ default: m.UniverseView }))),
   phone: retryableLazy(() => import('./remote/PhoneAccess.tsx').then((m) => ({ default: m.PhoneAccess }))),
   home: retryableLazy(() => import('./remote/RemoteHome.tsx').then((m) => ({ default: m.RemoteHome }))),
 };
@@ -116,7 +119,8 @@ function AppMain() {
   const selected = useStore((s) => s.selectedAgentId);
   const officeId = useStore((s) => s.officeId);
   const repoOpen = useStore((s) => s.repoOpen);
-  const officeMode = useStore((s) => s.officeMode);
+  const officeMode = useStore((s) => shownMode(s.officeMode, s.classicView));
+  const classic = useStore((s) => s.classicView);
   // 메인 에이전트는 오피스마다 따로
   const mainId = useStore((s) => pickMainAgent(s.officeId ? agentsInOffice(s.agents, s.officeId) : s.agents, s.mainPinned));
   const disconnected = useDisconnected();
@@ -249,8 +253,8 @@ function AppMain() {
         chordAt = Date.now();
         return;
       }
-      // 다른 뷰에서 Esc → 오피스
-      if (e.key === 'Escape' && s.view !== 'office') s.setView('office');
+      // 다른 뷰에서 Esc → 오피스 (우주 보기의 로비 = 은하 단계: 더 축소할 곳이 없다 — 우주 보기가 Esc를 맡는다)
+      if (e.key === 'Escape' && s.view !== 'office' && !(s.view === 'lobby' && !s.classicView)) s.setView('office');
       // [ ] → 이전/다음 오피스
       if ((e.key === '[' || e.key === ']') && (s.view === 'office' || s.view === 'lobby')) {
         const next = neighborOffice(buildOffices(s.agents, Date.now(), s.mainPinned), s.officeId, e.key === ']' ? 1 : -1);
@@ -269,11 +273,15 @@ function AppMain() {
   const TaskGraph = routes.graph.get();
   const Connections = routes.connections.get();
   const BlockView = routes.block.get();
+  const UniverseView = routes.universe.get();
   const PhoneAccess = routes.phone.get();
   const RemoteHome = routes.home.get();
   const onOffice = view === 'office';
+  // universe view: one zoomable picture for the lobby (galaxy) and the office (system → close-up), brief-25
+  const universe = !classic && (view === 'lobby' || (onOffice && officeMode === 'universe'));
+  const universeLive = !classic && (view === 'lobby' || onOffice);
   return (
-    <div className={`app shell view-${view} ${onOffice ? `mode-${officeMode}` : ''} ${panel ? 'has-panel' : ''}${REMOTE ? ' remote' : ''}${REMOTE && disconnected ? ' rm-stale' : ''}`}>
+    <div className={`app shell view-${view} ${onOffice || universe ? `mode-${universe ? 'universe' : officeMode}` : ''} ${panel ? 'has-panel' : ''}${REMOTE ? ' remote' : ''}${REMOTE && disconnected ? ' rm-stale' : ''}${classic ? '' : ' u-mode'}`}>
       <Starfield />
       {/* 키보드: Tab 순서를 보이는 순서(메뉴 → 머리 줄 → 내용)대로, 맨 앞에 "내용으로 건너뛰기" (qa-10 P2-11) */}
       <button type="button" className="skip-link" onClick={() => document.querySelector<HTMLElement>('main.main')?.focus()}>
@@ -284,11 +292,13 @@ function AppMain() {
       <Head />
       <main className="main" tabIndex={-1}>
         {/* 오피스는 다른 뷰로 가도 내리지 않는다 (Pixi 재초기화 방지). 블록·기록 보기 동안은 멈춘다 */}
-        <OfficeView active={onOffice && officeMode === 'office'} />
-        <RouteBoundary connected={connected} onRetry={retryRoutes} resetKey={`${view}:${officeMode}`}>
+        {classic && <OfficeView active={onOffice && officeMode === 'office'} />}
+        <RouteBoundary connected={connected} onRetry={retryRoutes} resetKey={`${view === 'lobby' && !classic ? 'office' : view}:${officeMode}`}>
           <Suspense fallback={<div className="view" />}>
+            {/* stays mounted between lobby ⇄ office ⇄ activity so the zoom is one continuous flight; paused when not shown */}
+            {universeLive && <UniverseView active={universe} />}
             {onOffice && officeMode === 'block' && <BlockView />}
-            {view === 'lobby' && <Lobby />}
+            {view === 'lobby' && classic && <Lobby />}
             {view === 'dashboard' && <Dashboard />}
             {view === 'graph' && <TaskGraph />}
             {view === 'connections' && !REMOTE && <Connections />}
@@ -297,13 +307,13 @@ function AppMain() {
           </Suspense>
         </RouteBoundary>
         {onOffice && officeMode === 'log' && <LogView />}
-        {onOffice && officeMode !== 'log' && <ActivityBar />}
+        {(onOffice || universe) && officeMode !== 'log' && <ActivityBar />}
         {/* 오른쪽 패널: 닫을 때 비켜 사라지고, 열린 채 바꾸면 내용만 바뀐다 (brief-12). 다른 뷰로 가면 바로 내린다 */}
-        <Presence value={panel} animateExit={onOffice} swapKey={(p) => `${p.kind}:${p.id}`}>
-          {(p) => (p.kind === 'control' ? <ControlPanel agentId={p.id} officeId={p.officeId} /> : p.kind === 'side' ? <SidePanel agentId={p.id} /> : <RepoPanel officeId={p.id} />)}
+        <Presence value={panel} animateExit={onOffice || universeLive} swapKey={(p) => `${p.kind}:${p.id}`}>
+          {(p) => (p.kind === 'control' ? (classic ? <ControlPanel agentId={p.id} officeId={p.officeId} /> : <MasterPanel agentId={p.id} />) : p.kind === 'side' ? <SidePanel agentId={p.id} /> : <RepoPanel officeId={p.id} />)}
         </Presence>
         {/* 연결된 AI가 없으면 정거장 그림 위 가운데에 환영 카드 */}
-        {onOffice && empty && !REMOTE && <EmptyState overlay />}
+        {onOffice && !universe && empty && !REMOTE && <EmptyState overlay />}
         {/* 끊긴 동안: 마지막 데이터를 그대로 두고 어둡게 덮는다 (클릭은 통과) */}
         {disconnected && <div className="disconnected-dim" aria-hidden />}
       </main>
@@ -312,6 +322,7 @@ function AppMain() {
       {REMOTE && addHome && <AddHomeHint onClose={() => setAddHome(false)} />}
       <ShortcutHelp />
       <VersionBanner />
+      {!classic && !REMOTE && <WaitingPop />}
       <Notice />
     </div>
   );

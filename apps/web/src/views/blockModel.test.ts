@@ -52,10 +52,10 @@ describe('buildBlocks', () => {
     setLang('ko', false);
     const ko = Object.fromEntries(buildBlocks({ agents, tasks, mainId: 'lead', gatesPending: 0 }).blocks.map((b) => [b.id, b.sub]));
     expect(ko.lead).toBe('리더 · 일 나누는 중');
-    expect(ko.api).toBe('Apply coupon · 작업 중');
-    expect(ko.db).toBe('Orders migration · 내 답 기다림');
+    expect(ko.api).toBe('Apply coupon · 일하는 중');
+    expect(ko.db).toBe('Orders migration · 답을 기다려요');
     expect(ko.test).toBe('Checks · 막힘');
-    expect(ko.rev).toBe('Review · 대기');
+    expect(ko.rev).toBe('Review · 차례 기다림');
   });
 
   it('line word rules: busy lead splits work, a resting member with a queued task waits', () => {
@@ -131,7 +131,7 @@ describe('buildBlocks', () => {
 
   it('status words and aria text', () => {
     const g = buildBlocks({ agents: team(), tasks: [], mainId: undefined, gatesPending: 0 });
-    expect(g.blocks.find((b) => b.id === 'db')!.word).toMatch(/me|내 답/);
+    expect(g.blocks.find((b) => b.id === 'db')!.word).toMatch(/me|답을/);
     expect(g.wires).toEqual([]);
     expect(g.goal).toBeUndefined();
   });

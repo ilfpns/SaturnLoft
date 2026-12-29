@@ -7,6 +7,7 @@ import { setLang, useLang } from './i18n/index.ts';
 import { getToken, isPairPath, REMOTE, installRemoteFetch } from './remote/mode.ts';
 import { PairPage } from './remote/PairPage.tsx';
 import { registerShell } from './remote/pwa.ts';
+import { installScrollFade } from './scrollFade.ts';
 import './assets/fonts/silkscreen.css';
 import './assets/fonts/jetbrains-mono.css';
 import './tokens.css';
@@ -28,6 +29,9 @@ if (REMOTE) {
   if (!saved) setLang(navigator.language.toLowerCase().startsWith('ko') ? 'ko' : 'en', false);
   registerShell();
 }
+
+// brief-30 §21: hidden scrollbars + a bottom fade while there's more below
+if (typeof MutationObserver === 'function') installScrollFade();
 
 // React 바깥에서 한 번만 연결 (StrictMode의 이중 effect와 무관하게). 짝 맺기 페이지는 아직 토큰이 없어 연결하지 않는다
 if (!pairing && (!REMOTE || getToken())) connectWs();

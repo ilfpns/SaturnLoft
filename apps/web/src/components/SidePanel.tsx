@@ -16,6 +16,7 @@ import { ConnTagChip, KindTile, kindName } from './Kind.tsx';
 import { agentKind, BETA_SOURCES } from '../connectors.ts';
 import { AgentPill, Label, Notice, toneOf } from './ui.tsx';
 import { detailText, locale, officeLabel, t } from '../i18n/index.ts';
+import { breakable } from './breakable.tsx';
 
 /** 머리: 상태색 별(26px 칸) · 이름 · "Claude Code · 오피스" · 닫기 */
 export function EzPanelHead({ agent, kicker, onClose }: { agent: AgentState; kicker?: string; onClose: () => void }) {
@@ -135,7 +136,8 @@ export function SidePanel({ agentId }: { agentId: string }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && useStore.getState().view === 'office') select(null);
+      // universe mode: Esc is handled in one place (UniverseView), one step at a time (brief-30 §30-1)
+      if (e.key === 'Escape' && useStore.getState().view === 'office' && useStore.getState().classicView) select(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -158,7 +160,7 @@ export function SidePanel({ agentId }: { agentId: string }) {
               {question && (
                 <div className="ez-card">
                   <Label>{t('ez.asking')}</Label>
-                  <p className="ez-quote">“{question}”</p>
+                  <p className="ez-quote breakable">“{breakable(question)}”</p>
                 </div>
               )}
               <NextAction agent={agent} />

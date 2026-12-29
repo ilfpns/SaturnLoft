@@ -14,9 +14,13 @@ import { License } from './License.tsx';
 import { ConnTagChip, KindTile, kindName } from '../components/Kind.tsx';
 import { CONN_KINDS, matchesKind, REQUEST_CONNECTOR_URL, SOON, sourceStatusKind, sourceTags, unusedPresets, type KindFilter, type ReadyPreset } from '../connectors.ts';
 import { detailText, t } from '../i18n/index.ts';
+import { LucideIcon } from '../universe/icons.tsx';
 import { tRich } from '../i18n/rich.tsx';
 
 const REFRESH_MS = 10_000;
+const SCAN_MIN_MS = 900;
+const SCAN_RESULT_MS = 1800;
+const DOT_MS = 350;
 
 /** 아직 없는 소스의 설치 안내 (새 탭) */
 const INSTALL_URL: Record<string, string> = {
@@ -86,6 +90,8 @@ export const apiKeysConnected = (list: readonly ConnectionInfo[], agents: Record
 const AGENT_SOURCE_OF: Record<string, string> = { 'api-key': 'api' };
 
 export function Connections() {
+  // universe mode: planet badges + continuous rounded cards (brief-25 addendum 2, brief-26)
+  const classic = useStore((s) => s.classicView);
   const agents = useStore((s) => s.agents);
   const [sources, setSources] = useState<SourceStatus[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -102,15 +108,19 @@ export function Connections() {
   const [rechecking, setRechecking] = useState(false);
   const keys = useApiKeys();
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<SourceStatus[] | string> => {
     setLoading(true);
     try {
       const res = await fetch('/api/sources');
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setSources((await res.json()) as SourceStatus[]);
+      const list = (await res.json()) as SourceStatus[];
+      setSources(list);
       setError(null);
+      return list;
     } catch (e) {
-      setError(t('src.loadFailed', { error: e instanceof Error ? e.message : String(e) }));
+      const msg = e instanceof Error ? e.message : String(e);
+      setError(t('src.loadFailed', { error: msg }));
+      return msg;
     } finally {
       setLoading(false);
     }
@@ -137,6 +147,26 @@ export function Connections() {
   // API 키 어댑터는 늘 켜져 있다 → 등록한 키가 있고 확인이 실패한 키가 없어야 연결됨
   const failed = failedKeys(keys.list, agents);
   const connected = (s: SourceStatus) => isConnected(s) && (s.id !== 'api-key' || apiKeysConnected(keys.list, agents));
+
+  // brief-30 §8: "Search again" → one toast: "다시 찾는 중" + turning dots (≥ 900 ms), then the same toast says what it found
+  const [scan, setScan] = useState<{ phase: 'running' } | { phase: 'done'; text: string } | null>(null);
+  const found = (list: readonly SourceStatus[]) => new Set(list.filter((s) => s.detected || connected(s)).map((s) => s.id));
+  const rescan = async () => {
+    if (scan?.phase === 'running') return;
+    const before = found(sources ?? []);
+    const t0 = Date.now();
+    setScan({ phase: 'running' });
+    const res = await load();
+    await new Promise((r) => setTimeout(r, Math.max(0, SCAN_MIN_MS - (Date.now() - t0))));
+    const n = typeof res === 'string' ? -1 : [...found(res)].filter((id) => !before.has(id)).length;
+    setScan({ phase: 'done', text: n < 0 ? t('cfx.rescanFailed', { error: res as string }) : n === 0 ? t('scan.none') : t('scan.found', { n }) });
+  };
+  useEffect(() => {
+    if (scan?.phase !== 'done') return;
+    const id = setTimeout(() => setScan(null), SCAN_RESULT_MS);
+    return () => clearTimeout(id);
+  }, [scan]);
+  const nOn = all.filter(connected).length;
 
   /** 실패한 키를 다시 확인 (서버가 api:<id> 상태도 갱신한다) */
   const recheck = async () => {
@@ -219,12 +249,28 @@ export function Connections() {
   };
 
   return (
-    <section className="view view-scroll ez-page">
-      <BackBar title={t('tab.connections')} sub={t('ez.connSub')}>
-        <button className="btn" onClick={() => void load()} disabled={loading}>
-          {loading ? t('common.checking') : t('ez.findAgain')}
-        </button>
+    <section className={`view view-scroll ez-page ${classic ? '' : 'cx-v2'}`} tabIndex={0} aria-label={t('tab.connections')}>
+      {/* brief-30 §12: CONNECTIONS in the logo style, no subtitle (universe mode) */}
+      <BackBar title={classic ? t('tab.connections') : t('wm.connections')} {...(classic ? { sub: t('ez.connSub') } : { wordmark: { label: t('tab.connections') } })}>
+        {classic && (
+          <button className="btn" onClick={() => void rescan()} disabled={scan?.phase === 'running'}>
+            {t('ez.findAgain')}
+          </button>
+        )}
       </BackBar>
+      {/* brief-30 §9: one summary line — how many tools are connected now */}
+      {!classic && sources !== null && (
+        <div className="cx-scan">
+          <span className="cx-scan-tile" aria-hidden>
+            <LucideIcon name="check" size={14} />
+          </span>
+          <b className="ez-grow">{nOn === 0 ? t('scan.summaryNone') : t('scan.summary', { n: nOn })}</b>
+          <button className="btn" onClick={() => void rescan()} disabled={scan?.phase === 'running'}>
+            {t('ez.findAgain')}
+          </button>
+        </div>
+      )}
+      <ScanToast scan={scan} />
 
       {error && <Notice tone="err" title={<b>{error}</b>} action={<button className="btn sm" onClick={() => void load()}>{t('common.retry')}</button>} />}
       {keyMsg && <Notice tone={keyMsg.ok ? 'done' : 'wait'} glyph={keyMsg.ok ? 'done' : 'err'} title={keyMsg.text} action={<button className="btn sm quiet" onClick={() => setKeyMsg(null)}>{t('common.close')}</button>} />}
@@ -460,5 +506,32 @@ export function Connections() {
         />
       )}
     </section>
+  );
+}
+
+/** the rescan toast (brief-30 §8): announced once while running (the dots are aria-hidden), then the result in place */
+function ScanToast({ scan }: { scan: { phase: 'running' } | { phase: 'done'; text: string } | null }) {
+  const [dots, setDots] = useState(3);
+  const running = scan?.phase === 'running';
+  useEffect(() => {
+    if (!running) return;
+    const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) return setDots(3);
+    setDots(1);
+    const id = setInterval(() => setDots((n) => (n % 3) + 1), DOT_MS);
+    return () => clearInterval(id);
+  }, [running]);
+  return (
+    <div className={`cx-toast ${scan ? 'on' : ''}`} role="status" aria-live="polite">
+      {scan?.phase === 'running' && (
+        <>
+          {t('scan.running')}
+          <span className="cx-dots" aria-hidden>
+            {'.'.repeat(dots)}
+          </span>
+        </>
+      )}
+      {scan?.phase === 'done' && scan.text}
+    </div>
   );
 }

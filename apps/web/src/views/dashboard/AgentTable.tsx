@@ -237,6 +237,7 @@ export function AgentTable({ agents, now, onOpen, columns = [] }: { agents: Agen
               <th
                 key={c.id}
                 className={c.className}
+                title={c.id === 'context' ? t('tip.context') : undefined}
                 aria-sort={c.key && sort.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}
               >
                 {c.key ? (

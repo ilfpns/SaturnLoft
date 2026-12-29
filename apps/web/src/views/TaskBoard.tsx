@@ -7,6 +7,9 @@ import { BOARD_COLUMNS, buildBoard, columnCount, taskTimeline, type BoardColumn 
 import { attentionLabel, PHASE_LABEL, STEP_FAILED } from './TaskSide.tsx';
 import { GATE_QUESTION } from './GatesPanel.tsx';
 import { labels, msgText, t } from '../i18n/index.ts';
+import { useStore } from '../store.ts';
+import { Ticks } from './dashboard/Ticks.tsx';
+import { taskProgress } from './taskGoal.ts';
 
 const COLUMN_TONE: Record<BoardColumn, Tone> = { todo: 'rest', doing: 'work', approval: 'wait', done: 'done' };
 const COLUMN_LABEL: Record<BoardColumn, string> = labels({ todo: 'tb.todo', doing: 'tb.doing', approval: 'tb.approval', done: 'tb.done' });
@@ -47,6 +50,8 @@ function Assignee({ task, agents }: { task: Task; agents: Record<string, AgentSt
 
 function TaskCard({ task, tasks, agents, onOpen }: { task: Task; tasks: readonly Task[]; agents: Record<string, AgentState>; onOpen?: (id: string) => void }) {
   const herdr = useLastHerdrCheck();
+  // universe mode: running cards show their stage progress as ticks (brief-27 §3-9)
+  const ticks = useStore((s) => !s.classicView) && task.status === 'running';
   // 선택적 한 줄: 기다리는 선행 작업 / 하는 일 / 단계
   const waitingOn = task.status === 'pending' || task.status === 'queued' ? task.deps.map((d) => tasks.find((x) => x.id === d)).filter((x): x is Task => !!x && x.status !== 'done') : [];
   const line =
@@ -73,6 +78,7 @@ function TaskCard({ task, tasks, agents, onOpen }: { task: Task; tasks: readonly
       ) : (
         line && <span className="tb-line">{line}</span>
       )}
+      {ticks && <Ticks n={40} ratio={taskProgress(task)} height={10} radius={1} color="var(--st-work)" className="tb-ticks" />}
     </>
   );
   return onOpen ? (
@@ -107,10 +113,10 @@ export function TaskBoard({
   return (
     <div className="tb" role="list" aria-label={t('tb.label')}>
       {BOARD_COLUMNS.map((col) => (
-        <section key={col} className={`tb-col tb-${col}`} role="listitem" aria-label={`${COLUMN_LABEL[col]} · ${columnCount(board, col)}`}>
+        <section key={col} className={`tb-col tb-${col}`} role="listitem" aria-label={t('tb.colCount', { label: COLUMN_LABEL[col], n: columnCount(board, col) })}>
           <h2 className="tb-head">
             <StatusDot tone={COLUMN_TONE[col]} glyph={COLUMN_GLYPH[col]} />
-            {COLUMN_LABEL[col]} · {columnCount(board, col)}
+            {t('tb.colCount', { label: COLUMN_LABEL[col], n: columnCount(board, col) })}
           </h2>
           <div className="tb-list">
             {col === 'approval' &&

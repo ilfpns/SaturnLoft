@@ -52,7 +52,7 @@ describe('harness attention (dashboard 주의 필요)', () => {
       ['stalled', 'a', 'Demo'],
       ['budget-stop', '-', 'Demo'],
     ]);
-    expect(items.at(-1)!.text).toBe('$1.23 / 예산 $1.00 · 대기 2개 (내일 또는 예산을 올리면 재개)');
+    expect(items.at(-1)!.text).toBe('$1.23 / 예산 $1.00\u00a0· 대기 2개 (내일 또는 예산을 올리면 재개)');
     expect(harnessAttentionItems(tasks, runtimes, (id) => id, new Set(['o2'])).map((i) => i.taskId)).toEqual(['f']);
   });
 

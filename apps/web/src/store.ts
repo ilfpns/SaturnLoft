@@ -4,10 +4,30 @@ import type { AgentEvent, AgentState, Conflict, Gate, HarnessRuntimeState, RepoS
 
 /** home = phone home (remote mode only, "needs you" first) · phone = Settings > Phone access (laptop only) */
 export type View = 'lobby' | 'office' | 'dashboard' | 'graph' | 'connections' | 'home' | 'phone';
-/** 오피스 화면 안의 보기 (brief-13 §3-1 머리 줄 탭): 정거장 · 블록 · 기록 */
-export type OfficeMode = 'office' | 'block' | 'log';
+/**
+ * 오피스 화면 안의 보기 (머리 줄 탭): 우주 · 기록 (brief-25). 예전 보기를 켜면 정거장 · 블록 · 기록 (brief-13 §3-1)
+ */
+export type OfficeMode = 'universe' | 'office' | 'block' | 'log';
 export const OFFICE_VIEW_KEY = 'oma.officeView';
-const OFFICE_MODES: readonly OfficeMode[] = ['office', 'block', 'log'];
+const OFFICE_MODES: readonly OfficeMode[] = ['universe', 'office', 'block', 'log'];
+/** Settings › Display › Classic view (brief-25 §3-7, kept for one release) */
+export const CLASSIC_VIEW_KEY = 'oma.classicView';
+/** "···" menu › Dense mode (forced; otherwise automatic above 30 agents) */
+export const DENSE_VIEW_KEY = 'oma.denseView';
+/** universe "Getting started" card closed (brief-27 §3-3), reopen from "···" › Getting started */
+export const GETTING_STARTED_KEY = 'oma.gettingStartedHidden';
+/** universe status chip groups: working (working + thinking) · waiting · stuck · resting (resting + done) */
+export type StatusGroup = 'work' | 'wait' | 'err' | 'rest';
+
+/**
+ * The mode actually shown: without the classic view, the station / block modes become the universe;
+ * with it, the universe falls back to the station office
+ */
+export function shownMode(mode: OfficeMode, classic: boolean): OfficeMode {
+  if (mode === 'log') return 'log';
+  if (classic) return mode === 'universe' ? 'office' : mode;
+  return 'universe';
+}
 
 export const EVENT_LIMIT = 200;
 export const MAIN_STORAGE_KEY = 'oma.mainAgent';
@@ -38,10 +58,14 @@ function readPinned(): string | null {
 function readOfficeMode(): OfficeMode {
   try {
     const v: unknown = JSON.parse(storageGet(OFFICE_VIEW_KEY) ?? 'null');
-    return OFFICE_MODES.includes(v as OfficeMode) ? (v as OfficeMode) : 'office';
+    return OFFICE_MODES.includes(v as OfficeMode) ? (v as OfficeMode) : 'universe';
   } catch {
-    return 'office';
+    return 'universe';
   }
+}
+
+function readFlag(key: string): boolean {
+  return storageGet(key) === '1';
 }
 
 export type RepoTab = 'overview' | 'changes' | 'commits' | 'branches' | 'github';
@@ -201,9 +225,28 @@ export interface Store extends Data {
   setDashFilter: (f: DashFilter) => void;
   /** 대시보드 "확인 필요" 필터로 간다 (상단 바 알약) */
   openAttention: () => void;
+  /** brief-30 §32–33: the Waiting Agents popover (never at Space); `waitingAfterZoom` = open it once the zoom lands */
+  waitingOpen: boolean;
+  waitingAfterZoom: boolean;
+  setWaitingOpen: (open: boolean, afterZoom?: boolean) => void;
   /** 오피스 화면의 보기 (정거장 · 블록 · 기록), localStorage `oma.officeView` */
   officeMode: OfficeMode;
   setOfficeMode: (m: OfficeMode) => void;
+  /** Settings › Display › Classic view: station office + block view instead of the universe (localStorage) */
+  classicView: boolean;
+  setClassicView: (on: boolean) => void;
+  /** universe dense mode forced on (localStorage). Off = automatic above 30 agents */
+  denseView: boolean;
+  setDenseView: (on: boolean) => void;
+  /** universe status highlight (brief-27 §3-5 chips): only these planets stay bright. Cleared when the project changes */
+  universeFilter: StatusGroup | null;
+  setUniverseFilter: (f: StatusGroup | null) => void;
+  /** Activity view starts on this filter once (dashboard "See all"), then it's cleared */
+  logGroup: 'attention' | 'working' | 'resting' | 'done' | null;
+  setLogGroup: (g: 'attention' | 'working' | 'resting' | 'done' | null) => void;
+  /** universe "Getting started" card hidden (localStorage) */
+  gettingStartedHidden: boolean;
+  setGettingStartedHidden: (hidden: boolean) => void;
   /** 좁은 화면(≤700) 서랍 메뉴 */
   drawerOpen: boolean;
   setDrawerOpen: (open: boolean) => void;
@@ -255,6 +298,8 @@ export const useStore = create<Store>((set) => ({
       view: 'office',
       selectedAgentId: s.officeId === id ? s.selectedAgentId : null,
       repoOpen: s.officeId === id ? s.repoOpen : false,
+      universeFilter: s.officeId === id ? s.universeFilter : null,
+      waitingOpen: false,
     }));
   },
   panelInset: 0,
@@ -280,8 +325,12 @@ export const useStore = create<Store>((set) => ({
       return next;
     }),
   setConnected: (connected) => set(connected ? { connected } : { connected, synced: false }),
-  setView: (view) => set({ view: allowedView(view, REMOTE) }),
-  select: (selectedAgentId) => set((s) => ({ selectedAgentId, repoOpen: selectedAgentId ? false : s.repoOpen })),
+  // brief-30 §28-1: the universe's level lives here — Space (lobby) never keeps a side panel, on every path that gets there
+  // any level / page change closes the Waiting popover (§33); a pending "open after the zoom" survives the zoom itself
+  setView: (view) =>
+    set((s) => ({ view: allowedView(view, REMOTE), waitingOpen: false, ...(view === 'lobby' && !s.classicView ? { selectedAgentId: null, repoOpen: false, waitingAfterZoom: false } : {}) })),
+  select: (selectedAgentId) =>
+    set((s) => (selectedAgentId && s.view === 'lobby' && !s.classicView ? {} : { selectedAgentId, repoOpen: selectedAgentId ? false : s.repoOpen, ...(s.selectedAgentId !== selectedAgentId ? { waitingOpen: false } : {}) })),
   repoOpen: false,
   repoFocus: null,
   setRepoOpen: (repoOpen, focus) => set((s) => ({ repoOpen, repoFocus: focus ?? null, selectedAgentId: repoOpen ? null : s.selectedAgentId })),
@@ -301,11 +350,33 @@ export const useStore = create<Store>((set) => ({
   clearTaskFocus: () => set({ taskFocus: null }),
   dashFilter: 'all',
   setDashFilter: (dashFilter) => set({ dashFilter }),
+  waitingOpen: false,
+  waitingAfterZoom: false,
+  setWaitingOpen: (waitingOpen, afterZoom = false) => set({ waitingOpen, waitingAfterZoom: afterZoom }),
   openAttention: () => set(REMOTE ? { view: 'home' } : { dashFilter: 'attention', view: 'dashboard' }),
   officeMode: readOfficeMode(),
   setOfficeMode: (officeMode) => {
     storageSet(OFFICE_VIEW_KEY, JSON.stringify(officeMode));
     set({ officeMode });
+  },
+  classicView: readFlag(CLASSIC_VIEW_KEY),
+  setClassicView: (classicView) => {
+    storageSet(CLASSIC_VIEW_KEY, classicView ? '1' : null);
+    set({ classicView });
+  },
+  denseView: readFlag(DENSE_VIEW_KEY),
+  setDenseView: (denseView) => {
+    storageSet(DENSE_VIEW_KEY, denseView ? '1' : null);
+    set({ denseView });
+  },
+  logGroup: null,
+  setLogGroup: (logGroup) => set({ logGroup }),
+  universeFilter: null,
+  setUniverseFilter: (universeFilter) => set({ universeFilter }),
+  gettingStartedHidden: readFlag(GETTING_STARTED_KEY),
+  setGettingStartedHidden: (gettingStartedHidden) => {
+    storageSet(GETTING_STARTED_KEY, gettingStartedHidden ? '1' : null);
+    set({ gettingStartedHidden });
   },
   drawerOpen: false,
   setDrawerOpen: (drawerOpen) => set({ drawerOpen }),

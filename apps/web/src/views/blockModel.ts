@@ -244,7 +244,7 @@ export function buildBlocks(input: BlockInput): BlockGraph {
     const to = owner(task);
     if (!to) continue;
     // 앞 작업을 다른 팀원이 맡았으면 그 팀원이 넘겨준다 (리더 선은 리더가 바로 맡긴 작업에만)
-    const handedBy = task.deps.map((d) => owner(byId.get(d))).filter((f): f is string => !!f && f !== lead);
+    const handedBy = task.deps.map((d) => owner(byId.get(d))).filter((f): f is string => !!f && f !== lead && f !== to);
     for (const from of handedBy) add(from, to);
     if (lead && to !== lead && handedBy.length === 0 && (OPEN_TASK.has(task.status) || task.deps.length > 0)) add(lead, to, OPEN_TASK.has(task.status) ? task.title : undefined, task.status === 'running' ? 2 : OPEN_TASK.has(task.status) ? 1 : 0);
   }
