@@ -7,6 +7,8 @@
 // '|' = line break (headings break exactly there in every language).
 const KO = {
   "end.idx": "지금은 무료로",
+  "inst.2": "<a href=\"https://nodejs.org/ko/download\" target=\"_blank\" rel=\"noopener noreferrer\">Node.js 20.19 이상</a>이 필요해요. 없으면 먼저 설치해 주세요.",
+  "inst.1": "맥의 <b>'터미널'</b> 앱을 열고 아래 한 줄을 붙여 넣어요.",
   "c1.p": "프로젝트는 하나의 항성계예요.|빛나는 제각각의 행성 에이전트로 개발하세요.",
   "c1.t": "팀마다|하나의 은하에서",
   "c2.p": "Master 에이전트가 태양이에요.|worker 에이전트는 각 역할을 맡는 행성이 되어요.|궤도를 돌며, 바깥 고리에서는 Git 업무를 처리해요.",
@@ -140,48 +142,50 @@ const KO = {
   "wtag.soon": "곧 지원해요",
   // why (brief-29)
   "why.eye": "왜 {{NAME}}인가요",
-  "why.title": "터미널을 몰라도|함께 쓸 수 있어요.",
+  "why.title": "터미널이 아니어도 돼요.",
   "why.sub": "에이전트와 Git이 하는 작업을 쉬운 말과 그림으로 보여 줘요. 내가 누르기 전에는 아무것도 바뀌지 않아요.",
+  "s4.p": "앱은 한국어와 영어, 이 사이트는 중국어·일본어도 돼요.",
+  "s4.t": "익숙한 언어로",
+  "s3.d": "승인은 곧",
+  "s3.p": "QR을 찍으면 같은 Wi-Fi나 Tailscale로 연결돼요. 바깥 서버는 없어요. 지금은 보기만 돼요.",
+  "s3.t": "폰에서 보기",
+  "s2.d": "$4.20 / $10 오늘",
+  "s2.p": "오늘 쓴 비용과 토큰을 쉬운 말로 보여 줘요. 비용은 공개 단가로 어림해요.",
+  "s2.t": "사용량과 비용",
+  "s1.p": "설치된 AI 도구를 찾아 보여 줘요. 내 설정 파일은 건드리지 않아요.",
+  "s1.t": "알아서 찾아 연결해요",
+  "r3.dones": "GitHub와 같아요 · 방금",
+  "r3.done": "올렸어요",
+  "r2.done": "실행했어요 · 이어서 일해요",
+  "r2.c2": "폰에서도 확인",
+  "r2.c1": "맨 위에 먼저 보여요",
+  "r1.l4": "<b>내 승인</b>을 기다려요",
+  "r1.l3": "테스트 통과 · 검토 통과",
+  "r1.l2": "화면을 만들었어요 · 파일 4개",
+  "r1.l1": "<b>onboarding</b> 에이전트를 데려왔어요",
+  "r1.typed": "온보딩 페이지 만들어줘",
+  "r1.p": "Master에게 한 줄로 말하면 일을 나누고, 필요한 에이전트를 붙이고, 진행을 한 줄씩 알려 줘요. 합치기 전에는 꼭 나에게 물어요.",
+  "r1.soon": "곧 출시",
+  "r1.t": "말로 맡기면, Master가 나눠 맡겨요",
   "why.a.t": "Git 작업이 눈에 보여요",
-  "why.a.p": "바뀐 파일, commit, 원격보다 얼마나 앞섰는지 한눈에 봐요. 다음 작업을 추천하고, stage·commit·push·PR 같은 쓰기는 모두 미리 보기를 확인한 뒤에 실행해요.",
+  "why.a.p": "바뀐 파일과 다음에 할 일을 쉬운 말로 보여 줘요. GitHub에 올리기 전에는 무엇이 올라가는지 미리 보고 정해요.",
   "why.a.ahead": "↑2 앞섬",
-  "why.a.next": "다음: commit 2개 push",
+  "why.a.next": "다음: 저장한 내용 2개 GitHub에 올리기",
   "why.a.nextw": "테스트 통과 · 충돌 없음",
   "why.a.prev": "미리 보기",
-  "why.a.pvt": "origin에 commit 2개 push",
+  "why.a.pvt": "이렇게 올려요",
   "why.a.cancel": "취소",
-  "why.a.ok": "push",
-  "why.b.t": "개발자가 아니어도 편해요",
-  "why.b.p": "로그 대신 쉬운 문장으로 상태를 알려 줘요. 한 줄로 작업을 맡기고, merge·push는 버튼 하나로 승인해요. 위험한 단계는 항상 먼저 물어봐요.",
-  "why.b.say": "<b>checkout-api</b> 에이전트가 쿠폰 입력칸을 만들고 있어요.<small>작업 6개 중 3개 끝 · 2분 전</small>",
-  "why.b.ask": "db-migration 에이전트가 응답을 기다려요",
-  "why.b.deny": "거절",
-  "why.b.allow": "수락",
-  "why.b.merge": "feat/coupons를 main에 merge",
-  "why.b.tests": "테스트",
-  "why.b.review": "리뷰",
-  "why.b.diff": "바뀐 내용",
-  "why.b.approve": "승인",
-  "why.b.foot": "팀 플랜: 승인만 하는 팀원은 무료 <span class=\"soon\">곧 출시</span>",
-  "why.c.t": "설정 없이 시작",
-  "why.c.p": "Claude Code, Codex, herdr, Ollama, API 키, 웹훅을 알아서 찾아요. 설정 파일은 건드리지 않아요.",
-  "why.d.t": "나를 기다리는 게 먼저",
-  "why.d.p": "질문, 권한 요청, 승인이 맨 위로 올라오고, 왼쪽 메뉴에 숫자로 보여요.",
-  "why.d.r1": "응답 대기",
-  "why.d.r2": "응답",
-  "why.d.r3": "승인",
-  "why.e.t": "사용량과 비용을 쉽게",
-  "why.e.p": "오늘 비용, 시간별 토큰, 끝낸 작업을 쉬운 말로 보여 줘요. 비용은 공개 단가로 어림해요.",
-  "why.e.of": "/ 오늘 $10",
-  "why.f.t": "모바일에서 확인",
-  "why.f.soon": "조작은 곧",
-  "why.f.p": "QR을 촬영하면 같은 와이파이나 Tailscale로 연결해요. 중간 외부 서버는 없어요. 지금은 보기만 돼요.",
-  "why.g.t": "익숙한 언어로",
-  "why.g.p": "앱은 영어와 한국어를 지원해요. 이 사이트는 중국어와 일본어로도 읽을 수 있어요.",
-  "why.g.legend": "테두리 = 앱 지원 · 사이트는 네 언어 모두",
+  "why.a.ok": "GitHub에 올리기",
+  "why.b.t": "위험한 일은 먼저 물어봐요",
+  "why.b.p": "명령 실행, 프로젝트에 합치기, 올리기처럼 되돌리기 어려운 단계는 멈추고 기다려요. 무엇을 하려는지 보고 버튼 하나로 답하면 돼요.",
+  "why.b.ask": "db-migration이 명령 실행을 물어봐요",
+  "why.b.deny": "안 돼요",
+  "why.b.allow": "이번 한 번 실행하기",
 };
 const ZH = {
   "end.idx": "现在免费",
+  "inst.2": "需要 <a href=\"https://nodejs.org/zh-cn/download\" target=\"_blank\" rel=\"noopener noreferrer\">Node.js 20.19 或更高版本</a>，没有的话请先安装。",
+  "inst.1": "在 Mac 上打开<b>「终端」</b>应用，粘贴下面这一行。",
   "c1.p": "每个办公室都是一个恒星系。明亮的在忙，闪着琥珀色的在等你。",
   "c1.t": "每个团队|都是一个星系。",
   "c2.p": "Master 智能体是太阳。|worker 智能体是行星，各自承担一个角色。|它们沿轨道运行，外环负责 Git 工作。",
@@ -315,48 +319,50 @@ const ZH = {
   "wtag.soon": "即将支持",
   // why (brief-29)
   "why.eye": "为什么选 {{NAME}}",
-  "why.title": "不懂终端，|也能一起用。",
+  "why.title": "不用终端也可以。",
   "why.sub": "用简单的文字和画面展示代理和 Git 正在做的事。你不点头，什么都不会改变。",
+  "s4.p": "应用支持韩语和英语，本网站还提供中文和日文。",
+  "s4.t": "用你熟悉的语言",
+  "s3.d": "批准功能即将推出",
+  "s3.p": "扫码后通过同一 Wi-Fi 或 Tailscale 连接，中间没有外部服务器。目前仅可查看。",
+  "s3.t": "在手机上查看",
+  "s2.d": "今天 $4.20 / $10",
+  "s2.p": "用简单的话展示今天的费用和 token。费用按公开价格估算。",
+  "s2.t": "用量和费用",
+  "s1.p": "找到电脑上已有的 AI 工具并显示出来。不会改动你的配置文件。",
+  "s1.t": "自动找到你的 AI 工具",
+  "r3.dones": "与 GitHub 一致 · 刚刚",
+  "r3.done": "已上传",
+  "r2.done": "已运行 · 继续工作",
+  "r2.c2": "手机上也能查看",
+  "r2.c1": "显示在最上方",
+  "r1.l4": "正在等<b>你的批准</b>",
+  "r1.l3": "测试通过 · 审查通过",
+  "r1.l2": "页面已完成 · 4 个文件",
+  "r1.l1": "已请来 <b>onboarding</b> 代理",
+  "r1.typed": "做一个新手引导页面",
+  "r1.p": "用一句话告诉 Master，它会拆分工作、找来需要的代理，并逐行汇报进度。合入你的项目之前一定先问你。",
+  "r1.soon": "即将推出",
+  "r1.t": "说一句，Master 帮你分派工作",
   "why.a.t": "Git 一目了然",
-  "why.a.p": "改动的文件、commit、领先远端多少，一眼可见。{{NAME}} 会建议下一步；stage、commit、push、PR 等写操作都会先给你预览，确认后才执行。",
+  "why.a.p": "用简单的话展示改动的文件和下一步。上传到 GitHub 之前，先预览会上传什么。",
   "why.a.ahead": "↑领先 2",
-  "why.a.next": "下一步：push 2 个 commit",
+  "why.a.next": "下一步：把 2 个已保存的更改上传到 GitHub",
   "why.a.nextw": "测试通过 · 无冲突",
   "why.a.prev": "预览",
-  "why.a.pvt": "向 origin push 2 个 commit",
+  "why.a.pvt": "将上传这些内容",
   "why.a.cancel": "取消",
-  "why.a.ok": "push",
-  "why.b.t": "不写代码也能轻松用",
-  "why.b.p": "用简单的句子而不是日志告诉你进度。一句话交代任务，merge 和 push 一键批准。危险步骤总会先问你。",
-  "why.b.say": "<b>checkout-api</b> 代理正在添加优惠券输入框。<small>6 个任务完成 3 个 · 2 分钟前</small>",
-  "why.b.ask": "db-migration 代理在等你回复",
-  "why.b.deny": "拒绝",
-  "why.b.allow": "接受",
-  "why.b.merge": "把 feat/coupons merge 到 main",
-  "why.b.tests": "测试",
-  "why.b.review": "审查",
-  "why.b.diff": "改动",
-  "why.b.approve": "批准",
-  "why.b.foot": "团队版：只负责批准的成员免费 <span class=\"soon\">即将推出</span>",
-  "why.c.t": "零配置",
-  "why.c.p": "自动发现 Claude Code、Codex、herdr、Ollama、API 密钥和 webhook。不改动你的配置文件。",
-  "why.d.t": "需要你的先出现",
-  "why.d.p": "提问、权限请求和审批排在最前，侧栏显示数量。",
-  "why.d.r1": "等你回复",
-  "why.d.r2": "回复",
-  "why.d.r3": "批准",
-  "why.e.t": "用量和费用一看就懂",
-  "why.e.p": "今天的费用、每小时 token、完成的工作，都用简单的话说明。费用按公开价格估算。",
-  "why.e.of": "/ 今日 $10",
-  "why.f.t": "在手机上查看",
-  "why.f.soon": "操作即将支持",
-  "why.f.p": "扫描二维码，通过同一 Wi-Fi 或 Tailscale 连接，中间没有外部服务器。目前仅可查看。",
-  "why.g.t": "用你的语言",
-  "why.g.p": "应用支持英语和韩语。本网站还提供中文和日语。",
-  "why.g.legend": "带边框 = 应用支持 · 网站四种语言都有",
+  "why.a.ok": "上传到 GitHub",
+  "why.b.t": "有风险的步骤会先问你",
+  "why.b.p": "运行命令、合入项目、上传等难以撤回的步骤都会停下来等你。看清它要做什么，按一个按钮回答即可。",
+  "why.b.ask": "db-migration 请求运行一条命令",
+  "why.b.deny": "不行",
+  "why.b.allow": "只运行这一次",
 };
 const JA = {
   "end.idx": "いまは無料",
+  "inst.2": "<a href=\"https://nodejs.org/ja/download\" target=\"_blank\" rel=\"noopener noreferrer\">Node.js 20.19 以降</a>が必要です。入っていなければ先にインストールしてください。",
+  "inst.1": "Mac の<b>「ターミナル」</b>アプリを開いて、下の1行を貼り付けます。",
   "c1.p": "オフィスはそれぞれ恒星系。明るいところは作業中、琥珀色に点滅しているところはあなたを待っています。",
   "c1.t": "チームはそれぞれ|ひとつの銀河。",
   "c2.p": "Master エージェントが太陽。|worker エージェントは、それぞれの役割を担う惑星になります。|軌道を回りながら、外側のリングで Git の作業をこなします。",
@@ -490,45 +496,45 @@ const JA = {
   "wtag.soon": "近日対応",
   // why (brief-29)
   "why.eye": "{{NAME}} を選ぶ理由",
-  "why.title": "ターミナルを知らなくても、|一緒に使えます。",
+  "why.title": "ターミナルじゃなくても大丈夫。",
   "why.sub": "エージェントと Git の動きを、やさしい言葉と絵で見せます。あなたが押すまで、何も変わりません。",
-  "why.a.t": "Git が目で見える",
-  "why.a.p": "変更ファイル、commit、リモートとの差がひと目でわかります。次の作業を提案し、stage・commit・push・PR などの書き込みは、プレビューを確認してから実行します。",
+  "s4.p": "アプリは韓国語と英語に対応。このサイトは中国語と日本語でも読めます。",
+  "s4.t": "なじみのある言語で",
+  "s3.d": "承認は近日",
+  "s3.p": "QR を読み取ると同じ Wi-Fi か Tailscale でつながります。外部サーバーは使いません。今は閲覧のみです。",
+  "s3.t": "スマホで見る",
+  "s2.d": "今日 $4.20 / $10",
+  "s2.p": "今日のコストとトークンをわかりやすく表示します。コストは公開価格から概算します。",
+  "s2.t": "使用量とコスト",
+  "s1.p": "パソコンにある AI ツールを見つけて表示します。設定ファイルには触れません。",
+  "s1.t": "AI ツールを自動で見つけます",
+  "r3.dones": "GitHub と同じ · たった今",
+  "r3.done": "アップロードしました",
+  "r2.done": "実行しました · 作業を続けます",
+  "r2.c2": "スマホでも確認",
+  "r2.c1": "いちばん上に表示",
+  "r1.l4": "<b>あなたの承認</b>を待っています",
+  "r1.l3": "テスト通過 · レビュー通過",
+  "r1.l2": "画面を作りました · ファイル 4 件",
+  "r1.l1": "<b>onboarding</b> エージェントを呼びました",
+  "r1.typed": "オンボーディングページを作って",
+  "r1.p": "Master に一行で伝えると、作業を分けて必要なエージェントを呼び、進み具合を一行ずつ知らせます。プロジェクトに取り込む前には必ず確認します。",
+  "r1.soon": "近日公開",
+  "r1.t": "話しかけるだけで、Master が仕事を割り振ります",
+  "why.a.t": "Git の作業が見える",
+  "why.a.p": "変わったファイルと次にやることを、わかりやすい言葉で表示します。GitHub にアップロードする前に、何が上がるかをプレビューで確かめられます。",
   "why.a.ahead": "↑2 先行",
-  "why.a.next": "次：commit 2 件を push",
+  "why.a.next": "次: 保存した変更 2 件を GitHub にアップロード",
   "why.a.nextw": "テスト通過 · 競合なし",
   "why.a.prev": "プレビュー",
-  "why.a.pvt": "origin に commit 2 件を push",
+  "why.a.pvt": "これをアップロードします",
   "why.a.cancel": "キャンセル",
-  "why.a.ok": "push",
-  "why.b.t": "コードを書かない人にもやさしい",
-  "why.b.p": "ログではなく、やさしい文章で状況を伝えます。ひと言で作業を任せ、merge や push はボタンひとつで承認。危ない手順は必ず先に確認します。",
-  "why.b.say": "<b>checkout-api</b> エージェントがクーポン入力欄を作っています。<small>6 件中 3 件完了 · 2 分前</small>",
-  "why.b.ask": "db-migration エージェントが返答を待っています",
-  "why.b.deny": "拒否",
-  "why.b.allow": "承諾",
-  "why.b.merge": "feat/coupons を main に merge",
-  "why.b.tests": "テスト",
-  "why.b.review": "レビュー",
-  "why.b.diff": "変更内容",
-  "why.b.approve": "承認",
-  "why.b.foot": "チームプラン：承認だけの人は無料 <span class=\"soon\">近日公開</span>",
-  "why.c.t": "設定いらず",
-  "why.c.p": "Claude Code、Codex、herdr、Ollama、API キー、Webhook を自動で見つけます。設定ファイルは触りません。",
-  "why.d.t": "あなた待ちが先頭に",
-  "why.d.p": "質問・権限リクエスト・承認が一番上に来て、サイドバーに件数が出ます。",
-  "why.d.r1": "返答待ち",
-  "why.d.r2": "返答",
-  "why.d.r3": "承認",
-  "why.e.t": "使用量とコストをわかりやすく",
-  "why.e.p": "今日のコスト、時間ごとのトークン、終わった作業をやさしく表示します。コストは公開価格からの概算です。",
-  "why.e.of": "/ 今日 $10",
-  "why.f.t": "スマホで確認",
-  "why.f.soon": "操作は近日",
-  "why.f.p": "QR を読み取ると、同じ Wi-Fi か Tailscale でつながります。間に外部サーバーはありません。今は閲覧のみです。",
-  "why.g.t": "あなたの言葉で",
-  "why.g.p": "アプリは英語と韓国語に対応。このサイトは中国語と日本語でも読めます。",
-  "why.g.legend": "枠付き = アプリ対応 · サイトは4言語すべて",
+  "why.a.ok": "GitHub にアップロード",
+  "why.b.t": "危ない操作は先に確認します",
+  "why.b.p": "コマンドの実行、プロジェクトへの取り込み、アップロードなど元に戻しにくい手順では止まって待ちます。何をしようとしているかを見て、ボタンひとつで答えるだけです。",
+  "why.b.ask": "db-migration がコマンドの実行を確認しています",
+  "why.b.deny": "やめる",
+  "why.b.allow": "今回だけ実行",
 };
 // EN is the HTML itself; keys that only appear after a state change (or only in the renderer) are added here.
 const EN = {
@@ -536,6 +542,7 @@ const EN = {
   "team.soon": "Reserve early-bird pricing — coming soon",
   "works.more": "+{n} more",
   "hud.2.typed": "Also update the checkout docs",
+  "r1.typed": "Make an onboarding page",
   "u.g.acme": "2 waiting · 6 agents",
   "u.g.docs": "working · 1 agent",
   "u.g.pw": "working · 2 agents",
@@ -588,9 +595,6 @@ window.omaT = (key) => glue(String(DICT[lang][key] ?? EN[key] ?? key).replaceAll
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const breakable = (s) => esc(s).replace(/([ /_→]|(?<=\w)[-.](?=\w))/g, '$1<wbr>');
 document.querySelectorAll('[data-break]').forEach((el) => { el.innerHTML = breakable(el.textContent); });
-// why → usage cell (brief-27 3-8 tick bar): 50 ticks, $4.20 of $10 = 21 lit + the one in progress
-const ticks = document.getElementById('why-ticks');
-if (ticks) ticks.innerHTML = Array.from({ length: 50 }, (_, i) => `<i${i < 21 ? ' class="on"' : i === 21 ? ' class="cur"' : ''}></i>`).join('');
 
 // early-bird form: the URL lives only in the button's data-form-url; empty → non-clickable "coming soon"
 const formUrl = (reserve.dataset.formUrl || '').trim();
@@ -787,18 +791,26 @@ if (more && pop) {
   document.addEventListener('click', (e) => { if (!inside(e.target)) close(false); });
 }
 
-// nav: transparent over the universe, a solid plate once the opaque sections after the chapters slide under it
-const nav = document.querySelector('nav.top'), after = document.querySelector('main .after');
-if (nav && after) {
+// nav (brief-35 §3-1): transparent at the very top (the universe stays clear), blurred 72% black once scrolled (> 8 px)
+// so earlier headings never read through it. Passive listener, one class toggle per frame at most
+const nav = document.querySelector('nav.top');
+if (nav) {
   let queued = false;
-  const check = () => { queued = false; nav.classList.toggle('solid', after.getBoundingClientRect().top < nav.offsetHeight); };
+  const check = () => { queued = false; nav.classList.toggle('scrolled', window.scrollY > 8); };
   window.addEventListener('scroll', () => { if (!queued) { queued = true; requestAnimationFrame(check); } }, { passive: true });
-  window.addEventListener('resize', check);
   check();
 }
 
-// English on a first visit (user decision: the browser language isn't followed); only a saved pick overrides it
+// First visit: the browser's language (qa-27 U10: ko-KR → KO, zh-* → ZH, ja-* → JA, anything else → EN); a saved pick always wins
 let saved = null;
-// the old landing stored its pick under 'lang'; that key is dropped, so only a pick made in this switcher (LANG_KEY) overrides English
+// the old landing stored its pick under 'lang'; that key is dropped, so only a pick made in this switcher (LANG_KEY) counts
 try { localStorage.removeItem('lang'); saved = localStorage.getItem(LANG_KEY); } catch { /* ignore */ }
-setLang(saved || 'en', false); // setLang keeps own keys only; nothing is stored until the visitor picks
+function browserLang() {
+  const list = Array.isArray(navigator.languages) && navigator.languages.length ? navigator.languages : [navigator.language || 'en'];
+  for (const tag of list) {
+    const base = String(tag).toLowerCase().split('-')[0];
+    if (base === 'en' || Object.hasOwn(DICT, base)) return base;
+  }
+  return 'en';
+}
+setLang(saved || browserLang(), false); // setLang keeps own keys only; nothing is stored until the visitor picks
