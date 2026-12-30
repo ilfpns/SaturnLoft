@@ -135,6 +135,25 @@ describe('progress tracker (D118)', () => {
     expect(tr.events().map((e) => e.id)).toEqual(['goal:g-1', 'plan:g-1', 'task:t1', 'goal:g-2', 'task:t2']);
   });
 
+  it('qa-32 B1: a new agent stops being "new" after its first finished task even when the goal is not a chat goal (API / Tasks box)', () => {
+    let now = 100;
+    const tr = new ProgressTracker(() => now);
+    const created = (agent: string) => tr.put(`agent:${agent}`, { kind: 'agent.created', agent, data: { agent, role: 'dev', new: true } });
+    created('app-dev-2');
+    now = 200;
+    // untracked running task → nothing; untracked done task → only the flip (no task line)
+    expect(tr.onTask(task({ id: 'api1', planGoalId: 'g-api', status: 'running', assigneeName: 'app-dev-2' }))).toEqual([]);
+    expect(tr.onTask(task({ id: 'api1', planGoalId: 'g-api', status: 'done', assigneeName: 'app-dev-2', endedAt: 200 }))).toMatchObject([{ id: 'agent:app-dev-2', data: { new: false } }]);
+    expect(tr.onTask(task({ id: 'api1', planGoalId: 'g-api', status: 'done', assigneeName: 'app-dev-2', endedAt: 200 }))).toEqual([]);
+    // the same name added again (closed, then "한 명 더"): a task that ended before that doesn't count, a later one does
+    now = 300;
+    created('app-dev-2');
+    expect(tr.onTask(task({ id: 'api1', planGoalId: 'g-api', status: 'done', assigneeName: 'app-dev-2', endedAt: 200 }))).toEqual([]);
+    expect(tr.get('agent:app-dev-2')!.data).toMatchObject({ new: true });
+    now = 400;
+    expect(tr.onTask(task({ id: 'api2', planGoalId: 'g-api', status: 'failed', assigneeName: 'app-dev-2', endedAt: 400 }))).toMatchObject([{ data: { new: false } }]);
+  });
+
   it('D113: the chat failure line carries the failure-standard card data when the flow provides it', () => {
     const tr = new ProgressTracker(() => 1);
     tr.goalCreated('g-1', [], {});

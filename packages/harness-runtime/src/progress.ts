@@ -103,22 +103,26 @@ export class ProgressTracker {
 
   /** Task 하나가 바뀜 → 그 Task 줄 */
   onTask(t: Task): ProgressEvent[] {
-    if (t.reviewOf || t.contractOf || !this.isTracked(t)) return [];
+    // 새 에이전트 표시(초록 테두리)는 그 에이전트의 첫 Task가 끝날 때까지 — done이든 failed든 (addendum, brief-34 §3-9).
+    // qa-32 B1: 목표가 어디서 왔든 (대화·API·Tasks 목표 칸) — 이 대화가 따라가지 않는 Task도 끝나면 지운다
+    const off = this.agentNotNew(t);
+    if (t.reviewOf || t.contractOf || !this.isTracked(t)) return off;
     // 계획 Task는 줄이 없다 — 실패만 예외 (qa-30 A2: 계획이 막히면 대화에도 보여야 한다, 실패 카드 데이터가 있으면 같이)
-    if (t.kind && t.status !== 'failed') return [];
+    if (t.kind && t.status !== 'failed') return off;
     const line = this.taskLine(t);
-    if (!line) return [];
+    if (!line) return off;
     const e = this.put(`task:${t.id}`, { ...line, taskId: t.id, goalId: t.planGoalId, agent: t.assigneeName, role: t.role, link: { kind: 'task', id: t.id } });
-    const out = e ? [e] : [];
-    // 새 에이전트 표시(초록 테두리)는 그 에이전트의 첫 Task가 끝날 때까지 — done이든 failed든 (addendum, brief-34 §3-9)
-    if ((e?.kind === 'task.done' || e?.kind === 'task.failed') && t.assigneeName) {
-      const a = this.last.get(`agent:${t.assigneeName}`);
-      if (a?.kind === 'agent.created' && a.data?.new === true) {
-        const off = this.put(a.id, { kind: 'agent.created', data: { ...a.data, new: false } });
-        if (off) out.push(off);
-      }
-    }
-    return out;
+    return [...(e ? [e] : []), ...off];
+  }
+
+  /** the agent that ran this finished task is no longer "new" (only a task that ended after the agent was added — a reused name's old tasks don't count) */
+  private agentNotNew(t: Task): ProgressEvent[] {
+    if ((t.status !== 'done' && t.status !== 'failed') || !t.assigneeName) return [];
+    const a = this.last.get(`agent:${t.assigneeName}`);
+    if (a?.kind !== 'agent.created' || a.data?.new !== true) return [];
+    if (t.endedAt !== undefined && t.endedAt < a.at) return [];
+    const off = this.put(a.id, { kind: 'agent.created', data: { ...a.data, new: false } });
+    return off ? [off] : [];
   }
 
   private taskLine(t: Task): Line | undefined {

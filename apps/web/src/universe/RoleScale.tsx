@@ -6,6 +6,7 @@ import { msgText, t } from '../i18n/index.ts';
 import { hasTeam, loadRoles, useOfficeRoles } from '../officeRoles.ts';
 import { agentsInOffice } from '../offices.ts';
 import { teamLabels } from '../harness.ts';
+import { herdrState, useHerdrCheck, type HerdrState } from '../components/HerdrStatus.tsx';
 
 /** one write role in the "한 명 더" strip (dev2-46) */
 export interface ScaleRow {
@@ -23,25 +24,29 @@ export interface ScaleRow {
 /**
  * The write roles that can get one more pane: not the lead, writes files, already has its main pane.
  * Off (with the plain reason) when there are no working copies (worktree mode off → one at a time anyway), the role has
- * ROLE_MAX_PANES, the project has AUTO_START_MAX_PANES agents, or herdr is missing
+ * ROLE_MAX_PANES, the project has AUTO_START_MAX_PANES agents, or herdr is missing / not running (qa-32 N1: off with the
+ * reason instead of a 503 on click). `herdr` = the shared live check ('unknown' until checked → not off)
  */
-export function scaleRows(roles: OfficeRoles | null | undefined, worktrees: boolean): ScaleRow[] {
+export function scaleRows(roles: OfficeRoles | null | undefined, worktrees: boolean, herdr: HerdrState = 'unknown'): ScaleRow[] {
   if (!roles) return [];
   const total = roles.roles.reduce((n, r) => n + r.panes.length, 0);
   return roles.roles.flatMap((r): ScaleRow[] => {
     const role = r.role;
     if (!role || role.orchestrator || !role.permissions.write || !r.panes.length) return [];
     const n = r.panes.length;
-    const why = !roles.herdr
+    const down = herdr === 'stopped' || herdr === 'missing' || herdr === 'restart';
+    const why = !roles.herdr || herdr === 'missing'
       ? t('roles.noHerdr')
-      : !worktrees
+      : down
+        ? t('sc.herdrDown')
+        : !worktrees
         ? t('sc.serial')
         : n >= ROLE_MAX_PANES
           ? t('sc.max', { max: ROLE_MAX_PANES })
           : total >= AUTO_START_MAX_PANES
             ? t('sc.full', { max: AUTO_START_MAX_PANES })
             : undefined;
-    return [{ role: role.name, label: teamLabels([role.name]), n, ...(why ? { why } : {}), canLess: n > 1 && roles.herdr }];
+    return [{ role: role.name, label: teamLabels([role.name]), n, ...(why ? { why } : {}), canLess: n > 1 && roles.herdr && !down }];
   });
 }
 
@@ -49,6 +54,7 @@ export function scaleRows(roles: OfficeRoles | null | undefined, worktrees: bool
 export function RoleScale({ officeId }: { officeId: string }) {
   const roles = useOfficeRoles(officeId);
   const worktrees = useStore((s) => !!s.runtimes[officeId]?.worktrees);
+  const { check, recheck } = useHerdrCheck(true);
   // the role list is cached 30 s: read it fresh when the Team tab opens and whenever an agent joins or leaves this project
   // (only a project with an agent team has roles to ask for — qa-30 A4)
   const team = useStore((s) => hasTeam(s.runtimes, officeId));
@@ -56,10 +62,10 @@ export function RoleScale({ officeId }: { officeId: string }) {
   useEffect(() => {
     if (team) loadRoles(officeId, true);
   }, [officeId, team, agents]);
-  return <RoleScaleStrip officeId={officeId} rows={scaleRows(roles, worktrees)} />;
+  return <RoleScaleStrip officeId={officeId} rows={scaleRows(roles, worktrees, herdrState(check))} onFailed={() => void recheck()} />;
 }
 
-export function RoleScaleStrip({ officeId, rows }: { officeId: string; rows: readonly ScaleRow[] }) {
+export function RoleScaleStrip({ officeId, rows, onFailed }: { officeId: string; rows: readonly ScaleRow[]; onFailed?: () => void }) {
   const [busy, setBusy] = useState<string>();
   const [note, setNote] = useState<{ text: string; error?: boolean }>();
   const later = useRef<number[]>([]);
@@ -84,6 +90,7 @@ export function RoleScaleStrip({ officeId, rows }: { officeId: string; rows: rea
       refresh();
     } catch (e) {
       setNote({ text: e instanceof ApiError || e instanceof Error ? e.message : String(e), error: true });
+      onFailed?.(); // herdr may have stopped since the last check → the buttons turn off with the reason
     } finally {
       setBusy(undefined);
     }

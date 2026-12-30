@@ -39,6 +39,21 @@ export function panelLead(agentId: string, agents: Record<string, AgentState>, o
 /** the header chip: the center planet's word (a lead with a team plans; no lead = the synthetic sun's "sleeping") */
 export const panelChip = (lead: AgentState | undefined, harness: boolean): ChipKey => (lead ? chipOf(lead.status, { lead: harness }) : 'sleeping');
 
+/** qa-32 C1: a long name is cut in the middle of its head, never its `-N` end ("alpha-dev-…-2", "alpha-dev-…-3" stay apart) */
+export function nameParts(name: string): { head: string; tail: string } {
+  const m = /^(.+?)(-\d+)$/.exec(name);
+  return m ? { head: m[1]!, tail: m[2]! } : { head: name, tail: '' };
+}
+function NameKeepEnd({ name }: { name: string }) {
+  const { head, tail } = nameParts(name);
+  return (
+    <>
+      <span className="ez-ell">{head}</span>
+      {tail && <span className="mp-name-end">{tail}</span>}
+    </>
+  );
+}
+
 export function MasterPanel({ agentId, officeId: here }: { agentId: string; officeId?: string | null }) {
   const agents = useStore((s) => s.agents);
   const tasks = useStore((s) => s.tasks);
@@ -147,8 +162,8 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
                 <li key={r.id}>
                   <button type="button" className={`mp-row ${fresh.has(r.name) ? 'new' : ''}`} onClick={() => select(r.id)}>
                     <StatusTile tone={r.tone} />
-                    <b className="ez-ell">
-                      {r.name}
+                    <b className="mp-name" title={r.name}>
+                      <NameKeepEnd name={r.name} />
                       {fresh.has(r.name) && <span className="mc-tag mp-new">{t('u.newAgent')}</span>}
                     </b>
                     <span className="ez-ell ez-dim" title={r.task}>

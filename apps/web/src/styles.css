@@ -14007,3 +14007,18 @@ button.cx2-row-btn {
   padding: 0 6px;
   font-size: 12.5px;
 }
+/* qa-32 C1: name + "-N" end + "new" tag in one line; only the head shrinks */
+.mp-name {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+}
+.mp-name-end,
+.mp-name .mp-new {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.mp-name > .ez-ell {
+  flex: 0 1 auto;
+  min-width: 0;
+}
