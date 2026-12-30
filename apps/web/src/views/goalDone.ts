@@ -1,4 +1,4 @@
-import { goalTitle, type Task } from '@oma/shared';
+import { awaitingMainMerge, goalTitle, type Gate, type Task } from '@oma/shared';
 import { blockGoal, currentBatch } from './blockModel.ts';
 
 /**
@@ -11,11 +11,14 @@ export interface GoalDone {
   goal: string;
   /** the task whose result to open (the last one that ended) */
   taskId: string;
+  /** qa-29 N7: finished, but the merge into the project still waits for approval ("끝났어요 — 합치기 승인을 기다려요") */
+  waiting?: boolean;
 }
 
 const finished = (x: Task) => x.status === 'done' || x.status === 'skipped';
 
-export function doneGoals(tasks: readonly Task[]): GoalDone[] {
+/** gates per office (when known): a goal whose work is merged but not yet approved into the project is `waiting`, not done (qa-29 N7) */
+export function doneGoals(tasks: readonly Task[], gates: Readonly<Record<string, readonly Gate[]>> = {}): GoalDone[] {
   const byOffice = new Map<string, Task[]>();
   for (const x of tasks) if (x.office) byOffice.set(x.office, [...(byOffice.get(x.office) ?? []), x]);
   const out: GoalDone[] = [];
@@ -30,7 +33,8 @@ export function doneGoals(tasks: readonly Task[]): GoalDone[] {
     // display title only (qa-28 N1): a chat goal's criteria never reach the card
     const goal = goalTitle(batch?.goal ?? blockGoal(main)?.title ?? work[0]!.title);
     const last = work.reduce((a, b) => ((b.endedAt ?? 0) >= (a.endedAt ?? 0) ? b : a));
-    out.push({ officeId, key: `${officeId}:${batch?.id ?? goal}:${work.length}`, goal, taskId: last.id });
+    const waiting = awaitingMainMerge(work, gates[officeId] ?? []);
+    out.push({ officeId, key: `${officeId}:${batch?.id ?? goal}:${work.length}${waiting ? ':waiting' : ''}`, goal, taskId: last.id, ...(waiting ? { waiting } : {}) });
   }
   return out;
 }

@@ -394,6 +394,7 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
     function setupRoles(opts: { budgetStop?: boolean; takeover?: boolean; failCreate?: Set<string>; failStart?: Set<string> } = {}) {
       let plans = 0;
       const startCalls: string[] = [];
+      const approvals: string[] = [];
       const h = fakeHerdr(['ns-master', 'ns-dev']);
       const events: ProgressEvent[] = [];
       const office: RoleDef[] = [...ROLES];
@@ -439,10 +440,11 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
             h.status.set(`ns-${name}`, 'idle');
             return { agent: `ns-${name}`, paneId: `p-ns-${name}`, state: 'ready', message: 'started' };
           },
+          approve: async (_o, names) => void approvals.push(`${names.join(',')}@${startCalls.length}`),
         },
       });
       keep(flow);
-      return { h, rt, flow, events, office, made, plans: () => plans, startCalls };
+      return { h, rt, flow, events, office, made, plans: () => plans, startCalls, approvals };
     }
     const propose = async (flow: MasterFlow, newRoles: unknown[]) => {
       const turn = await flow.chatTurn('o', 'ns-master');
@@ -453,7 +455,7 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
     const onboarding = { name: 'onboarding', base: 'frontend', description: '온보딩 화면을 만들어요', paths: ['apps/web/src/onboarding/**'] };
 
     it('"온보딩 에이전트 추가해서 온보딩 페이지 제작해줘" → card with a role block → accept → role file (trusted) + pane + events → task dispatched to it', async () => {
-      const { h, rt, flow, events, made } = setupRoles();
+      const { h, rt, flow, events, made, approvals } = setupRoles();
       await rt.start();
       const { n, card } = await propose(flow, [onboarding]);
       expect(card).toMatchObject({
@@ -464,6 +466,8 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
       expect(acc).toMatchObject({ data: { state: 'accepted', taskIds: ['onb'], newRoles: [{ name: 'onboarding' }] } });
       // 역할 파일: 카탈로그 frontend 기반, 고칠 곳만 좁힘
       expect(made.map((m) => m.name)).toEqual(['onboarding']);
+      // dev2-44 B4: the accept approves just this role in the D78 team record, before its pane starts
+      expect(approvals).toEqual(['onboarding@0']);
       const file = await readFile(join(root, '.oma', 'roles', 'onboarding.md'), 'utf8');
       expect(file).toContain('base: frontend');
       expect(file).toContain('apps/web/src/onboarding/**');

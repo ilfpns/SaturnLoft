@@ -330,7 +330,15 @@ export async function buildApp(
     },
     runtime: (id) => runtimes.get(id),
     // NS1b: 제안의 새 역할 = 앱이 쓰는 역할 파일 (역할 지문 기록) + 보호 설정으로 띄우는 pane. roleService는 아래에서 만든다
-    roles: { create: (id, name, text) => roleService.createFromText(id, name, text), start: (id, name) => roleService.start(id, name) },
+    roles: {
+      create: (id, name, text) => roleService.createFromText(id, name, text),
+      start: (id, name) => roleService.start(id, name),
+      // dev2-44 B4: the user's accept adds just these roles to the approved team (D78) — teamTrust is defined above
+      approve: async (id, names) => {
+        const i = await teamInfo(id);
+        if (i) await teamTrust.addRoles(i, names);
+      },
+    },
     takeoverBusy: (id) => runtimes.takeoverBusy(id),
     peekRuntime: (id) => runtimes.running(id),
     takeoverPhase: (id) => runtimes.takeoverPhase(id),

@@ -33,6 +33,19 @@ describe('failure standard (D113, brief-34 §3-5)', () => {
     for (const f of [test, perm, env]) expect(f.actions.length).toBeLessThanOrEqual(4);
   });
 
+  it('qa-29 B2: a dirty work folder is setup (environment), not the worker — clean up first, retry is not the recommendation', () => {
+    for (const code of ['wt.dirty', 'wt.holderDirty']) {
+      const f = failureInfo(t({ attention: 'needs-human', reasonMsg: { code, params: { path: '/x', n: 1, branch: 'detached' } } as never }), ctx());
+      expect(f.cause).toBe('environment');
+      expect(f.actions[0]).toMatchObject({ id: 'open-terminal', why: { code: 'fail.why.dirty' } });
+      expect(f.actions.map((a) => a.id)).toEqual(['open-terminal', 'retry', 'stop']);
+      expect(f.actions[1]!.why).toBeUndefined();
+    }
+    // leftovers kept on their own branch → said on the card
+    expect(failureInfo(t({ kept: { branch: 'oma/leftover-t1', files: 2, at: 1 } }), ctx()).kept).toEqual({ code: 'fail.kept', params: { n: 2, branch: 'oma/leftover-t1' } });
+    expect(failureInfo(t({}), ctx()).kept).toBeUndefined();
+  });
+
   it('"nothing merged yet" is only said when true (integration and main)', () => {
     expect(failureInfo(t({}), ctx())).toMatchObject({ nothingMerged: true, projectUnchanged: true, guarantee: { code: 'fail.nothingMerged' } });
     // 통합 브랜치에는 합쳐졌지만 main은 그대로 (예: 다시 고쳐 달라고 한 뒤 실패)
