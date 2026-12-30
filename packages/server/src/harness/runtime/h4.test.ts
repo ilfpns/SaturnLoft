@@ -892,6 +892,26 @@ describe('HarnessRuntime H4 (worktrees, gates)', () => {
     await rt5.stop();
   });
 
+  it('qa-32 N2: a dispatch that failed because its pane was just closed leaves no dispatch-failed flag once the task only waits', async () => {
+    const h = fakeHerdr(['h4-worker', 'h4-worker-2', 'h4-worker-3']);
+    const closing = new Set(['h4-worker-3']);
+    const exec: HerdrExec = async (args, ...rest) => {
+      if (args[1] === 'prompt' && closing.has(args[2]!)) throw new HerdrCallError('{"error":{"code":"agent_not_found"}}', 'agent_not_found');
+      return h.exec(args, ...rest);
+    };
+    const p = (id: string) => t(id, { covers: ['c1'], owns: [`${id}.txt`], planGoalId: 'g-test01' });
+    const rt = make({ ...h, exec }, [p('a'), p('b'), p('c')], { dispatcher: new HerdrDispatcher({ prefix: 'h4', exec }) });
+    await rt.start();
+    await rt.plan('g');
+    await rt.tick();
+    expect(get(rt, 'c')).toMatchObject({ status: 'queued', attention: 'dispatch-failed' });
+    h.status.delete('h4-worker-3'); // the pane is gone ("One less" won the race)
+    await rt.tick();
+    expect(get(rt, 'c')).toMatchObject({ status: 'queued', reasonMsg: { code: 'task.writeCap', params: { n: 2 } } });
+    expect(get(rt, 'c').attention).toBeUndefined();
+    await rt.stop();
+  });
+
   it('dev2-46: with 3 panes a broad-glob task still runs alone (S25-6 cap 1)', async () => {
     const h = fakeHerdr(['h4-worker', 'h4-worker-2', 'h4-worker-3']);
     const p = (id: string, owns: string[]) => t(id, { covers: ['c1'], owns, planGoalId: 'g-test01' });

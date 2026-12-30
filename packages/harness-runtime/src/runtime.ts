@@ -903,7 +903,9 @@ export class HarnessRuntime {
         // 저장소 전체를 owns로 가진 Task가 있으면 혼자 (S25-6)
         const cap = [task, ...active].some((t) => t.owns?.some(isBroadGlob)) ? 1 : writeParallel(writePanes);
         if (active.length >= cap || clash) {
-          changed = this.update(task, reasonOf(clash ? msg('task.ownsBusy', { id: clash.id }) : msg('task.writeCap', { n: cap }))) || changed;
+          // qa-32 N2: it only waits now — an older wait flag (a dispatch that failed when its pane closed) doesn't stay on it
+          const stale = task.attention && WAIT_ATTENTIONS.has(task.attention) ? (['attention'] as const) : [];
+          changed = this.update(task, reasonOf(clash ? msg('task.ownsBusy', { id: clash.id }) : msg('task.writeCap', { n: cap })), [...stale]) || changed;
           continue;
         }
       }
