@@ -12,7 +12,12 @@ import { judgeScreen } from './screen.ts';
 
 export interface PermissionPrompt {
   tool: string;
+  /** 실행할 것 (Bash: 명령 줄만, 설명 줄 뺌) */
   command: string;
+  /** Claude가 붙인 한 줄 설명 ("Run the coupon tests") — "무엇을 하려는지" (dev3-48). 에이전트가 쓴 글이라 신뢰하지 않음 */
+  description?: string;
+  /** 명령 + 설명 전체 (쓰기 추정·보호 경로 검사·지문은 이것으로 — 나눈 방식에 기대지 않는다) */
+  full: string;
   writes: boolean;
   /** 1번 선택지가 정확히 "Yes" (1회 허용) */
   onceOption: boolean;
@@ -48,6 +53,21 @@ export function bashWrites(command: string): boolean {
     /\b(pip|pip3|brew|cargo|go)\s+(install|uninstall|add|get)\b/.test(command) ||
     /\bcurl\b[^|]*\s-(o|O)\b|\bwget\b/.test(command)
   );
+}
+
+/**
+ * Claude Bash 대화상자의 설명 줄인가: 대문자로 시작하는 평문 (띄어쓰기 있음, 셸 기호 없음, 120자 이하),
+ * 앞 줄이 이어지는 명령(`\` 끝, heredoc·따옴표 안)이 아님. 모르면 false → 명령으로 둔다
+ */
+export function isDescriptionLine(line: string, before: readonly string[]): boolean {
+  if (line.length > 120 || !/^[A-Z][^\s]*\s+\S/.test(line)) return false;
+  if (/[`$;|&<>{}=*\\#~"]/.test(line)) return false;
+  const prev = before[before.length - 1] ?? '';
+  if (/\\$/.test(prev)) return false;
+  const joined = before.join('\n');
+  if (/<<-?\s*['"]?\w+/.test(joined)) return false; // heredoc 본문일 수 있다
+  if (((joined.match(/'/g) ?? []).length % 2) || ((joined.match(/"/g) ?? []).length % 2)) return false; // 따옴표가 열린 채
+  return true;
 }
 
 /** 화면 → 권한 질문 (마지막으로 보이는 것이 Claude 권한 질문일 때만) */
@@ -91,13 +111,21 @@ export function parsePermissionPrompt(screen: string): PermissionPrompt | undefi
   const body = inner.map((l) => l.trim());
   while (body.length && !body[0]) body.shift();
   while (body.length && !body[body.length - 1]) body.pop();
-  let command = body.join('\n');
-  if (command.length > COMMAND_MAX) command = `${command.slice(0, COMMAND_MAX)}…`;
-  if (!command) return undefined;
-  const writes = FILE_TOOLS.has(tool) || (tool === 'Bash' && bashWrites(command));
+  let full = body.join('\n');
+  if (full.length > COMMAND_MAX) full = `${full.slice(0, COMMAND_MAX)}…`;
+  if (!full) return undefined;
+  // Bash 대화상자: 명령 줄(들) 다음에 설명 한 줄. 마지막 줄이 평문 설명처럼 보일 때만 나눈다 (아니면 전부 명령)
+  let command = full;
+  let description: string | undefined;
+  if (tool === 'Bash' && body.length >= 2 && isDescriptionLine(body[body.length - 1]!, body.slice(0, -1))) {
+    description = body[body.length - 1]!;
+    command = body.slice(0, -1).join('\n').trimEnd();
+  }
+  const writes = FILE_TOOLS.has(tool) || (tool === 'Bash' && bashWrites(full));
   const onceOption = options.get(1)?.trim().toLowerCase() === 'yes';
-  const fingerprint = createHash('sha256').update(`${tool}\u0000${command}\u0000${[...options].join('\u0000')}`).digest('hex').slice(0, 24);
-  return { tool, command, writes, onceOption, fingerprint };
+  // 지문은 화면 전체(명령 + 설명 + 선택지)에 묶인다 (sec-30)
+  const fingerprint = createHash('sha256').update(`${tool}\u0000${full}\u0000${[...options].join('\u0000')}`).digest('hex').slice(0, 24);
+  return { tool, command, ...(description ? { description } : {}), full, writes, onceOption, fingerprint };
 }
 
 /** 명령·대상에 P1 경로가 들어 있나 (저장소 기준 상대 경로로 바꿔 본다) */

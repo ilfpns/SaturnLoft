@@ -4,6 +4,7 @@ export * from './chat.ts';
 export * from './configFile.ts';
 export * from './dispatcher.ts';
 export * from './exclude.ts';
+export * from './failure.ts';
 export * from './gates.ts';
 export { ledgerText, openItems } from './goalLoop.ts';
 export * from './instruction.ts';

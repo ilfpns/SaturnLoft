@@ -1,9 +1,10 @@
 import { readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { msg, type Gate, type MergeCard, type MergeDoneData, type Msg, type NewRoleCard, type AgentCreatedData, type MasterHead, type OfficeInbox, type PaneStartResult, type PermissionWait, type ProgressEvent, type ProposalCard, type QuestionData, type RoleDef, type Task } from '@oma/shared';
+import { msg, type Gate, type MergeCard, type MergeDoneData, type Msg, type NewRoleCard, type AgentCreatedData, type MasterHead, type OfficeInbox, type PaneStartResult, type PermissionWait, type ProgressEvent, type ProposalCard, type QuestionData, type RoleDef, type Task, type HarnessGoal } from '@oma/shared';
 import { catalogRoles, isRoleAgent, masterQuestionText, roleFromProposal, type ChatProposal, parseMasterAnswer, proposalGoalText, proposalRel, routeQuestion, validateChatProposal, chatTurnNote, PROPOSAL_FILE_MAX } from '@oma/harness-core';
 import {
   INTEGRATION_BRANCH,
+  failureInfo,
   judgeScreen,
   ledgerText,
   openItems,
@@ -79,6 +80,8 @@ interface OfficeState {
   turns: Map<string, number>;
   /** 작업자 질문 번호 (lead마다) */
   questions: Map<string, number>;
+  /** 실패 카드 데이터용 (D113): 마지막으로 본 역할·게이트·목표 */
+  ctx: { roles: RoleDef[]; gates: Gate[]; goals: HarnessGoal[] };
 }
 
 /** herdr agent name (`<prefix>-<role>`) — no path characters */
@@ -86,6 +89,23 @@ const AGENT_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 export class MasterFlow {
   private readonly offices = new Map<string, Promise<OfficeState | OmaError>>();
+  /** 알림 처리 중인 일 (onTask·onGates·함 갱신은 기다리지 않고 돈다) — idle()이 기다린다 */
+  private readonly inflight = new Set<Promise<unknown>>();
+
+  private track<T>(p: Promise<T>): Promise<T> {
+    this.inflight.add(p);
+    void p.then(
+      () => this.inflight.delete(p),
+      () => this.inflight.delete(p),
+    );
+    return p;
+  }
+
+  /** 처리 중인 알림이 모두 끝날 때까지 (테스트·종료) */
+  async idle(): Promise<void> {
+    while (this.inflight.size) await Promise.allSettled([...this.inflight]);
+  }
+
   /** 수락 중인 카드 (sec-31 S31-4) */
   private readonly accepting = new Set<string>();
   private readonly now: () => number;
@@ -103,7 +123,9 @@ export class MasterFlow {
         const tracker = new ProgressTracker(this.now);
         const store = new ProgressStore(o.root, this.now);
         tracker.load(await store.load());
-        return { tracker, store, root: o.root, turns: new Map(), questions: new Map() };
+        const st: OfficeState = { tracker, store, root: o.root, turns: new Map(), questions: new Map(), ctx: { roles: [], gates: [], goals: [] } };
+        tracker.failureOf = (t) => failureInfo(t, { officeId, roles: st.ctx.roles, gates: st.ctx.gates, goal: st.ctx.goals.find((g) => g.goalId === t.planGoalId) });
+        return st;
       })();
       this.offices.set(officeId, p);
       void p.then((s) => {
@@ -118,7 +140,7 @@ export class MasterFlow {
       await s.store.put(e, () => s.tracker.events()).catch((err: unknown) => this.opts.log?.('master progress save failed', { office: officeId, err: String(err) }));
       this.opts.broadcast(officeId, e);
     }
-    if (events.length) void this.refreshInbox(officeId);
+    if (events.length) void this.track(this.refreshInbox(officeId));
   }
 
   /** GET …/master/feed — 지금 줄들 (시각 순) */
@@ -329,9 +351,20 @@ export class MasterFlow {
   }
 
   /** 런타임 Task 알림 (app의 onTask) */
-  async onTask(officeId: string, task: Task, rt: HarnessRuntime | undefined): Promise<void> {
+  onTask(officeId: string, task: Task, rt: HarnessRuntime | undefined): Promise<void> {
+    return this.track(this.onTaskNow(officeId, task, rt));
+  }
+
+  /** 실패 카드 데이터용 문맥 갱신 (역할은 파일에서 다시 읽는다) */
+  private async refreshCtx(officeId: string, s: OfficeState, rt: HarnessRuntime): Promise<void> {
+    const o = await this.opts.office(officeId);
+    s.ctx = { roles: isOmaError(o) ? s.ctx.roles : await o.roles().catch(() => s.ctx.roles), gates: rt.gates(), goals: rt.goals() };
+  }
+
+  private async onTaskNow(officeId: string, task: Task, rt: HarnessRuntime | undefined): Promise<void> {
     const s = await this.state(officeId);
     if (isOmaError(s) || !rt) return;
+    if (task.status === 'failed') await this.refreshCtx(officeId, s, rt);
     const out = [...s.tracker.onTask(task), ...s.tracker.onGoals(rt.goals(), rt.tasks())];
     await this.emit(officeId, s, out);
     // D111: 끝난 작업의 needs-decision → Master 먼저 (기준·권한·비용·보호 파일은 사용자)
@@ -342,13 +375,18 @@ export class MasterFlow {
       if (task.status === 'running' && (task.attention === 'approval-waiting' || task.attention === 'agent-blocked')) await this.notePermission(officeId, s, task.assigneeName, task);
       else await this.clearPermission(officeId, s, task.assigneeName);
     }
-    void this.refreshInbox(officeId);
+    void this.track(this.refreshInbox(officeId));
   }
 
   /** 런타임 게이트 알림 (app의 onGates) */
-  async onGates(officeId: string, gates: Gate[], rt: HarnessRuntime | undefined): Promise<void> {
+  onGates(officeId: string, gates: Gate[], rt: HarnessRuntime | undefined): Promise<void> {
+    return this.track(this.onGatesNow(officeId, gates, rt));
+  }
+
+  private async onGatesNow(officeId: string, gates: Gate[], rt: HarnessRuntime | undefined): Promise<void> {
     const s = await this.state(officeId);
     if (isOmaError(s) || !rt) return;
+    s.ctx = { ...s.ctx, gates: [...gates], goals: rt.goals() };
     const tasks = rt.tasks();
     // 합치기 전에 남겨 둔 파일 목록 (줄이 merge.done으로 바뀌면 데이터가 새로 쓰인다)
     const saved = new Map(gates.map((g) => [g.id, s.tracker.get(`merge:${g.id}`)?.data?.files as MergeDoneData['files'] | undefined]));
@@ -374,7 +412,7 @@ export class MasterFlow {
     }
     out.push(...s.tracker.onGoals(rt.goals(), tasks));
     await this.emit(officeId, s, out);
-    void this.refreshInbox(officeId);
+    void this.track(this.refreshInbox(officeId));
   }
 
   /** 합치기 대상 파일 상태 (`to...from`, 이름 바꾸기 없이) */
@@ -533,7 +571,7 @@ export class MasterFlow {
     const tasks = rt.tasks();
     const goals = rt.goals();
     const runtime = rt.runtimeState();
-    const items = buildInbox({ officeId, tasks, goals, gates: rt.gates(), runtime, feed: s.tracker.events(), now: this.now() });
+    const items = buildInbox({ officeId, tasks, goals, gates: rt.gates(), runtime, feed: s.tracker.events(), now: this.now(), roles: await o.roles().catch(() => []) });
     const head = masterHead({ hasHarness: true, runtime, tasks, goals, items, leadLive: await this.leadLive(o), takeover });
     return { officeId, items, count: items.length, head };
   }
@@ -633,12 +671,13 @@ export class MasterFlow {
     else if (role.kind === 'codex') refusal = msg('perm.codex');
     else if (!p.onceOption) refusal = msg('perm.noOnce');
     else if (p.tool === 'Bash' && !role.permissions.write) refusal = msg('perm.readOnlyBash', { role: role.name });
-    else if (touchesProtected(p.command, o.root)) refusal = msg('perm.protected');
+    else if (touchesProtected(p.full, o.root)) refusal = msg('perm.protected');
     return {
       agent,
       ...(role ? { role: role.name } : {}),
       tool: p.tool,
       command: p.command,
+      ...(p.description ? { description: p.description } : {}),
       writes: p.writes,
       oneTimeAllowed: !refusal,
       ...(refusal ? { refusal } : {}),

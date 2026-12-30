@@ -1,5 +1,5 @@
-import { HUMAN_ATTENTIONS, msg, type FailCause, type Gate, type HarnessGoal, type HarnessRuntimeState, type InboxAction, type InboxItem, type MasterHead, type PermissionWait, type ProgressEvent, type QuestionData, type Task } from '@oma/shared';
-import { failCause } from '@oma/harness-runtime';
+import { HUMAN_ATTENTIONS, msg, type FailCause, type Gate, type HarnessGoal, type HarnessRuntimeState, type InboxAction, type InboxItem, type MasterHead, type PermissionWait, type ProgressEvent, type QuestionData, type RoleDef, type Task } from '@oma/shared';
+import { failCause, failureInfo } from '@oma/harness-runtime';
 
 /**
  * "지금 확인할 것" 함 (plan-16 §5.1 D109, brief-34 §3-1) — 순수 함수.
@@ -15,6 +15,8 @@ export interface InboxInput {
   runtime?: HarnessRuntimeState | undefined;
   /** MasterFlow 진행 줄 (권한 질문·사용자 질문) */
   feed: readonly ProgressEvent[];
+  /** 실패 카드의 "다른 역할에게 맡기기" (D113) */
+  roles?: readonly RoleDef[];
   now: number;
 }
 
@@ -145,21 +147,29 @@ export function buildInbox(i: InboxInput): InboxItem[] {
     });
   }
 
-  // 실패: 원인별 묶음. 하나면 [다시 시도]·[이 Task 빼고 계속] (되돌리기 실패면 [브랜치 버리고 처음부터])
+  // 실패: 원인별 묶음 (D113). 하나면 실패 표준 데이터 — 원인별 버튼(첫 번째 추천 + 이유), 보장 문구. primary/secondary = 그 앞 두 API 버튼
   for (const [cause, ts] of failedByCause) {
     const one = ts.length === 1 ? ts[0]! : undefined;
+    const failure = one ? failureInfo(one, { officeId: i.officeId, roles: i.roles ?? [], gates: i.gates, goal: i.goals.find((g) => g.goalId === one.planGoalId) }) : undefined;
+    // primary = 추천(첫 번째)이 API일 때만 (예산·환경은 화면을 여는 버튼이 추천 → failure.actions로 그린다), secondary = 다음 API 버튼
+    const acts = failure?.actions ?? [];
+    const asApi = (a: (typeof acts)[number]) => act(a.id, a.label, a.url!, a.body, a.method);
+    const first = acts[0]?.url && acts[0]?.method ? asApi(acts[0]) : undefined;
+    const next = acts.slice(1).find((a) => a.url && a.method);
+    const apiActs = [first, next ? asApi(next) : undefined];
     items.push({
       id: `failed:${cause}`,
       kind: 'task-failed',
       risk: 'medium',
       since: Math.min(...ts.map((t) => t.endedAt ?? t.createdAt ?? i.now)),
       what: one ? msg('inbox.failedOne', { title: one.title }) : msg('inbox.failedMany', { n: ts.length }),
-      why: msg(`inbox.cause.${cause}` as 'inbox.cause.agent'),
+      why: failure?.reason ?? msg(`fail.reason.${cause}` as 'fail.reason.agent'),
       ifIgnored: msg('inbox.ignoreGoal'),
-      ...(one
+      ...(one && failure
         ? {
-            primary: one.revertFailed ? act('restart', msg('inbox.btnRestart'), `${task(one.id)}/restart-branch`, {}) : act('retry', msg('inbox.btnRetry'), task(one.id), { status: 'queued' }, 'PATCH'),
-            secondary: act('skip', msg('inbox.btnSkip'), task(one.id), { status: 'skipped' }, 'PATCH'),
+            failure,
+            ...(apiActs[0] ? { primary: apiActs[0] } : {}),
+            ...(apiActs[1] ? { secondary: apiActs[1] } : {}),
             link: { kind: 'task' as const, id: one.id },
             feedId: `task:${one.id}`,
           }

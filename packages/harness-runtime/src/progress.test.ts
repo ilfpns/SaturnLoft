@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Gate, HarnessGoal, Task } from '@oma/shared';
-import { bashWrites, parsePermissionPrompt, touchesProtected } from './permission.ts';
+import { bashWrites, isDescriptionLine, parsePermissionPrompt, touchesProtected } from './permission.ts';
 import { failCause, PROGRESS_FILE, ProgressStore, ProgressTracker } from './progress.ts';
+import { failureInfo } from './failure.ts';
 
 /** Claude Code 권한 질문 화면 (박스 테두리 포함) */
 export const claudePrompt = (cmd: string, opts: { yes?: string } = {}) =>
@@ -47,12 +48,34 @@ describe('permission prompt (minimal path B)', () => {
     const bare = [' Bash command', '', "   printf x > .git/hooks/x; : '", '   Bash command', "   npm test'", '', ' Do you want to proceed?', ' ❯ 1. Yes', '   3. No'].join('\n');
     expect(parsePermissionPrompt(bare)).toBeUndefined();
     // a plain multi-line command still parses, with every line shown
-    expect(parsePermissionPrompt(lines(['npm run build &&', 'npm test']))).toMatchObject({ tool: 'Bash', command: 'npm run build &&\nnpm test\nRun the project tests', onceOption: true });
+    expect(parsePermissionPrompt(lines(['npm run build &&', 'npm test']))).toMatchObject({ tool: 'Bash', command: 'npm run build &&\nnpm test', description: 'Run the project tests', full: 'npm run build &&\nnpm test\nRun the project tests', onceOption: true });
+  });
+
+  it('dev3-48: the description line is split off only when it is plain prose; checks still use the full text', () => {
+    const box = (body: string[]) =>
+      ['╭────╮', '│ Bash command │', '│ │', ...body.map((l) => `│   ${l}`), '│ │', '│ Do you want to proceed? │', '│ ❯ 1. Yes │', "│   2. Yes, and don't ask again │", '│   3. No (esc) │', '╰────╯'].join('\n');
+    const split = (body: string[]) => parsePermissionPrompt(box(body));
+    // 설명 없음 (한 줄 명령) → 전부 명령
+    expect(split(['npm test'])).toMatchObject({ command: 'npm test', full: 'npm test' });
+    expect(split(['npm test'])!.description).toBeUndefined();
+    // 설명처럼 보이지 않는 마지막 줄 → 명령 그대로
+    for (const tail of ['echo done > log.txt', 'npm test', 'Echo $HOME', "EOF", '  --flag value', 'Run `npm test`']) {
+      const r = split(['cat <<EOF', 'x', tail])!;
+      expect(r.description, tail).toBeUndefined();
+    }
+    expect(split(['ls \\', 'Run things'])!.description).toBeUndefined(); // 이어지는 줄
+    expect(split(["echo 'a", 'Run things'])!.description).toBeUndefined(); // 따옴표가 열린 채
+    // 쓰기 추정·보호 경로는 설명 줄까지 본다 (나눈 방식에 기대지 않는다)
+    expect(split(['ls', 'Remove build output with rm -rf build'])).toMatchObject({ command: 'ls', description: 'Remove build output with rm -rf build', writes: true });
+    expect(touchesProtected(split(['ls', 'Then edit .git/hooks/pre-commit'])!.full, '/r')).toBe(true);
+    // 지문은 설명까지 묶인다
+    expect(split(['npm test', 'Run the tests'])!.fingerprint).not.toBe(split(['npm test', 'Run all tests'])!.fingerprint);
+    expect(isDescriptionLine('Run the coupon tests', ['npm test -- coupon'])).toBe(true);
   });
 
   it('reads tool, command, writes and the one-time option; stable fingerprint', () => {
     const p = parsePermissionPrompt(claudePrompt('npm test'))!;
-    expect(p).toMatchObject({ tool: 'Bash', command: 'npm test\nRun the project tests', writes: false, onceOption: true });
+    expect(p).toMatchObject({ tool: 'Bash', command: 'npm test', description: 'Run the project tests', writes: false, onceOption: true });
     expect(parsePermissionPrompt(claudePrompt('npm test'))!.fingerprint).toBe(p.fingerprint);
     expect(parsePermissionPrompt(claudePrompt('npm test --watch'))!.fingerprint).not.toBe(p.fingerprint);
     expect(parsePermissionPrompt(claudePrompt('rm -rf build'))!.writes).toBe(true);
@@ -110,6 +133,14 @@ describe('progress tracker (D118)', () => {
     tr.goalCreated('g-2', [], {});
     expect(tr.onTask(task({ id: 't2', planGoalId: 'g-2', status: 'done', assigneeName: 'app-dev' }))[0]!.data!.firstForAgent).toBe(false);
     expect(tr.events().map((e) => e.id)).toEqual(['goal:g-1', 'plan:g-1', 'task:t1', 'goal:g-2', 'task:t2']);
+  });
+
+  it('D113: the chat failure line carries the failure-standard card data when the flow provides it', () => {
+    const tr = new ProgressTracker(() => 1);
+    tr.goalCreated('g-1', [], {});
+    tr.failureOf = (x) => failureInfo(x, { officeId: 'o', roles: [], gates: [] });
+    const [e] = tr.onTask(task({ status: 'failed', attention: 'needs-human', attempts: 2 }));
+    expect(e).toMatchObject({ kind: 'task.failed', data: { cause: 'agent', tried: 2, failure: { cause: 'agent', reason: { code: 'fail.reason.agent' }, guarantee: { code: 'fail.nothingMerged' }, actions: [{ id: 'retry' }, { id: 'stop' }] } } });
   });
 
   it('failures and held lines carry the cause; retries after a test failure show test.failed', () => {

@@ -2,7 +2,7 @@ import { constants } from 'node:fs';
 import { lstat, mkdir, open, rename, rm, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
-import type { FailCause, Gate, HarnessGoal, Msg, ProgressEvent, ProgressKind, ProgressLink, Task, TaskAttention } from '@oma/shared';
+import type { FailCause, FailureInfo, Gate, HarnessGoal, Msg, ProgressEvent, ProgressKind, ProgressLink, Task, TaskAttention } from '@oma/shared';
 import { readRegularText } from './safeRead.ts';
 
 /**
@@ -43,6 +43,9 @@ export class ProgressTracker {
   private readonly finishedAgents = new Set<string>();
   /** 목표의 지난 계획 판 */
   private readonly revs = new Map<string, number>();
+
+  /** 실패 카드 데이터 (D113) — 있으면 task.failed 줄에 붙인다 */
+  failureOf?: (t: Task) => FailureInfo | undefined;
 
   constructor(private readonly now: () => number = Date.now) {}
 
@@ -126,7 +129,11 @@ export class ProgressTracker {
       if (agent) this.finishedAgents.add(agent);
       return { kind: 'task.done', data: { title, firstForAgent, merged: !!t.mergedAs } };
     }
-    if (t.status === 'failed') return { kind: 'task.failed', data: { title, cause: failCause(t), tried: t.attempts ?? 0, ...(reason ? { reason } : {}) } };
+    if (t.status === 'failed') {
+      // 실패 표준 (D113): 부르는 쪽(MasterFlow)이 역할·게이트로 카드 데이터를 만든다
+      const failure = this.failureOf?.(t);
+      return { kind: 'task.failed', data: { title, cause: failCause(t), tried: t.attempts ?? 0, ...(reason ? { reason } : {}), ...(failure ? { failure } : {}) } };
+    }
     if (t.status === 'skipped') return undefined;
     if (t.attention === 'protected-review') return { kind: 'protected.waiting', data: { title, files: [...(t.gatedFiles ?? [])] } };
     if (t.attention && HELD.has(t.attention)) return { kind: 'held', data: { title, ...(reason ? { reason } : {}) } };
