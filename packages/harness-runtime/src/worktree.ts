@@ -1,4 +1,4 @@
-import { mkdir, readdir } from 'node:fs/promises';
+import { mkdir, readdir, realpath } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { koText, msg, type Msg } from '@oma/shared';
 import { CommandFailed } from '@oma/harness-core';
@@ -354,8 +354,100 @@ export class Worktrees {
     return { ok: true, commit: (await this.git(['rev-parse', 'HEAD'], cwd)).trim() };
   }
 
-  /** Task 브랜치 → `oma/integration` (통합 worktree에서) */
-  mergeToIntegration(branch: string, message: string): Promise<MergeResult> {
+  /**
+   * 그 Task 브랜치가 체크아웃된 하네스 worktree에서 fn (D106). 없으면 임시 worktree(`<repo>.oma-wt/_fix-<브랜치>`)를 만들고 끝나면 지운다.
+   * 작업 경로는 하네스 worktree만 (사용자 트리·다른 하네스 브랜치는 건드리지 않는다)
+   */
+  private async onTaskBranch<T>(branch: string, fn: (path: string) => Promise<T>): Promise<T> {
+    if (!branch.startsWith('oma/') || branch === INTEGRATION_BRANCH) throw new Error(`not a task branch: ${branch}`);
+    const wts = await this.list();
+    const here = wts.find((w) => w.branch === branch);
+    if (here) {
+      if (!here.path.startsWith(`${worktreesRoot(this.root)}/`)) throw new Error(`${branch} is checked out outside the harness worktrees (${here.path})`);
+      await this.assertOn(here.path, branch);
+      return fn(here.path);
+    }
+    const tmp = join(worktreesRoot(this.root), `_fix-${branch.slice(4).replace(/[^\w.-]/g, '-')}`);
+    await mkdir(worktreesRoot(this.root), { recursive: true });
+    await this.write(['worktree', 'prune']);
+    await this.write(['worktree', 'add', tmp, branch]);
+    try {
+      await this.assertOn(tmp, branch);
+      return await fn(tmp);
+    } finally {
+      await this.write(['worktree', 'remove', tmp]).catch(() => undefined);
+    }
+  }
+
+  /**
+   * sec-28 S28-4: right before a write in a harness worktree, check what git actually sees there — its top level is this folder
+   * (not a link to the user's tree or another checkout) and HEAD is the task branch
+   */
+  private async assertOn(path: string, branch: string): Promise<void> {
+    const [top, real, head] = await Promise.all([
+      this.git(['rev-parse', '--show-toplevel'], path).then((s) => realpath(s.trim())),
+      realpath(path),
+      this.git(['rev-parse', '--abbrev-ref', 'HEAD'], path).then((s) => s.trim()),
+    ]);
+    if (top !== real || head !== branch) throw new Error(`${path} is not a harness worktree on ${branch} (top ${top}, HEAD ${head})`);
+  }
+
+  /**
+   * P2 거절 되돌리기 (D106): Task 브랜치에서 files만 갈라진 커밋(merge-base with `oma/integration`)의 내용으로 (거기 없으면 지움) + 커밋.
+   * worktree가 깨끗할 때만. 실패하면 이유 (서버는 몰래 다시 하지 않는다 — 사용자가 [브랜치 버리고 처음부터 다시])
+   */
+  revertFiles(branch: string, files: readonly string[]): Promise<{ ok: true; commit: string } | { ok: false; reason: string; reasonMsg?: Msg }> {
+    return this.serial(async () => {
+      try {
+        return await this.onTaskBranch(branch, async (path) => {
+          if ((await this.status(path)).length) return { ok: false as const, ...why(msg('wt.cwdDirty', { path })) };
+          const lit = (f: string) => `:(literal)${f}`;
+          // 갈라진 커밋의 내용으로 (Task의 변경만 되돌린다 — 그 뒤 integration에 들어온 변경은 머지 때 그대로 온다)
+          const base = (await this.git(['merge-base', INTEGRATION_BRANCH, branch], path)).trim();
+          const inBase = new Set((await this.git(['ls-tree', '-r', '-z', '--name-only', base, '--', ...files.map(lit)], path)).split('\0').filter(Boolean));
+          const restore = files.filter((f) => inBase.has(f));
+          const drop = files.filter((f) => !inBase.has(f));
+          if (restore.length) await this.write(['checkout', base, '--', ...restore.map(lit)], path);
+          if (drop.length) {
+            const tracked = new Set((await this.git(['ls-tree', '-r', '-z', '--name-only', 'HEAD', '--', ...drop.map(lit)], path)).split('\0').filter(Boolean));
+            const rm = drop.filter((f) => tracked.has(f));
+            if (rm.length) await this.write(['rm', '--quiet', '--', ...rm.map(lit)], path);
+          }
+          await this.write(['commit', '-m', 'revert protected change (rejected by user)'], path);
+          return { ok: true as const, commit: (await this.git(['rev-parse', 'HEAD'], path)).trim() };
+        });
+      } catch (e) {
+        return { ok: false, ...why(msg('wt.revertFailed', { error: gitErrorText(e) })) };
+      }
+    });
+  }
+
+  /** [브랜치 버리고 처음부터 다시] (D106): Task 브랜치를 `oma/integration`에서 새로 (커밋 안 된 변경도 버림, 그 하네스 worktree 안에서만) */
+  restartBranch(branch: string): Promise<{ ok: true } | { ok: false; reason: string; reasonMsg?: Msg }> {
+    return this.serial(async () => {
+      try {
+        if (!(await this.branchExists(branch))) {
+          await this.write(['branch', branch, INTEGRATION_BRANCH]);
+          return { ok: true as const };
+        }
+        await this.onTaskBranch(branch, (path) => this.write(['switch', '--discard-changes', '-C', branch, INTEGRATION_BRANCH], path));
+        return { ok: true as const };
+      } catch (e) {
+        return { ok: false, ...why(msg('wt.restartFailed', { error: gitErrorText(e) })) };
+      }
+    });
+  }
+
+  /** 브랜치 끝 커밋 SHA (S27-5) */
+  async headOf(branch: string): Promise<string> {
+    return (await this.git(['rev-parse', '--verify', `${branch}^{commit}`])).trim();
+  }
+
+  /**
+   * Task 브랜치 → `oma/integration` (통합 worktree에서).
+   * expectHead (S27-5): 테스트·리뷰·확인한 커밋. 브랜치 끝이 그 뒤로 움직였으면 머지하지 않는다 (같은 직렬 구간에서 확인)
+   */
+  mergeToIntegration(branch: string, message: string, expectHead?: string): Promise<MergeResult> {
     return this.serial(async () => {
       let cwd: string;
       try {
@@ -364,6 +456,10 @@ export class Worktrees {
         if (dirty.length) return { ok: false, conflict: false, ...why(msg('wt.cwdDirty', { path: cwd })) };
       } catch (e) {
         return { ok: false, conflict: false, ...why(msg('wt.integrationPrepareFailed', { error: gitErrorText(e) })) };
+      }
+      if (expectHead) {
+        const now = await this.headOf(branch).catch(() => '');
+        if (now !== expectHead) return { ok: false, conflict: false, ...why(msg('wt.tipMoved', { branch, from: expectHead.slice(0, 7), to: now.slice(0, 7) || '?' })) };
       }
       return this.mergeIn(cwd, branch, message);
     });

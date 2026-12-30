@@ -5915,7 +5915,8 @@ button.palert:hover {
   gap: 8px;
 }
 /* 종류 칩은 이름 옆, 권한은 작은 칩 2개 — 설명이 오른쪽 칩에 눌려 끊기지 않게 (fix-1 P1-4) */
-.ez-role-kind {
+.ez-role-kind,
+.ez-role-screen {
   height: 22px;
   padding: 0 8px;
   font-size: 11.5px;
@@ -12750,4 +12751,260 @@ button.cx2-row-btn {
     top: calc(var(--content-top) + var(--offer-h, 0px));
     bottom: var(--content-bottom);
   }
+}
+/* dev-73 harness takeover (plan-11 D77): Tasks lock banner + app-wide holder notice */
+.takeover-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  border-radius: 10px;
+}
+.takeover-banner .tk-text {
+  flex: 1 1 260px;
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.takeover-banner .tk-beat {
+  color: var(--muted);
+}
+.takeover-banner .tk-note {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.tk-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.chip-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  border-radius: 999px;
+}
+.chip-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.takeover-notice-stack {
+  position: fixed;
+  top: calc(var(--content-top, 64px) + 8px);
+  right: 16px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(420px, calc(100vw - 32px));
+}
+.takeover-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--glass);
+  border: 1px solid #8a6d24;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 35%);
+  font-size: 13px;
+}
+.takeover-notice p {
+  flex: 1 1 220px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.takeover-notice .tk-project {
+  flex-basis: 100%;
+  font-size: 12px;
+}
+/* ── brief-33: Settings › About ───────────────────────────────── */
+.about-pop {
+  width: min(300px, calc(100vw - 24px));
+}
+.about-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.about-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--accent);
+}
+.about-tile-mark,
+.about-tile-mark svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+.about-pop .about-name {
+  font: 400 13px/1 var(--pixel);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.about-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.about-ver {
+  font: 500 11px/16px var(--mono);
+  color: var(--muted);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+.about-reload {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px 1px 6px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #0a0c16;
+  font: 600 11px/16px var(--sans);
+  cursor: pointer;
+}
+.about-reload svg {
+  width: 12px;
+  height: 12px;
+}
+.about-reload:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.about-pop .about-tagline {
+  margin-top: 10px !important;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+  word-break: keep-all;
+  text-wrap: pretty;
+}
+/* license line: --muted, not --dim (--dim is 3.96:1 on the classic surface, brief-33 §6) */
+.about-pop .about-lic {
+  margin-top: 8px;
+  font: 12px/1.5 var(--sans);
+  color: var(--muted);
+  word-break: keep-all;
+}
+.about-pop .about-lic a {
+  color: var(--muted);
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  border-radius: 4px;
+}
+.about-pop .about-lic a:hover {
+  color: var(--text);
+  text-decoration-color: var(--muted);
+}
+.about-pop .about-lic a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.about-sep {
+  height: 1px;
+  margin: 14px -14px 8px;
+  background: var(--line-soft);
+}
+.about-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 -6px;
+}
+.about-pop .about-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--text);
+  font: 500 13px var(--sans);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.about-row svg {
+  flex: none;
+}
+.about-row .ic,
+.about-row .coffee-cup {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.about-row .tr {
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
+  color: var(--dim);
+}
+.about-pop .about-row:hover {
+  background: var(--hover);
+}
+.about-row:hover .ic {
+  color: var(--text);
+}
+.about-pop .about-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 10px;
+}
+/* group heading: #7c849c keeps ≥ 4.5:1 on both themes (classic --dim #6a7390 is 3.96:1) */
+.about-pop .about-grp {
+  margin: 6px 0 0;
+  padding: 2px 8px 4px;
+  font: 600 11px var(--sans);
+  color: #7c849c;
+}
+@media (pointer: coarse) {
+  .about-pop .about-row {
+    height: 44px;
+  }
+}
+/* §3-4 diagnostics copy: icon + words, kept right-aligned while the width changes */
+.diag-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.diag-copy .copy-ic {
+  width: 14px;
+  height: 14px;
+}
+.btn.diag-copy.ok,
+.btn.diag-copy.ok:hover:not(:disabled) {
+  background: #16331a;
+  color: #8fe08a;
+  border-color: #2d5a30;
+  box-shadow: inset 0 0 0 1px #2d5a30;
+}
+.btn.diag-copy.fail,
+.btn.diag-copy.fail:hover:not(:disabled) {
+  background: #3a1712;
+  color: #ff9a8a;
+  border-color: #6b2a20;
+  box-shadow: inset 0 0 0 1px #6b2a20;
 }

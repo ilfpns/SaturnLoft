@@ -86,7 +86,7 @@ export interface AppOptions {
   /** GET /api/herdr: is herdr installed right now (default: findHerdrBin, re-run on each request; tests inject) */
   herdrInstalled?: () => boolean;
   /** 런타임 옵션 덮어쓰기 (테스트: 타이머·시계) */
-  runtimeOptions?: Pick<HarnessRuntimesOptions, 'runtime' | 'scanMs'>;
+  runtimeOptions?: Pick<HarnessRuntimesOptions, 'runtime' | 'scanMs' | 'lockEnv' | 'screens' | 'takeoverPollMs' | 'takeoverDrainMs'>;
   /** 빠진 역할 자동 시작 옵션 덮어쓰기 (테스트: 주기·시계·한도) */
   autoStartOptions?: Pick<AutoStarterOptions, 'pollMs' | 'settleMs' | 'retryMs' | 'maxPanes' | 'now'>;
   /** 하네스 worktree·통합 머지·게이트용 git (기본: 쓰기 화이트리스트 GitRunner). false = worktree 없이 직렬 */
@@ -316,6 +316,10 @@ export async function buildApp(
       broadcast({ type: 'gates', officeId, gates });
       void master.onGates(officeId, gates, runtimes.running(officeId));
     },
+    // 이어받기 (dev-73): 로컬 화면이 열려 있으면 보유자가 10초 [거절] 기회를 준다. 넘겨주면 그 오피스의 자동 시작을 멈춘다
+    screens: () => clients.size,
+    onHandedOver: (id) => void autoStarter.cancel(id),
+    takeoverConfirm: { get: (root: string) => store.takeoverConfirm(root), set: (root: string, on: boolean) => store.setTakeoverConfirm(root, on) },
     ...(opts.runtimeGit === false ? {} : { git: opts.runtimeGit ?? new GitRunner() }),
     // 오피스 캐릭터 "지금 하는 일": meta.harnessTask (null = 뗌)
     // sec-25: 사용자 설정(홈)의 orchestration·하루 상한, 역할 지문 보류, role-guard 정책, 비밀 가리기

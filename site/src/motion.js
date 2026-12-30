@@ -168,4 +168,106 @@
     raf = requestAnimationFrame(frame);
   }
   if (root.classList.contains('intro-pending')) { if (reduce) root.classList.remove('intro-pending'); else intro(); }
+
+  // ---------- #why (brief-35 §3-4): reveal · one moment per row · row-01 pixel orbit ----------
+  // Only opacity/transform move (no layout shift); everything stops off screen or in a hidden tab; reduced motion = the end state.
+  // 1) reveal, once per element, 80 ms apart inside a group (.d1..d3 in styles.css)
+  const rvs = [...document.querySelectorAll('.rv')];
+  if ('IntersectionObserver' in window) {
+    const rio = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); rio.unobserve(e.target); } }), { threshold: 0.2, rootMargin: '0px 0px -8% 0px' });
+    rvs.forEach((el) => rio.observe(el));
+  } else rvs.forEach((el) => el.classList.add('in'));
+  root.classList.add('rv-ready'); // boot.js stops its 3 s fallback
+
+  // 2) moments: play from the start while ≥ 50% visible, hold the last step ~2.6–2.8 s, repeat; off screen → stop and reset
+  function runner(el, play) {
+    let T = [], I = [];
+    const r = {
+      at(ms, f) { T.push(setTimeout(f, ms)); },
+      every(ms, f, done) { const id = setInterval(() => { if (!f()) { clearInterval(id); if (done) done(); } }, ms); I.push(id); },
+      stop() { T.forEach(clearTimeout); I.forEach(clearInterval); T = []; I = []; },
+      restart() { r.stop(); play(el, r); },
+    };
+    return r;
+  }
+  const M = {
+    chat(el, run) {
+      const ty = el.querySelector('.typed'), L = [...el.querySelectorAll('.pl')];
+      const size = el.querySelector('.me-size'); if (size) size.textContent = T('r1.typed');
+      const end = () => { ty.textContent = T('r1.typed'); L.forEach((l, i) => l.classList.add('on', i < L.length - 1 ? 'ok' : 'wt')); };
+      if (reduce || !run) return end();
+      ty.textContent = ''; L.forEach((l) => l.classList.remove('on', 'ok', 'wt'));
+      const tx = Array.from(T('r1.typed')); let k = 0;
+      run.every(55, () => { ty.textContent = tx.slice(0, ++k).join(''); return k < tx.length; }, () => {
+        L.forEach((l, i) => run.at(500 + i * 700, () => { l.classList.add('on'); run.at(350, () => l.classList.add(i < L.length - 1 ? 'ok' : 'wt')); }));
+        run.at(500 + L.length * 700 + 2600, () => run.restart());
+      });
+    },
+    ask(el, run) {
+      const b = el.querySelector('.go-ok');
+      if (reduce || !run) { el.classList.add('done'); return; }
+      el.classList.remove('done'); b.classList.remove('press');
+      run.at(1400, () => b.classList.add('press'));
+      run.at(1600, () => { b.classList.remove('press'); el.classList.add('done'); });
+      run.at(4400, () => run.restart());
+    },
+    push(el, run) {
+      const go = el.querySelector('.go'), ok = el.querySelector('.go-ok'), pv = el.querySelector('.pv'), dn = el.querySelector('.ok-line');
+      if (reduce || !run) { pv.classList.remove('on'); dn.classList.add('on'); return; }
+      pv.classList.remove('on'); dn.classList.remove('on'); go.classList.remove('press'); ok.classList.remove('press');
+      run.at(900, () => go.classList.add('press'));
+      run.at(1100, () => { go.classList.remove('press'); pv.classList.add('on'); });
+      run.at(2600, () => ok.classList.add('press'));
+      run.at(2800, () => { ok.classList.remove('press'); pv.classList.remove('on'); dn.classList.add('on'); });
+      run.at(5600, () => run.restart());
+    },
+  };
+  const moments = [...document.querySelectorAll('[data-moment]')].filter((el) => M[el.dataset.moment]);
+  const RUN = new Map(), inView = new Set();
+  const runFor = (el) => { let r = RUN.get(el); if (!r) { r = runner(el, M[el.dataset.moment]); RUN.set(el, r); } return r; };
+  if (reduce || !('IntersectionObserver' in window)) moments.forEach((el) => M[el.dataset.moment](el, null)); // the end state, no timers
+  else {
+    const mio = new IntersectionObserver((es) => es.forEach((e) => {
+      const r = runFor(e.target);
+      if (e.isIntersecting) { inView.add(e.target); if (!document.hidden) r.restart(); } else { inView.delete(e.target); r.stop(); }
+    }), { threshold: 0.5 });
+    moments.forEach((el) => mio.observe(el));
+    document.addEventListener('visibilitychange', () => { RUN.forEach((r, el) => (document.hidden || !inView.has(el) ? r.stop() : r.restart())); });
+  }
+  // the typed line follows the language
+  document.addEventListener('langchange', () => moments.forEach((el) => { if (el.dataset.moment !== 'chat') return; if (reduce || !inView.has(el)) M.chat(el, null); else runFor(el).restart(); }));
+
+  // 3) row 01 backdrop: a tiny pixel solar system (140×85 logical pixels, ×4, no smoothing); every 9 s a green planet flies in
+  //    from the top right with a 7-dot tail and settles on a fourth orbit. Drawn only while visible; reduced motion = one still frame (arrived)
+  const orb = document.querySelector('#why .orb');
+  if (orb && orb.getContext) {
+    const g = orb.getContext('2d'), W = 140, H = 85, off = document.createElement('canvas');
+    off.width = W; off.height = H;
+    const o = off.getContext('2d');
+    const P = [{ r: 30, s: 0.5, c: '#ffd27a', a: 0 }, { r: 44, s: 0.32, c: '#8fb0ff', a: 2 }, { r: 58, s: 0.22, c: '#c9a7ff', a: 4 }];
+    const px = (x, y, c, n = 2) => { o.fillStyle = c; o.fillRect(Math.round(x), Math.round(y), n, n); };
+    const draw = (t) => {
+      o.clearRect(0, 0, W, H);
+      const cx = W * 0.28, cy = H * 0.5;
+      for (const p of P) for (let k = 0; k < 60; k++) { const a = (k / 60) * 6.283; px(cx + Math.cos(a) * p.r, cy + Math.sin(a) * p.r * 0.38, '#1d2338', 1); }
+      o.fillStyle = '#e8ecff'; o.fillRect(cx - 3, cy - 3, 6, 6);
+      for (const p of P) { const a = p.a + (t * p.s) / 1000; px(cx + Math.cos(a) * p.r - 1, cy + Math.sin(a) * p.r * 0.38 - 1, p.c, 3); }
+      const cyc = (t % 9000) / 9000, ap = Math.min(1, cyc * 2.2), e = 1 - Math.pow(1 - ap, 3), ang = 3.6 + t * 0.0004, R = 72;
+      const fx = W + 10, fy = -8, tx = cx + Math.cos(ang) * R, ty = cy + Math.sin(ang) * R * 0.38;
+      if (ap >= 1) for (let k = 0; k < 60; k++) { const a = (k / 60) * 6.283; px(cx + Math.cos(a) * R, cy + Math.sin(a) * R * 0.38, '#1f3a24', 1); }
+      if (ap < 1) for (let k = 1; k < 8; k++) { const q = Math.max(0, e - k * 0.03); px(fx + (tx - fx) * q, fy + (ty - fy) * q, `rgba(111,207,106,${(0.5 - k * 0.06).toFixed(2)})`, 2); }
+      px(fx + (tx - fx) * e - 1, fy + (ty - fy) * e - 1, '#6fcf6a', 3);
+      g.clearRect(0, 0, orb.width, orb.height); g.imageSmoothingEnabled = false;
+      g.drawImage(off, 0, 0, W, H, 0, 0, orb.width, (orb.width * H) / W);
+    };
+    if (reduce || !('IntersectionObserver' in window)) draw(9000 * 0.6);
+    else {
+      let raf = 0, t0 = 0, vis = false;
+      const loop = (now) => { if (!t0) t0 = now; draw(now - t0); raf = vis ? requestAnimationFrame(loop) : 0; };
+      const sync = () => { cancelAnimationFrame(raf); raf = vis && !document.hidden ? requestAnimationFrame(loop) : 0; };
+      new IntersectionObserver(([e]) => { vis = e.isIntersecting; sync(); }, { threshold: 0 }).observe(orb);
+      document.addEventListener('visibilitychange', sync);
+      draw(9000 * 0.6); // a frame for the first paint
+    }
+  }
 })();

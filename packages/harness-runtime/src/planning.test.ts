@@ -324,6 +324,22 @@ describe('lead planner (H7b)', () => {
     await rt.stop();
   });
 
+  it('D105: a live Codex lead pane does not plan; planning falls back to the Claude planner role (or no split)', async () => {
+    const codexLead = OFFICE.map((r) => (r.orchestrator ? { ...r, kind: 'codex' as const } : r));
+    const h = fakeHerdr(['hdemo-master', 'hdemo-planner', 'hdemo-dev']);
+    const rt = make(h, { roles: async () => [...codexLead, role('planner', { permissions: { write: false, git: 'none', paths: [] } })] });
+    await rt.start();
+    const [p] = await rt.plan('g');
+    expect(p).toMatchObject({ kind: 'plan', role: 'planner' });
+    await rt.stop();
+    const rt2 = make(fakeHerdr(['hdemo-master', 'hdemo-dev']), { roles: async () => codexLead });
+    await rt2.start();
+    const tasks = await rt2.plan('g');
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]!.kind).toBeUndefined();
+    await rt2.stop();
+  });
+
   it('repo map lists names only and skips noise', async () => {
     await mkdir(join(root, 'node_modules', 'x'), { recursive: true });
     const map = await repoMap(root, '');

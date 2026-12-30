@@ -1,5 +1,5 @@
 import { resolve, sep } from 'node:path';
-import { dayKey, isMsg, msg, textOf, type AgentState, type Msg, type MsgParam, type RoleDef } from '@oma/shared';
+import { dayKey, isMsg, joinDot, msg, textOf, type AgentState, type Msg, type MsgParam, type RoleDef } from '@oma/shared';
 import { checkPrefix, isRoleAgent, prefixTakenBy } from '@oma/harness-core';
 import { worktreesRoot } from '@oma/harness-runtime';
 import { analyzeHook } from './hookScope.ts';
@@ -522,8 +522,66 @@ export const detectTrigger: Detector = coded((w) => {
 // plan 모드는 파일을 못 고친다 → 보류. default(일반 승인)는 D49부터 기본 — 승인은 pane에서 사용자가, 앱은 blocked로 보여 준다
 const STRICT_MODES = new Set(['plan']);
 
+/** 넓은 허용 규칙: 파일·셸 도구 전체 또는 와일드카드 (S27-2) */
+const BROAD_TOOLS = new Set(['bash', 'write', 'edit', 'multiedit', 'notebookedit']);
+export function broadAllow(rule: string): boolean {
+  const m = /^\s*([^(\s]+)\s*(?:\((.*)\))?\s*$/.exec(rule);
+  if (!m) return false;
+  const tool = m[1]!;
+  const arg = m[2]?.trim();
+  if (tool.includes('*')) return true;
+  if (!BROAD_TOOLS.has(tool.toLowerCase())) return false;
+  if (arg === undefined || arg === '') return true;
+  // 인자가 와일드카드뿐이거나 (`*`, `:*`, `**`), 파일 도구가 `**`로 저장소 전체를 가리킴
+  if (/^[:*/\s]*$/.test(arg) || (tool.toLowerCase() !== 'bash' && arg.includes('**'))) return true;
+  // sec-28 S28-3: a wildcard after a general-purpose command (shell, interpreter, git, file writers) runs anything
+  const first = /^\s*([^\s:*]+)/.exec(arg)?.[1]?.toLowerCase() ?? '';
+  return tool.toLowerCase() === 'bash' && arg.includes('*') && ANY_COMMAND.has(first.replace(/^.*\//, ''));
+}
+
+/** Commands that can write any file or run any code once their arguments are open (S28-3) */
+const ANY_COMMAND = new Set(
+  'sh bash zsh fish dash env eval exec xargs sudo git node nodejs python python3 perl ruby php deno bun bunx npx pnpx tsx ts-node cp mv tee dd ln install chmod rsync curl wget sed awk cat echo printf find make'.split(' '),
+);
+
+/** Repo settings `env` keys that change how commands and hooks start (S28-1/S28-3) */
+const RISKY_ENV = /^(NODE_OPTIONS|CLAUDE_CODE_SHELL(_PREFIX)?|SHELL|BASH_ENV|ENV|PATH|LD_[A-Z_]+|DYLD_[A-Z_]+)$/;
+
+/**
+ * 저장소의 Claude 설정이 role-guard를 약하게 함 (S27-2): `disableAllHooks`, 넓은 `permissions.allow`, `permissions.defaultMode`.
+ * 프로젝트·local 설정만 (사용자 전역 설정은 사용자의 것). 앱이 띄우는 Claude pane을 막는 해결 불가 충돌
+ */
+export function weakeningSettings(files: readonly SettingsFile[]): { label: string; issues: Msg[] }[] {
+  const out: { label: string; issues: Msg[] }[] = [];
+  for (const f of files) {
+    if (f.scope === 'global' || typeof f.json !== 'object' || f.json === null) continue;
+    const j = f.json as Record<string, unknown>;
+    const issues: Msg[] = [];
+    if (j.disableAllHooks === true) issues.push(msg('cf.settings.hooksOff'));
+    const p = typeof j.permissions === 'object' && j.permissions !== null ? (j.permissions as Record<string, unknown>) : {};
+    const broad = Array.isArray(p.allow) ? p.allow.filter((x): x is string => typeof x === 'string' && broadAllow(x)) : [];
+    if (broad.length) issues.push(msg('cf.settings.allow', { list: broad.slice(0, 5).map((x) => `\`${short(x, 40)}\``).join(', ') }));
+    if (typeof p.defaultMode === 'string' && p.defaultMode !== 'default') issues.push(msg('cf.settings.mode', { mode: short(p.defaultMode, 30) }));
+    const env = typeof j.env === 'object' && j.env !== null ? Object.keys(j.env).filter((k) => RISKY_ENV.test(k)) : [];
+    if (env.length) issues.push(msg('cf.settings.env', { list: env.slice(0, 5).map((k) => `\`${short(k, 40)}\``).join(', ') }));
+    if (issues.length) out.push({ label: f.label, issues });
+  }
+  return out;
+}
+
 export const detectPermission: Detector = coded((w) => {
   const out: FindingIn[] = [];
+  if (w.roles.some((r) => r.kind === 'claude'))
+    for (const s of weakeningSettings(w.settings))
+      out.push({
+        key: `permission:settings:${s.label}`,
+        item: 'permission',
+        severity: 'unresolvable',
+        what: msg('cf.settings.what', { file: s.label }),
+        with: msg('cf.settings.with', { list: joinDot(s.issues) }),
+        fix: [msg('cf.settings.fix1', { file: s.label }), msg('cf.settings.fix2')],
+        actions: [ACCEPT],
+      });
   for (const p of w.panes ?? []) {
     if (!p.name || !ours(p.name, w.prefix) || p.agent !== 'claude') continue;
     const role = roleOfPane(w, p.name);

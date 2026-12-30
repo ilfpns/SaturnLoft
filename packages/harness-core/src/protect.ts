@@ -40,7 +40,16 @@ export const PROTECTED_PATHS: readonly string[] = [
  * 보호 경로 P2 — 사용자 확인 (D101): Task owns에 그 파일 이름이 **정확히** 있을 때만 쓰기 허용 (glob 불가).
  * 게이트에서는 실패가 아니라 사용자 확인 대기 (`protected-review`), 자동 머지 없음
  */
-export const GATED_PATHS: readonly string[] = ['**/package.json'];
+export const GATED_PATHS: readonly string[] = [
+  '**/package.json',
+  // 잠금 파일·워크스페이스 (S27-7): resolution·integrity를 바꾸면 다음 설치가 다른 tarball을 받는다. 보통 Bash로 바뀌니 게이트가 중요
+  '**/pnpm-lock.yaml',
+  '**/package-lock.json',
+  '**/yarn.lock',
+  '**/bun.lock',
+  '**/bun.lockb',
+  '**/pnpm-workspace.yaml',
+];
 
 /** 경로 비교용: NFC, 소문자, `./`·`\` 정리 */
 export const foldPath = (p: string) => p.normalize('NFC').replace(/\\/g, '/').toLowerCase();

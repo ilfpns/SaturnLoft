@@ -7,6 +7,7 @@ export * from './gates.ts';
 export { ledgerText, openItems } from './goalLoop.ts';
 export * from './instruction.ts';
 export * from './lock.ts';
+export * from './takeover.ts';
 export * from './noop.ts';
 export * from './permission.ts';
 export * from './planning.ts';

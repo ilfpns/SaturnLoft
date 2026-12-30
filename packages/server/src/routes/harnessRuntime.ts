@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import type { AcceptanceList, Gate, HarnessGoal, HarnessRuntimeState, IntegrationPreview, OfficeTasks, Task, TaskFiles } from '@oma/shared';
+import type { AcceptanceList, HarnessTakeoverStatus, Gate, HarnessGoal, HarnessRuntimeState, IntegrationPreview, OfficeTasks, Task, TaskFiles } from '@oma/shared';
 import { errBody, isOmaError, type OmaError } from '../harness/oma/service.ts';
 import type { CsrfGuard } from './actions.ts';
 
@@ -17,11 +17,18 @@ export interface RuntimeSource {
   contractDecision?(officeId: string, taskId: string, body: unknown): Promise<Task | OmaError>;
   protectedDecision?(officeId: string, taskId: string, body: unknown): Promise<Task | OmaError>;
   protectedDiff?(officeId: string, taskId: string): Promise<{ files: string[]; diff: string } | OmaError>;
+  restartBranch?(officeId: string, taskId: string): Promise<Task | OmaError>;
   files(officeId: string, taskId: string): Promise<TaskFiles | OmaError>;
   gates?(officeId: string): Promise<Gate[] | OmaError>;
   gateAction?(officeId: string, action: 'create' | 'approve' | 'reject', gateId: string | undefined, body: unknown): Promise<Gate | OmaError>;
   integration?(officeId: string): Promise<IntegrationPreview | OmaError>;
   discardIntegration?(officeId: string, body: unknown): Promise<IntegrationPreview | OmaError>;
+  /** 하네스 이어받기 (dev-73, plan-11 D77) */
+  takeoverStatus?(officeId: string): Promise<HarnessTakeoverStatus | OmaError>;
+  requestTakeover?(officeId: string, body: unknown): Promise<HarnessTakeoverStatus | OmaError>;
+  cancelTakeover?(officeId: string): Promise<HarnessTakeoverStatus | OmaError>;
+  rejectTakeover?(officeId: string): Promise<HarnessTakeoverStatus | OmaError>;
+  acceptTakeover?(officeId: string): Promise<HarnessTakeoverStatus | OmaError>;
 }
 
 const send = <T extends object>(reply: FastifyReply, r: T | OmaError) => (isOmaError(r) ? reply.code(r.status).send(errBody(r)) : r);
@@ -33,7 +40,8 @@ const send = <T extends object>(reply: FastifyReply, r: T | OmaError) => (isOmaE
  * PATCH /api/offices/:id/goals/:goalId/criteria/:criterionId { passes } → 사람이 기준 확인 (CSRF)
  * POST  /api/offices/:id/tasks/:taskId/contract { approve, reason? }  → 계약 승인·거절 (CSRF, contract-review가 아니면 409)
  * GET   /api/offices/:id/tasks/:taskId/protected                    → P2 보호 파일 변경 { files, diff } (D101)
- * POST  /api/offices/:id/tasks/:taskId/protected { approve }        → P2 변경 머지·거절 (CSRF, protected-review가 아니면 409)
+ * POST  /api/offices/:id/tasks/:taskId/protected { approve }        → P2 변경 머지·거절 (CSRF, protected-review가 아니면 409; 거절 = 서버가 되돌림, D106)
+ * POST  /api/offices/:id/tasks/:taskId/restart-branch               → [브랜치 버리고 처음부터 다시] (CSRF, 실패한 쓰기 Task만, D106)
  * PATCH /api/offices/:id/tasks/:taskId            → 편집·queued/skipped (CSRF, 실행 중이면 409)
  * GET   /api/offices/:id/tasks/:taskId/files      → 지시·결과 파일 (읽기 전용)
  * POST  /api/offices/:id/harness/pause|resume     (CSRF)
@@ -43,6 +51,12 @@ const send = <T extends object>(reply: FastifyReply, r: T | OmaError) => (isOmaE
  *       approve?soft=1 → 거절(409)도 200 { refused: { error, errorMsg? } }
  * GET   /api/offices/:id/integration              → "통합 비우기" 미리보기 (qa-23 M5)
  * POST  /api/offices/:id/integration/discard { confirm: true } → 통합 내용을 oma/parked-*로 남기고 기본 브랜치로 (CSRF)
+ * GET   /api/offices/:id/harness/takeover         → 잠금을 잡은 다른 서버 · 이어받기 단계 (dev-73)
+ * POST  /api/offices/:id/harness/takeover { force? } → [여기서 이어받기] (CSRF. 잠금 가드는 없음 — 남이 잡고 있을 때 쓰는 길)
+ * POST  /api/offices/:id/harness/takeover/cancel   → [그대로 두기] 요청 거두기 (CSRF)
+ * POST  /api/offices/:id/harness/takeover/reject   → 보유자 [거절] (CSRF)
+ * POST  /api/offices/:id/harness/takeover/accept   → 보유자 [넘겨주기] — 미완료 이어받기 뒤 확인이 필요한 오피스 (CSRF, sec-29 S29-2 c)
+ * 이어받기 경로는 폰 허용 목록에 없다 (로컬 화면 전용).
  * 초기화 전 오피스는 409.
  */
 export function registerRuntimeRoutes(app: FastifyInstance, rt: RuntimeSource, guard: CsrfGuard): void {
@@ -72,6 +86,8 @@ export function registerRuntimeRoutes(app: FastifyInstance, rt: RuntimeSource, g
     app.get<PT>('/api/offices/:id/tasks/:taskId/protected', async (req, reply) => send(reply, await rt.protectedDiff!(req.params.id, req.params.taskId)));
     app.post<PT>('/api/offices/:id/tasks/:taskId/protected', { preHandler: guard }, async (req, reply) => send(reply, await rt.protectedDecision!(req.params.id, req.params.taskId, req.body)));
   }
+  if (rt.restartBranch)
+    app.post<PT>('/api/offices/:id/tasks/:taskId/restart-branch', { preHandler: guard }, async (req, reply) => send(reply, await rt.restartBranch!(req.params.id, req.params.taskId)));
 
   app.patch<PT>('/api/offices/:id/tasks/:taskId', { preHandler: guard }, async (req, reply) => send(reply, await rt.patch(req.params.id, req.params.taskId, req.body)));
 
@@ -101,6 +117,16 @@ export function registerRuntimeRoutes(app: FastifyInstance, rt: RuntimeSource, g
   if (integration && discard) {
     app.get<P>('/api/offices/:id/integration', async (req, reply) => send(reply, await integration(req.params.id)));
     app.post<P>('/api/offices/:id/integration/discard', { preHandler: guard }, async (req, reply) => send(reply, await discard(req.params.id, req.body)));
+  }
+
+  if (rt.takeoverStatus && rt.requestTakeover && rt.cancelTakeover && rt.rejectTakeover) {
+    const { takeoverStatus, requestTakeover, cancelTakeover, rejectTakeover } = { takeoverStatus: rt.takeoverStatus.bind(rt), requestTakeover: rt.requestTakeover.bind(rt), cancelTakeover: rt.cancelTakeover.bind(rt), rejectTakeover: rt.rejectTakeover.bind(rt) };
+    app.get<P>('/api/offices/:id/harness/takeover', async (req, reply) => send(reply, await takeoverStatus(req.params.id)));
+    app.post<P>('/api/offices/:id/harness/takeover', { preHandler: guard }, async (req, reply) => send(reply, await requestTakeover(req.params.id, req.body)));
+    app.post<P>('/api/offices/:id/harness/takeover/cancel', { preHandler: guard }, async (req, reply) => send(reply, await cancelTakeover(req.params.id)));
+    app.post<P>('/api/offices/:id/harness/takeover/reject', { preHandler: guard }, async (req, reply) => send(reply, await rejectTakeover(req.params.id)));
+    const accept = rt.acceptTakeover?.bind(rt);
+    if (accept) app.post<P>('/api/offices/:id/harness/takeover/accept', { preHandler: guard }, async (req, reply) => send(reply, await accept(req.params.id)));
   }
 
   for (const action of ['pause', 'resume'] as const) {
