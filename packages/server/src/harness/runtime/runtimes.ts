@@ -155,6 +155,8 @@ export class HarnessRuntimes {
   /** takeoverConfirm이 없을 때 (테스트): 확인이 필요한 오피스 root */
   private readonly confirmRoots = new Set<string>();
   private takeoverChain: Promise<void> = Promise.resolve();
+  /** D78: when the approved team was reconnected by itself (office → epoch ms) */
+  private readonly reconnected = new Map<string, number>();
   readonly limits: RateLimits;
   private readonly offs: (() => void)[] = [];
 
@@ -372,7 +374,15 @@ export class HarnessRuntimes {
     return Object.keys(v).length ? v : undefined;
   }
 
+  /** D78: the approved team was reconnected without asking — the web shows "reconnected [Stop]" once */
+  noteReconnected(officeId: string): void {
+    this.reconnected.set(officeId, this.now());
+    this.emit(officeId);
+  }
+
   private decorate(s: HarnessRuntimeState): HarnessRuntimeState {
+    const at = this.reconnected.get(s.officeId);
+    if (at !== undefined) s = { ...s, reconnectedAt: at };
     const v = this.view(s.officeId);
     if (v) return { ...s, takeover: v };
     const { takeover: _t, ...rest } = s;
@@ -719,7 +729,9 @@ export class HarnessRuntimes {
 
   async tasks(officeId: string): Promise<OfficeTasks | OmaError> {
     const r = await this.get(officeId);
-    return isOmaError(r) ? r : redactDeep(r.snapshot());
+    if (isOmaError(r)) return r;
+    const snap = r.snapshot();
+    return redactDeep({ ...snap, runtime: this.decorate(snap.runtime) });
   }
 
   async plan(officeId: string, goal: string): Promise<{ planner: string; tasks: Task[] } | OmaError> {

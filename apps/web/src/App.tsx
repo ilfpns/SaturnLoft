@@ -3,6 +3,7 @@ import { MasterPanel } from './universe/MasterPanel.tsx';
 import { WaitingPop } from './universe/WaitingPop.tsx';
 import { HandoffOffer } from './views/HandoffOffer.tsx';
 import { TakeoverNotice } from './views/Takeover.tsx';
+import { ReconnectNotice } from './views/TeamReconnect.tsx';
 import { shownMode, useStore, type View } from './store.ts';
 import { Head, Rail } from './components/shell/Shell.tsx';
 import { Starfield } from './components/shell/Starfield.tsx';
@@ -337,6 +338,7 @@ function AppMain() {
       {!REMOTE && <AssignDialog />}
       {!REMOTE && <HandoffOffer />}
       {!REMOTE && <TakeoverNotice />}
+      {!REMOTE && <ReconnectNotice />}
       <VersionBanner />
       {!classic && !REMOTE && <WaitingPop />}
       <Notice />

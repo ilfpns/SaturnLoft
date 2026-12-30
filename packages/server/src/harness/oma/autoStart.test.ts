@@ -428,3 +428,81 @@ describe('handshake text + focus', () => {
     expect(await auto.setEnabled('o1', { enabled: false })).toMatchObject({ enabled: false });
   });
 });
+
+describe('D78 reconnect without asking (dev-79)', () => {
+  const git = { git: async (a: string[]) => (a[0] === 'rev-list' ? 'c0ffee\n' : a[0] === 'rev-parse' ? '/work/app/.git\n' : '') } as unknown as import('../../git/exec.ts').GitRunner;
+  async function withTeam(o: { trust?: string[]; roles?: RoleDef[]; held?: string[] } = {}) {
+    const { TeamTrust } = await import('./teamTrust.ts');
+    const h = fakeHerdr(o);
+    const records = new Map<string, import('@oma/shared').TeamRecord | true>();
+    const team = new TeamTrust({ store: { get: async (r) => records.get(r), set: async (r, rec) => void (rec ? records.set(r, rec) : records.delete(r)) }, runner: git });
+    let rs = o.roles ?? roles();
+    const reconnected: string[] = [];
+    const auto = new AutoStarter({
+      exec: h.exec,
+      starter: new PaneStarter({ exec: h.exec }),
+      info: async () => ({ root: ROOT, prefix: 'app', roles: rs }),
+      settings: { get: async () => false, set: async () => undefined },
+      team: { check: (i) => team.check(i), approve: (i) => team.approve(i), forget: (r) => team.forget(r) },
+      onReconnect: (id) => reconnected.push(id),
+      ...(o.held ? { roleHeld: async (_root: string, role: string) => o.held!.includes(role) } : {}),
+      runtime: () => ({ needed: [], budgetStop: false, limitedKinds: new Set() }),
+      pollMs: 0,
+      settleMs: 5_000,
+      retryMs: 60_000,
+    });
+    const settle = async () => {
+      for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r));
+    };
+    return { h, auto, team, records, reconnected, settle, setRoles: (x: RoleDef[]) => (rs = x) };
+  }
+
+  it('no approval yet: a restart starts nothing (the consent dialog stays the way in)', async () => {
+    const { h, auto, reconnected } = await withTeam();
+    expect(await auto.reconnect('o1')).toBe(false);
+    expect(h.calls.some((c) => c[1] === 'start')).toBe(false);
+    expect(reconnected).toEqual([]);
+    expect(await auto.status('o1')).toMatchObject({ enabled: false, team: { state: 'none' } });
+  });
+
+  it('approved team + restart → missing agents start by themselves, the web is told; no dialog', async () => {
+    const { h, auto, team, reconnected, settle } = await withTeam();
+    await team.approve({ root: ROOT, prefix: 'app', roles: roles() });
+    expect(await auto.reconnect('o1')).toBe(true);
+    await settle();
+    expect(h.calls.filter((c) => c[0] === 'agent' && c[1] === 'start').map((c) => c[2])).toEqual(['app-master', 'app-dev', 'app-git']);
+    expect(reconnected).toEqual(['o1']);
+    expect(await auto.status('o1')).toMatchObject({ enabled: true, team: { state: 'ok' } });
+  });
+
+  it('the team got more power since → nothing starts; status lists only the change; [reconnect as it is] approves and starts', async () => {
+    const { h, auto, team, settle, setRoles } = await withTeam();
+    await team.approve({ root: ROOT, prefix: 'app', roles: roles() });
+    setRoles(roles().map((r) => (r.name === 'dev' ? { ...r, permissions: { ...r.permissions, git: 'write' as const } } : r)));
+    expect(await auto.reconnect('o1')).toBe(false);
+    expect(h.calls.some((c) => c[1] === 'start')).toBe(false);
+    expect(await auto.status('o1')).toMatchObject({ enabled: false, team: { state: 'changed', changes: [{ role: 'dev', field: 'git', from: 'none', to: 'write', weaker: true }] } });
+    expect(await auto.approveTeam('o1')).toMatchObject({ team: { state: 'ok' } });
+    await settle();
+    expect(h.calls.filter((c) => c[0] === 'agent' && c[1] === 'start').length).toBe(3);
+  });
+
+  it('sec-33 S33-1: a role whose file changed outside the app (role-trust hold) is not started without the user', async () => {
+    const { h, auto, team, settle } = await withTeam({ held: ['dev'] });
+    await team.approve({ root: ROOT, prefix: 'app', roles: roles() });
+    expect(await auto.reconnect('o1')).toBe(true);
+    await settle();
+    expect(h.calls.filter((c) => c[0] === 'agent' && c[1] === 'start').map((c) => c[2])).toEqual(['app-master', 'app-git']);
+  });
+
+  it('a reconnected pane at its folder-trust screen is never answered for the user', async () => {
+    const { h, auto, team, settle } = await withTeam({ trust: ['app-dev'] });
+    await team.approve({ root: ROOT, prefix: 'app', roles: roles() });
+    h.screens.set('app-dev', 'Do you trust the files in this folder?\n❯ 1. Yes, proceed\n  2. No, exit\n');
+    expect(await auto.reconnect('o1')).toBe(true);
+    await settle();
+    expect(h.calls.some((c) => c[1] === 'prompt' && c[2] === 'app-dev')).toBe(false);
+    expect(h.calls.some(isKeys)).toBe(false);
+    expect((await auto.status('o1')) as { agents: { agent: string; state: string }[] }).toMatchObject({ agents: expect.arrayContaining([expect.objectContaining({ agent: 'app-dev', state: 'trust-pending' })]) });
+  });
+});
