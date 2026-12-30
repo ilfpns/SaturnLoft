@@ -17,6 +17,7 @@ export interface RuntimeSource {
   contractDecision?(officeId: string, taskId: string, body: unknown): Promise<Task | OmaError>;
   protectedDecision?(officeId: string, taskId: string, body: unknown): Promise<Task | OmaError>;
   protectedDiff?(officeId: string, taskId: string): Promise<{ files: string[]; diff: string } | OmaError>;
+  restartBranch?(officeId: string, taskId: string): Promise<Task | OmaError>;
   files(officeId: string, taskId: string): Promise<TaskFiles | OmaError>;
   gates?(officeId: string): Promise<Gate[] | OmaError>;
   gateAction?(officeId: string, action: 'create' | 'approve' | 'reject', gateId: string | undefined, body: unknown): Promise<Gate | OmaError>;
@@ -33,7 +34,8 @@ const send = <T extends object>(reply: FastifyReply, r: T | OmaError) => (isOmaE
  * PATCH /api/offices/:id/goals/:goalId/criteria/:criterionId { passes } → 사람이 기준 확인 (CSRF)
  * POST  /api/offices/:id/tasks/:taskId/contract { approve, reason? }  → 계약 승인·거절 (CSRF, contract-review가 아니면 409)
  * GET   /api/offices/:id/tasks/:taskId/protected                    → P2 보호 파일 변경 { files, diff } (D101)
- * POST  /api/offices/:id/tasks/:taskId/protected { approve }        → P2 변경 머지·거절 (CSRF, protected-review가 아니면 409)
+ * POST  /api/offices/:id/tasks/:taskId/protected { approve }        → P2 변경 머지·거절 (CSRF, protected-review가 아니면 409; 거절 = 서버가 되돌림, D106)
+ * POST  /api/offices/:id/tasks/:taskId/restart-branch               → [브랜치 버리고 처음부터 다시] (CSRF, 실패한 쓰기 Task만, D106)
  * PATCH /api/offices/:id/tasks/:taskId            → 편집·queued/skipped (CSRF, 실행 중이면 409)
  * GET   /api/offices/:id/tasks/:taskId/files      → 지시·결과 파일 (읽기 전용)
  * POST  /api/offices/:id/harness/pause|resume     (CSRF)
@@ -72,6 +74,8 @@ export function registerRuntimeRoutes(app: FastifyInstance, rt: RuntimeSource, g
     app.get<PT>('/api/offices/:id/tasks/:taskId/protected', async (req, reply) => send(reply, await rt.protectedDiff!(req.params.id, req.params.taskId)));
     app.post<PT>('/api/offices/:id/tasks/:taskId/protected', { preHandler: guard }, async (req, reply) => send(reply, await rt.protectedDecision!(req.params.id, req.params.taskId, req.body)));
   }
+  if (rt.restartBranch)
+    app.post<PT>('/api/offices/:id/tasks/:taskId/restart-branch', { preHandler: guard }, async (req, reply) => send(reply, await rt.restartBranch!(req.params.id, req.params.taskId)));
 
   app.patch<PT>('/api/offices/:id/tasks/:taskId', { preHandler: guard }, async (req, reply) => send(reply, await rt.patch(req.params.id, req.params.taskId, req.body)));
 

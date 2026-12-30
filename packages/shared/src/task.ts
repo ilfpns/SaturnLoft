@@ -171,6 +171,14 @@ export interface Task {
   reviewConfirm?: { ids: string[]; by: string };
   /** owns 밖에서 바뀐 파일 (게이트가 찾음 → 리뷰 + 사람, 자동 머지 안 함) */
   ownsViolation?: string[];
+  /** P2 거절 되돌리기가 실패 (D106) → [브랜치 버리고 처음부터 다시] */
+  revertFailed?: boolean;
+  /** 테스트 게이트가 본 브랜치 끝 커밋 (S27-5) — 머지 때 다르면 머지하지 않는다 */
+  testedHead?: string;
+  /** protected-review에서 사용자가 보는 커밋 (S27-5) — diff·승인이 이 커밋에 묶인다 */
+  gatedHead?: string;
+  /** Codex 화면 결과 표시의 nonce (S27-3) — 이 배정의 지시가 `=== RESULT <nonce> ===`를 안내했을 때만 */
+  screenNonce?: string;
   /** 바뀐 P2 보호 파일 (`package.json`, D101) — 실패가 아니라 사용자 확인 대기 (protected-review), 자동 머지 안 함 */
   gatedFiles?: string[];
   /** 사람이 고정한 담당 herdr 이름 (`<접두사>-<역할>` 또는 `<접두사>-<역할>-<n>`) */

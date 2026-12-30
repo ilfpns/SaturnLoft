@@ -86,6 +86,8 @@ export interface InstructionInput {
   contractStop?: boolean;
   /** 사용자 앱 화면 언어 — 요약 파일 값을 이 언어로 (없으면 en, dev-70) */
   summaryLang?: SummaryLang;
+  /** Codex 화면 결과 표시의 nonce (S27-3). 있을 때만 화면 결과 안내를 넣는다 */
+  screenNonce?: string | undefined;
 }
 
 const bullets = (items: readonly string[]) => fenced(items.map((x) => `- ${x}`).join('\n'));
@@ -136,15 +138,15 @@ function plannedSections(task: Task, role: RoleDef, contractPath: string, input:
   return out;
 }
 
-/** Codex 화면 결과의 시작 표시 (D104 F2) */
-export const RESULT_MARK = '=== RESULT ===';
+/** Codex 화면 결과의 시작 표시 (D104 F2, S27-3): 배정마다 새 nonce — 저장소 글·도구 출력이 미리 알 수 없다 */
+export const resultMark = (nonce: string) => `=== RESULT ${nonce} ===`;
 
 /** Codex 역할이 결과 파일을 못 쓸 수 있나: 읽기 전용 샌드박스, 또는 작업 경로(worktree)가 저장소 최상위가 아님 */
 export const codexScreenResult = (role: Pick<RoleDef, 'kind' | 'permissions'>, outsideWorkdir: boolean) => role.kind === 'codex' && (!role.permissions.write || outsideWorkdir);
 
 /** 지시 파일 본문. 요약 값은 summaryLang, 자세히 파일은 역할 lang (en이 아니면 그 언어로 쓰라고 덧붙인다) */
 export function renderInstruction(input: InstructionInput): string {
-  const { task, role, agentName, workdir, resultPath, previousFailure, root, reviewRange, summaryLang } = input;
+  const { task, role, agentName, workdir, resultPath, previousFailure, root, reviewRange, summaryLang, screenNonce } = input;
   const inWorktree = !!root && root !== workdir;
   const roleFile = inWorktree || reviewRange ? `${root ?? ''}/${OMA_DIR}/roles/${role.name}.md` : `${OMA_DIR}/roles/${role.name}.md`;
   const absResult = inWorktree || reviewRange ? `${root ?? ''}/${resultPath}` : resultPath;
@@ -196,10 +198,10 @@ export function renderInstruction(input: InstructionInput): string {
       lines.push('', `For each covered criterion add a line \`c#: claimed-pass\` or \`c#: not-done\` with its evidence (test name, command, screenshot). Only verifiers (test gate, reviewer, user) mark a criterion as passed.`);
   }
   // Codex 샌드박스(read-only, 또는 worktree의 workspace-write)는 저장소 최상위 `.oma/tasks`에 못 쓸 수 있다 → 화면으로 (D104 F2)
-  if (codexScreenResult(role, inWorktree || !!reviewRange))
+  if (screenNonce && codexScreenResult(role, inWorktree || !!reviewRange))
     lines.push(
       '',
-      `If the sandbox does not let you write the result file, print the whole result as your final message instead: a line \`${RESULT_MARK}\`, then the result text, ending with the final line. The harness saves it to the result file.`,
+      `If the sandbox does not let you write the result file, print the whole result as your final message instead: a line \`${resultMark(screenNonce)}\`, then the result text, ending with the final line. The harness saves it to the result file.`,
     );
   if (!(inWorktree || reviewRange)) lines.push('', 'Paths are relative to the repository root.');
   const extra = role.result?.trim();

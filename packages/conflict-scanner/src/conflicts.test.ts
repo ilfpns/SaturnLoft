@@ -7,6 +7,7 @@ import { dayKey, type AgentState, type Conflict, type HarnessConfig, type RoleDe
 import { parseRole, presetRoles, serializeRole } from '@oma/harness-core';
 import { readConfig, writeConfig } from '@oma/harness-runtime';
 import {
+  broadAllow,
   detectCost,
   detectHooks,
   detectInstructions,
@@ -351,6 +352,41 @@ describe('permission', () => {
     const panes = [{ name: 'oma-master', agent: 'codex', agentId: 'codex:1' }];
     expect(detectPermission(world({ roles: reader, panes, agents: [agent('codex:1', { sandbox: 'read-only' }, { source: 'codex' })] }))).toEqual([]);
     expect(detectPermission(world({ roles: reader, panes, agents: [agent('codex:1', { sandbox: 'workspace-write' }, { source: 'codex' })] }))[0]!.code).toBe('U6');
+  });
+  it('S27-2: repo Claude settings that weaken the role-guard are a blocking conflict (project/local only)', () => {
+    const set = (scope: 'global' | 'project' | 'local', json: unknown) => ({ scope, label: scope === 'global' ? '~/.claude/settings.json' : scope === 'local' ? '.claude/settings.local.json' : '.claude/settings.json', json });
+    const fs = detectPermission(
+      world({
+        settings: [
+          set('project', { disableAllHooks: true, permissions: { allow: ['Bash(npm test:*)', 'Bash(*)', 'Read'] } }),
+          set('local', { permissions: { defaultMode: 'acceptEdits', allow: ['Edit(**)'] } }),
+          set('global', { disableAllHooks: true, permissions: { allow: ['Bash'] } }), // 사용자 것 — 보지 않는다
+        ],
+      }),
+    );
+    expect(fs.map((f) => f.key)).toEqual(['permission:settings:.claude/settings.json', 'permission:settings:.claude/settings.local.json']);
+    expect(fs[0]).toMatchObject({ item: 'permission', severity: 'unresolvable', actions: [{ id: 'accept' }] });
+    expect(fs[0]!.with).toContain('disableAllHooks');
+    expect(fs[0]!.with).toContain('`Bash(*)`');
+    expect(fs[0]!.with).not.toContain('npm test');
+    expect(fs[1]!.with).toContain('acceptEdits');
+    expect(fs[1]!.with).toContain('`Edit(**)`');
+    expectMessage(fs[0]!);
+    // 좁은 규칙·default 모드·Claude 역할 없음 → 없음
+    expect(detectPermission(world({ settings: [set('project', { permissions: { allow: ['Bash(git status)', 'Read(**)', 'Edit(src/a.ts)'], defaultMode: 'default' } })] }))).toEqual([]);
+    const codexOnly = roles().map((r) => ({ ...r, kind: 'codex' as const, permissions: { ...r.permissions, write: false, git: 'none' as const } }));
+    expect(detectPermission(world({ roles: codexOnly, settings: [set('project', { disableAllHooks: true })] })).filter((f) => f.key.startsWith('permission:settings:'))).toEqual([]);
+    for (const r of ['Bash', 'Bash(*)', 'Bash(:*)', 'Write', 'Edit(*)', 'MultiEdit(**/*)', '*', 'mcp__*']) expect(broadAllow(r), r).toBe(true);
+    for (const r of ['Bash(npm test:*)', 'Bash(npm run lint:*)', 'Read', 'Read(**)', 'Edit(src/a.ts)', 'WebFetch', 'Bash(git diff)']) expect(broadAllow(r), r).toBe(false);
+    // sec-28 S28-3: open arguments after a general-purpose command
+    // sec-28 S28-3: repo settings env that changes how hooks/commands start is a weakening too (global settings never)
+    const envW = (scope: 'project' | 'global') => world({ settings: [{ scope, label: '.claude/settings.json', json: { env: { NODE_OPTIONS: '--require ./x.js', FOO: '1', CLAUDE_CODE_SHELL_PREFIX: './wrap' } } }] });
+    const [envF] = detectPermission(envW('project'));
+    expect(JSON.stringify(envF?.withMsg)).toContain('cf.settings.env');
+    expect(JSON.stringify(envF?.withMsg)).toContain('NODE_OPTIONS');
+    expect(JSON.stringify(envF?.withMsg)).not.toContain('FOO');
+    expect(detectPermission(envW('global')).filter((f) => f.key.startsWith('permission:settings'))).toEqual([]);
+    for (const r of ['Bash(git:*)', 'Bash(git diff *)', 'Bash(node:*)', 'Bash(python3 *)', 'Bash(sh -c:*)', 'Bash(/bin/bash:*)', 'Bash(echo:*)', 'Bash(npx:*)']) expect(broadAllow(r), r).toBe(true);
   });
   it('qa-23 M7: before the first start the sandbox comes from our own --sandbox flag, not "unknown"', () => {
     const reader = roles().map((r) => (r.name === 'master' ? { ...r, kind: 'codex' as const } : r));

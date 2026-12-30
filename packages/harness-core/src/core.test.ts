@@ -46,6 +46,17 @@ describe('roleFile', () => {
     expect(role).toMatchObject({ kind: 'codex', model: 'sonnet', prefer: 'claude', permissions: { write: true, git: 'read', paths: ['src/**'] }, context: { clearAt: 70, keepForFollowUp: false }, lang: 'ko', result: '- Summary / Files changed' });
   });
 
+  it('D105: a Codex planner is an error; a Codex lead (orchestrator) only gets a warning; Codex read-only roles stay fine', () => {
+    const p = parseRole(fm('name: planner\nkind: codex\npermissions:\n  write: false\n  git: read\n  paths: []'));
+    expect(p.role).toBeUndefined();
+    expect(p.issues).toEqual([expect.objectContaining({ field: 'kind', severity: 'error', messageMsg: { code: 'rv.plannerClaude' } })]);
+    expect(parseRole(fm('name: planner\nkind: claude')).issues).toEqual([]);
+    const lead = parseRole(fm('name: master\nkind: codex\norchestrator: true'));
+    expect(lead.role?.orchestrator).toBe(true);
+    expect(lead.issues).toEqual([expect.objectContaining({ field: 'orchestrator', severity: 'warning', messageMsg: { code: 'rv.orchCodexPlanner' } })]);
+    expect(parseRole(fm('name: reviewer\nkind: codex\npermissions:\n  write: false\n  git: read\n  paths: []')).issues).toEqual([]);
+  });
+
   it('rejects api/ollama as v2 and unknown kinds', () => {
     for (const k of ['api', 'ollama']) {
       const r = parseRole(fm(`name: x\nkind: ${k}`));

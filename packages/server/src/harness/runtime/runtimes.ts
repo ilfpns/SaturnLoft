@@ -348,6 +348,13 @@ export class HarnessRuntimes {
     return isOmaError(t) ? t : redactDeep(t);
   }
 
+  async restartBranch(officeId: string, taskId: string): Promise<Task | OmaError> {
+    const r = await this.get(officeId);
+    if (isOmaError(r)) return r;
+    const t = await r.restartBranch(taskId);
+    return isOmaError(t) ? t : redactDeep(t);
+  }
+
   async protectedDiff(officeId: string, taskId: string): Promise<{ files: string[]; diff: string } | OmaError> {
     const r = await this.get(officeId);
     if (isOmaError(r)) return r;

@@ -204,6 +204,12 @@ function RoleCard({ row, herdr, prefix, busy, auto, onEdit, onStart, onDelete }:
           <b>{r ? roleTitle(r) : row.file}</b>
           {r && <span className="ez-dim mono-sm">{`${prefix}-${r.name}`}</span>}
           {r && <span className="ez-chip ez-role-kind">{r.kind === 'codex' ? 'Codex' : 'Claude'}</span>}
+          {/* plan-15 §9: Codex 샌드박스는 결과 파일을 못 쓸 수 있어서 화면의 결과 블록을 서버가 받아 적는다 */}
+          {r?.kind === 'codex' && (
+            <span className="ez-chip ez-role-screen" title={t('roles.screenResultTip')}>
+              {t('roles.screenResult')}
+            </span>
+          )}
           {auto && auto.state !== 'failed' && row.panes.length > 0 && (
             <span className={`ez-chip ez-role-link ${auto.state}`} title={msgText(auto.messageMsg, auto.message ?? '')}>
               {auto.state === 'connected' ? `● ${t('auto.st.connected')}` : t(auto.state === 'trust-pending' ? 'auto.st.trust' : auto.state === 'handshake' ? 'auto.st.handshake' : 'auto.st.starting')}

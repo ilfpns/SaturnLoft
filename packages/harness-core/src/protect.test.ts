@@ -20,6 +20,10 @@ describe('protected paths (sec-25 S25-5)', () => {
     for (const p of ['README.md', 'docs/guide.md', 'src/package-lock.ts', 'packages/api/src/x.ts', '.gitignore', 'src/git/x.ts', 'package.json']) expect(isProtectedPath(p), p).toBe(false);
     // P2: package.json (어느 폴더든, 대소문자)
     for (const p of ['package.json', 'packages/api/package.json', 'Package.JSON']) expect(protectionOf(p), p).toBe('p2');
+    // S27-7: 잠금 파일·워크스페이스도 P2 (게이트만 — 훅은 정확한 owns가 있을 때만)
+    for (const p of ['pnpm-lock.yaml', 'apps/web/package-lock.json', 'yarn.lock', 'bun.lock', 'bun.lockb', 'pnpm-workspace.yaml', 'PNPM-LOCK.YAML']) expect(protectionOf(p), p).toBe('p2');
+    for (const p of ['pnpm-lock.yml', 'docs/yarn.lock.md', 'src/bun.ts']) expect(protectionOf(p), p).toBeUndefined();
+    expect(writeAllowed('pnpm-lock.yaml', { owns: ['src/**'] })).toBe(false);
     expect(isGatedPath('.claude/package.json')).toBe(false); // P1이 먼저
     expect(protectionOf('.claude/package.json')).toBe('p1');
     expect(protectionOf('src/a.ts')).toBeUndefined();

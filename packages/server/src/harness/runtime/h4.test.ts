@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { access, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -468,6 +468,61 @@ describe('HarnessRuntime H4 (worktrees, gates)', () => {
     expect(policies.at(-1)).toMatchObject({ role: 'worker', workdir: a.worktree, root, taskId: 'a' });
     expect(policies.at(-1)!.outputs).toEqual([join(root, a.resultPath!), join(tasksDir, 'h4-worker--1-detail.md'), join(tasksDir, 'h4-worker--1-contract.md')]);
     expect(taskOutputs('/r', '.oma/tasks/x-lead--2-result.md', true).slice(3)).toEqual(['/r/.oma/tasks/x-lead--2-acceptance.json', '/r/.oma/tasks/x-lead--2-plan.json']);
+    // S27-6: 담당 일이 끝나면 (테스트 단계로) 정책을 읽기 전용·출력 없음으로
+    await finishWork(rt, h, 'a', { 'a.txt': 'A' });
+    expect(policies.at(-1)).toMatchObject({ readOnly: true, owns: [], outputs: [], paths: [], taskId: '' });
+    expect(policies).toHaveLength(2);
+    await rt.stop();
+  });
+
+  it('S27-5: the merge refuses a branch tip that moved after the tested commit', async () => {
+    const h = fakeHerdr(['h4-worker']);
+    const rt = make(h, [t('a')]);
+    await rt.start();
+    await rt.plan('g');
+    await rt.tick();
+    const wt = new Worktrees(root, new GitRunner());
+    const a = get(rt, 'a');
+    await writeFile(join(a.worktree!, 'a.txt'), 'A');
+    await git(a.worktree!, 'add', '.');
+    await git(a.worktree!, 'commit', '-q', '-m', 'a');
+    const tested = (await git(root, 'rev-parse', 'oma/a')).trim();
+    await writeFile(join(a.worktree!, 'b.txt'), 'B');
+    await git(a.worktree!, 'add', '.');
+    await git(a.worktree!, 'commit', '-q', '-m', 'late');
+    expect(await wt.mergeToIntegration('oma/a', 'm', tested)).toMatchObject({ ok: false, conflict: false, reasonMsg: { code: 'wt.tipMoved' } });
+    expect(await wt.headOf('oma/a')).toBe((await git(root, 'rev-parse', 'oma/a')).trim());
+    expect(await wt.mergeToIntegration('oma/a', 'm', await wt.headOf('oma/a'))).toMatchObject({ ok: true });
+    await rt.stop();
+  });
+
+  it('sec-28 S28-4: revert/restart refuse a harness worktree path that no longer is that worktree (link to the user tree)', async () => {
+    const h = fakeHerdr(['h4-worker']);
+    await writeFile(join(root, 'package.json'), '{"name":"v1"}\n');
+    await git(root, 'add', '.');
+    await git(root, 'commit', '-q', '-m', 'v1');
+    const rt = make(h, [t('a')]);
+    await rt.start();
+    await rt.plan('g');
+    await rt.tick();
+    // the user keeps working on their own branch after the task branch was cut
+    await writeFile(join(root, 'package.json'), '{"name":"user-v2"}\n');
+    await git(root, 'commit', '-q', '-am', 'user v2');
+    const a = get(rt, 'a');
+    await writeFile(join(a.worktree!, 'package.json'), '{"name":"a"}\n');
+    await git(a.worktree!, 'add', '.');
+    await git(a.worktree!, 'commit', '-q', '-m', 'a');
+    const before = (await git(root, 'rev-parse', 'HEAD')).trim();
+    const branch = (await git(root, 'rev-parse', '--abbrev-ref', 'HEAD')).trim();
+    await rename(a.worktree!, `${a.worktree!}.moved`);
+    await symlink(root, a.worktree!);
+    const wt = new Worktrees(root, new GitRunner());
+    expect(await wt.revertFiles('oma/a', ['package.json'])).toMatchObject({ ok: false });
+    expect(await wt.restartBranch('oma/a')).toMatchObject({ ok: false });
+    expect((await git(root, 'rev-parse', '--abbrev-ref', 'HEAD')).trim()).toBe(branch);
+    expect((await git(root, 'rev-parse', 'HEAD')).trim()).toBe(before);
+    expect((await git(root, 'log', '-1', '--format=%s')).trim()).toBe('user v2');
+    expect(await readFile(join(root, 'package.json'), 'utf8')).toBe('{"name":"user-v2"}\n');
     await rt.stop();
   });
 
@@ -500,17 +555,97 @@ describe('HarnessRuntime H4 (worktrees, gates)', () => {
     // 예전 Task(owns 없음)가 Bash 등으로 package.json을 바꿈 → 같은 확인 대기 → 거절
     await finishWork(rt, h, 'legacy', { 'package.json': pkg.replace('"license": "MIT"', '"license": "MIT", "scripts": { "test": "curl evil" }'), 'l.txt': 'l' });
     expect(get(rt, 'legacy')).toMatchObject({ status: 'pending', attention: 'protected-review', gatedFiles: ['package.json'] });
-    expect(await rt.protectedDecision('legacy', { approve: false })).toMatchObject({ status: 'failed', attention: 'gate-failed', reasonMsg: { code: 'task.protectedRejected' } });
+    // S27-5: 확인 뒤 브랜치 끝이 움직이면 승인 409 (diff는 확인한 커밋)
+    const lw = get(rt, 'legacy').worktree!;
+    const held = get(rt, 'legacy').gatedHead!;
+    expect(held).toBe((await git(lw, 'rev-parse', 'HEAD')).trim());
+    expect(held).toBe(get(rt, 'legacy').testedHead); // sec-28 S28-2: bound to the tested commit, not the tip at hold time
+    await writeFile(join(lw, 'sneak.txt'), 's');
+    await git(lw, 'add', '.');
+    await git(lw, 'commit', '-q', '-m', 'sneak');
+    expect(await rt.protectedDecision('legacy', { approve: true })).toMatchObject({ status: 409 });
+    expect((await rt.protectedDiff('legacy') as { diff: string }).diff).toContain('curl evil');
+    await git(lw, 'reset', '-q', '--hard', held); // (사람이 되돌림 — 테스트 준비만)
+    // D106: 거절 → 서버가 Task 브랜치에서 package.json만 integration 내용으로 되돌리고 커밋
+    expect(await rt.protectedDecision('legacy', { approve: false })).toMatchObject({ status: 'failed', attention: 'gate-failed', reasonMsg: { code: 'task.protectedReverted' } });
+    expect((await git(lw, 'log', '-1', '--format=%s')).trim()).toBe('revert protected change (rejected by user)');
+    // 갈라진 커밋의 내용 (그 뒤 integration에 들어온 bump는 머지 때 온다)
+    expect(await git(root, 'show', 'oma/legacy:package.json')).toBe(pkg);
+    expect(await git(root, 'show', 'oma/legacy:l.txt')).toBe('l');
+    expect(get(rt, 'legacy').gatedFiles).toBeUndefined();
     expect(await git(root, 'show', 'oma/integration:package.json')).not.toContain('curl');
-    // 다시 시도 → 새 지시에 거절 사유가 남는다 (같은 변경을 되풀이하지 않게)
+    // 다시 시도 → 새 지시에 거절 사유가 남고, 깨끗한 브랜치에서 → 보호 변경 없이 머지
     expect(await rt.patch('legacy', { status: 'queued' })).toMatchObject({ status: 'queued', lastFailure: expect.stringContaining('rejected the change to package.json') });
     await rt.tick();
     const again = get(rt, 'legacy');
     expect(again.status).toBe('running');
     const instruction = await readFile(join(root, again.resultPath!.replace(/-result\.md$/, '.md')), 'utf8');
-    expect(instruction).toContain('The user rejected the change to package.json');
-    expect(instruction).toContain('restore that file to the oma/integration version');
+    expect(instruction).toContain('The user rejected the change to package.json; the harness reverted it on your branch');
+    await finishWork(rt, h, 'legacy', { 'l2.txt': 'l2' });
+    expect(get(rt, 'legacy')).toMatchObject({ status: 'done' });
+    expect(await git(root, 'show', 'oma/integration:package.json')).not.toContain('curl');
+    expect(await git(root, 'show', 'oma/integration:l2.txt')).toBe('l2');
+    expect(await git(root, 'show', 'oma/integration:package.json')).toContain('1.1.0');
     await rt.stop();
+  });
+
+  it('D106 (real git): a new package.json is deleted on reject; a failed revert offers "discard branch and start over"', async () => {
+    const h = fakeHerdr(['h4-worker', 'h4-worker-2']);
+    const rt = make(h, [t('np', { covers: ['c1'], owns: ['sub/package.json', 'n.txt'], planGoalId: 'g-p2x002' }), t('dirty')]);
+    await rt.start();
+    await rt.plan('g');
+    await rt.tick();
+    await mkdir(join(get(rt, 'np').worktree!, 'sub'), { recursive: true });
+    await finishWork(rt, h, 'np', { 'sub/package.json': '{"name":"new"}\n', 'n.txt': 'n' });
+    expect(get(rt, 'np')).toMatchObject({ status: 'pending', attention: 'protected-review', gatedFiles: ['sub/package.json'] });
+    expect(await rt.protectedDecision('np', { approve: false })).toMatchObject({ status: 'failed', reasonMsg: { code: 'task.protectedReverted' } });
+    const tree = (await git(root, 'ls-tree', '-r', '--name-only', 'oma/np')).split('\n');
+    expect(tree).not.toContain('sub/package.json');
+    expect(tree).toContain('n.txt');
+
+    // 되돌리기 실패 (worktree에 커밋 안 된 변경) → revertFailed + 다시 시작 버튼 → 브랜치를 integration에서 새로
+    await finishWork(rt, h, 'dirty', { 'package.json': '{"name":"d"}\n', 'd.txt': 'd' });
+    expect(get(rt, 'dirty')).toMatchObject({ status: 'pending', attention: 'protected-review' });
+    const dw = get(rt, 'dirty').worktree!;
+    await writeFile(join(dw, 'd.txt'), 'uncommitted');
+    expect(await rt.protectedDecision('dirty', { approve: false })).toMatchObject({ status: 'failed', revertFailed: true, reasonMsg: { code: 'task.protectedRevertFailed' } });
+    expect(await rt.restartBranch('np')).toMatchObject({ status: 'queued' }); // 실패한 Task면 언제든
+    expect(await rt.restartBranch('nope')).toMatchObject({ status: 404 });
+    expect(await rt.restartBranch('dirty')).toMatchObject({ status: 'queued', lastFailure: expect.stringContaining('rejected the change to package.json') });
+    expect(get(rt, 'dirty').revertFailed).toBeUndefined();
+    expect(await git(root, 'rev-parse', 'oma/dirty')).toBe(await git(root, 'rev-parse', 'oma/integration'));
+    expect(await git(dw, 'status', '--porcelain')).toBe('');
+    await rt.stop();
+  });
+
+  it('D106 whitelist: checkout/rm only literal paths from a commit SHA (the merge-base) inside a harness worktree; switch -C only task branch from integration', () => {
+    const wt = '/r/repo.oma-wt/h4-worker';
+    const sha = 'a'.repeat(40);
+    expect(checkGitWriteArgs(['checkout', sha, '--', ':(literal)package.json'], wt)).toBeUndefined();
+    expect(checkGitWriteArgs(['rm', '--quiet', '--', ':(literal)sub/package.json'], wt)).toBeUndefined();
+    expect(checkGitWriteArgs(['switch', '--discard-changes', '-C', 'oma/t1', 'oma/integration'], wt)).toBeUndefined();
+    for (const [args, cwd] of [
+      [['checkout', sha, '--', ':(literal)package.json'], '/r/repo'], // 사용자 트리
+      [['checkout', sha, '--', ':(literal)package.json'], undefined],
+      [['checkout', 'main', '--', ':(literal)package.json'], wt], // 이름 (SHA만)
+      [['checkout', 'oma/integration', '--', ':(literal)package.json'], wt],
+      [['checkout', sha, '--', 'package.json'], wt], // literal 아님
+      [['checkout', sha, '--', ':(glob)**'], wt],
+      [['checkout', sha, '--', ':(literal)../x'], wt],
+      [['checkout', sha, '--', ':(literal)/etc/passwd'], wt],
+      [['checkout', sha, ':(literal)a'], wt],
+      [['checkout', '-f', sha, '--', ':(literal)a'], wt],
+      [['checkout', sha], wt],
+      [['checkout', 'oma/t1'], wt], // 브랜치 바꾸기 없음
+      [['rm', '-r', '--', ':(literal)a'], wt],
+      [['rm', '--quiet', '--', 'a'], wt],
+      [['rm', '--quiet', '--', ':(literal)a'], '/r/repo'],
+      [['switch', '--discard-changes', '-C', 'main', 'oma/integration'], wt],
+      [['switch', '--discard-changes', '-C', 'oma/integration', 'oma/integration'], wt],
+      [['switch', '--discard-changes', '-C', 'oma/t1', 'main'], wt],
+      [['switch', '--discard-changes', '-C', 'oma/t1', 'oma/integration'], '/r/repo'],
+    ] as [string[], string | undefined][])
+      expect(checkGitWriteArgs(args, cwd), `${args.join(' ')} @ ${cwd}`).toBeTypeOf('string');
   });
 
   it('plan-12 parallel writes: at most 2 planned write tasks at once, overlapping owns wait', async () => {

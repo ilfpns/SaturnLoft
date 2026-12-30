@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { chmod, mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { RoleDef } from '@oma/shared';
 import { GATED_PATHS, PROTECTED_PATHS } from '@oma/harness-core';
@@ -158,6 +159,26 @@ export function guardScript(protectedPaths: readonly string[] = PROTECTED_PATHS,
   return `// SaturnLoft role-guard — generated; edits are overwritten. Exit 2 = block (fail closed).\n'use strict';\n(${roleGuardMain.toString()})(require, ${JSON.stringify(protectedPaths)}, ${JSON.stringify(gatedPaths)}, ${JSON.stringify(GUARDED_TOOLS)});\n`;
 }
 
+/** Session env the guard settings pin (sec-28 S28-1): empty = off, whatever the repo's `.claude/settings{,.local}.json` sets */
+export const GUARD_ENV_OVERRIDES: Readonly<Record<string, string>> = {
+  CLAUDE_CODE_SHELL_PREFIX: '',
+  LD_PRELOAD: '',
+  LD_LIBRARY_PATH: '',
+  LD_AUDIT: '',
+  DYLD_INSERT_LIBRARIES: '',
+  DYLD_LIBRARY_PATH: '',
+  DYLD_FRAMEWORK_PATH: '',
+};
+
+/**
+ * Hook command (sec-28 S28-1): an empty environment for node (repo `env.NODE_OPTIONS=--require …` would run inside the guard and
+ * could exit 0). Absolute paths only; TMPDIR is pinned to the server's so the tmp allowance stays the same. Windows: plain argv
+ */
+export function guardCommand(node: string, script: string, policy: string, platform: NodeJS.Platform = process.platform): string {
+  const argv = platform === 'win32' ? [node, script, policy] : ['/usr/bin/env', '-i', `TMPDIR=${tmpdir()}`, node, script, policy];
+  return argv.map(shellQuote).join(' ');
+}
+
 /** 오피스 키 (저장소 최상위 경로의 해시 앞부분) */
 export const officeKey = (root: string) => createHash('sha256').update(root).digest('hex').slice(0, 16);
 
@@ -217,7 +238,10 @@ export class GuardFiles {
     // including this one. `--settings` outranks project/local settings, so an explicit false keeps the guard on (verified on Claude Code 2.1.311)
     const settings = {
       disableAllHooks: false,
-      hooks: { PreToolUse: [{ matcher: GUARDED_TOOLS, hooks: [{ type: 'command', command: [this.node, this.script, policy].map(shellQuote).join(' ') }] }] },
+      // sec-28 S28-1: repo settings `env` reaches the hook process. CLAUDE_CODE_SHELL_PREFIX wraps (and can skip) the hook command;
+      // loader variables run repo code in the shell before node starts. Flag settings env outranks project/local env (verified)
+      env: GUARD_ENV_OVERRIDES,
+      hooks: { PreToolUse: [{ matcher: GUARDED_TOOLS, hooks: [{ type: 'command', command: guardCommand(this.node, this.script, policy) }] }] },
     };
     const path = this.settingsPath(root, agent);
     await writePrivate(path, `${JSON.stringify(settings, null, 2)}\n`);
