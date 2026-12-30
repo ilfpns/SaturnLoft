@@ -62,8 +62,8 @@ describe('dev3-45: Getting started step 2 for a non-repo folder', () => {
       expect(out).toContain(cat['hd.recheck']);
       expect(out).not.toContain(cat['gs.s2do']);
     }
-    expect(ko['gs.s2notRepo']).toBe('git 저장소가 아니라 켤 수 없어요');
-    expect(en['gs.s2notRepo']).toBe("Not a git repository — can't turn it on");
+    expect(ko['gs.s2notRepo']).toBe('git 저장소가 아니라 연결할 수 없어요');
+    expect(en['gs.s2notRepo']).toBe("Not a git repository — can't connect a team");
     for (const k of ['gs.s2notRepo', 'gs.s2subfolder'] as const) expect(ko[k]).not.toMatch(/이\(가\)|을\(를\)|은\(는\)/);
   });
   it('a repository folder keeps the Turn on button', () => {

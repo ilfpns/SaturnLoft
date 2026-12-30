@@ -85,7 +85,7 @@ describe('Tasks empty state for a folder that isn\'t a git repository root (qa-2
       for (const [lang, cat] of [['en', en], ['ko', ko]] as const) {
         setLang(lang, false);
         const html = render({ root: '/Users/me/notes', notRepo: 'none' });
-        expect(html).toContain(cat['tg.notRepoTitle']);
+        expect(html).toContain(cat['tg.notRepoTitle'].replace(/'/g, '&#x27;'));
         expect(html).toContain(cat['tg.notRepoBody'].replace(/'/g, '&#x27;'));
         expect(html).toContain('<code>/Users/me/notes</code>');
         expect(html).toContain('<code>git init</code>');
@@ -93,8 +93,8 @@ describe('Tasks empty state for a folder that isn\'t a git repository root (qa-2
         expect(html).not.toContain(cat['tg.setupHarness']);
       }
       setLang('ko', false);
-      expect(ko['tg.notRepoBody']).toBe('이 폴더는 git 저장소가 아니에요. 하네스는 git 저장소에서만 켤 수 있어요.');
-      expect(en['tg.notRepoBody']).toBe("This folder isn't a git repository — the harness needs one.");
+      expect(ko['tg.notRepoBody']).toBe('이 폴더는 git 저장소가 아니에요. 에이전트 팀은 git 저장소에서만 연결할 수 있어요.');
+      expect(en['tg.notRepoBody']).toBe("This folder isn't a git repository — an agent team needs one.");
     } finally {
       setLang(before, false);
     }
