@@ -103,7 +103,9 @@ export class ProgressTracker {
 
   /** Task 하나가 바뀜 → 그 Task 줄 */
   onTask(t: Task): ProgressEvent[] {
-    if (t.kind || t.reviewOf || t.contractOf || !this.isTracked(t)) return [];
+    if (t.reviewOf || t.contractOf || !this.isTracked(t)) return [];
+    // 계획 Task는 줄이 없다 — 실패만 예외 (qa-30 A2: 계획이 막히면 대화에도 보여야 한다, 실패 카드 데이터가 있으면 같이)
+    if (t.kind && t.status !== 'failed') return [];
     const line = this.taskLine(t);
     if (!line) return [];
     const e = this.put(`task:${t.id}`, { ...line, taskId: t.id, goalId: t.planGoalId, agent: t.assigneeName, role: t.role, link: { kind: 'task', id: t.id } });
@@ -134,7 +136,9 @@ export class ProgressTracker {
     if (t.status === 'failed') {
       // 실패 표준 (D113): 부르는 쪽(MasterFlow)이 역할·게이트로 카드 데이터를 만든다
       const failure = this.failureOf?.(t);
-      return { kind: 'task.failed', data: { title, cause: failCause(t), tried: t.attempts ?? 0, ...(reason ? { reason } : {}), ...(failure ? { failure } : {}) } };
+      // 계획 Task 제목은 "Plan: …" (영어 접두) → 목표 제목을 쓰고 plan 표시를 단다
+      const plan = t.kind ? { title: t.goalBatch?.title ?? t.title, plan: t.kind } : { title };
+      return { kind: 'task.failed', data: { ...plan, cause: failCause(t), tried: t.attempts ?? 0, ...(reason ? { reason } : {}), ...(failure ? { failure } : {}) } };
     }
     if (t.status === 'skipped') return undefined;
     if (t.attention === 'protected-review') return { kind: 'protected.waiting', data: { title, files: [...(t.gatedFiles ?? [])] } };
@@ -206,8 +210,10 @@ export class ProgressTracker {
       const kind: ProgressKind | undefined = g.status === 'pending' ? 'merge.waiting' : g.status === 'approved' ? 'merge.done' : undefined;
       if (!kind) continue;
       const prev = this.last.get(`merge:${g.id}`);
-      if (prev?.kind === kind) continue;
-      const e = this.put(`merge:${g.id}`, { kind, link: { kind: 'gate', id: g.id }, data: { gateId: g.id, taskIds: mine } });
+      // qa-30 A1: a waiting line follows the gate — another task joining (or new commits) updates it, so the card refetches
+      const commits = (g.detail?.commits ?? []).map((c) => c.short);
+      if (prev?.kind === kind && (kind !== 'merge.waiting' || JSON.stringify([prev.data?.taskIds, prev.data?.commits]) === JSON.stringify([mine, commits]))) continue;
+      const e = this.put(`merge:${g.id}`, { kind, link: { kind: 'gate', id: g.id }, data: { gateId: g.id, taskIds: mine, ...(kind === 'merge.waiting' ? { commits } : {}) } });
       if (e) out.push(e);
     }
     return out;

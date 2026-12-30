@@ -381,7 +381,8 @@ function AppMain() {
       {!REMOTE && <AssignDialog />}
       {!REMOTE && <HandoffOffer />}
       {!REMOTE && <TakeoverNotice />}
-      {!REMOTE && <GoalDoneNotice />}
+      {/* qa-30 A3: the Master panel's own merge card asks the same thing — its "waiting for approval" note stays out of the way */}
+      {!REMOTE && <GoalDoneNotice masterOpen={panel?.kind === 'control' && !classic ? (panel.officeId ?? null) : null} />}
       {!REMOTE && <ReconnectNotice />}
       <VersionBanner />
       {!classic && !REMOTE && <WaitingPop />}

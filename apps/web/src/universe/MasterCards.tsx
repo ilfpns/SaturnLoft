@@ -1,11 +1,11 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import type { FailureAction, FailureInfo, Msg, TaskStatus } from '@oma/shared';
-import { approveGate, focusAgentPane } from '../api.ts';
+import { focusAgentPane } from '../api.ts';
 import { useStore } from '../store.ts';
 import { msgText, t } from '../i18n/index.ts';
 import { relTime } from '../time.ts';
 import { ResultSummary } from '../views/ResultSummary.tsx';
-import { acceptProposal, answerPermission, dismissProposal, fetchMergeCard, runFailureAction, type MergeCard, type MergeDoneData, type PermissionWait, type ProgressEvent, type NewRoleCard, type ProgressKind, type ProposalCard } from './masterFlow.ts';
+import { acceptProposal, answerPermission, approveMergeCard, dismissProposal, fetchMergeCard, runFailureAction, type MergeCard, type MergeDoneData, type PermissionWait, type ProgressEvent, type NewRoleCard, type ProgressKind, type ProposalCard } from './masterFlow.ts';
 
 /**
  * NS1a cards and progress lines in the Master chat (brief-34 §3-2–§3-4, dev2-38 API notes). Lines are server events
@@ -89,7 +89,8 @@ export function eventText(e: ProgressEvent): string {
     case 'goal.escalated':
       return t('ev.escalated');
     case 'task.failed':
-      return t('ev.taskFailed', { title });
+      // qa-30 A2: a planner task that failed (data.plan) — the goal couldn't be planned
+      return t(d.plan ? 'ev.planFailed' : 'ev.taskFailed', { title });
     case 'task.done':
       return t('ev.taskDone', { title });
     case 'held':
@@ -261,13 +262,19 @@ function MergeView({ officeId, e }: { officeId: string; e: ProgressEvent }) {
   const [card, setCard] = useState<MergeCard>();
   const [busy, error, run] = useBusy();
   const { rework } = useContext(ChatActionsContext);
+  // qa-30 A1: the card follows the gate — the line updates (e.at) and the gate itself (tasks · commits) from ws `gates`
+  const gateKey = useStore((s) => {
+    const g = s.gates[officeId]?.find((x) => x.id === gateId);
+    return g ? JSON.stringify([g.status, g.taskIds, g.detail?.commits.map((c) => c.short), g.detail?.files.length]) : '';
+  });
+  const [again, setAgain] = useState(0);
   useEffect(() => {
     let alive = true;
     if (gateId) fetchMergeCard(officeId, gateId).then((c) => alive && setCard(c), () => undefined);
     return () => {
       alive = false;
     };
-  }, [officeId, gateId, e.at]);
+  }, [officeId, gateId, e.at, gateKey, again]);
   if (!card) return <li className="mc-card">{t('ev.mergeWaiting')}</li>;
   const tests = card.tests.filter((x) => x.ok).length;
   const reviewed = card.reviews.length > 0 && card.reviews.every((r) => r.blocking === 0);
@@ -306,7 +313,20 @@ function MergeView({ officeId, e }: { officeId: string; e: ProgressEvent }) {
           <button type="button" className="btn sm" onClick={() => useStore.getState().openTask(officeId, undefined, 'gates')}>
             {t('mc.mergeView')}
           </button>
-          <button type="button" className="btn sm primary" disabled={busy} onClick={() => void run(() => approveGate(officeId, card.gateId))}>
+          {/* bound to what this card shows: changed since → refused, the card reloads (qa-30 A1) */}
+          <button
+            type="button"
+            className="btn sm primary"
+            disabled={busy}
+            onClick={() =>
+              void run(() =>
+                approveMergeCard(officeId, card.gateId, card.rev).catch((err: unknown) => {
+                  setAgain((n) => n + 1);
+                  throw err;
+                }),
+              )
+            }
+          >
             {t('mc.mergeGo')}
           </button>
         </div>
@@ -417,6 +437,7 @@ function FailureView({ officeId, e, now }: { officeId: string; e: ProgressEvent;
   const f = failureOf(e)!;
   const [busy, error, run] = useBusy();
   const title = str(e.data?.title).split('\n')[0]!.trim();
+  const head = t(e.data?.plan ? 'ev.planFailed' : 'ev.taskFailed', { title });
   // the server writes no new line for a skipped task, so the card settles on the task's own status (store / ws)
   const status = useStore((s) => (e.taskId ? s.tasks.find((x) => x.id === e.taskId && x.office === officeId)?.status : undefined));
   const settled = failSettled(status);
@@ -438,10 +459,10 @@ function FailureView({ officeId, e, now }: { officeId: string; e: ProgressEvent;
   const [pick, ...rest] = f.actions;
   const detail = f.detail === undefined ? '' : reasonOf(f.detail);
   return (
-    <li className="mc-card fail" aria-label={t('ev.taskFailed', { title })}>
+    <li className="mc-card fail" aria-label={head}>
       <p className="mc-card-title">
         <span className="ez-ell" title={title}>
-          {t('ev.taskFailed', { title })}
+          {head}
         </span>
         <span className="mc-time">{relTime(e.at, now)}</span>
       </p>

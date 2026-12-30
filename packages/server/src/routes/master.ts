@@ -12,7 +12,9 @@ const send = <T extends object>(reply: FastifyReply, r: T | OmaError | undefined
  * POST /api/offices/:id/master/turns/:n/done { lead }       → 제안 카드 이벤트 (chat.proposal / chat.proposal.invalid) · 204 = 그냥 대화
  * POST /api/offices/:id/master/proposals/:pid/accept { goal?, criteria? } → 목표 만들기 (origin chat) → 갱신된 카드 이벤트
  * POST /api/offices/:id/master/proposals/:pid/dismiss       → [대화만]
- * GET  /api/offices/:id/master/merge-card/:gateId           → MergeCard ([합치기]는 기존 POST …/gates/:gateId/approve)
+ * GET  /api/offices/:id/master/merge-card/:gateId           → MergeCard (rev = 보여 준 내용의 판)
+ * POST /api/offices/:id/master/merge-card/:gateId/approve { rev } → 카드의 [합치기]: 그 사이 내용이 바뀌었으면 409 master.mergeChanged
+ *       (?soft=1 → 409도 200 { refused } — 게이트 승인과 같은 규칙)
  * POST /api/offices/:id/master/rework { taskId, text }      → "다시 고쳐 달라고 하기" (같은 Task에 새 지시)
  * GET  /api/offices/:id/master/permissions                  → { waits: PermissionWait[] } (권한 질문에서 멈춘 pane)
  * POST /api/offices/:id/master/permissions/:agent { action: allow|deny, fingerprint } → 화면을 다시 읽고 키 하나 (1회 허용 / esc)
@@ -38,6 +40,11 @@ export function registerMasterRoutes(app: FastifyInstance, flow: MasterFlow, gua
     send(reply, await flow.dismiss(req.params.id, req.params.pid)),
   );
   app.get<{ Params: { id: string; gateId: string } }>('/api/offices/:id/master/merge-card/:gateId', async (req, reply) => send(reply, await flow.mergeCard(req.params.id, req.params.gateId)));
+  app.post<{ Params: { id: string; gateId: string }; Querystring: { soft?: string } }>('/api/offices/:id/master/merge-card/:gateId/approve', { preHandler: guard }, async (req, reply) => {
+    const r = await flow.approveMerge(req.params.id, req.params.gateId, req.body);
+    if (req.query.soft === '1' && isOmaError(r) && r.status === 409) return { refused: errBody(r) };
+    return send(reply, r);
+  });
   app.post<P>('/api/offices/:id/master/rework', { preHandler: guard }, async (req, reply) => send(reply, await flow.rework(req.params.id, req.body)));
   app.post<{ Params: { id: string; qid: string } }>('/api/offices/:id/master/questions/:qid/answer', { preHandler: guard }, async (req, reply) =>
     send(reply, await flow.answerQuestion(req.params.id, req.params.qid, req.body)),

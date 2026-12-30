@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { msg, ranTests, type Gate, type MergeCard, type MergeDoneData, type Msg, type NewRoleCard, type AgentCreatedData, type MasterHead, type InboxItem, type OfficeInbox, type PaneStartResult, type PermissionWait, type ProgressEvent, type ProposalCard, type QuestionData, type RoleDef, type Task, type HarnessGoal } from '@oma/shared';
@@ -401,6 +402,7 @@ export class MasterFlow {
       if (!gate) continue;
       if (e.kind === 'merge.waiting') {
         // 합치기 전에 파일 상태를 남겨 둔다 (합친 뒤에는 diff가 비어 결과 요약에 쓸 수 없다)
+        // (again whenever another task joins the gate: the tracker writes a new line then — qa-30 A1)
         const files = await this.fileStatus(s.root, gate).catch(() => []);
         out.push(s.tracker.put(e.id, { kind: e.kind, data: { ...e.data, files } }) ?? e);
       } else if (e.kind === 'merge.done') {
@@ -631,8 +633,10 @@ export class MasterFlow {
     if (!gate || gate.kind !== 'merge-main') return omaError(404, msg('master.noGate'));
     const tasks = rt.tasks();
     const mine = gate.taskIds.map((id) => tasks.find((t) => t.id === id)).filter((t): t is Task => !!t);
+    // qa-30 A1: while it waits, the card reads the diff now (another task may have joined since the line was written);
+    // after the merge the diff is empty, so the list saved on the line is used
     const saved = s.tracker.get(`merge:${gate.id}`)?.data?.files as MergeDoneData['files'] | undefined;
-    const list = saved?.length ? saved : gate.status === 'pending' ? await this.fileStatus(s.root, gate).catch(() => []) : [];
+    const list = gate.status === 'pending' ? await this.fileStatus(s.root, gate).catch(() => saved ?? []) : (saved ?? []);
     const count = (st: 'A' | 'M' | 'D') => list.filter((f) => f.status === st).length;
     const reviewer = (t: Task) => (t.review?.taskId ? tasks.find((x) => x.id === t.review!.taskId)?.assigneeName : undefined);
     return {
@@ -650,7 +654,34 @@ export class MasterFlow {
       to: gate.detail?.to ?? 'main',
       commits: gate.detail?.commits ?? [],
       taskIds: [...gate.taskIds],
+      rev: await this.mergeRev(s.root, gate, list),
     };
+  }
+
+  /**
+   * qa-30 A1: what [합치기] would merge right now — the gate's tasks, the integration branch head (what `mergeToMain`
+   * takes) and the file list the card shows. Any change → a new rev
+   */
+  private async mergeRev(root: string, gate: Gate, files: MergeDoneData['files']): Promise<string> {
+    const head = this.opts.git && gate.detail ? await this.opts.git.git(['rev-parse', '--verify', '--quiet', `${gate.detail.from}^{commit}`], { cwd: root, timeoutMs: 10_000 }).then((x) => x.trim(), () => '') : '';
+    const key = JSON.stringify([gate.id, [...gate.taskIds].sort(), head, (gate.detail?.commits ?? []).map((c) => c.short), files.map((f) => `${f.status} ${f.path}`)]);
+    return createHash('sha256').update(key).digest('hex').slice(0, 16);
+  }
+
+  /**
+   * POST …/master/merge-card/:gateId/approve { rev } — the chat card's [합치기], bound to what the card showed:
+   * if another task joined (or the branch moved) since, 409 master.mergeChanged and nothing is merged
+   */
+  async approveMerge(officeId: string, gateId: string, body: unknown): Promise<Gate | OmaError> {
+    const rev = typeof body === 'object' && body !== null && typeof (body as { rev?: unknown }).rev === 'string' ? (body as { rev: string }).rev : '';
+    const card = await this.mergeCard(officeId, gateId);
+    if (isOmaError(card)) return card;
+    if (card.status !== 'pending') return omaError(409, msg(card.status === 'approved' ? 'gate.alreadyApproved' : 'gate.alreadyRejected'));
+    if (!rev || rev !== card.rev) return omaError(409, msg('master.mergeChanged'));
+    const rt = await this.opts.runtime(officeId);
+    if (isOmaError(rt)) return rt;
+    const r = await rt.approveGate(gateId, {});
+    return 'error' in r ? { status: r.status, error: r.error, ...(r.errorMsg ? { errorMsg: r.errorMsg } : {}) } : r;
   }
 
   /** "다시 고쳐 달라고 하기" — 같은 Task에 새 지시 (사용자의 고칠 점) */
