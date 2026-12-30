@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useStore } from '../../store.ts';
 import { buildOffices, officeOf, waitingTotal } from '../../offices.ts';
 import { useNow } from '../../hooks.ts';
@@ -18,6 +18,8 @@ import { fetchCommitCounts, fetchGates } from '../../api.ts';
 import type { Gate } from '@oma/shared';
 import { LucideIcon } from '../../universe/icons.tsx';
 import { Ticks } from './Ticks.tsx';
+import { DASH_N, expandSlice, foldSleeping, SLEEP_FOLD } from './expand.ts';
+import { MoreRow, useExpanded } from './ExpandList.tsx';
 import { Count } from './entrance.tsx';
 import { CardMin, ResizeRow } from './ResizeRow.tsx';
 import { useStepFlip } from './flip.ts';
@@ -188,57 +190,20 @@ export function DashHome() {
   }, [gateKey]);
   const root = useRef<HTMLDivElement>(null);
   useStepFlip(root);
+  // brief-30 §45 ②: lists show the first N and expand in place (state kept on this device)
+  const [nowOpen, setNowOpen] = useExpanded('now');
+  const [sleepOpen, setSleepOpen] = useExpanded('sleeping');
+  const [waitOpen, setWaitOpen] = useExpanded('waiting');
+  const [doneOpen, setDoneOpen] = useExpanded('activity');
   const m = useMemo(() => homeModel({ agents, tasks, runtimes, offices, now, repos, commitCounts: counts, gates }), [agents, tasks, runtimes, offices, now, repos, counts, gates]);
   const s = useStore.getState;
   const tokPct = m.tokens.yesterday ? Math.round(((m.tokens.today - m.tokens.yesterday) / m.tokens.yesterday) * 100) : undefined;
   // same number as the rail count and the Waiting popover (qa-19 B2)
   const waitingN = waitingTotal(agents, runtimes, tasks);
 
-  return (
-    <div className="dh" ref={root}>
-      <div className="dh-grid">
-        {/* brief-30 §20-2: rows of cards; neighbours trade width through the gutters (≥ 1100 px) */}
-        <ResizeRow storageKey="dash.top" minKey="dash.min.top" mins={[440, 300]} defaults={[2, 1]} className="dh-rrow-top">
-        <section className="dh-card dh-now" data-scroll aria-labelledby="dh-now" style={{ '--c': 0 } as CSSProperties}>
-          <header>
-            <h2 id="dh-now">{t('dh.now')}</h2>
-            <CardMin title={t('dh.now')} />
-          </header>
-          {/* brief-30 §13: "5 Agents" (English on every screen), no sub-line, no hint — rows still open the universe */}
-          <div className="dh-big">
-            <b>
-              <Count text={String(m.now.working)} /> <small>{t(m.now.working === 1 ? 'dh.agent1' : 'dh.agentN')}</small>
-            </b>
-          </div>
-          <ul className="dh-rows">
-            {m.now.rows.map((r) => (
-              <li key={r.id}>
-                <button type="button" className="dh-row" onClick={() => openAgent(r.id)}>
-                  <Tile tone={r.lead && r.tone === 'work' ? 'think' : r.tone} />
-                  <b className="ez-ell">{r.name}</b>
-                  <span className="dh-proj ez-ell">{r.project}</span>
-                  <span className="dh-task ez-ell">{r.lead ? t('u.lead') : (r.task ?? '—')}</span>
-                  <Ticks n={24} ratio={r.progress} height={14} radius={1} color={TONE_HEX[r.tone]} className="dh-mini" />
-                  <span className="dh-word" style={{ color: r.tone === 'rest' || r.tone === 'done' ? undefined : TONE_HEX[r.tone] }}>
-                    {chipWord(chipOf(agents[r.id]!.status, { lead: r.lead }))}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        <section className="dh-card dh-wait" data-scroll aria-labelledby="dh-wait" style={{ '--c': 1 } as CSSProperties}>
-          <header>
-            <h2 id="dh-wait">{t('dov.needsTitle')}</h2>
-            {/* brief-30 §14: English title, bare count; screen readers get the sentence */}
-            <span className="dh-aside" aria-label={t('u.waitAria', { n: waitingN })}>
-              {waitingN}
-            </span>
-            <CardMin title={t('dov.needsTitle')} />
-          </header>
-          {waitingN === 0 && <p className="dh-empty">{t('u.nothing')}</p>}
-          {m.waiting.questions.map((q) => {
+  // §45 ②: questions, then merges/approvals — one list, first DASH_N.waiting shown
+  const waitItems: ReactNode[] = [
+    ...m.waiting.questions.map((q) => {
             const cmd = !REMOTE ? resumeCommand(q.agent) : undefined;
             return (
               <div key={q.agent.id} className="dh-item">
@@ -258,8 +223,8 @@ export function DashHome() {
                 </div>
               </div>
             );
-          })}
-          {m.waiting.gates.length > 0
+          }),
+    ...(m.waiting.gates.length > 0
             ? m.waiting.gates.map(({ officeId, name, gate }) => (
                 <div key={gate.id} className="dh-item" title={name}>
                   <div className="dh-item-h">
@@ -301,7 +266,73 @@ export function DashHome() {
                 </div>
               )}
             </div>
-          ))}
+          ))),
+  ];
+  const waitSlice = expandSlice(waitItems, DASH_N.waiting, waitOpen);
+  const sleepCount = m.now.rows.filter((r) => chipOf(agents[r.id]!.status, { lead: r.lead }) === 'sleeping').length;
+  const sleepFold = foldSleeping(m.now.rows, (r) => chipOf(agents[r.id]!.status, { lead: r.lead }) === 'sleeping', sleepOpen);
+  const nowSlice = expandSlice(sleepFold.rows, DASH_N.agents, nowOpen);
+  const nowShown = nowSlice.shown;
+  const doneSlice = expandSlice(m.done.recent, DASH_N.activity, doneOpen);
+  return (
+    <div className="dh" ref={root}>
+      <div className="dh-grid">
+        {/* brief-30 §20-2: rows of cards; neighbours trade width through the gutters (≥ 1100 px) */}
+        <ResizeRow storageKey="dash.top" minKey="dash.min.top" mins={[440, 300]} defaults={[2, 1]} className="dh-rrow-top">
+        <section className="dh-card dh-now" data-scroll aria-labelledby="dh-now" style={{ '--c': 0 } as CSSProperties}>
+          <header>
+            <h2 id="dh-now">{t('dh.now')}</h2>
+            <CardMin title={t('dh.now')} />
+          </header>
+          {/* brief-30 §13: "5 Agents" (English on every screen), no sub-line, no hint — rows still open the universe */}
+          <div className="dh-big">
+            <b>
+              <Count text={String(m.now.working)} /> <small>{t(m.now.working === 1 ? 'dh.agent1' : 'dh.agentN')}</small>
+            </b>
+          </div>
+          <ul className="dh-rows" id="dh-now-list">
+            {nowShown.map((r) => (
+              <li key={r.id}>
+                <button type="button" className="dh-row" onClick={() => openAgent(r.id)}>
+                  <Tile tone={r.lead && r.tone === 'work' ? 'think' : r.tone} />
+                  <b className="ez-ell">{r.name}</b>
+                  <span className="dh-proj ez-ell">{r.project}</span>
+                  <span className="dh-task ez-ell">{r.lead ? t('u.lead') : (r.task ?? '—')}</span>
+                  <Ticks n={24} ratio={r.progress} height={14} radius={1} color={TONE_HEX[r.tone]} className="dh-mini" />
+                  <span className="dh-word" style={{ color: r.tone === 'rest' || r.tone === 'done' ? undefined : TONE_HEX[r.tone] }}>
+                    {chipWord(chipOf(agents[r.id]!.status, { lead: r.lead }))}
+                  </span>
+                </button>
+              </li>
+            ))}
+            {/* §45: 3+ sleeping agents fold into one line */}
+            {sleepFold.folded > 0 && (
+              <li>
+                <button type="button" className="dh-row dh-fold" aria-expanded={false} aria-controls="dh-now-list" onClick={() => setSleepOpen(true)}>
+                  <Tile tone="rest" />
+                  <b className="ez-ell">{t('dh.sleepFold', { word: chipWord('sleeping'), n: sleepFold.folded })}</b>
+                </button>
+              </li>
+            )}
+          </ul>
+          <MoreRow rest={nowSlice.rest} open={nowOpen} onToggle={() => setNowOpen(!nowOpen)} controls="dh-now-list" />
+          {sleepOpen && sleepCount >= SLEEP_FOLD && <MoreRow rest={0} open onToggle={() => setSleepOpen(false)} controls="dh-now-list" label={t('dh.sleepLess', { word: chipWord('sleeping') })} />}
+        </section>
+
+        <section className="dh-card dh-wait" data-scroll aria-labelledby="dh-wait" style={{ '--c': 1 } as CSSProperties}>
+          <header>
+            <h2 id="dh-wait">{t('dov.needsTitle')}</h2>
+            {/* brief-30 §14: English title, bare count; screen readers get the sentence */}
+            <span className="dh-aside" aria-label={t('u.waitAria', { n: waitingN })}>
+              {waitingN}
+            </span>
+            <CardMin title={t('dov.needsTitle')} />
+          </header>
+          {waitingN === 0 && <p className="dh-empty">{t('u.nothing')}</p>}
+          <div id="dh-wait-list" className="dh-wait-list">
+            {waitSlice.shown}
+          </div>
+          <MoreRow rest={waitSlice.rest} open={waitOpen} onToggle={() => setWaitOpen(!waitOpen)} controls="dh-wait-list" />
           {m.waiting.did.length > 0 && (
             <div className="dh-answered">
               {/* brief-30 §16: "Today Did" — short action noun + detail ("수락 · pnpm add dayjs") */}
@@ -394,7 +425,8 @@ export function DashHome() {
               <Delta up={m.done.today > m.done.yesterday} mood={m.done.today > m.done.yesterday ? 'good' : 'neutral'} value={String(Math.abs(m.done.today - m.done.yesterday))} text={t(`${m.done.kind === 'tasks' ? 'dh.dTask' : 'dh.dItem'}${m.done.today > m.done.yesterday ? 'Up' : 'Down'}` as 'dh.dTaskUp', { n: Math.abs(m.done.today - m.done.yesterday) })} />
             )}
           </div>
-          {m.done.recent.map((x) => (
+          <div id="dh-done-list" className="dh-done-list">
+          {doneSlice.shown.map((x) => (
             <div key={x.ts + x.title} className="dh-line">
               <span className="mono">{hm(x.ts)}</span>
               <span className="dh-ico" aria-label={x.kind === 'task' ? t('dh.kindTask') : t('dh.kindCommit')} style={{ color: x.kind === 'task' ? TONE_HEX.work : '#9aa1b4' }}>
@@ -404,6 +436,8 @@ export function DashHome() {
               {x.who && <span className="dh-proj">{x.who}</span>}
             </div>
           ))}
+          </div>
+          <MoreRow rest={doneSlice.rest} open={doneOpen} onToggle={() => setDoneOpen(!doneOpen)} controls="dh-done-list" />
           {m.done.days && <WeekBars days={m.done.days} />}
           <Foot
             items={[
