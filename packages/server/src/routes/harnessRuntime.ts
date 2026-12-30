@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import type { Gate, HarnessRuntimeState, OfficeTasks, Task, TaskFiles } from '@oma/shared';
+import type { AcceptanceList, Gate, HarnessGoal, HarnessRuntimeState, OfficeTasks, Task, TaskFiles } from '@oma/shared';
 import { errBody, isOmaError, type OmaError } from '../harness/oma/service.ts';
 import type { CsrfGuard } from './actions.ts';
 
@@ -9,6 +9,14 @@ export interface RuntimeSource {
   plan(officeId: string, goal: string): Promise<{ planner: string; tasks: Task[] } | OmaError>;
   patch(officeId: string, taskId: string, body: unknown): Promise<Task | OmaError>;
   setPaused(officeId: string, paused: boolean): Promise<HarnessRuntimeState | OmaError>;
+  /** 등급 L 계획 미리보기 승인 (plan-12 D89) */
+  approveGoal?(officeId: string, goalId: string): Promise<HarnessGoal | OmaError>;
+  /** 사용자가 기준 통과·취소 (plan-12 H7c — 검증자 중 사람) */
+  setCriterion?(officeId: string, goalId: string, criterionId: string, passes: unknown): Promise<AcceptanceList | OmaError>;
+  /** 계약 승인·거절 (H7c contract-review) */
+  contractDecision?(officeId: string, taskId: string, body: unknown): Promise<Task | OmaError>;
+  protectedDecision?(officeId: string, taskId: string, body: unknown): Promise<Task | OmaError>;
+  protectedDiff?(officeId: string, taskId: string): Promise<{ files: string[]; diff: string } | OmaError>;
   files(officeId: string, taskId: string): Promise<TaskFiles | OmaError>;
   gates?(officeId: string): Promise<Gate[] | OmaError>;
   gateAction?(officeId: string, action: 'create' | 'approve' | 'reject', gateId: string | undefined, body: unknown): Promise<Gate | OmaError>;
@@ -19,6 +27,11 @@ const send = <T extends object>(reply: FastifyReply, r: T | OmaError) => (isOmaE
 /**
  * GET   /api/offices/:id/tasks                    → { runtime, tasks }
  * POST  /api/offices/:id/goals { goal }           → Harness.plan() → 대기열 (CSRF)
+ * POST  /api/offices/:id/goals/:goalId/approve    → 계획 미리보기 승인 → 대기열 (CSRF, 미리보기가 아니면 409)
+ * PATCH /api/offices/:id/goals/:goalId/criteria/:criterionId { passes } → 사람이 기준 확인 (CSRF)
+ * POST  /api/offices/:id/tasks/:taskId/contract { approve, reason? }  → 계약 승인·거절 (CSRF, contract-review가 아니면 409)
+ * GET   /api/offices/:id/tasks/:taskId/protected                    → P2 보호 파일 변경 { files, diff } (D101)
+ * POST  /api/offices/:id/tasks/:taskId/protected { approve }        → P2 변경 머지·거절 (CSRF, protected-review가 아니면 409)
  * PATCH /api/offices/:id/tasks/:taskId            → 편집·queued/skipped (CSRF, 실행 중이면 409)
  * GET   /api/offices/:id/tasks/:taskId/files      → 지시·결과 파일 (읽기 전용)
  * POST  /api/offices/:id/harness/pause|resume     (CSRF)
@@ -39,6 +52,22 @@ export function registerRuntimeRoutes(app: FastifyInstance, rt: RuntimeSource, g
     if (!goal) return reply.code(400).send({ error: 'goal is required' });
     return send(reply, await rt.plan(req.params.id, goal));
   });
+
+  if (rt.approveGoal)
+    app.post<{ Params: { id: string; goalId: string } }>('/api/offices/:id/goals/:goalId/approve', { preHandler: guard }, async (req, reply) =>
+      send(reply, await rt.approveGoal!(req.params.id, req.params.goalId)),
+    );
+
+  if (rt.setCriterion)
+    app.patch<{ Params: { id: string; goalId: string; criterionId: string } }>('/api/offices/:id/goals/:goalId/criteria/:criterionId', { preHandler: guard }, async (req, reply) =>
+      send(reply, await rt.setCriterion!(req.params.id, req.params.goalId, req.params.criterionId, (req.body as { passes?: unknown } | undefined)?.passes)),
+    );
+  if (rt.contractDecision)
+    app.post<PT>('/api/offices/:id/tasks/:taskId/contract', { preHandler: guard }, async (req, reply) => send(reply, await rt.contractDecision!(req.params.id, req.params.taskId, req.body)));
+  if (rt.protectedDecision && rt.protectedDiff) {
+    app.get<PT>('/api/offices/:id/tasks/:taskId/protected', async (req, reply) => send(reply, await rt.protectedDiff!(req.params.id, req.params.taskId)));
+    app.post<PT>('/api/offices/:id/tasks/:taskId/protected', { preHandler: guard }, async (req, reply) => send(reply, await rt.protectedDecision!(req.params.id, req.params.taskId, req.body)));
+  }
 
   app.patch<PT>('/api/offices/:id/tasks/:taskId', { preHandler: guard }, async (req, reply) => send(reply, await rt.patch(req.params.id, req.params.taskId, req.body)));
 

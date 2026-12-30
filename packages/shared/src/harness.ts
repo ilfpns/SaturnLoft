@@ -12,6 +12,13 @@ export type RunnerId = 'herdr' | 'headless' | 'mcp';
 export type RunnerPref = 'auto' | RunnerId;
 export const RUNNER_PREFS: readonly RunnerPref[] = ['auto', 'herdr', 'headless', 'mcp'];
 
+/** 역할 등급 (plan-12 §2): core = master·dev·git, specialist = 카탈로그 전문가 */
+export type RoleTier = 'core' | 'specialist';
+export const ROLE_TIERS: readonly RoleTier[] = ['core', 'specialist'];
+/** 결과를 읽는 쪽 (D44) */
+export type RoleAudience = 'lead' | 'user';
+export const ROLE_AUDIENCES: readonly RoleAudience[] = ['lead', 'user'];
+
 /** `.oma/roles/<name>.md`의 frontmatter (+ 본문). 기본값이 채워진 상태 */
 export interface RoleDef {
   /** herdr 이름 = <접두사>-<name> */
@@ -31,6 +38,16 @@ export interface RoleDef {
   result?: string;
   /** 실행 방식 (D51). 없으면 auto */
   runner?: RunnerPref;
+  /** 언제 이 역할을 쓰나 (행동형 한 문장, 라우팅 매칭 — plan-12 §2.1) */
+  description?: string;
+  /** 결과에 더 낼 산출물 형식 */
+  produces?: string;
+  /** core(master·dev·git) | specialist(카탈로그 전문가) */
+  tier?: RoleTier;
+  /** 할 일 없이 이 분이 지나면 정리 제안 (자동 종료 아님) */
+  retireAfterIdleMin?: number;
+  /** 결과를 읽는 쪽 (D44): lead면 간결 출력 */
+  audience?: RoleAudience;
   /** 모르는 frontmatter 키 (그대로 보존) */
   extra: Record<string, unknown>;
   /** frontmatter 뒤 마크다운 본문 */
@@ -74,6 +91,8 @@ export interface HarnessConfig {
   dailyBudgetUsd: number | null;
   /** 멈춤 감지 (분). 없으면 기본값 { workingSilentMin: 10, blockedMin: 3 } */
   stall?: HarnessStall;
+  /** 목표 분해 컴포넌트 켜고 끄기 (plan-12 §5.3). 없으면 모두 켬, 미리보기는 등급 L만 */
+  orchestration?: Partial<HarnessOrchestration>;
   lang: HarnessLang;
   /** 역할 경계 훅 등록 동의 (등록은 나중 단계에서) */
   hooksConsent: boolean;
@@ -81,6 +100,40 @@ export interface HarnessConfig {
   createdAt: string;
   version: 1;
 }
+
+/**
+ * 목표 분해 컴포넌트 (plan-12 §5.3, "모델이 못 하는 것"이라는 가정 — 지표로 효과를 보며 끌 수 있다):
+ * - acceptanceList: 리더가 기준 목록·Task 그래프로 나눔 (끄면 목표 = Task 1개, 예전처럼)
+ * - contracts: contract Task는 계약을 쓰고 멈춤 → 승인 뒤 구현
+ * - ledgerExcerpt: 지시에 원장 발췌를 붙임
+ * - review: 계획 Task(리뷰어 Task가 없는 쓰기 Task)에 자동 리뷰
+ * - replanning: 진전이 없으면 다시 계획
+ * - preview: 계획 미리보기 — L(등급 L만, 기본) | always | never (D89)
+ */
+export interface HarnessOrchestration {
+  acceptanceList: boolean;
+  contracts: boolean;
+  ledgerExcerpt: boolean;
+  review: boolean;
+  replanning: boolean;
+  preview: 'L' | 'always' | 'never';
+}
+export const DEFAULT_ORCHESTRATION: HarnessOrchestration = { acceptanceList: true, contracts: true, ledgerExcerpt: true, review: true, replanning: true, preview: 'L' };
+/** 설정 → 빈 곳은 기본값 */
+export const orchestrationOf = (cfg: { orchestration?: Partial<HarnessOrchestration> | undefined } | null | undefined): HarnessOrchestration => ({ ...DEFAULT_ORCHESTRATION, ...(cfg?.orchestration ?? {}) });
+
+/**
+ * 사용자 소유 하네스 설정 (`~/.oh-my-agents/config.json` `harness[<repo root>]`, sec-25 S25-4).
+ * 게이트를 약하게 하는 값·동의는 에이전트가 쓸 수 있는 `.oma/config.json`에 두지 않는다
+ */
+export interface HarnessUserSettings {
+  orchestration: Partial<HarnessOrchestration>;
+  /** 하루 상한 올리기 (없으면 기본값) */
+  dailyCaps: { specialists?: number; replans?: number };
+  /** 동의 (모두 기본 꺼짐) — 강제(D90)가 들어간 뒤에 쓰는 자리 (S25-7/S25-9 스텁) */
+  consent: { alwaysAllowSpecialists: boolean; crossModelReview: boolean; mcpRoles: boolean };
+}
+export const DEFAULT_HARNESS_USER_SETTINGS: HarnessUserSettings = { orchestration: {}, dailyCaps: {}, consent: { alwaysAllowSpecialists: false, crossModelReview: false, mcpRoles: false } };
 
 export interface HarnessStall {
   /** 실행 중 담당이 working인데 이만큼 이벤트가 없으면 경고 */

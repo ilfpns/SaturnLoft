@@ -3,7 +3,8 @@ import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { LicenseProviderConfig } from '@oma/ee/license';
-import { keyOptional, msg, parsePricing, PROVIDERS, REMOTE_DEFAULT_PORT, type ConnectionInfo, type ConnectionInput, type Msg, type PricingTable, type Provider, type RemoteSettings } from '@oma/shared';
+import { keyOptional, msg, parsePricing, PROVIDERS, REMOTE_DEFAULT_PORT, type ConnectionInfo, type ConnectionInput, type HarnessOrchestration, type HarnessUserSettings, type Msg, type PricingTable, type Provider, type RemoteSettings } from '@oma/shared';
+import { orchestrationError } from '@oma/harness-core';
 
 /** config.json에 저장되는 연결 (apiKey 원문 포함 — 이 파일 밖으로 내보내지 않는다) */
 export interface Connection extends ConnectionInput {
@@ -23,6 +24,21 @@ interface ConfigFile {
   autoStart?: unknown;
   /** Phone access (B40): { enabled, bind, port }. Off unless the user turns it on in the local UI */
   remote?: unknown;
+  /** Harness settings per office (key = repo root, sec-25 S25-4): orchestration, daily caps, consent. Never in `.oma/` */
+  harness?: unknown;
+}
+
+/** `harness[root]` (lenient: bad values dropped → defaults) */
+export function parseHarnessUserSettings(raw: unknown): HarnessUserSettings {
+  const r = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const orchestration = typeof r.orchestration === 'object' && r.orchestration !== null && !orchestrationError(r.orchestration) ? { ...(r.orchestration as Partial<HarnessOrchestration>) } : {};
+  const caps = typeof r.dailyCaps === 'object' && r.dailyCaps !== null ? (r.dailyCaps as Record<string, unknown>) : {};
+  const cap = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 100 ? v : undefined);
+  const dailyCaps: HarnessUserSettings['dailyCaps'] = {};
+  if (cap(caps.specialists)) dailyCaps.specialists = cap(caps.specialists)!;
+  if (cap(caps.replans)) dailyCaps.replans = cap(caps.replans)!;
+  const c = typeof r.consent === 'object' && r.consent !== null ? (r.consent as Record<string, unknown>) : {};
+  return { orchestration, dailyCaps, consent: { alwaysAllowSpecialists: c.alwaysAllowSpecialists === true, crossModelReview: c.crossModelReview === true, mcpRoles: c.mcpRoles === true } };
 }
 
 /** `ee` in config.json */
@@ -156,6 +172,24 @@ export class ConnectionStore {
     for (const [k, v] of Object.entries(prev)) if (v === true && k !== root) next[k] = true;
     if (on) next[root] = true;
     await this.save({ ...cfg, autoStart: next });
+  }
+
+  /** 하네스 사용자 설정 (저장소 최상위마다). 읽지 못하면 기본값 */
+  async harnessSettings(root: string): Promise<HarnessUserSettings> {
+    try {
+      const m = (await this.load()).harness;
+      return parseHarnessUserSettings(typeof m === 'object' && m !== null ? (m as Record<string, unknown>)[root] : undefined);
+    } catch {
+      return parseHarnessUserSettings(undefined);
+    }
+  }
+
+  async setHarnessSettings(root: string, next: HarnessUserSettings): Promise<HarnessUserSettings> {
+    const cfg = await this.load();
+    const prev = typeof cfg.harness === 'object' && cfg.harness !== null ? (cfg.harness as Record<string, unknown>) : {};
+    const clean = parseHarnessUserSettings(next);
+    await this.save({ ...cfg, harness: { ...prev, [root]: clean } });
+    return clean;
   }
 
   /** Phone access settings. Unreadable → off */

@@ -19,6 +19,8 @@ export interface RoleServiceOptions {
   onChange?: (officeId: string) => void;
   /** 손으로 띄운 담당 → 핸드셰이크 (AutoStarter.adopt) */
   onStarted?: (officeId: string, prefix: string, role: RoleDef, root: string, r: PaneStartResult) => void;
+  /** 앱이 역할 파일을 썼다·지웠다 → 승인한 내용으로 기록 (sec-25 S25-2, RoleTrust) */
+  onRoleWritten?: (root: string, role: string, text: string | null) => Promise<void>;
 }
 
 type Ready = { status: HarnessStatus & { config: NonNullable<HarnessStatus['config']> } };
@@ -77,6 +79,7 @@ export class RoleService {
       if ((e as NodeJS.ErrnoException).code === 'EEXIST') return omaError(409, msg('role.fileExists', { file }));
       throw e;
     }
+    await this.opts.onRoleWritten?.(r.status.root, file.replace(/\.md$/, ''), p.text);
     this.opts.onChange?.(officeId);
     return { ...out, file: `${OMA_DIR}/roles/${file}`, exists: true };
   }
@@ -88,6 +91,7 @@ export class RoleService {
     const f = r.status.roles.find((x) => x.role?.name === name) ?? r.status.roles.find((x) => x.file === `${name}.md`);
     if (!f || !/^[a-z0-9][a-z0-9._-]*\.md$/i.test(f.file)) return omaError(404, msg('role.missing', { name }));
     await unlink(join(r.status.root, OMA_DIR, 'roles', f.file));
+    await this.opts.onRoleWritten?.(r.status.root, f.file.replace(/\.md$/, ''), null).catch(() => undefined);
     this.opts.onChange?.(officeId);
     return { removed: `${OMA_DIR}/roles/${f.file}` };
   }

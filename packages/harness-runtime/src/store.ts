@@ -1,7 +1,7 @@
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { OMA_STATE_MAX, readRegularText } from './safeRead.ts';
 import { dirname, join } from 'node:path';
-import { TASK_STATUSES, type Task } from '@oma/shared';
+import { TASK_STATUSES, type HarnessGoal, type Task } from '@oma/shared';
 import { TASKS_DIR } from './instruction.ts';
 
 export const STATE_FILE = `${TASKS_DIR}/state.json`;
@@ -13,9 +13,17 @@ export interface RuntimeState {
   /** herdr 이름 → 마지막으로 쓴 지시 번호 N */
   counters: Record<string, number>;
   tasks: Task[];
+  /** 계획한 목표 (plan-12, 리더 계획) */
+  goals: HarnessGoal[];
 }
 
-export const emptyState = (): RuntimeState => ({ version: 1, paused: false, counters: {}, tasks: [] });
+export const emptyState = (): RuntimeState => ({ version: 1, paused: false, counters: {}, tasks: [], goals: [] });
+
+const isGoal = (v: unknown): v is HarnessGoal => {
+  if (typeof v !== 'object' || v === null) return false;
+  const g = v as Record<string, unknown>;
+  return typeof g.goalId === 'string' && typeof g.goal === 'string' && typeof g.planTaskId === 'string' && typeof g.state === 'string' && typeof g.rev === 'number';
+};
 
 const isTask = (v: unknown): v is Task => {
   if (typeof v !== 'object' || v === null) return false;
@@ -37,7 +45,7 @@ export async function loadState(root: string): Promise<RuntimeState> {
     if (j.version !== 1 || !Array.isArray(j.tasks)) throw new Error('bad state');
     const counters: Record<string, number> = {};
     for (const [k, v] of Object.entries(j.counters ?? {})) if (typeof v === 'number' && v >= 0) counters[k] = v;
-    return { version: 1, paused: j.paused === true, counters, tasks: j.tasks.filter(isTask) };
+    return { version: 1, paused: j.paused === true, counters, tasks: j.tasks.filter(isTask), goals: Array.isArray(j.goals) ? j.goals.filter(isGoal) : [] };
   } catch {
     await writeFile(`${path}.bad`, text).catch(() => undefined);
     return emptyState();

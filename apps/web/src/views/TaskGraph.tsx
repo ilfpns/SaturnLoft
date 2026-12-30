@@ -6,7 +6,7 @@ import { useStore } from '../store.ts';
 import { cssColor } from '../office/palette.ts';
 import { StarIcon } from '../components/StarIcon.tsx';
 import { layoutTasks } from './taskLayout.ts';
-import { approveGate, fetchGates, fetchOfficeTasks, guardedFetch, setHarnessPaused } from '../api.ts';
+import { acceptLocalOrchestration, approveGate, fetchGates, fetchOfficeTasks, guardedFetch, setHarnessPaused } from '../api.ts';
 import { attentionLabel, LOUD_ATTENTIONS, PHASE_LABEL, STATUS_LABEL, TaskFilesModal, TaskSide } from './TaskSide.tsx';
 import { GATE_QUESTION, GatesPanel } from './GatesPanel.tsx';
 import { ConflictsPanel } from './ConflictsPanel.tsx';
@@ -431,6 +431,23 @@ export function TaskGraph() {
       {mode === 'harness' && runtime?.roleErrors?.length ? (
         <div className="rt-warn" role="alert">
           {t('tg.roleErrors', { n: runtime.roleErrors.length, list: runtime.roleErrors.join(' · ') })}
+        </div>
+      ) : null}
+      {mode === 'harness' && officeId && runtime?.orchestrationPending ? (
+        <div className="rt-warn" role="status">
+          {t('hx.orchPending')}{' '}
+          <button
+            className="btn sm"
+            type="button"
+            onClick={() =>
+              void acceptLocalOrchestration(officeId).then(
+                () => setToast({ text: t('hx.orchApplied'), kind: 'ok' }),
+                (e: unknown) => setToast({ text: t('ts.holdFailed', { error: (e as Error).message }), kind: 'err' }),
+              )
+            }
+          >
+            {t('hx.orchApply')}
+          </button>
         </div>
       ) : null}
       {mode === 'harness' && officeId && <AutoStartBar officeId={officeId} status={autoStatus} now={now} onOffer={() => setAutoOpen(true)} onToast={(text, kind) => setToast({ text, kind })} onChanged={reloadAuto} />}

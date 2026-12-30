@@ -21,6 +21,15 @@ export const INTEGRATION_DIR = '_integration';
 
 export const worktreesRoot = (root: string) => join(dirname(root), `${basename(root)}.oma-wt`);
 export const agentWorktree = (root: string, agent: string) => join(worktreesRoot(root), agent);
+/** 바뀐 항목 하나 (owns·보호 경로 게이트) */
+export interface ChangedEntry {
+  path: string;
+  /** A M D T … */
+  status: string;
+  /** 심볼릭 링크면 링크 내용 */
+  symlinkTarget?: string;
+}
+
 export const integrationWorktree = (root: string) => join(worktreesRoot(root), INTEGRATION_DIR);
 
 /** Task id → 브랜치 이름 (`oma/<id>`, 브랜치에 못 쓰는 글자는 `-`) */
@@ -255,6 +264,39 @@ export class Worktrees {
         return { ok: false, reason: gitErrorText(e) };
       }
     });
+  }
+
+  /** head가 base에서 갈라진 뒤 바꾼 파일 (저장소 기준 경로, 이름 바꾸기는 옛·새 경로 둘 다) — owns 게이트 */
+  async changedFiles(base: string, head: string): Promise<string[]> {
+    const out = await this.git(['diff', '--no-ext-diff', '--no-textconv', '--name-only', '--no-renames', '-z', `${base}...${head}`]);
+    return [...new Set(out.split('\0').filter(Boolean))];
+  }
+
+  /**
+   * head가 바꾼 항목 (sec-25 S25-6): 이름 바꾸기는 옛·새 경로 둘 다, 지움·모드 변경 포함.
+   * 심볼릭 링크(120000)는 가리키는 곳(링크 내용)도 읽는다
+   */
+  async changedEntries(base: string, head: string): Promise<ChangedEntry[]> {
+    const out = await this.git(['diff', '--no-ext-diff', '--no-textconv', '--raw', '--no-renames', '-z', `${base}...${head}`]);
+    const parts = out.split('\0');
+    const entries: ChangedEntry[] = [];
+    for (let i = 0; i + 1 < parts.length; i += 2) {
+      const meta = parts[i]!.replace(/^:/, '').split(' ');
+      const path = parts[i + 1]!;
+      if (meta.length < 5 || !path) continue;
+      const e: ChangedEntry = { path, status: meta[4]!.charAt(0) };
+      // 링크 내용 (blob). 읽지 못하면 저장소 밖으로 보고 위반 처리 (실패 닫힘)
+      if (meta[1] === '120000') e.symlinkTarget = (await this.git(['show', '--no-textconv', '--no-ext-diff', meta[3]!]).catch(() => '/<unreadable link>')).slice(0, 4096);
+      entries.push(e);
+    }
+    return entries;
+  }
+
+  /** head가 바꾼 몇 파일의 diff 글 (P2 사용자 확인, D101). 경로는 글자 그대로 (pathspec 마법 없음), 최대 maxBytes */
+  async diffText(base: string, head: string, paths: readonly string[], maxBytes = 64 * 1024): Promise<string> {
+    if (!paths.length) return '';
+    const out = await this.git(['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--no-color', `${base}...${head}`, '--', ...paths.map((p) => `:(literal)${p}`)]);
+    return out.length > maxBytes ? `${out.slice(0, maxBytes)}\n… (truncated)\n` : out;
   }
 
   /** base에 없는 head 커밋 수 */

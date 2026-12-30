@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oma/acceptance-list/v1",
+  "title": "Acceptance list for one goal (plan-12 §3.1, D81)",
+  "type": "object",
+  "required": ["goalId", "goal", "tier", "criteria"],
+  "additionalProperties": false,
+  "properties": {
+    "goalId": { "type": "string", "pattern": "^g-[a-z0-9]{6,}$" },
+    "goal": { "type": "string", "maxLength": 4096 },
+    "tier": { "enum": ["XS", "S", "M", "L"] },
+    "tierReason": { "type": "string", "maxLength": 300 },
+    "outOfScope": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 20 },
+    "criteria": {
+      "type": "array", "minItems": 1, "maxItems": 60,
+      "items": {
+        "type": "object",
+        "required": ["id", "text", "verify", "passes"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^c[0-9]{1,3}$" },
+          "text": { "type": "string", "maxLength": 300, "description": "Observable outcome, not an implementation step" },
+          "verify": { "enum": ["test", "e2e", "review", "manual"] },
+          "verifyHint": { "type": "string", "maxLength": 300, "description": "Command, test name or check the verifier will use" },
+          "passes": { "type": "boolean", "description": "Only verifiers (test gate, reviewer, user) may flip this; text/id edits are lead/user only" },
+          "passedBy": { "type": "string", "description": "taskId:gate|review|user — who confirmed it" },
+          "pinnedByUser": { "type": "boolean" }
+        }
+      }
+    }
+  }
+}

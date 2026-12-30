@@ -1,0 +1,21 @@
+{ "goalId": "g-e05due", "tier": "M", "rev": 1, "neededRoles": ["db-migration", "reviewer"],
+  "tasks": [
+    { "id": "due-migration", "title": "Add nullable due_at column with rollback", "role": "db-migration", "covers": ["c1", "c5"],
+      "owns": ["packages/db/migrations/**"], "reads": ["packages/db/**"], "size": "S", "deps": [], "changesInterface": true, "feature": "due-date",
+      "objective": "Add a nullable UTC timestamp column due_at to items, with forward and rollback migrations.",
+      "toolsHint": "Use the existing migration runner in packages/db; test on the fixture database only.",
+      "boundaries": "Do not change api or web code. Do not backfill data.",
+      "doneCriteria": "migrate:check passes forward and back; existing item tests pass." },
+    { "id": "due-review-migration", "title": "Review migration safety", "role": "reviewer", "covers": ["c5"], "size": "S", "deps": ["due-migration"],
+      "objective": "Review lock/downtime and rollback of the due_at migration.", "boundaries": "Read-only.", "doneCriteria": "Blocking line present; c5 confirmed or not." },
+    { "id": "due-api", "title": "Accept and return dueDate in items API", "role": "backend", "covers": ["c2", "c3"],
+      "owns": ["packages/api/src/items/**", "packages/api/test/items*"], "size": "M", "deps": ["due-migration"], "changesInterface": true, "contract": true, "feature": "due-date",
+      "objective": "Expose dueDate on items: validate ISO 8601 on create/update, return null when unset.",
+      "boundaries": "Do not change the migration or web code.", "doneCriteria": "New api tests for valid, invalid and missing dueDate pass." },
+    { "id": "due-ui", "title": "Show due date and overdue marker in the list", "role": "frontend", "covers": ["c4"],
+      "owns": ["apps/web/src/items/**", "e2e/due-date.spec.ts"], "size": "M", "deps": ["due-api"], "contract": true, "feature": "due-date",
+      "objective": "Render dueDate next to each item and mark overdue ones.", "boundaries": "Do not change api code.",
+      "doneCriteria": "e2e due-date passes; screenshot attached." },
+    { "id": "due-review-api", "title": "Review api change", "role": "reviewer", "covers": ["c2", "c3"], "size": "S", "deps": ["due-api"],
+      "objective": "Rubric review of due-api.", "boundaries": "Read-only.", "doneCriteria": "Blocking line present." }
+  ] }

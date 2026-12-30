@@ -8,15 +8,16 @@ export interface ResultFile {
   path: string;
   /** 마지막 줄의 역할 이름 */
   role: string;
-  outcome: 'done' | 'failed';
+  /** contract = 계약을 쓰고 멈춤 (H7c, 계약 단계가 있는 Task만) */
+  outcome: 'done' | 'failed' | 'contract';
   /** 앞부분 (~20줄) */
   summary: string;
 }
 
 export const SUMMARY_LINES = 20;
-const TERMINAL_RE = /^\s*`?([\w.-]+) (done|failed)`?\s*$/;
+const TERMINAL_RE = /^\s*`?([\w.-]+) (done|failed|contract)`?\s*$/;
 
-/** 결과 파일 본문 → 완료 신호. 마지막 줄(공백 아닌)이 `<role> done|failed`가 아니면 null (아직 쓰는 중) */
+/** 결과 파일 본문 → 완료 신호. 마지막 줄(공백 아닌)이 `<role> done|failed|contract`가 아니면 null (아직 쓰는 중) */
 export function parseResult(path: string, text: string): ResultFile | null {
   const lines = text.split(/\r?\n/);
   let last = lines.length - 1;
@@ -26,7 +27,7 @@ export function parseResult(path: string, text: string): ResultFile | null {
   if (!m) return null;
   const body = lines.slice(0, last);
   while (body.length && !body[body.length - 1]!.trim()) body.pop();
-  return { path, role: m[1]!, outcome: m[2] as 'done' | 'failed', summary: body.slice(0, SUMMARY_LINES).join('\n') };
+  return { path, role: m[1]!, outcome: m[2] as ResultFile['outcome'], summary: body.slice(0, SUMMARY_LINES).join('\n') };
 }
 
 export const isResultName = (name: string) => /-result\.md$/.test(name);

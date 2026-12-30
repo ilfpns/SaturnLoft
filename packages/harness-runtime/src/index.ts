@@ -7,6 +7,7 @@ export * from './gates.ts';
 export * from './instruction.ts';
 export * from './lock.ts';
 export * from './noop.ts';
+export * from './planning.ts';
 export * from './rateLimit.ts';
 export * from './retry.ts';
 export * from './runner.ts';

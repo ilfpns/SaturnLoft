@@ -18,6 +18,8 @@ export interface OmaServiceOptions {
   panes?: () => readonly NamedPane[];
   lockEnv?: LockEnv;
   now?: () => Date;
+  /** 초기화가 쓴 역할 파일 → 승인한 내용으로 기록 (sec-25 S25-2) */
+  onRoleWritten?: (root: string, role: string, text: string) => Promise<void>;
 }
 
 interface Office {
@@ -226,7 +228,9 @@ export class OmaService {
       for (const role of presetRoles(req.lang, req.roleSet)) {
         const rel = `${OMA_DIR}/roles/${role.name}.md`;
         try {
-          await writeFile(join(root, rel), serializeRole(role), { flag: 'wx' });
+          const text = serializeRole(role);
+          await writeFile(join(root, rel), text, { flag: 'wx' });
+          await this.opts.onRoleWritten?.(root, role.name, text);
           created.push(rel);
         } catch (e) {
           if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;

@@ -138,7 +138,7 @@ describe('roles API', () => {
     const plan = (await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/roles/git/start/preview`, headers: H })).json<PaneStartPlan>();
     expect(plan.commands).toEqual([
       `herdr tab create --label rdemo --cwd ${root} --no-focus`,
-      "herdr agent start rdemo-git --kind claude --pane <새 터미널 창> --timeout 60000 -- --append-system-prompt 'Follow .oma/roles/git.md' --permission-mode default",
+      "herdr agent start rdemo-git --kind claude --pane <새 터미널 창> --timeout 60000 -- --append-system-prompt 'Follow .oma/roles/git.md' --permission-mode default --disallowedTools Edit,Write,NotebookEdit,MultiEdit",
     ]);
     expect(calls.some((c) => c[1] === 'create' || c[1] === 'start')).toBe(false); // 미리보기는 실행하지 않는다
     startError = 'agent_not_ready';

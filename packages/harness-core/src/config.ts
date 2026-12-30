@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { msg, PREFIX_MAX, PREFIX_RE, type HarnessConfig, type HarnessLang, type HarnessStall, type Msg } from '@oma/shared';
+import { msg, PREFIX_MAX, PREFIX_RE, type HarnessConfig, type HarnessLang, type HarnessOrchestration, type HarnessStall, type Msg } from '@oma/shared';
 
 export const OMA_DIR = '.oma';
 export const CONFIG_FILE = 'config.json';
@@ -39,11 +39,23 @@ export function stallError(v: unknown): Msg | undefined {
   return undefined;
 }
 
+const ORCH_BOOLS = ['acceptanceList', 'contracts', 'ledgerExcerpt', 'review', 'replanning'] as const;
+
+/** orchestration: 불리언 다섯 개 + preview (L | always | never), 모두 선택. 없으면 undefined */
+export function orchestrationError(v: unknown): Msg | undefined {
+  if (v === undefined) return undefined;
+  if (!isObj(v)) return msg('cfg.orchestration');
+  for (const [k, x] of Object.entries(v)) {
+    if ((ORCH_BOOLS as readonly string[]).includes(k) ? typeof x !== 'boolean' : k !== 'preview' || !['L', 'always', 'never'].includes(x as string)) return msg('cfg.orchestration');
+  }
+  return undefined;
+}
+
 /** JSON 값 → HarnessConfig. 틀리면 이유 (메시지 코드) */
 export function validateConfig(v: unknown): HarnessConfig | Msg {
   if (!isObj(v)) return msg('cfg.notObject');
   if (v.version !== 1) return msg('cfg.version', { version: String(v.version) });
-  const bad = prefixError(v.prefix) ?? budgetError(v.dailyBudgetUsd ?? null) ?? langError(v.lang) ?? stallError(v.stall);
+  const bad = prefixError(v.prefix) ?? budgetError(v.dailyBudgetUsd ?? null) ?? langError(v.lang) ?? stallError(v.stall) ?? orchestrationError(v.orchestration);
   if (bad) return bad;
   if (typeof v.testCommand !== 'string') return msg('val.string', { field: 'testCommand' });
   const tt = v.testTimeoutMin;
@@ -60,6 +72,7 @@ export function validateConfig(v: unknown): HarnessConfig | Msg {
     createdAt: typeof v.createdAt === 'string' ? v.createdAt : '',
     ...(typeof tt === 'number' ? { testTimeoutMin: tt } : {}),
     ...(stall ? { stall: { workingSilentMin: stall.workingSilentMin, blockedMin: stall.blockedMin } } : {}),
+    ...(isObj(v.orchestration) ? { orchestration: { ...(v.orchestration as Partial<HarnessOrchestration>) } } : {}),
     version: 1,
   };
 }

@@ -260,7 +260,7 @@ export class AutoStarter {
     const tab = await starter.officeTab(info.prefix);
     const places = placesFor(tab?.panes.length, now.length);
     const items: AutoStartPlanItem[] = now.map((role, i) => {
-      const argv = agentStartArgv(info.prefix, role, koText(msg('ph.newPane')));
+      const argv = agentStartArgv(info.prefix, role, koText(msg('ph.newPane')), starter.settingsPath({ root: info.root, prefix: info.prefix, role }));
       const command = showCommand(argv);
       const item: AutoStartPlanItem = { role: role.name, agent: `${info.prefix}-${role.name}`, kind: role.kind, orchestrator: role.orchestrator, place: places[i]!, command, commandMsg: commandMsg(command) };
       if (role.kind === 'claude') item.permissionMode = 'default';

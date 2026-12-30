@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -8,8 +8,9 @@ import { budgetState, officeCostToday } from './budget.ts';
 import { HerdrCallError, HerdrDispatcher, type HerdrExec } from './dispatcher.ts';
 import { detectLimitText, parseReset, RateLimits } from './rateLimit.ts';
 import { decideRetry, failureNote } from './retry.ts';
-import { HarnessRuntime, SERIAL_REASON, type HarnessRuntimeOptions } from './runtime.ts';
+import { HarnessRuntime, resultFromScreen, SERIAL_REASON, type HarnessRuntimeOptions } from './runtime.ts';
 import { stallState } from './stall.ts';
+import { codexScreenResult } from './instruction.ts';
 
 const MIN = 60_000;
 
@@ -652,6 +653,64 @@ describe('HarnessRuntime H3', () => {
     await rt2.tick();
     expect(h2.prompts()).toEqual(['h3-worker /clear', 'h3-worker Read and do .oma/tasks/h3-worker--1.md']);
     await rt2.stop();
+  });
+
+  it('D104 F2: codex read-only role with no result file → the server saves the marked screen result; no marker → no-result-file', async () => {
+    const h = fakeHerdr();
+    h.agents.set('h3-scout', { status: 'idle', session: 's1', kind: 'codex' });
+    const logs: string[] = [];
+    const rt = make(h, { roles: async () => [role('worker'), readOnly('scout', { kind: 'codex' })], planner: planner([task({ id: 's', title: 'S', role: 'scout' })]), log: (m) => logs.push(m) });
+    await rt.start();
+    await rt.plan('g');
+    await rt.tick();
+    const t = rt.tasks()[0]!;
+    expect(t).toMatchObject({ status: 'running', assigneeName: 'h3-scout' });
+    const instruction = await readFile(join(root, '.oma', 'tasks', 'h3-scout--1.md'), 'utf8');
+    expect(instruction).toContain('print the whole result as your final message instead: a line `=== RESULT ===`');
+    // 샌드박스가 결과 파일을 막음 → 화면에만
+    h.agents.get('h3-scout')!.status = 'idle';
+    h.agents.get('h3-scout')!.screen = ['Read and do .oma/tasks/h3-scout--1.md', '• Explored', '│ === RESULT ===', '│ # Summary', '│ found 3 things', '│ scout done', '', '› '].join('\n');
+    await rt.tick();
+    clock += 2 * MIN;
+    await rt.tick();
+    expect(rt.tasks()[0]).toMatchObject({ status: 'done', summary: '# Summary\nfound 3 things' });
+    expect(await readFile(join(root, t.resultPath!), 'utf8')).toBe('# Summary\nfound 3 things\nscout done\n');
+    expect(logs).toContain('harness result taken from codex screen');
+    await rt.stop();
+
+    // 표시 줄 없이 멈춤 → 예전처럼 no-result-file (화면 끝을 fallbackOutput으로)
+    await rm(join(root, '.oma', 'tasks'), { recursive: true, force: true });
+    await mkdir(join(root, '.oma', 'tasks'), { recursive: true });
+    const h2 = fakeHerdr();
+    h2.agents.set('h3-scout', { status: 'idle', session: 's2', kind: 'codex' });
+    const rt2 = make(h2, { roles: async () => [role('worker'), readOnly('scout', { kind: 'codex' })], planner: planner([task({ id: 's2', title: 'S2', role: 'scout' })]) });
+    await rt2.start();
+    await rt2.plan('g');
+    await rt2.tick();
+    h2.agents.get('h3-scout')!.status = 'idle';
+    h2.agents.get('h3-scout')!.screen = 'I could not write the file.\nscout done';
+    await rt2.tick();
+    clock += 2 * MIN;
+    await rt2.tick();
+    expect(rt2.tasks()[0]).toMatchObject({ attempts: 2, failedOn: ['h3-scout'] }); // 결과 없음 → 같은 담당에게 다시 (재시도 체인)
+    expect(await access(join(root, '.oma', 'tasks', 'h3-scout--1-result.md')).then(() => true, () => false)).toBe(false);
+    await rt2.stop();
+  });
+
+  it('D104 F2: resultFromScreen needs the marker and the role verdict; caps size', () => {
+    // 화면 결과 안내: codex 읽기 전용, codex 쓰기 + worktree만 (claude·codex 쓰기 + 최상위는 아님)
+    expect(codexScreenResult(readOnly('scout', { kind: 'codex' }), false)).toBe(true);
+    expect(codexScreenResult(role('worker', { kind: 'codex' }), true)).toBe(true);
+    expect(codexScreenResult(role('worker', { kind: 'codex' }), false)).toBe(false);
+    expect(codexScreenResult(readOnly('scout'), true)).toBe(false);
+    expect(resultFromScreen('=== RESULT ===\nok\nscout done\n', 'scout')).toBe('ok\nscout done\n');
+    expect(resultFromScreen('=== RESULT ===\nold\nscout done\n=== RESULT ===\nnew\n`scout failed`', 'scout')).toBe('new\nscout failed\n');
+    expect(resultFromScreen('no marker\nscout done', 'scout')).toBeUndefined();
+    expect(resultFromScreen('=== RESULT ===\nok\nworker done', 'scout')).toBeUndefined();
+    expect(resultFromScreen('print a line `=== RESULT ===` then\nscout done', 'scout')).toBeUndefined();
+    expect(resultFromScreen(`=== RESULT ===\n${'x'.repeat(40_000)}\nscout done`, 'scout')).toBeUndefined();
+    expect(resultFromScreen('=== RESULT ===\nok\nscout done', '')).toBeUndefined();
+    expect(resultFromScreen('  │ === RESULT ===\n  │ a\n  │\n  │ b\n  │ scout done', 'scout')).toBe('a\n\nb\nscout done\n');
   });
 
   it('codex: context clear is logged as not supported', async () => {

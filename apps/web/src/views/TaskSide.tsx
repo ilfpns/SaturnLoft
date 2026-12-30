@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AgentSource, HerdrCheck, Task, TaskAttention, TaskFiles, TaskPatch, TaskPhase, TaskStatus } from '@oma/shared';
-import { fetchHarness, fetchTaskFiles, patchOfficeTask } from '../api.ts';
+import { decideProtected, fetchHarness, fetchProtectedDiff, fetchTaskFiles, patchOfficeTask, roleChangeAction } from '../api.ts';
 import { useStore } from '../store.ts';
 import { useEscLayer } from '../escape.ts';
 import { labels, msgText, t } from '../i18n/index.ts';
@@ -41,6 +41,13 @@ export const ATTENTION_LABEL: Record<TaskAttention, string> = labels({
   'role-error': 'ta.roleError',
   'conflict-hold': 'ta.conflictHold',
   'runner-unavailable': 'ta.runnerUnavailable',
+  'plan-invalid': 'ta.planInvalid',
+  'specialist-needed': 'ta.specialistNeeded',
+  'awaiting-approval': 'ta.awaitingApproval',
+  'goal-escalated': 'ta.goalEscalated',
+  'contract-review': 'ta.contractReview',
+  'role-changed': 'ta.roleChanged',
+  'protected-review': 'ta.protectedReview',
 });
 
 /** Attention chip text; 'herdr-missing' follows the shared herdr check (installed → "waiting for herdr", N-7) */
@@ -115,6 +122,70 @@ function diff(t: Task, f: Form): TaskPatch {
   if (f.pin !== o.pin) p.assigneeName = f.pin || null;
   if (f.deps.join('\n') !== o.deps.join('\n')) p.deps = f.deps;
   return p;
+}
+
+/**
+ * 보류 Task의 최소 동작 (sec-25 / D101, 전체 카드는 다음 UI 작업):
+ * - role-changed: 앱 밖에서 바뀐 역할 파일 [받아들이기] [되돌리기]
+ * - protected-review: package.json 변경 [차이 보기] [merge] [거절]
+ */
+function HoldActions({ officeId, task, onToast }: { officeId: string; task: Task; onToast: (text: string, kind: 'ok' | 'warn' | 'err') => void }) {
+  const apply = useStore((s) => s.apply);
+  const [busy, setBusy] = useState(false);
+  const [diffText, setDiffText] = useState<string | undefined>();
+  useEffect(() => setDiffText(undefined), [task.id]);
+  const run = async (fn: () => Promise<void>, ok?: string) => {
+    setBusy(true);
+    try {
+      await fn();
+      if (ok) onToast(ok, 'ok');
+    } catch (e) {
+      onToast(t('ts.holdFailed', { error: (e as Error).message }), 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (task.attention === 'role-changed' && task.role) {
+    const role = task.role;
+    return (
+      <div className="ts-btns">
+        <button className="btn primary ez-grow" type="button" disabled={busy} title={t('ts.roleAcceptTip')} onClick={() => void run(() => roleChangeAction(officeId, role, 'accept').then(() => undefined), t('ts.roleAccepted', { role }))}>
+          {t('ts.roleAccept')}
+        </button>
+        <button className="btn" type="button" disabled={busy} title={t('ts.roleRestoreTip')} onClick={() => void run(() => roleChangeAction(officeId, role, 'restore').then(() => undefined), t('ts.roleRestored', { role }))}>
+          {t('ts.roleRestore')}
+        </button>
+      </div>
+    );
+  }
+  if (task.attention !== 'protected-review') return null;
+  const decide = (approve: boolean) =>
+    run(
+      async () => apply({ type: 'task', officeId, task: await decideProtected(officeId, task.id, approve) }),
+      approve ? t('ts.protectedMerged') : t('ts.protectedRejected'),
+    );
+  return (
+    <>
+      <div className="ts-btns">
+        <button
+          className="btn"
+          type="button"
+          disabled={busy}
+          aria-expanded={diffText !== undefined}
+          onClick={() => (diffText !== undefined ? setDiffText(undefined) : void run(async () => setDiffText((await fetchProtectedDiff(officeId, task.id)).diff)))}
+        >
+          {t('ts.protectedDiff')}
+        </button>
+        <button className="btn primary ez-grow" type="button" disabled={busy} onClick={() => void decide(true)}>
+          {t('ts.protectedMerge')}
+        </button>
+        <button className="btn" type="button" disabled={busy} onClick={() => void decide(false)}>
+          {t('ts.protectedReject')}
+        </button>
+      </div>
+      {diffText !== undefined && <pre className="modal-pre">{diffText || t('ts.protectedNoDiff')}</pre>}
+    </>
+  );
 }
 
 /** 작업 그래프 오른쪽: Task 상세 + 편집 (실행 중이면 읽기만) */
@@ -249,6 +320,8 @@ export function TaskSide({
           }
         />
       ) : null}
+
+      {(task.attention === 'role-changed' || task.attention === 'protected-review') && <HoldActions officeId={officeId} task={task} onToast={onToast} />}
 
       {(failed || assignee) && (
         <div className="ts-btns">

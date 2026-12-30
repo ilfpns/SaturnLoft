@@ -1,3 +1,4 @@
+import { dirname } from 'node:path';
 import { DEFAULT_PRICING } from '@oma/shared';
 import { buildApp } from './app.ts';
 import { Bus } from './bus.ts';
@@ -73,6 +74,8 @@ const { app, runtimes, conflicts } = await buildApp({
   sources: () => registry.list(),
   redetectSources: () => registry.redetect(),
   connections,
+  // role-guard 훅·역할 지문 (sec-25): 사용자 소유 ~/.oh-my-agents (OMA_CONFIG가 있으면 그 폴더)
+  harnessHome: dirname(connections.path),
   apiKey,
   harness,
   system: () => monitor.system(),

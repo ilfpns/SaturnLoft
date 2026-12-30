@@ -1,5 +1,6 @@
-import type { HarnessLock, RunnerId } from './harness.ts';
+import type { HarnessLock, HarnessOrchestration, RunnerId } from './harness.ts';
 import type { Msg } from './messages.ts';
+import type { HarnessGoal, PlanEffort, PlanTaskSize } from './plan.ts';
 
 /**
  * - pending: 외부 하네스(PUT /api/tasks)·예전 형식의 대기
@@ -27,6 +28,12 @@ export const TASK_STATUSES: readonly TaskStatus[] = ['pending', 'queued', 'runni
  * - gate-failed: 테스트·리뷰 게이트 불통과 또는 worktree 문제 → 사람이 결정
  * - role-error: 역할 파일에 오류(orchestrator 여럿, 이름 중복, 잘못된 kind 등)가 있어 배정 중지
  * - runner-unavailable: 역할의 러너(headless·mcp)를 아직 쓸 수 없음 (D51)
+ * - plan-invalid: planner가 쓴 기준 목록·Task 그래프가 한 번 고친 뒤에도 검사를 통과하지 못함 → 사람
+ * - specialist-needed: 계획이 오피스에 없는 전문가 역할을 씀 → 대신 맡을 역할로 보냄 (전문가 추가는 D84)
+ * - awaiting-approval: 등급 L 계획 미리보기 — 사용자가 승인할 때까지 배정하지 않음 (D89)
+ * - goal-escalated: 진전이 없고 재계획 상한을 넘음 등 → 사람 (H7c, escalation 코드)
+ * - contract-review: 계약을 쓰고 멈춤 → 리뷰어·리더·사용자가 승인하면 구현 지시를 다시 보냄 (H7c)
+ * - role-changed: 역할 파일이 SaturnLoft 밖에서 바뀜 → 사람이 한 번 확인할 때까지 그 역할에 배정하지 않음 (sec-25 S25-2)
  * - conflict-hold: 다른 하네스와의 충돌로 보류 (담당이 외부 사용 중·승인 모드, 메인 트리 점유 등. 충돌 탭)
  */
 export type TaskAttention =
@@ -45,10 +52,17 @@ export type TaskAttention =
   | 'gate-failed'
   | 'role-error'
   | 'conflict-hold'
-  | 'runner-unavailable';
+  | 'runner-unavailable'
+  | 'plan-invalid'
+  | 'specialist-needed'
+  | 'awaiting-approval'
+  | 'goal-escalated'
+  | 'contract-review'
+  | 'role-changed'
+  | 'protected-review';
 
 /** 대시보드 "주의 필요"에 올리는 하네스 알림 */
-export const HUMAN_ATTENTIONS: readonly TaskAttention[] = ['needs-human', 'merge-conflict', 'gate-failed', 'approval-waiting', 'stalled', 'budget-stop'];
+export const HUMAN_ATTENTIONS: readonly TaskAttention[] = ['needs-human', 'merge-conflict', 'gate-failed', 'approval-waiting', 'stalled', 'budget-stop', 'plan-invalid', 'awaiting-approval', 'goal-escalated', 'contract-review', 'role-changed', 'protected-review'];
 
 /**
  * 쓰기 Task가 running인 동안의 단계 (H4, worktree가 있을 때만):
@@ -119,6 +133,46 @@ export interface Task {
   fallbackOutput?: string;
   /** 같은 기능 태그 (컨텍스트 정책: 같은 기능의 후속 Task면 정리하지 않음) */
   feature?: string;
+
+  // ─── 목표 분해 (plan-12 §3, D81/D82) — planner가 만든 Task에만 있다. 있으면 지시 파일이 계획 템플릿을 쓴다 ───
+  /** 덮는 기준 id (`c<n>`) */
+  covers?: string[];
+  /** 이 Task가 쓸 수 있는 저장소 기준 glob. 쓰기 Task면 게이트가 바뀐 파일 ⊆ owns를 확인한다 */
+  owns?: string[];
+  /** 참고할 영역 glob */
+  reads?: string[];
+  size?: PlanTaskSize;
+  effort?: PlanEffort;
+  /** 남이 쓰는 인터페이스를 바꿈 */
+  changesInterface?: boolean;
+  /** 구현 전 계약 단계 */
+  contract?: boolean;
+  /** 도구·출처 안내 (지시 4요소) */
+  toolsHint?: string;
+  /** 2층 결과 외에 더 낼 것 (역할 produces 등) */
+  outputFormat?: string;
+  /** 기준 목록·원장의 목표 id (`g-…`)와 계획 판 */
+  planGoalId?: string;
+  planRev?: number;
+  /** plan = 목표 → 기준 목록·Task 그래프를 쓰는 계획 Task, replan = 진전이 없을 때 다시 계획 (H7b/H7c) */
+  kind?: 'plan' | 'replan';
+  /** 계획 Task: 검사 실패 뒤 고쳐 달라고 다시 보낸 횟수 (최대 1) */
+  planRepairs?: number;
+  /** 계획이 고른 역할이 오피스에 없어 다른 역할로 보냈을 때 원래 역할 */
+  plannedRole?: string;
+  /** 사용자가 고친 계획 Task — 재계획이 바꾸지 않는다 */
+  pinnedByUser?: boolean;
+  /** 계약 단계 (H7c): 담당이 쓴 계약 파일 (저장소 기준) · 승인됨 */
+  contractPath?: string;
+  contractApproved?: boolean;
+  /** 계약 리뷰 Task: 대상 Task id */
+  contractOf?: string;
+  /** 자동 리뷰가 확인한 기준 — 이 Task가 머지될 때만 통과로 (실패·재시도·재계획으로 빠지면 버린다) */
+  reviewConfirm?: { ids: string[]; by: string };
+  /** owns 밖에서 바뀐 파일 (게이트가 찾음 → 리뷰 + 사람, 자동 머지 안 함) */
+  ownsViolation?: string[];
+  /** 바뀐 P2 보호 파일 (`package.json`, D101) — 실패가 아니라 사용자 확인 대기 (protected-review), 자동 머지 안 함 */
+  gatedFiles?: string[];
   /** 사람이 고정한 담당 herdr 이름 (`<접두사>-<역할>` 또는 `<접두사>-<역할>-<n>`) */
   pin?: string;
   /** 이 Task에서 실패한 담당 herdr 이름 (순서대로, 재시도 판단용) */
@@ -168,6 +222,8 @@ export interface HarnessRuntimeState {
   worktrees?: boolean;
   /** 역할 설정 오류 (있으면 새 배정 중지. 경고는 넣지 않는다) */
   roleErrors?: string[];
+  /** `.oma/config.json`의 orchestration이 사용자가 승인한 값과 다름 → 승인 전까지 쓰지 않는다 (sec-25 S25-4) */
+  orchestrationPending?: Partial<HarnessOrchestration>;
   /** state가 locked일 때 잠금을 잡은 서버 */
   lockedBy?: HarnessLock;
 }
@@ -227,6 +283,8 @@ export interface HarnessLimit {
 export interface OfficeTasks {
   runtime: HarnessRuntimeState;
   tasks: Task[];
+  /** 계획한 목표들 (plan-12) */
+  goals?: HarnessGoal[];
 }
 
 /** PATCH /api/offices/:id/tasks/:taskId (실행 중인 Task는 편집 불가) */
