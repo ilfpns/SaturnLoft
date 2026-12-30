@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { t } from '../i18n/index.ts';
 import { useServerInfo } from '../hooks.ts';
 import { fetchDiagnostics } from '../api.ts';
@@ -7,11 +7,11 @@ import { Modal } from './RepoActions.tsx';
 import { CopyButton } from './CopyButton.tsx';
 
 /** "Report a bug" → GitHub issue form in a new tab (prefilled: version, OS family, Node). Works without the server */
-export function ReportBugLink({ className }: { className?: string }) {
+export function ReportBugLink({ className, children }: { className?: string; children?: ReactNode }) {
   const info = useServerInfo();
   return (
     <a className={className} href={bugReportUrl(info)} target="_blank" rel="noopener noreferrer">
-      {t('bug.report')}
+      {children ?? t('bug.report')}
     </a>
   );
 }
@@ -44,7 +44,7 @@ export function DiagnosticsDialog({ onClose }: { onClose: () => void }) {
       )}
       <footer className="modal-foot">
         <ReportBugLink className="btn ghost" />
-        {text !== null && <CopyButton text={text} label={t('bug.diagCopy')} />}
+        {text !== null && <CopyButton text={text} label={t('bug.diagCopy')} className="btn primary diag-copy" icons />}
       </footer>
     </Modal>
   );

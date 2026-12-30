@@ -1,4 +1,4 @@
-import type { HarnessLock, HarnessOrchestration, RunnerId } from './harness.ts';
+import type { HarnessLock, HarnessTakeoverView, HarnessOrchestration, RunnerId } from './harness.ts';
 import type { Msg } from './messages.ts';
 import type { HarnessGoal, PlanEffort, PlanTaskSize } from './plan.ts';
 
@@ -237,6 +237,8 @@ export interface HarnessRuntimeState {
   orchestrationPending?: Partial<HarnessOrchestration>;
   /** state가 locked일 때 잠금을 잡은 서버 */
   lockedBy?: HarnessLock;
+  /** 이어받기 진행 (dev-73) */
+  takeover?: HarnessTakeoverView;
 }
 
 export type GateKind = 'merge-main' | 'push' | 'pr';

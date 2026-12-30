@@ -4,13 +4,18 @@ import { t } from '../i18n/index.ts';
 import { useEscLayer } from '../escape.ts';
 import { usePresence } from '../presence.ts';
 import { REPO_URL, safeHttpsUrl, SPONSOR_URL } from '../config.ts';
-import { Brand } from './Brand.tsx';
+import { Brand, SaturnMark } from './Brand.tsx';
+import { LineIcon } from './AboutIcons.tsx';
 import { CoffeeCup } from './CoffeeCup.tsx';
 import { DiagnosticsDialog, ReportBugLink } from './ReportBug.tsx';
 
-/** About 버튼 (셸: 왼쪽 메뉴 아래 "설정"). children = 버튼 내용 (기본 로고). 작은 팝오버: 버전, 라이선스, GitHub · 개인정보 · 커피(SPONSOR_URL이 있을 때만), 버그 제보 · 진단 정보 */
+/**
+ * About 버튼 (셸: 왼쪽 메뉴 아래 "설정"). children = 버튼 내용 (기본 로고).
+ * 팝오버 (brief-33): 머리글(타일 · 이름 · 버전 칩 · 새 빌드면 새로고침) · 라이선스 한 줄 · 아이콘 목록(GitHub · 개인정보 · 커피(SPONSOR_URL) · 버그 제보 · 진단 정보)
+ */
 export function AboutMenu({ children, className = 'about-btn', label }: { children?: ReactNode; className?: string; label?: string } = {}) {
   const version = useStore((s) => s.serverVersion);
+  const newVersion = useStore((s) => s.newVersion);
   const [open, setOpen] = useState(false);
   // lives outside the popover: the dialog stays open after the popover closes
   const [diag, setDiag] = useState(false);
@@ -25,7 +30,8 @@ export function AboutMenu({ children, className = 'about-btn', label }: { childr
 
   useEffect(() => {
     if (!open) return;
-    panel.current?.querySelector('a')?.focus();
+    // brief-33: first focus on the first list row (GitHub), not the license link mid-paragraph
+    panel.current?.querySelector<HTMLElement>('.about-row')?.focus();
     const close = (e: MouseEvent) => {
       if (!box.current?.contains(e.target as Node)) setOpen(false);
     };
@@ -81,29 +87,54 @@ export function AboutMenu({ children, className = 'about-btn', label }: { childr
           )}
           {(!tabbed || tab === 'about') && (
             <>
-          <p className="about-title">{t('about.title')}</p>
-          <p className="about-tagline muted">{t('about.tagline')}</p>
-          <dl className="about-meta">
-            <dt>{t('about.version')}</dt>
-            <dd>{version ?? t('about.versionUnknown')}</dd>
-            <dt>{t('about.license')}</dt>
-            <dd>
-              {link(`${REPO_URL}/blob/main/LICENSE`, 'AGPL-3.0')} {t('about.licenseCore')}
-              <span aria-hidden="true"> · </span>
-              {link(`${REPO_URL}/blob/main/ee/LICENSE.txt`, 'ELv2')} {t('about.licenseEe')}
-            </dd>
-          </dl>
-          {/* 작은 버튼 3개: GitHub · 개인정보 · 커피 (brief-10 §3-17) */}
-          <p className="about-links ez-row ez-wrap">
-            {link(REPO_URL, t('about.github'), 'btn sm')}
-            {link(`${REPO_URL}/blob/main/PRIVACY.md`, t('about.privacy'), 'btn sm')}
-            {coffee && (
-              <a className="btn sm about-coffee coffee-cup-host" href={coffee} target="_blank" rel="noopener noreferrer" title={t('about.coffee')}>
-                <CoffeeCup />
-                <span>{t('ez.coffee')}</span>
-              </a>
-            )}
-          </p>
+              <AboutHead version={version} newVersion={newVersion} />
+              <p className="about-tagline">{t('about.tagline')}</p>
+              {/* §3-2: one quiet license line */}
+              <p className="about-lic">
+                {t('about.license')} {link(`${REPO_URL}/blob/main/LICENSE`, 'AGPL-3.0')} {t('about.licenseCore')}
+                <span aria-hidden="true"> · </span>
+                {link(`${REPO_URL}/blob/main/ee/LICENSE.txt`, 'ELv2')} {t('about.licenseEe')}
+              </p>
+              <div className="about-sep" role="presentation" />
+              {/* §3-3: icon list — ↗ = opens a new tab, › = opens a dialog here */}
+              <div className="about-list">
+                <a className="about-row" href={REPO_URL} target="_blank" rel="noopener noreferrer">
+                  <LineIcon name="code" className="ic" />
+                  {t('about.github')}
+                  <LineIcon name="external" className="tr" />
+                </a>
+                <a className="about-row" href={`${REPO_URL}/blob/main/PRIVACY.md`} target="_blank" rel="noopener noreferrer">
+                  <LineIcon name="shield" className="ic" />
+                  {t('about.privacy')}
+                  <LineIcon name="external" className="tr" />
+                </a>
+                {coffee && (
+                  <a className="about-row coffee-cup-host" href={coffee} target="_blank" rel="noopener noreferrer">
+                    <CoffeeCup />
+                    {t('about.coffee')}
+                    <LineIcon name="external" className="tr" />
+                  </a>
+                )}
+                <p className="about-grp">{t('about.troubleH')}</p>
+                <ReportBugLink className="about-row">
+                  <LineIcon name="bug" className="ic" />
+                  {t('bug.report')}
+                  <LineIcon name="external" className="tr" />
+                </ReportBugLink>
+                <button
+                  type="button"
+                  className="about-row"
+                  aria-haspopup="dialog"
+                  onClick={() => {
+                    setOpen(false);
+                    setDiag(true);
+                  }}
+                >
+                  <LineIcon name="clipboard" className="ic" />
+                  {t('bug.diagnostics')}
+                  <LineIcon name="chevron" className="tr" />
+                </button>
+              </div>
             </>
           )}
           {(!tabbed || tab === 'display') && (
@@ -126,27 +157,32 @@ export function AboutMenu({ children, className = 'about-btn', label }: { childr
           </p>
             </>
           )}
-          {(!tabbed || tab === 'about') && (
-            <>
-          {/* 문제가 있을 때: 버그 제보 · 진단 정보 복사 (dev-39) — 같은 작은 버튼 줄 */}
-          <p className="about-links about-bug ez-row ez-wrap">
-            <ReportBugLink className="btn sm" />
-            <button
-              type="button"
-              className="btn sm"
-              onClick={() => {
-                setOpen(false);
-                setDiag(true);
-              }}
-            >
-              {t('bug.diagnostics')}
-            </button>
-          </p>
-            </>
-          )}
         </div>
       )}
       {diag && <DiagnosticsDialog onClose={() => setDiag(false)} />}
+    </div>
+  );
+}
+
+/** brief-33 §3-1: mark tile · name · version chip; ↻ Reload only when the server runs another build (newVersion) */
+export function AboutHead({ version, newVersion }: { version: string | null | undefined; newVersion: boolean }) {
+  return (
+    <div className="about-head">
+      <span className="about-tile">
+        <SaturnMark className="about-tile-mark" />
+      </span>
+      <div>
+        <p className="about-name">{t('about.title')}</p>
+        <div className="about-sub">
+          <span className="about-ver">{version ? `v${version}` : t('about.versionUnknown')}</span>
+          {newVersion && (
+            <button type="button" className="about-reload" title={t('app.newVersion').replace(/\s*—\s*$/, '')} onClick={() => location.reload()}>
+              <LineIcon name="rotate" />
+              {t('about.reload')}
+            </button>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

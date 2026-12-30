@@ -64,6 +64,8 @@ export interface HarnessRuntimeOptions {
   git?: GitPort;
   /** 테스트 게이트 실행기 (기본: 셸로 testCommand) */
   runTest?: TestRunner;
+  /** sec-29 S29-3: is `.oma/lock` still this server's? Checked right before a merge into the integration branch (default: yes) */
+  stillMine?: () => Promise<boolean>;
   /** 게이트 목록이 바뀜 */
   onGates?: (gates: Gate[]) => void;
   /** 충돌 점검(ConflictScanner)이 정한 보류: 배정에서 뺄 담당, 쓰기 Task 보류 사유 */
@@ -285,6 +287,13 @@ export class HarnessRuntime {
   private again = false;
   private saving: Promise<void> = Promise.resolve();
   private started = false;
+  /** 넘겨준 뒤 (dev-73): 늦게 끝난 단계가 새 보유자의 state.json·gates.json을 덮지 않게 저장하지 않는다 */
+  private frozen = false;
+  /**
+   * 넘겨주기 시작 (sec-29 S29-3): 이 런타임은 더 git에 쓰거나 테스트 명령을 돌리거나 배정하지 않는다.
+   * 기다림(10초) 뒤에도 돌던 단계는 다음 git 쓰기 전에 멈추고, 새 보유자가 state.json에서 그 단계를 다시 한다
+   */
+  private fenced = false;
   /** worktree 병렬 (git이 있고 저장소에 커밋이 있을 때) */
   private wt: Worktrees | undefined;
   private gateList: Gate[] = [];
@@ -360,6 +369,32 @@ export class HarnessRuntime {
     await this.saving;
     await this.gateSaving;
     await this.progressChain;
+  }
+
+  /**
+   * 이어받기로 넘겨준다 (plan-11 §5.2 3): 새 배정·tick 중지 → 진행 중 배정·단계를 최대 `maxWaitMs` 기다림 → state.json·gates 저장 → 이후 저장 안 함.
+   * herdr pane은 그대로 일한다 (새 보유자가 결과 파일을 받는다). 프로세스·pane을 끄거나 Task를 취소하지 않는다
+   */
+  async handOver(maxWaitMs: number): Promise<void> {
+    this.fenced = true;
+    this.started = false;
+    if (this.timer) clearInterval(this.timer);
+    this.timer = undefined;
+    await this.watcher.stop();
+    let timer: NodeJS.Timeout | undefined;
+    const late = await Promise.race([
+      Promise.all([this.ticking, ...this.pipelineRuns]).then(() => false),
+      new Promise<boolean>((r) => {
+        timer = setTimeout(() => r(true), maxWaitMs);
+        timer.unref();
+      }),
+    ]);
+    if (timer) clearTimeout(timer);
+    if (late) this.opts.log?.('harness hand-over: steps still running after the wait — their results stay with the new holder', { office: this.officeId });
+    await this.persist();
+    await this.gateSaving;
+    await this.progressChain;
+    this.frozen = true;
   }
 
   runtimeState(): HarnessRuntimeState {
@@ -901,6 +936,7 @@ export class HarnessRuntime {
   }
 
   private async dispatch(task: Task, role: RoleDef, agent: Candidate, clearFirst: boolean): Promise<boolean> {
+    if (this.fenced) return false;
     const d = this.herdr!;
     const name = agent.name;
     if (clearFirst || this.pendingClear.has(name)) await this.clear(agent);
@@ -956,6 +992,7 @@ export class HarnessRuntime {
       ? await this.plannerInstruction(task, role, name, resultPath, summaryLang)
       : renderInstruction({ ...(await this.plannedExtras(task)), role, agentName: name, workdir, resultPath, previousFailure: task.lastFailure, root: this.root, summaryLang, screenNonce, ...(reviewRange ? { reviewRange } : {}) });
     await writeFile(join(this.root, instructionPath), body, { flag: 'wx' });
+    if (this.fenced) return false; // handed over while preparing (S29-3)
     const sent = await d.start({ task, role, agent: name, workdir, instructionPath, resultPath });
     if (!sent.ok) {
       this.flag(task, sent.blocked ? 'agent-blocked' : 'dispatch-failed', sent.blocked ? msg('task.agentBlocked', { name }) : msg('task.promptFailed', { message: sent.message.slice(0, 200) }));
@@ -1805,6 +1842,7 @@ export class HarnessRuntime {
     const cfg = this.config;
     const integ = integrationWorktree(this.root);
     const cwd = this.wt && (await access(integ).then(() => true, () => false)) ? integ : this.root;
+    if (this.fenced) return;
     const result = await (this.opts.runTest ?? runTestCommand)(cfg?.testCommand ?? '', cwd, (cfg?.testTimeoutMin ?? TEST_TIMEOUT_MIN) * 60_000);
     const done = new Set(mine.filter((t) => t.status === 'done').flatMap((t) => t.covers ?? []));
     if (result.ok) await this.markPasses(goal.goalId, (c) => c.verify === 'test' && done.has(c.id), 'goal:tests');
@@ -1863,7 +1901,7 @@ export class HarnessRuntime {
 
   /** 테스트·머지 단계를 백그라운드로 (Task마다 하나) */
   private startPipeline(task: Task): void {
-    if (!this.wt || this.pipelines.has(task.id) || !this.started) return;
+    if (!this.wt || this.pipelines.has(task.id) || !this.started || this.fenced) return;
     this.pipelines.add(task.id);
     const run = this.pipeline(task)
       .catch((err: unknown) => {
@@ -1887,6 +1925,7 @@ export class HarnessRuntime {
       return;
     }
     if (task.phase === 'test') {
+      if (this.fenced) return;
       try {
         const committed = await wt.commitAll(task.worktree, `oma: ${task.title}`);
         if (committed) this.opts.log?.('harness committed leftover changes', { office: this.officeId, task: task.id, branch });
@@ -1902,6 +1941,7 @@ export class HarnessRuntime {
       }
       const cfg = this.config;
       const timeoutMs = (cfg?.testTimeoutMin ?? TEST_TIMEOUT_MIN) * 60_000;
+      if (this.fenced) return;
       const result = await (this.opts.runTest ?? runTestCommand)(cfg?.testCommand ?? '', task.worktree, timeoutMs);
       if (task.status !== 'running' || task.phase !== 'test') return; // 사이에 사람이 바꿈
       this.update(task, { test: result });
@@ -1947,7 +1987,7 @@ export class HarnessRuntime {
       this.update(task, { phase: 'merge' });
       await this.persist();
     }
-    if (task.phase === 'merge') await this.merge(task, branch);
+    if (task.phase === 'merge' && !this.fenced) await this.merge(task, branch);
   }
 
   /**
@@ -2106,6 +2146,14 @@ export class HarnessRuntime {
   }
 
   private async merge(task: Task, branch: string): Promise<void> {
+    // S29-3 / plan-13 S25-11: the last check before writing to the shared integration branch
+    if (this.fenced) return;
+    if (!(await (this.opts.stillMine?.() ?? Promise.resolve(true)).catch(() => false))) {
+      // the lock went to another server: fence this runtime (no more git writes, tests or dispatch; the heartbeat stops it next)
+      this.fenced = true;
+      this.opts.log?.('harness merge skipped: this server no longer holds the office — fenced', { office: this.officeId, task: task.id });
+      return;
+    }
     const r = await this.wt!.mergeToIntegration(branch, `oma: merge ${branch} — ${task.title}`, task.gatedHead ?? task.testedHead);
     if (r.ok) {
       // 기준 test: 테스트 게이트를 통과하고 머지됨 → 검증자(게이트)가 확인 (작성자의 claimed-pass는 세지 않는다)
@@ -2266,6 +2314,7 @@ export class HarnessRuntime {
 
   private saveGateList(): Promise<void> {
     this.gateList = pruneGates(this.gateList);
+    if (this.frozen) return this.gateSaving;
     const snap = this.gateList.map((g) => ({ ...g }));
     this.gateSaving = this.gateSaving.then(() => saveGates(this.root, snap)).catch((err: unknown) => this.opts.log?.('harness gates save failed', { err: String(err) }));
     this.opts.onGates?.(this.gates());
@@ -2363,6 +2412,7 @@ export class HarnessRuntime {
   }
 
   private persist(): Promise<void> {
+    if (this.frozen) return this.saving;
     const snap: RuntimeState = { ...this.state, counters: { ...this.state.counters }, tasks: this.tasks() };
     this.saving = this.saving.then(() => saveState(this.root, snap)).catch((err: unknown) => this.opts.log?.('harness state save failed', { err: String(err) }));
     return this.saving;

@@ -1,4 +1,4 @@
-import type { AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff, Msg, HerdrCheck, IntegrationPreview } from '@oma/shared';
+import type { AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff, Msg, HerdrCheck, IntegrationPreview, HarnessTakeoverStatus } from '@oma/shared';
 import { getLang, msgText, subscribeLang } from './i18n/index.ts';
 
 /** 오류 본문 → 지금 언어 문구 (서버가 코드를 보냈으면 번역) */
@@ -222,6 +222,32 @@ export function fetchIntegration(officeId: string): Promise<IntegrationPreview> 
 }
 
 /** park the integration content in `oma/parked-…` and reset integration to the default branch (after the preview) */
+// ─── 하네스 이어받기 (dev-73, plan-11 D77) ───────────────────
+
+export function fetchTakeover(officeId: string): Promise<HarnessTakeoverStatus> {
+  return getJson(harnessUrl(officeId, '/takeover'));
+}
+
+/** [여기서 이어받기] (force = 멈춘 잠금일 때만 [강제로 이어받기]) */
+export function requestTakeover(officeId: string, force = false): Promise<HarnessTakeoverStatus> {
+  return postJson(harnessUrl(officeId, '/takeover'), force ? { force: true } : {});
+}
+
+/** [그대로 두기]: 보낸 요청 거두기 */
+export function cancelTakeover(officeId: string): Promise<HarnessTakeoverStatus> {
+  return postJson(harnessUrl(officeId, '/takeover/cancel'), {});
+}
+
+/** 보유자 [넘겨주기] (미완료 이어받기 뒤 확인이 필요한 오피스, sec-29 S29-2 c) */
+export function acceptTakeover(officeId: string): Promise<HarnessTakeoverStatus> {
+  return postJson(harnessUrl(officeId, '/takeover/accept'), {});
+}
+
+/** 보유자 [거절] */
+export function rejectTakeover(officeId: string): Promise<HarnessTakeoverStatus> {
+  return postJson(harnessUrl(officeId, '/takeover/reject'), {});
+}
+
 export function discardIntegration(officeId: string): Promise<IntegrationPreview> {
   return postJson(officeUrl(officeId, '/integration/discard'), { confirm: true });
 }
