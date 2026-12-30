@@ -13282,6 +13282,15 @@ button.cx2-row-btn {
   flex-wrap: wrap;
   gap: 8px;
 }
+/* qa-29 B5: "✓ history made · next, connect your team" above a surface's normal next step (a full row in flex rows) */
+.gi-made {
+  flex-basis: 100%;
+  gap: 2px;
+  margin: 0 0 6px;
+}
+.gi-made-undo {
+  white-space: nowrap;
+}
 .gi-card {
   padding: 14px 16px;
   border-radius: 12px;

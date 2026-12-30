@@ -7,6 +7,7 @@ import { t } from '../i18n/index.ts';
 import { Modal } from './RepoActions.tsx';
 import { HarnessDialog } from './HarnessDialog.tsx';
 import { NotRepoText, useNotRepo } from './NotRepo.tsx';
+import { GitInitMade } from './GitInit.tsx';
 
 /** 입력칸 예시 문장이 바뀌는 간격 (brief-27 §3-1) */
 export const EXAMPLE_ROTATE_MS = 3000;
@@ -72,7 +73,7 @@ function AssignBox({ officeId, onClose, onSetup }: { officeId: string; onClose: 
       <Modal title={t('tg.notRepoTitle')} onClose={onClose} className="assign-dlg">
         <div className="not-repo">
           {/* onb-3 U2: one button instead of "run git init" — then straight on to connecting the team */}
-          <NotRepoText info={notRepo.info} officeId={officeId} onNext={onSetup} />
+          <NotRepoText info={notRepo.info} officeId={officeId} onNext={onSetup} where="assign" />
         </div>
         <footer className="modal-foot">
           <button type="button" className="btn quiet" onClick={onClose}>
@@ -85,6 +86,7 @@ function AssignBox({ officeId, onClose, onSetup }: { officeId: string; onClose: 
     return (
       <Modal title={t('as.noneTitle')} onClose={onClose} className="assign-dlg">
         <p className="modal-summary">{t('as.noneBody')}</p>
+        <GitInitMade officeId={officeId} where="assign" />
         <footer className="modal-foot">
           <button type="button" className="btn quiet" onClick={onClose}>
             {t('as.later')}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { GitInitPreview, GitInitRefusal, GitInitResult } from '@oma/shared';
 import { createGitInit, fetchGitInit, undoGitInit } from '../api.ts';
 import { t, type Key } from '../i18n/index.ts';
@@ -51,6 +51,109 @@ export function refusalText(p: Pick<GitInitPreview, 'refused' | 'repoTop' | 'fil
   });
 }
 
+/**
+ * qa-29 B5: a history made in one place updates every surface at once. On success the shared not-repo cache is
+ * re-read (Getting set up, the Master panel, Assign, Tasks all flip to their normal "connect your team" state without a
+ * reload), and this session store keeps the result so those normal states can show "✓ made · Remove the history"
+ * (`GitInitMade`). `where` says which surface the user pressed the button in: only that one takes focus.
+ */
+const made = new Map<string, GitInitResult>();
+const undoneHere = new Set<string>();
+let focusFor: { officeId: string; where: string } | null = null;
+const madeSubs = new Set<() => void>();
+let madeVersion = 0;
+const madeChanged = () => {
+  madeVersion++;
+  for (const l of madeSubs) l();
+};
+const madeSubscribe = (l: () => void) => {
+  madeSubs.add(l);
+  return () => void madeSubs.delete(l);
+};
+
+/** a history now exists for this office (called by the offer on success) */
+export function noteGitInitMade(officeId: string, r: GitInitResult, where = ''): void {
+  made.set(officeId, r);
+  undoneHere.delete(officeId);
+  focusFor = where ? { officeId, where } : null;
+  madeChanged();
+  loadNotRepo(officeId, true);
+}
+/** the history was removed again */
+export function noteGitInitUndone(officeId: string): void {
+  made.delete(officeId);
+  undoneHere.add(officeId);
+  focusFor = null;
+  madeChanged();
+  loadNotRepo(officeId, true);
+}
+/** the result made in this session (undefined: none); re-renders on make / undo. `version` changes on both */
+export function useGitInitMade(officeId: string | null | undefined): { r?: GitInitResult; version: number } {
+  const version = useSyncExternalStore(madeSubscribe, () => madeVersion, () => madeVersion);
+  const r = officeId ? made.get(officeId) : undefined;
+  return { ...(r ? { r } : {}), version };
+}
+/** tests only */
+export function resetGitInitMade(): void {
+  made.clear();
+  undoneHere.clear();
+  focusFor = null;
+  madeChanged();
+}
+
+/**
+ * "✓ Change history started · n files — now connect your agent team" + Remove the history, shown above a surface's
+ * normal next step once the folder became a repository in this session. Nothing when no history was made here.
+ */
+export function GitInitMade({ officeId, where = '' }: { officeId: string | null | undefined; where?: string }) {
+  const { r } = useGitInitMade(officeId);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!r || !officeId || !focusFor || focusFor.officeId !== officeId || focusFor.where !== where) return;
+    focusFor = null;
+    box.current?.focus({ preventScroll: true });
+  }, [r, officeId, where]);
+  if (!r || !officeId) return null;
+  const undo = () => {
+    setBusy(true);
+    setError(undefined);
+    undoGitInit(officeId).then(
+      () => noteGitInitUndone(officeId),
+      (e: Error) => {
+        setBusy(false);
+        setError(e.message);
+      },
+    );
+  };
+  return (
+    <div className="gi gi-made" ref={box} tabIndex={-1} role="status">
+      <p className="gi-line ok-text">
+        <span aria-hidden>✓ </span>
+        {t('gi.done', { n: r.files })}
+        {r.excludedCount > 0 && <span className="muted"> · {t('gi.doneExcluded', { n: r.excludedCount })}</span>}
+      </p>
+      <p className="gi-line">
+        {t('gi.doneNext')}
+        {r.undoable && (
+          <>
+            {' '}
+            <button type="button" className="link-btn gi-made-undo" disabled={busy} onClick={undo}>
+              {t('gi.undo')}
+            </button>
+          </>
+        )}
+      </p>
+      {error && (
+        <p className="gi-line err-text" role="alert">
+          {t('gi.failed', { error })}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** the "Pick another folder" place: Space (all projects), or the caller's own list */
 const defaultPickOther = () => useStore.getState().setView('lobby');
 
@@ -61,6 +164,7 @@ export function GitInitOffer({
   onPickOther = defaultPickOther,
   nextLabel,
   lead,
+  where = '',
 }: {
   officeId: string;
   info: NotRepoInfo;
@@ -70,9 +174,11 @@ export function GitInitOffer({
   nextLabel?: string;
   /** a line shown above the offer / card / reason — gone once the history exists */
   lead?: ReactNode;
+  /** which surface this is (Getting set up "gs", Master panel "mc", Assign "assign"): the made-line there takes focus */
+  where?: string;
 }) {
   // a subfolder of a repository can't get its own history: ask the server for the short reason right away
-  const [phase, setPhase] = useState<GitInitPhase>(info.notRepo === 'subfolder' ? { s: 'loading' } : { s: 'offer' });
+  const [phase, setPhase] = useState<GitInitPhase>(info.notRepo === 'subfolder' ? { s: 'loading' } : undoneHere.has(officeId) ? { s: 'undone' } : { s: 'offer' });
   const card = useRef<HTMLDivElement>(null);
   const live = useRef(true);
   // (StrictMode runs mount → unmount → mount: set it back on every mount)
@@ -103,7 +209,11 @@ export function GitInitOffer({
   const create = (p: GitInitPreview) => {
     set({ s: 'creating', p });
     createGitInit(officeId).then(
-      (r) => set({ s: 'done', r }),
+      (r) => {
+        set({ s: 'done', r });
+        // qa-29 B5: everyone (Getting set up, Master panel, Assign, Tasks) learns it now, not after a reload
+        noteGitInitMade(officeId, r, where);
+      },
       (e: Error) => set({ s: 'error', error: e.message, p }),
     );
   };
@@ -112,7 +222,7 @@ export function GitInitOffer({
     undoGitInit(officeId).then(
       () => {
         set({ s: 'undone' });
-        loadNotRepo(officeId, true);
+        noteGitInitUndone(officeId);
       },
       (e: Error) => set({ s: 'error', error: e.message }),
     );

@@ -126,7 +126,7 @@ export function TaskBoard({
           <div className="tb-list">
             {col === 'approval' &&
               board.gates.map((g) => (
-                <div key={g.id} className="tb-card gate">
+                <div key={g.id} className="tb-card gate" data-tip={g.kind === 'merge-main' ? 'merge' : undefined}>
                   <span className="tb-title">{GATE_QUESTION[g.kind]}</span>
                   <span className="tb-who">
                     <span aria-hidden>♛</span>

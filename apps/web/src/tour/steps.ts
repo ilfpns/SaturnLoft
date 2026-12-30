@@ -19,6 +19,10 @@ export interface TourStep extends StepLike {
   body: Key;
   missing: Key;
   empty?: { title: Key; body: Key };
+  /** phone (≤ 720 px, decided once per run): a body for the phone layout (qa-29 C1: "menu", not "sidebar") */
+  phoneBody?: Key;
+  /** dropped on a phone: its target isn't shown there (qa-29 N8: the status chips) */
+  phoneSkip?: boolean;
   /** a richer body that is only true when `has` is on screen (e.g. the panel's "Talk to Master" button, dev3-46) */
   when?: { has: string; body: Key };
   glyph: Glyph;
@@ -79,6 +83,8 @@ export const TOUR_STEPS: TourStep[] = [
     missing: 'tour.chips.body',
     glyph: 'work',
     screen: 'universe',
+    // a phone header has no status chips (qa-29 N8): the stop is dropped there
+    phoneSkip: true,
     // each chip its own pill (design update), not one box around the row
     targets: [{ find: '[data-tour~="status-chips"]', parts: '.hx-chip', pad: 3 }],
     prepare: toSystem,
@@ -105,7 +111,9 @@ export const TOUR_STEPS: TourStep[] = [
     glyph: 'work',
     screen: 'universe',
     skipIfMissing: true,
-    targets: [{ find: 'aside.side', pad: 0 }],
+    // the panel, with its "Talk to Master" button first: the arrow points at what the copy names, and a phone sheet
+    // docks to the other edge instead of covering it (qa-29 N8)
+    targets: [{ find: 'aside.side', pad: 0, first: { sel: '.ez-talk-btn', pad: 3 } }],
     prepare: () => {
       toSystem();
       const id = firstPlanet();
@@ -155,15 +163,17 @@ export const TOUR_STEPS: TourStep[] = [
     title: 'tour.help.title',
     body: 'tour.help.body',
     missing: 'tour.help.body',
+    phoneBody: 'tour.help.phone',
     glyph: 'sun',
     screen: 'any',
     targets: [{ find: '[data-tour~="help"]', pad: 4 }, { find: '.head-more .ez-menu-btn', pad: 4 }],
   },
 ];
 
-/** the stops for this app: an app with no agents drops the stops that need one (prototype "empty app") */
-export function tourSteps(empty: boolean): TourStep[] {
-  return empty ? TOUR_STEPS.filter((s) => !s.skipIfMissing) : TOUR_STEPS;
+/** the stops for this app: an app with no agents drops the stops that need one (prototype "empty app"); a phone drops
+ *  the stops whose target it doesn't show (qa-29 N8) */
+export function tourSteps(empty: boolean, phone = false): TourStep[] {
+  return TOUR_STEPS.filter((s) => !(empty && s.skipIfMissing) && !(phone && s.phoneSkip));
 }
 
 setTourLength(TOUR_STEPS.length);

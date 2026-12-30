@@ -28,6 +28,11 @@ export interface TargetAlt {
   parts?: string;
   /** hole padding (design: 3–4 px; a panel 0) */
   pad?: number;
+  /**
+   * a part inside the found element that comes first, when it is there: the arrow aims at it and a phone sheet docks
+   * away from it (qa-29 N8: the panel stop's "Talk to Master" button, which its copy names)
+   */
+  first?: { sel: string; pad?: number };
 }
 
 const viewport = (): Size => ({ w: window.innerWidth, h: window.innerHeight });
@@ -69,6 +74,9 @@ export function resolveTarget(alts: readonly TargetAlt[]): { shape: TargetShape;
     for (const el of document.querySelectorAll(a.find)) {
       if (!shown(el)) continue;
       const parts = (a.parts ? [...el.querySelectorAll(a.parts)] : [el]).flatMap((p) => partOf(p) ?? []);
+      const lead = a.first ? el.querySelector(a.first.sel) : null;
+      const leadPart = lead ? partOf(lead) : null;
+      if (leadPart && parts.length) parts.unshift(a.first!.pad === undefined ? leadPart : { ...leadPart, pad: a.first!.pad });
       if (parts.length) return { shape: { parts }, alt: i };
     }
   }

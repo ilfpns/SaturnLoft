@@ -3,7 +3,7 @@ import { useStore } from '../store.ts';
 import { t } from '../i18n/index.ts';
 import { HarnessDialog } from '../components/HarnessDialog.tsx';
 import { useNotRepo, type NotRepoInfo } from '../components/NotRepo.tsx';
-import { GitInitOffer } from '../components/GitInit.tsx';
+import { GitInitMade, GitInitOffer } from '../components/GitInit.tsx';
 import { reconnectNow } from '../ws.ts';
 import { REMOTE } from '../remote/mode.ts';
 
@@ -94,6 +94,8 @@ export function Step2Todo({ info, officeId, disabled, onTurnOn }: { info: NotRep
   if (!info || !officeId)
     return (
       <>
+        {/* qa-29 B5: a history just made (here or in another surface) — then the normal next step */}
+        <GitInitMade officeId={officeId} where="gs" />
         {t('gs.s2sub')}{' '}
         <button type="button" className="btn sm" disabled={disabled} onClick={onTurnOn}>
           {t('gs.s2do')}
@@ -103,7 +105,7 @@ export function Step2Todo({ info, officeId, disabled, onTurnOn }: { info: NotRep
   return (
     <>
       <span className="gs-notrepo">{t(info.notRepo === 'subfolder' ? 'gs.s2subfolder' : 'gs.s2notRepo')}</span>
-      <GitInitOffer officeId={officeId} info={info} onNext={onTurnOn} />
+      <GitInitOffer officeId={officeId} info={info} onNext={onTurnOn} where="gs" />
     </>
   );
 }

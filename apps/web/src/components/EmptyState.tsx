@@ -20,6 +20,8 @@ export interface EmptyCardProps {
   second?: { label: string; onClick: () => void };
   /** secondary link (new tab, ↗ appended) */
   link?: { label: string; href: string };
+  /** a block above the body (e.g. "✓ Change history started", qa-29 B5) */
+  lead?: ReactNode;
   /** small note under the actions */
   note?: ReactNode;
   /** center over the parent (station canvas / graph area) instead of a padded block */
@@ -27,13 +29,14 @@ export interface EmptyCardProps {
 }
 
 /** 빈 상태 카드 하나 — 오피스·로비·대시보드·작업 그래프가 같은 모양을 쓴다 */
-export function EmptyCard({ title, body, action, second, link, note, overlay = false }: EmptyCardProps) {
+export function EmptyCard({ title, body, action, second, link, note, lead, overlay = false }: EmptyCardProps) {
   const card = (
     <div className="empty-card" role="region" aria-labelledby="empty-card-title">
       <SaturnMark className="empty-card-mark" />
       <h2 id="empty-card-title" className="empty-card-title">
         {title}
       </h2>
+      {lead}
       <p className="empty-card-body">{body}</p>
       <div className="empty-card-actions">
         <button type="button" className="empty-card-primary" onClick={action.onClick}>
