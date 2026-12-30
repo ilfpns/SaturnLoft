@@ -502,7 +502,7 @@ function NeedsSheet({ officeId }: { officeId: string | null }) {
             >
               <span className="u-card-h">
                 <StatusTile tone="wait" className="" />
-                <b>merge</b>
+                <b className="ez-ell">{t('dh.mergeAsk')}</b>
                 <span className="muted">{r.n > 1 ? t('dh.approvalN', { n: r.n }) : ''}</span>
               </span>
               <span className="u-card-q">{t('dh.kMerge')}</span>

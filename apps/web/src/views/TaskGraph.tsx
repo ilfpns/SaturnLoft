@@ -28,6 +28,7 @@ import { Presence } from '../components/Presence.tsx';
 import { MenuButton, type MenuItem } from '../components/Menu.tsx';
 import { isTaskViewMode, TASK_VIEW_KEY, usePref, type TaskViewMode } from '../prefs.ts';
 import { TaskBoard } from './TaskBoard.tsx';
+import { useInboxItems } from '../inbox.ts';
 import { TaskLoader } from '../taskLoad.ts';
 import { TaskGoalPanel } from './TaskGoalPanel.tsx';
 import { TeamRoster } from './TeamRoster.tsx';
@@ -244,6 +245,8 @@ export function TaskGraph() {
   const [confirmGate, setConfirmGate] = useState<Gate | null>(null);
   const [viewMode, setViewMode] = usePref<TaskViewMode>(TASK_VIEW_KEY, 'board', isTaskViewMode);
   const gates = useStore((s) => (officeId ? s.gates[officeId] : undefined));
+  const inboxAll = useInboxItems();
+  const inboxItems = officeId ? inboxAll[officeId] : undefined;
   const openConflicts = useStore((s) => (officeId ? openConflictCount(s.conflicts[officeId]) : 0));
 
   useEffect(() => {
@@ -561,6 +564,7 @@ export function TaskGraph() {
             <TaskBoard
               tasks={tasks}
               gates={gates ?? []}
+              inbox={inboxItems}
               agents={agents}
               {...(mode === 'harness' ? { onOpen: setSelectedId } : {})}
               onApprove={approveFromBoard}

@@ -85,7 +85,7 @@ export const SRV_KO = {
   'master.takeoverBusy': '다른 SaturnLoft와 이어받기 중이라 지금은 새 에이전트를 만들지 않아요 — 끝난 뒤 다시 해 주세요',
   'master.budgetStop': '오늘 예산을 다 써서 파일을 고치는 새 에이전트({roles})는 만들지 않아요 — 지금 팀에게 맡기거나 예산을 올려 주세요',
   'master.proposalBusy': '이 제안을 처리하는 중이에요 — 잠시 뒤 결과를 확인해 주세요',
-  'inbox.mergeMain': '바뀐 내용 {n}건을 프로젝트에 합칠까요?',
+  'inbox.mergeMain': '프로젝트에 합칠까요?\u00a0· 변경 {n}개',
   'inbox.gate': '{kind} 승인을 기다려요',
   'inbox.mergeWhy': '프로젝트(main)에 반영하는 건 항상 내가 승인해요',
   'inbox.ignoreMerge': '프로젝트에는 아직 반영되지 않아요. 다른 일은 계속돼요',
@@ -212,6 +212,7 @@ export const SRV_KO = {
   // ─── gates ───
   'gate.summary': '{from} → {to}: commit {commits}개, 파일 {files}개 (+{add} −{del})',
   'gate.summaryTests': '테스트 {total}개 중 {ok}개 통과',
+  'gate.summaryNoTests': '테스트 명령이 없어요',
   'gate.summaryReviews': '리뷰에서 꼭 고칠 것 {n}개',
   'gate.pushSummary': '{to} branch를 push (승인하면 저장소 패널의 push 확인 창으로)',
   'gate.prSummary': '{to} branch로 PR 만들기 (승인하면 저장소 패널의 PR 확인 창으로)',

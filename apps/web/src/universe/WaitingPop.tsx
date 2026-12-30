@@ -121,7 +121,7 @@ export function WaitingPop() {
         <div key={r.officeId} className="dh-item wpop-item" style={{ '--wi': questions.length + i } as React.CSSProperties}>
           <div className="dh-item-h">
             <StatusTile tone="wait" />
-            <b className="ez-ell">merge</b>
+            <b className="ez-ell">{t('dh.mergeAsk')}</b>
             <span className="dh-warn">{t('dh.kMerge')}</span>
             {(r.gatesPending ?? 0) > 1 && <span className="dh-time">{t('dh.approvalN', { n: r.gatesPending ?? 0 })}</span>}
           </div>

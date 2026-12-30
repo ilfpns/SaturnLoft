@@ -19,7 +19,7 @@ import { StatusTile } from '../../universe/icons.tsx';
 import type { Tone } from '../../components/ui.tsx';
 import { ACCEPT_RE, homeModel, localDay0, type DidKind } from './homeModel.ts';
 import { fetchCommitCounts, fetchGates } from '../../api.ts';
-import type { Gate } from '@oma/shared';
+import { noTestCommand, ranTests, type Gate } from '@oma/shared';
 import { LucideIcon } from '../../universe/icons.tsx';
 import { Ticks } from './Ticks.tsx';
 import { DASH_N, expandSlice, foldSleeping, SLEEP_FOLD } from './expand.ts';
@@ -66,7 +66,8 @@ function GateList({ gate }: { gate: Gate }) {
       <div className="dh-gate-br mono breakable">{breakable(`${d.from} → ${d.to}`)}</div>
       <ul className="dh-gate-list">
         <li>{t('dh.gFiles', { n: d.files.length })}</li>
-        {d.tests.length > 0 && <li className={failed ? 'bad' : ''}>{failed ? t('dh.gTestsFail', { n: failed }) : t('dh.gTestsOk')}</li>}
+        {ranTests(d.tests).length > 0 && <li className={failed ? 'bad' : ''}>{failed ? t('dh.gTestsFail', { n: failed }) : t('dh.gTestsOk')}</li>}
+        {noTestCommand(d.tests) && <li>{t('tb.noTestCmd')}</li>}
         <li className={blocking ? 'bad' : ''}>{blocking ? t('dh.gReviewBlock', { n: blocking }) : unreviewed ? t('dh.gReviewNone') : t('dh.gReviewOk')}</li>
       </ul>
     </div>
@@ -215,7 +216,8 @@ export function DashHome() {
     <div key={gate.id} className="dh-item" title={name}>
       <div className="dh-item-h">
         <Tile tone="wait" />
-        <b className="ez-ell">{gate.kind === 'merge-main' ? 'merge' : gate.kind === 'pr' ? 'PR' : 'push'}</b>
+        {/* qa-29 C2: the same question as the inbox / popover / board */}
+        <b className="ez-ell">{gate.kind === 'merge-main' ? (gate.taskIds.length ? t('dh.mergeAskN', { n: gate.taskIds.length }) : t('dh.mergeAsk')) : gate.kind === 'pr' ? 'PR' : 'push'}</b>
         <span className="dh-warn">{gate.kind === 'merge-main' ? t('dh.kMerge') : t('dh.kGate', { kind: gate.kind === 'pr' ? 'PR' : 'push' })}</span>
         <span className="dh-time">{relTime(gate.createdAt, now)}</span>
       </div>
@@ -236,7 +238,7 @@ export function DashHome() {
     <div key={ap.officeId} className="dh-item">
       <div className="dh-item-h">
         <Tile tone="wait" />
-        <b className="ez-ell">merge</b>
+        <b className="ez-ell">{t('dh.mergeAsk')}</b>
         <span className="dh-warn">{t('dh.kMerge')}</span>
         {ap.n > 1 && <span className="dh-time">{t('dh.approvalN', { n: ap.n })}</span>}
       </div>

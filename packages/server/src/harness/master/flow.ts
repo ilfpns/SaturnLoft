@@ -1,6 +1,6 @@
 import { readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { msg, type Gate, type MergeCard, type MergeDoneData, type Msg, type NewRoleCard, type AgentCreatedData, type MasterHead, type InboxItem, type OfficeInbox, type PaneStartResult, type PermissionWait, type ProgressEvent, type ProposalCard, type QuestionData, type RoleDef, type Task, type HarnessGoal } from '@oma/shared';
+import { msg, ranTests, type Gate, type MergeCard, type MergeDoneData, type Msg, type NewRoleCard, type AgentCreatedData, type MasterHead, type InboxItem, type OfficeInbox, type PaneStartResult, type PermissionWait, type ProgressEvent, type ProposalCard, type QuestionData, type RoleDef, type Task, type HarnessGoal } from '@oma/shared';
 import { catalogRoles, isRoleAgent, masterQuestionText, roleFromProposal, type ChatProposal, parseMasterAnswer, proposalGoalText, proposalRel, routeQuestion, validateChatProposal, chatTurnNote, PROPOSAL_FILE_MAX } from '@oma/harness-core';
 import {
   INTEGRATION_BRANCH,
@@ -637,7 +637,8 @@ export class MasterFlow {
       by: [...new Set(mine.map((t) => t.assigneeName).filter((x): x is string => !!x))],
       reviewedBy: [...new Set(mine.map(reviewer).filter((x): x is string => !!x))],
       files: { total: list.length || (gate.detail?.files.length ?? 0), added: count('A'), changed: count('M'), deleted: count('D'), list },
-      tests: (gate.detail?.tests ?? []).map((t) => ({ taskId: t.taskId, ok: t.ok, command: t.command })),
+      // qa-29 N6: only tests that ran a command — with none the card reads "No test command" (mc.mergeNoChecks), not "tests 1/1 passed"
+      tests: ranTests(gate.detail?.tests ?? []).map((t) => ({ taskId: t.taskId, ok: t.ok, command: t.command })),
       reviews: (gate.detail?.reviews ?? []).map((r) => ({ taskId: r.taskId, blocking: r.blocking })),
       // main 합치기는 --no-ff 머지 커밋 하나 → 한 번에 되돌릴 수 있다
       revertible: true,
