@@ -446,7 +446,7 @@ export const SRV_KO = {
   'chat.confirmCommand': '명령으로 실행돼요 — 보낼까요?',
   'chat.rate': '조금 천천히 보내 주세요 — 1분에 10개까지예요',
   'chat.queueFull': 'Master가 일하는 중이라 5개까지만 기다릴 수 있어요',
-  'chat.noHarness': '하네스를 켜면 Master와 대화할 수 있어요',
+  'chat.noHarness': '에이전트 팀을 연결하면 Master와 대화할 수 있어요',
   'chat.noLead': '이 프로젝트에는 Master 역할이 없어요',
   'chat.headless': 'Master가 터미널 없이 돌아서 대화할 수 없어요 — 목표로 보내 주세요',
   'chat.noHerdr': 'herdr가 없어서 대화할 수 없어요',

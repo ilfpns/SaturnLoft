@@ -5,7 +5,7 @@ import { useStore } from '../store.ts';
 import { msgText, t } from '../i18n/index.ts';
 import { relTime } from '../time.ts';
 import { ResultSummary } from '../views/ResultSummary.tsx';
-import { acceptProposal, answerPermission, dismissProposal, fetchMergeCard, type MergeCard, type MergeDoneData, type PermissionWait, type ProgressEvent, type ProgressKind, type ProposalCard } from './masterFlow.ts';
+import { acceptProposal, answerPermission, dismissProposal, fetchMergeCard, type MergeCard, type MergeDoneData, type PermissionWait, type ProgressEvent, type NewRoleCard, type ProgressKind, type ProposalCard } from './masterFlow.ts';
 
 /**
  * NS1a cards and progress lines in the Master chat (brief-34 §3-2–§3-4, dev2-38 API notes). Lines are server events
@@ -153,12 +153,47 @@ const setLine = (officeId: string, e: unknown) => {
   }
 };
 
-/** "이걸 목표로 만들까요?" (D117). Decided → one folded line */
+/** a role's write paths in plain words: `docs/guide/**` → "the docs/guide folder", `**` → "the whole project" */
+export function pathWords(paths: readonly string[]): string {
+  const words = paths
+    .filter((p) => p && !p.startsWith('!'))
+    .slice(0, 6)
+    .map((p) => {
+      if (p === '**' || p === '**/*') return t('mc.pathAll');
+      const dir = /^(.+?)\/\*\*(\/\*)?$/.exec(p)?.[1];
+      return dir && !dir.includes('*') ? t('mc.pathFolder', { dir }) : p;
+    });
+  return words.join(', ');
+}
+
+const RUNNER: Record<NewRoleCard['kind'], string> = { claude: 'Claude Code', codex: 'Codex' };
+
+/** brief-34 M1: one new agent the goal needs — who, what it may change, what it's based on, what runs it */
+function NewRoleBlock({ r }: { r: NewRoleCard }) {
+  return (
+    <li className="mc-role">
+      <p className="mc-role-name">
+        <b>{r.name}</b> <span className="mc-tag">{t('mc.roleNewTag')}</span>
+      </p>
+      {r.description && <p className="mc-card-note">{r.description}</p>}
+      <ul className="mc-card-list plain">
+        <li>{r.write && r.paths.some((p) => !p.startsWith('!')) ? t('mc.roleWrites', { paths: pathWords(r.paths) }) : t('mc.roleReadOnly')}</li>
+        <li>{t('mc.roleBase', { base: r.base })}</li>
+        <li>{t('mc.roleRun', { runner: RUNNER[r.kind] ?? r.kind })}</li>
+        {r.write && <li>{t('mc.roleMerge')}</li>}
+      </ul>
+    </li>
+  );
+}
+
+/** "이걸 목표로 만들까요?" (D117) with the new agents it would add (NS1b, brief-34 M1). Decided → one folded line */
 function ProposalView({ officeId, e, now }: { officeId: string; e: ProgressEvent; now: number }) {
   const card = e.data as unknown as ProposalCard;
   const [busy, error, run] = useBusy();
   if (!card || typeof card.goal !== 'string') return null;
-  if (card.state !== 'open')
+  // partial: some new roles were made before an error — accepting again carries on (sec-31 S31-3)
+  const roles = (card.newRoles ?? []).filter((r) => !card.createdRoles?.includes(r.name));
+  if (card.state !== 'open' && card.state !== 'partial')
     return (
       <li className="mc-card folded">
         <span className="mc-card-ok" aria-hidden>
@@ -180,6 +215,16 @@ function ProposalView({ officeId, e, now }: { officeId: string; e: ProgressEvent
         </ul>
       )}
       {card.deferredRoles && card.deferredRoles.length > 0 && <p className="mc-card-note">{t('mc.propRolesLater', { roles: card.deferredRoles.join(', ') })}</p>}
+      {roles.length > 0 && (
+        <div className="mc-roles">
+          <p className="mc-card-sub">{t('mc.propNewRoles', { n: roles.length })}</p>
+          <ul className="mc-role-list">
+            {roles.map((r) => (
+              <NewRoleBlock key={r.name} r={r} />
+            ))}
+          </ul>
+        </div>
+      )}
       {error && (
         <p className="mc-err err-text" role="alert">
           {error}
@@ -189,8 +234,13 @@ function ProposalView({ officeId, e, now }: { officeId: string; e: ProgressEvent
         <button type="button" className="btn sm quiet" disabled={busy} onClick={() => void run(async () => setLine(officeId, await dismissProposal(officeId, card.proposalId)))}>
           {t('mc.propDismiss')}
         </button>
+        {roles.length > 0 && card.state === 'open' && (
+          <button type="button" className="btn sm" disabled={busy} onClick={() => void run(async () => setLine(officeId, await acceptProposal(officeId, card.proposalId, { newRoles: [] })))}>
+            {t('mc.propTeamOnly')}
+          </button>
+        )}
         <button type="button" className="btn sm primary" disabled={busy} onClick={() => void run(async () => setLine(officeId, await acceptProposal(officeId, card.proposalId)))}>
-          {t('mc.propAccept')}
+          {roles.length ? t('mc.propAcceptAdd', { n: roles.length }) : t('mc.propAccept')}
         </button>
       </div>
     </li>

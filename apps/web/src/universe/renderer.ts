@@ -46,6 +46,8 @@ const OFFICE_PAL: Record<Tone, readonly string[]> = {
   done: ['#2f3546', '#5a6278', '#b8c0d4', '#ffffff'],
 };
 const AMBER: RGB = rgb('#f2c14e');
+/** qa-28 M1: how far outside the outer orbit a just-added planet starts its fly-in (logical px) */
+const ARRIVE_FROM = 90;
 const RED: RGB = rgb('#e0533f');
 const WHITE: RGB = [255, 255, 255];
 /** merge marker colours (brief-30 §37 v2) */
@@ -639,7 +641,12 @@ export class UniverseRenderer {
       list.sort((a, b) => a.seat - b.seat);
       const base = (orbit * 0.37 + 0.08) * 2 * Math.PI;
       list.forEach((p, i) => {
-        if (!this.states.has(p.id)) this.states.set(p.id, { ang: base + (i / list.length) * 2 * Math.PI, orb: p.orbit, R: radius(p.orbit), r: p.r, shown: p, next: p, hop: null });
+        if (this.states.has(p.id)) return;
+        // qa-28 M1: a just-added agent (Master proposal) flies in from outside the outer orbit — only while the System is
+        // on screen and never under reduced motion (it just appears there)
+        const arrive = !!p.fresh && fly && !this.reduced;
+        const outer = radius(Math.max(0, sys.orbits.length - 1)) + ARRIVE_FROM;
+        this.states.set(p.id, { ang: base + (i / list.length) * 2 * Math.PI, orb: arrive ? -1 : p.orbit, R: arrive ? outer : radius(p.orbit), r: p.r, shown: p, next: p, hop: null });
       });
     }
     const ids = new Set(sys.planets.map((p) => p.id));
@@ -1469,6 +1476,8 @@ export class UniverseRenderer {
     g.drawImage(sp.canvas, c - sp.r, c - sp.r);
     const col = TONE_HEX[p.tone];
     ringPx(g, c, c, r + 2, 'rgba(255,255,255,.08)');
+    // brief-34 §3-9: a just-added agent keeps a green border until its first task ends (static — no motion)
+    if (p.fresh) ringPx(g, c, c, r + 4, TONE_HEX.work);
     if (p.progress !== undefined && p.progress > 0) ringPx(g, c, c, r + 2, col, 0, p.progress);
     else ringPx(g, c, c, r + 2, col, 0, 1, 6);
     if (p.tone === 'work' && !this.reduced) {

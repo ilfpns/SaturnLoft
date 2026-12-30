@@ -24,6 +24,7 @@ import { ProjectHeldBanner } from '../views/Takeover.tsx';
 import { useStationEmpty } from '../hooks.ts';
 import { openMerge } from './WaitingPop.tsx';
 import { breakable } from '../components/breakable.tsx';
+import { fetchFeed, newAgents } from './masterFlow.ts';
 
 /**
  * Universe view (brief-25): replaces Lobby + Office + Block with one zoomable picture.
@@ -80,6 +81,21 @@ export function UniverseView({ active }: { active: boolean }) {
   const harness = !!(officeId && runtimes[officeId]);
   const officeRoles = useOfficeRoles(harness ? officeId : null);
   const gatesPending = officeId ? (runtimes[officeId]?.gatesPending ?? 0) : 0;
+  // qa-28 M1: agents added from a Master proposal keep a green border until their first task ends. The feed is read once
+  // per project with a team (the Master panel may never have been opened); ws `progress` keeps it current after that
+  const feed = useStore((s) => (officeId ? s.progress[officeId] : undefined));
+  useEffect(() => {
+    if (!harness || !officeId || REMOTE || useStore.getState().progress[officeId]) return;
+    let alive = true;
+    fetchFeed(officeId).then(
+      (ev) => alive && !useStore.getState().progress[officeId] && useStore.getState().setProgress(officeId, ev),
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [harness, officeId]);
+  const fresh = useMemo(() => newAgents(feed), [feed]);
   const sys: SystemModel | null = useMemo(
     () =>
       officeId
@@ -94,9 +110,10 @@ export function UniverseView({ active }: { active: boolean }) {
             now,
             dense: denseView,
             roleOf: (a) => roleSuffix(a.name, resolveRole(a, { ...(officeRoles?.prefix ? { prefix: officeRoles.prefix } : {}), roles: roleDefs(officeRoles), tasks })),
+            ...(fresh.size ? { isNew: (a) => fresh.has(a.name) } : {}),
           })
         : null,
-    [officeId, here, tasks, mainId, gatesPending, harness, firstSeen, now, denseView, officeRoles],
+    [officeId, here, tasks, mainId, gatesPending, harness, firstSeen, now, denseView, officeRoles, fresh],
   );
   // dev3-48: the selected agent left the picture (its pane closed → offline). If it was Master, keep the Master panel on the
   // center planet (the lead may be gone, the chat / cards stay); any other agent's close-up closes
