@@ -152,6 +152,7 @@ export const SRV_KO = {
   'master.proposalDecided': '이미 답한 제안이에요',
   'master.proposalInvalid': '제안을 만들지 못했어요 ({reason})',
   'master.noGate': '그 합치기 승인을 찾지 못했어요',
+  'master.mergeChanged': '바뀐 내용이 있어요 — 다시 확인해 주세요',
   'master.badTask': '작업 id가 필요해요',
   'master.badAgent': '이 프로젝트의 에이전트가 아니에요',
   'perm.codex': 'Codex 질문은 아직 여기서 답할 수 없어요 — 터미널에서 답해 주세요',

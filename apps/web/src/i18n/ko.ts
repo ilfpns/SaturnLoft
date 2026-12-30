@@ -1986,6 +1986,7 @@ export const ko: Record<keyof typeof en, string> = {
   'ev.replan': "다시 계획했어요",
   'ev.escalated': "목표가 막혔어요 — 확인이 필요해요",
   'ev.taskFailed': "막혔어요 — {title}",
+  'ev.planFailed': "계획을 세우지 못했어요 — {title}",
   'ev.taskDone': "끝났어요 — {title}",
   'ev.held': "멈춤 — {reason}",
   'ev.mergeWaiting': "내 승인을 기다려요",

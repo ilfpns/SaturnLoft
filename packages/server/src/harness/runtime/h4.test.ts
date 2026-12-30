@@ -165,6 +165,23 @@ describe('worktree helpers', () => {
     expect((await git(w, 'rev-parse', '--abbrev-ref', 'HEAD')).trim()).toBe('oma/leftover-e');
   });
 
+  it('sec-35 S35-1 (real git): task ids "integration" / "leftover-<x>" get their own task branch, never the harness ones', async () => {
+    const wt = new Worktrees(root, new GitRunner());
+    const p = await wt.prepare('w2', 'integration');
+    expect(p).toMatchObject({ ok: true, branch: 'oma/task-integration' });
+    expect((await git(integrationWorktree(root), 'rev-parse', '--abbrev-ref', 'HEAD')).trim()).toBe('oma/integration');
+    expect((await git(agentWorktree(root, 'w2'), 'rev-parse', '--abbrev-ref', 'HEAD')).trim()).toBe('oma/task-integration');
+    // B2 keep of foo → oma/leftover-foo; a task "leftover-foo" starts fresh from oma/integration, without foo's file
+    await wt.prepare('w1', 'foo');
+    await writeFile(join(agentWorktree(root, 'w1'), 'foo.txt'), 'foo leftovers\n');
+    expect(await wt.prepare('w1', 'bar')).toMatchObject({ ok: true, kept: [{ from: 'oma/foo', branch: 'oma/leftover-foo' }] });
+    const q = await wt.prepare('w2', 'leftover-foo');
+    expect(q).toMatchObject({ ok: true, branch: 'oma/task-leftover-foo', created: false });
+    expect(await exists(join(agentWorktree(root, 'w2'), 'foo.txt'))).toBe(false);
+    expect(await git(root, 'rev-parse', 'oma/task-leftover-foo')).toBe(await git(root, 'rev-parse', 'oma/integration'));
+    expect(await git(root, 'show', 'oma/leftover-foo:foo.txt')).toBe('foo leftovers\n'); // the kept branch is untouched
+  });
+
   it('qa-23 N5: a plain folder left at the worktree path is kept and a free path is used (no "already exists" loop)', async () => {
     const wt = new Worktrees(root, new GitRunner());
     const plain = agentWorktree(root, 'h-worker');

@@ -73,6 +73,8 @@ export interface MergeCard {
   to: string;
   commits: { short: string; subject: string }[];
   taskIds: string[];
+  /** what the card shows, as one value — [Add it] sends it back (qa-30 A1) */
+  rev: string;
 }
 
 export interface MergeDoneData {
@@ -117,13 +119,41 @@ export const acceptProposal = async (officeId: string, pid: string, body: { goal
   readJson<ProgressEvent>(await guardedFetch(url(officeId, `/proposals/${encodeURIComponent(pid)}/accept`), { method: 'POST', body }));
 export const dismissProposal = async (officeId: string, pid: string) => readJson<ProgressEvent>(await guardedFetch(url(officeId, `/proposals/${encodeURIComponent(pid)}/dismiss`), { method: 'POST', body: {} }));
 export const fetchMergeCard = async (officeId: string, gateId: string) => readJson<MergeCard>(await fetch(url(officeId, `/merge-card/${encodeURIComponent(gateId)}`)));
+/**
+ * the chat card's [Add it], bound to what the card showed (qa-30 A1): if another task joined since, the server refuses with
+ * master.mergeChanged (soft: 200 { refused } so the browser console stays clean) and nothing is merged
+ */
+export async function approveMergeCard(officeId: string, gateId: string, rev: string): Promise<unknown> {
+  const r = await readJson<{ refused?: { error?: string; errorMsg?: Msg } }>(await guardedFetch(url(officeId, `/merge-card/${encodeURIComponent(gateId)}/approve?soft=1`), { method: 'POST', body: { rev } }));
+  if (r && typeof r === 'object' && r.refused) throw new ApiError(r.refused.errorMsg ? msgText(r.refused.errorMsg, r.refused.error) : (r.refused.error ?? 'refused'), 409, r.refused.errorMsg?.code);
+  return r;
+}
 export const askRework = async (officeId: string, taskId: string, text: string) => readJson<unknown>(await guardedFetch(url(officeId, '/rework'), { method: 'POST', body: { taskId, text } }));
 export const answerPermission = async (officeId: string, agent: string, action: 'allow' | 'deny', fingerprint: string) =>
   readJson<unknown>(await guardedFetch(url(officeId, `/permissions/${encodeURIComponent(agent)}`), { method: 'POST', body: { action, fingerprint } }));
 /** a failure card button that calls the API (dev2-42: `{method, url, body}`); only this project's own endpoints */
 export async function runFailureAction(officeId: string, a: { method?: 'POST' | 'PATCH'; url?: string; body?: Record<string, unknown> }): Promise<unknown> {
-  if (!a.method || !a.url || !a.url.startsWith(`/api/offices/${encodeURIComponent(officeId)}/`)) throw new Error('bad action');
+  if (!a.method || !a.url || !failureActionUrlOk(officeId, a.method, a.url)) throw new Error('bad action');
   return readJson<unknown>(await guardedFetch(a.url, { method: a.method, body: a.body ?? {} }));
+}
+
+/**
+ * sec-35 S35-2: only the shapes failureInfo builds — PATCH …/tasks/<id>, POST …/tasks/<id>/restart-branch — with no dot segments
+ * (`..`, `%2e%2e`, any case), query or hash. fetch resolves dot segments before sending, so normalize first, then prefix-check
+ */
+export function failureActionUrlOk(officeId: string, method: string, url: string): boolean {
+  const off = `/api/offices/${encodeURIComponent(officeId)}/tasks/`;
+  if (!url.startsWith(off) || /[?#\\]/.test(url)) return false;
+  let path: string;
+  try {
+    path = new URL(url, 'http://x').pathname;
+  } catch {
+    return false;
+  }
+  if (path !== url) return false; // fetch would have rewritten it (.., %2e%2e)
+  const rest = url.slice(off.length).split('/');
+  if (rest.some((seg) => !seg || /^(?:\.|%2e)+$/i.test(seg))) return false;
+  return (method === 'PATCH' && rest.length === 1) || (method === 'POST' && rest.length === 2 && rest[1] === 'restart-branch');
 }
 export const fetchPermissions = async (officeId: string) => (await readJson<{ waits: PermissionWait[] }>(await fetch(url(officeId, '/permissions')))).waits ?? [];
 

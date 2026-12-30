@@ -103,6 +103,11 @@ export interface MergeCard {
   commits: { short: string; subject: string }[];
   /** 이 카드의 Task들 (다시 고쳐 달라고 하기 대상) */
   taskIds: string[];
+  /**
+   * qa-30 A1: 보여 준 내용의 판 (Task들 + 통합 브랜치 머리 + 파일 목록). [합치기]는 이 값을 같이 보내고,
+   * 그 사이 다른 Task가 들어와 내용이 바뀌었으면 409 master.mergeChanged
+   */
+  rev: string;
 }
 
 /** merge.done data — 결과 요약 (요약 글은 에이전트 출력: summaryLang으로 쓰인 결과 요약, 신뢰 안 함) */
