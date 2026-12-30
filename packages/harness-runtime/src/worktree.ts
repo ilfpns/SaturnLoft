@@ -33,14 +33,18 @@ export interface ChangedEntry {
 
 export const integrationWorktree = (root: string) => join(worktreesRoot(root), INTEGRATION_DIR);
 
-/** Task id → 브랜치 이름 (`oma/<id>`, 브랜치에 못 쓰는 글자는 `-`) */
+/** sec-35 S35-1: branch names the harness keeps for itself (`oma/integration`, `oma/parked-*`, `oma/leftover-*`) — a task id never maps onto them */
+const RESERVED_TASK_BRANCH = /^(?:integration|parked-.*|leftover-.*)$/i;
+
+/** Task id → 브랜치 이름 (`oma/<id>`, 브랜치에 못 쓰는 글자는 `-`; 하네스 전용 이름이면 `oma/task-<id>`) */
 export function taskBranch(taskId: string): string {
   const safe = taskId
     .replace(/[^\w.-]+/g, '-')
     .replace(/\.{2,}/g, '.')
     .replace(/^[-.]+|[-.]+$/g, '')
     .replace(/\.lock$/i, '-lock');
-  return `oma/${safe || 'task'}`;
+  const name = safe || 'task';
+  return `oma/${RESERVED_TASK_BRANCH.test(name) ? `task-${name}` : name}`;
 }
 
 /**
@@ -226,6 +230,8 @@ export class Worktrees {
   prepare(agent: string, taskId: string): Promise<PrepareResult> {
     return this.serial(async () => {
       const branch = taskBranch(taskId);
+      // sec-35 S35-1 backstop: never hand a harness branch to a worker as its task branch
+      if (branch === INTEGRATION_BRANCH || /^oma\/(?:parked|leftover)-/i.test(branch)) return { ok: false, dirty: false, ...why(msg('wt.prepareFailed', { error: branch })) };
       try {
         await this.ensureIntegrationNow();
         const wts = await this.list();
