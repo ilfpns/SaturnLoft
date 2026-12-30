@@ -1,4 +1,4 @@
-import { withObj } from './particle.ts';
+import { withParticle, type ParticleKind } from './particle.ts';
 /**
  * Server → web user-facing text as a message code + params.
  * The server keeps sending the Korean string (old field, compatibility) and adds `*Msg` next to it;
@@ -53,7 +53,7 @@ export const SRV_KO = {
   'task.mergeConflict': '{integration}와 merge 충돌이 나서 merge하지 않았어요: {files} — 해결 방법을 정해 "다시 시도"하거나 건너뛰어 주세요',
   'task.readFailed': '(herdr agent read가 실패했어요: {error})',
   'task.agentGone': '(herdr 에이전트가 사라졌어요)',
-  'task.conflictHold': '{who}이(가) {where}을(를) 쓰는 중이에요 — 작업용 사본이 없어서 고치는 작업은 기다려요',
+  'task.conflictHold': '{who:subj} {where:obj} 쓰는 중이에요 — 작업용 사본이 없어서 고치는 작업은 기다려요',
   'task.held': '{name}: {reason}',
   'elapsed.sec': '{n}초',
   'elapsed.min': '{n}분',
@@ -119,19 +119,19 @@ export const SRV_KO = {
   'cf.shared.what': '{who} ({where})',
   'cf.trigger.paneWhat': '`{name}` 터미널 창',
   'cf.prefix.what': '접두사 `{prefix}`',
-  'cf.prefix.fixed': '접두사를 `{to}`(으)로 바꿨어요 — 이 프로젝트 터미널 창 이름도 `{to}-<역할>`로 띄워 주세요',
+  'cf.prefix.fixed': '접두사를 {to:dir} 바꿨어요 — 이 프로젝트 터미널 창 이름도 `{to}-<역할>`로 띄워 주세요',
   'cf.prefixPinned.what': '직접 정한 접두사 `{prefix}` (`{prefix}-*` 이름)',
   'cf.prefixPinned.with': '이미 쓰는 곳: {takenBy}',
   'cf.prefixPinned.fix1': '접두사를 바꾸면 해결돼요 (추천: `{to}`)',
   'cf.prefixPinned.fix2': '또는 그쪽 터미널 창·프로젝트의 이름을 바꾸면 해결돼요',
-  'cf.prefixPinned.action': '접두사를 {to}(으)로 바꾸기',
-  'cf.prefix.waiting': '하고 있는 작업 {n}개가 끝나면 이름 앞부분을 `{to}`(으)로 바꿔요',
+  'cf.prefixPinned.action': '접두사를 {to:dir} 바꾸기',
+  'cf.prefix.waiting': '하고 있는 작업 {n}개가 끝나면 이름 앞부분을 {to:dir} 바꿔요',
   'cf.prefix.failed': '접두사를 바꾸지 못했어요: {error}',
   'cf.prefix.failedFix': '접두사를 직접 바꾸면 해결돼요',
   'cf.hook.label': '{file}의 {event}({matcher}) 훅 `{command}`',
   'cf.hook.needs': '역할 {roles}에 필요한 도구 {tools}',
   'cf.hook.ifBlocked': '역할 작업이 이 훅에 막히면, 그 훅에 herdr 이름 `{prefix}-*` 예외를 넣거나 훅을 끄면 해결돼요',
-  'cf.hook.appWontEdit': '(앱은 {file}을(를) 수정하지 않아요)',
+  'cf.hook.appWontEdit': '(앱은 {file:obj} 수정하지 않아요)',
   'cf.hook.unreadable': '{needs} (스크립트를 읽지 못해서 막는지 알 수 없어요)',
   'cf.hook.assumeOk': '막지 않는다고 보고 계속해요',
   'cf.hook.thisRepo': '이 저장소 `{root}`',
@@ -151,7 +151,7 @@ export const SRV_KO = {
   'cf.hooks.item': '`{command}` ({matcher})',
   'cf.instr.removeRule': '또는 {file}에서 이 규칙을 빼면 해결돼요',
   'cf.instr.removeRuleFirst': '{file}에서 이 규칙을 빼면 해결돼요',
-  'cf.instr.dropRole': '또는 역할 `{role}`을(를) 쓰지 않으면(.oma/roles/{role}.md 지우기) 해결돼요',
+  'cf.instr.dropRole': '또는 역할 {role:obj} 쓰지 않으면(.oma/roles/{role}.md 지우기) 해결돼요',
   'cf.instr.commitClash': 'git: {git} — commit하지 않는 역할이에요',
   'cf.instr.commitFix': '역할 `{role}`에 git: write를 주면 해결돼요',
   'cf.instr.commitAction': '{role}에 git: write 주기',
@@ -161,7 +161,7 @@ export const SRV_KO = {
   'cf.instr.pushClash': 'push는 내가 승인하는 게이트를 거쳐요',
   'cf.instr.pushFix': '또는 push는 게이트 탭에서 승인하는 것으로 정하면(역할 `{role}` 본문에 적기) 해결돼요',
   'cf.instr.branchClash': '작업마다 따로 만든 branch와 작업용 사본에서 작업해요',
-  'cf.instr.readOnlyFix': '또는 역할 `{role}`을(를) 읽기 전용(write: false)으로 바꾸면 해결돼요',
+  'cf.instr.readOnlyFix': '또는 역할 {role:obj} 읽기 전용(write: false)으로 바꾸면 해결돼요',
   'cf.instr.readOnlyAction': '{role}을 읽기 전용으로',
   'cf.instr.noEditClash': 'write: true — 파일을 고치는 역할이에요',
   'cf.instr.langFix': '역할 `{role}`의 lang을 맞추면 해결돼요',
@@ -174,7 +174,7 @@ export const SRV_KO = {
   'cf.shared.ourWrites': '이 프로젝트 하네스의 고치는 작업',
   'cf.shared.ourHeld': '이 프로젝트 하네스의 {held}',
   'cf.shared.wtContinue': '우리는 따로 만든 작업용 사본(`<저장소>.oma-wt/`)에서 고쳐서 계속 진행해요',
-  'cf.shared.heldResume': '{held}을(를) 잠시 미뤘어요 — 그쪽이 끝나면 자동으로 이어서 해요',
+  'cf.shared.heldResume': '{held:obj} 잠시 미뤘어요 — 그쪽이 끝나면 자동으로 이어서 해요',
   'cf.shared.longWhat': '다른 도구({who})가 {min}분째 {where}에서 작업 중이에요.',
   'cf.shared.longWith': '이 프로젝트의 고치는 작업 {n}개가 기다려요',
   'cf.shared.longWithAny': '이 프로젝트의 고치는 작업이 기다려요',
@@ -228,7 +228,7 @@ export const SRV_KO = {
   'cf.cost.elsewhere': '다른 곳',
   'cf.cost.what': '오늘 {kind} 사용량의 {pct}%({others} / {total})를 다른 프로젝트·하네스가 썼어요 (가장 많이: {top} {topUsd})',
   'cf.cost.with': '{kind} 사용량 한도({reason}) → 이 프로젝트는 새 작업을 맡기지 않아요 (이 프로젝트 {mine})',
-  'cf.cost.fix1': '{top}을(를) 잠시 멈추면 해결돼요',
+  'cf.cost.fix1': '{top:obj} 잠시 멈추면 해결돼요',
   'cf.cost.fix2': '또는 이 프로젝트 역할 kind를 {alt}로 바꾸면 해결돼요',
   'cf.cost.fix3': '또는 한도가 풀리면({until}) 자동으로 이어서 해요',
   'cf.limit.what': '{kind} 사용량 한도 ({reason})',
@@ -238,9 +238,9 @@ export const SRV_KO = {
   'cf.doc.global': '전역 {path}',
   'cf.res.gone': '조건이 없어졌어요',
   'cf.res.accepted': '위험 수용',
-  'cf.res.prefix': '이름 앞부분을 {to}(으)로 바꿨어요',
-  'cf.res.role': '역할 {role}을(를) 고쳤어요',
-  'cf.res.excluded': '{name}을(를) 하네스에서 뺐어요',
+  'cf.res.prefix': '이름 앞부분을 {to:dir} 바꿨어요',
+  'cf.res.role': '역할 {role:obj} 고쳤어요',
+  'cf.res.excluded': '{name:obj} 하네스에서 뺐어요',
   'cf.res.skipped': '기다리던 작업을 건너뛰었어요',
   'cf.err.noConfig': 'config.json이 없어요',
   'cf.err.notAction': '이 충돌에 없는 조치예요: {action}',
@@ -260,11 +260,11 @@ export const SRV_KO = {
   'git.noRemoteFetch': '원격(remote)이 없어 가져올 곳이 없어요.',
   'git.fetchSummary': '원격의 새 commit·branch 정보를 가져와요 (작업 폴더는 바뀌지 않아요)',
   'git.alreadyOn': '이미 {branch} branch예요.',
-  'git.noLocalBranch': '로컬 branch {branch}이(가) 없어요.',
+  'git.noLocalBranch': '로컬 branch {branch:subj} 없어요.',
   'git.switchSummary': '{branch} branch로 바꿔요',
   'git.badBranchName': 'branch 이름으로 쓸 수 없어요: {name}',
   'git.branchExists': '이미 있는 branch예요: {name}',
-  'git.branchSummary': '{from}에서 새 branch {name}을(를) 만들고 바꿔요 (변경은 그대로 따라가요)',
+  'git.branchSummary': '{from}에서 새 branch {name:obj} 만들고 바꿔요 (변경은 그대로 따라가요)',
   'git.stageSummary': '파일 {n}개를 stage해요',
   'git.unstageSummary': '파일 {n}개를 stage에서 빼요 (작업 폴더 내용은 그대로)',
   'git.nothingStaged': 'stage한 파일이 없어요.',
@@ -315,11 +315,11 @@ export const SRV_KO = {
   'oma.notRepoRoot': '이 프로젝트 폴더는 git 저장소 맨 위 폴더가 아니에요',
   'oma.committed': '이 저장소는 .oma/를 git에 commit해 뒀어요. 저장소가 보낸 작업을 에이전트에게 자동으로 보내지 않도록 하네스를 시작하지 않아요 (.oma/를 추적에서 빼면 다시 시작돼요: git rm -r --cached .oma).',
   'oma.alreadyInit': '이미 하네스를 켠 프로젝트예요 (.oma/config.json)',
-  'oma.prefixTaken': "접두사 '{prefix}'를 이미 {takenBy}이(가) 쓰고 있어요 (추천: {suggestion})",
+  'oma.prefixTaken': "접두사 {prefix:obj} 이미 {takenBy:subj} 쓰고 있어요 (추천: {suggestion})",
   'oma.notInit': '하네스를 아직 켜지 않은 프로젝트예요 (.oma/config.json이 없어요)',
-  'role.missing': "역할 '{name}'이(가) 없어요",
-  'role.missingOrBroken': "역할 '{name}'이(가) 없거나 파일에 오류가 있어요",
-  'role.fileExists': '역할 파일 {file}이(가) 이미 있어요',
+  'role.missing': "역할 {name:subj} 없어요",
+  'role.missingOrBroken': "역할 {name:subj} 없거나 파일에 오류가 있어요",
+  'role.fileExists': '역할 파일 {file:subj} 이미 있어요',
   'role.cantSave': '저장할 수 없어요',
   'role.noHerdr': 'herdr를 찾을 수 없어 터미널 창을 띄울 수 없어요',
   'role.herdrReadFailed': 'herdr를 읽지 못했어요: {error}',
@@ -379,7 +379,7 @@ export const SRV_KO = {
   'rv.contentRequired': '역할 내용이 필요해요',
   'rv.noRename': '이름은 바꿀 수 없어요 ({name}) — 새 역할로 추가하고 이 역할을 지워 주세요',
   'rv.bodyString': '본문은 문자열이어야 해요',
-  'rv.exists': "역할 '{name}'이(가) 이미 있어요 — 편집하거나 다른 이름을 써 주세요",
+  'rv.exists': "역할 {name:subj} 이미 있어요 — 편집하거나 다른 이름을 써 주세요",
   'rv.writerExists': '고치는 역할이 이미 있어요 ({list}) — 작업용 사본을 켜지 않으면 같은 작업 폴더를 함께 고쳐요 (paths로 나누면 좋아요)',
   'cfg.prefixRequired': '접두사가 필요해요',
   'cfg.prefixLong': '접두사는 {max}자 이하여야 해요',
@@ -437,11 +437,11 @@ export function isMsg(x: unknown): x is Msg {
 
 /**
  * `{name}` → params.name (모르는 자리는 그대로 둔다).
- * `{name:obj}` → 값 + 을/를 (끝소리로 고른다, brief-30 §33) — 한국어 템플릿에서만 쓴다
+ * `{name:obj}` → 값 + 을/를 (끝소리로 고른다, brief-30 §33), `:subj` 이/가 · `:top` 은/는 · `:with` 과/와 · `:dir` 으로/로 — 한국어 템플릿에서만 쓴다
  */
 export function interpolate(tpl: string, params?: Record<string, string | number>): string {
   if (!params) return tpl;
-  return tpl.replace(/\{(\w+)(:obj)?\}/g, (all, k: string, obj?: string) => (k in params ? (obj ? withObj(String(params[k])) : String(params[k])) : all));
+  return tpl.replace(/\{(\w+)(?::(obj|subj|top|with|dir))?\}/g, (all, k: string, kind?: ParticleKind) => (k in params ? (kind ? withParticle(String(params[k]), kind) : String(params[k])) : all));
 }
 
 /** 코드 → 템플릿 (lookup이 모르는 코드면 SRV_KO) 으로 그린다. 중첩 Msg 매개변수도 같은 lookup으로 */

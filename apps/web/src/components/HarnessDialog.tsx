@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { HarnessInitResult, HarnessLang, HarnessRoleSet, HarnessStatus, PrefixCheck, RoleIssue } from '@oma/shared';
 import { checkHarnessPrefix, fetchHarness, initHarness } from '../api.ts';
 import { advancedSummary, LANG_OPTIONS, parseBudget, permSummary, presetPreview, TEAM_PRESETS, WIZARD_STEPS } from '../harness.ts';
@@ -65,6 +65,15 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
   const herdr = useHerdrCheck();
   // not installed, or installed but its server isn't running (qa-23 M2): the check fails honestly → "Set up anyway" / "Check again"
   const herdrMissing = herdr.check?.installed === false || herdrState(herdr.check) === 'stopped';
+  // qa-22 N1: focus goes into the wizard on open (the step heading) and onto the new step's first control after each
+  // step change — the button that was pressed unmounts, so focus would fall to <body>. Runs after Modal's own focus
+  const body = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = body.current;
+    if (!el) return;
+    const first = step === 0 ? el.querySelector<HTMLElement>('h3') : el.querySelector<HTMLElement>(':is(input, select, textarea, button):not(:disabled)');
+    (first ?? el).focus();
+  }, [step]);
 
   // 접두사 중복 검사 (입력이 멈추면)
   useEffect(() => {
@@ -121,10 +130,12 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
         </ol>
       </div>
 
-      <div className="modal-form hx-body" key={step}>
+      <div ref={body} className="modal-form hx-body" key={step} tabIndex={-1}>
         {step === 0 && (
           <>
-            <h3 className="hx-about-title">{t('hx.aboutTitle')}</h3>
+            <h3 className="hx-about-title" tabIndex={-1}>
+              {t('hx.aboutTitle')}
+            </h3>
             <p className="hx-about-body">{tRich('hx.aboutBody')}</p>
             <p className="hx-about-dim">{tRich('hx.intro')}</p>
             <HerdrRequirement check={herdr.check} busy={herdr.busy} onRecheck={() => void herdr.recheck()} inlineRecheck={false} />

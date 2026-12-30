@@ -12246,6 +12246,384 @@ html.dh-minanim .dh-card {
   }
 }
 
+/* ── brief-30 §42-1: Mobile tab state mark — on = 8 px green square, paused = 10 px amber outlined square with two
+   pause bars (a different shape, readable without colour), off = nothing ── */
+.ph-mark {
+  flex: none;
+  margin-left: auto;
+  display: grid;
+  grid-auto-flow: column;
+  place-items: center;
+  gap: 2px;
+}
+.ph-mark.on {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: #6fcf6a;
+}
+.ph-mark.paused {
+  width: 10px;
+  height: 10px;
+  padding: 0 1px;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px #f2c14e;
+  justify-content: center;
+}
+.ph-mark.paused i {
+  width: 1.5px;
+  height: 4px;
+  background: #f2c14e;
+}
+/* icon-only rail (< 1100): the mark sits on the icon's corner */
+@media (max-width: 1099px) {
+  .rail:not(.open) .ph-mark {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+  }
+}
+.tab-ico .ph-mark {
+  position: absolute;
+  top: -3px;
+  right: -8px;
+}
+
+/* ── brief-30 §41 CONNECTIONS v2: one column — status line · NEXT · CONNECTED (list) · AVAILABLE (weaker tiles) ── */
+.cx2 {
+  gap: 22px;
+}
+.cx2 > * {
+  flex-shrink: 0;
+}
+.cx2-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin: -6px 0 0;
+  font-size: 14px;
+}
+.cx2-sq {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: #6fcf6a;
+}
+.cx2-dim {
+  color: #a2a9bb;
+  font-weight: 400;
+}
+.cx2-h {
+  margin: 0;
+  font: 700 13px var(--mono);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #e6e9f2;
+}
+.cx2-n {
+  margin-left: 6px;
+  color: #a2a9bb;
+  letter-spacing: 0.08em;
+}
+.cx2-h-next {
+  padding: 14px 18px 4px;
+  color: #8fa6e8;
+}
+.cx2-sec-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.cx2-note {
+  font-size: 12.5px;
+  color: #a2a9bb;
+}
+/* list · NEXT card: 12 px corners, inset border + 1 px top light (connected side only) */
+.cx2-card {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: 12px;
+  background: #0f1320;
+  box-shadow:
+    inset 0 0 0 1px #262c3d,
+    inset 0 1px 0 rgb(255 255 255 / 5%);
+}
+.cx2-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cx2-next-row + .cx2-next-row,
+.cx2-on-row + .cx2-on-row {
+  border-top: 1px solid #1f2436;
+}
+.cx2-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 68px;
+  padding: 10px 18px;
+}
+.cx2-row-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+button.cx2-row-btn {
+  cursor: pointer;
+}
+.cx2-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  background: #1a1f2e;
+}
+.cx2-badge .kind-tile {
+  background: none;
+}
+.cx2-badge.dim {
+  filter: saturate(0.25);
+}
+.cx2-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.cx2-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #fff;
+}
+.cx2-desc {
+  font-size: 13px;
+  line-height: 1.45;
+  color: #a2a9bb;
+}
+.cx2-num {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 64px;
+  font-size: 12px;
+  color: #a2a9bb;
+}
+.cx2-num b {
+  font-size: 20px;
+  line-height: 1.1;
+  color: #fff;
+}
+.cx2-num.zero b {
+  color: #6e7587;
+}
+.cx2-acts,
+.cx2-next-btns {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.cx2-caret[aria-expanded='true'] span {
+  display: inline-block;
+  transform: rotate(180deg);
+}
+.cx2-hook {
+  padding: 0 18px 16px 68px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cx2-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+}
+.cx2-steps li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cx2-step {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: #3a4a80;
+  color: #fff;
+  font: 700 11.5px var(--mono);
+}
+/* API key, opened */
+.cx2-keys {
+  padding: 0 18px 14px 68px;
+}
+.cx2-keys ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cx2-key {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px #262c3d;
+}
+.cx2-key-btns {
+  display: flex;
+  gap: 16px;
+}
+.cx2-ok {
+  color: #a9e6a5;
+  font-size: 13px;
+}
+.cx2-fail {
+  color: #ffb3a8;
+  font-size: 13px;
+}
+.link-btn.cx2-del {
+  color: #ff8f80;
+}
+.cx2-where {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  color: #a2a9bb;
+}
+/* AVAILABLE: three columns ≥ 1180, groups stacked below with a tile grid */
+.cx2-groups {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+@media (min-width: 1180px) {
+  .cx2-groups {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.cx2-gh {
+  margin: 0 0 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.cx2-tiles {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@media (min-width: 721px) and (max-width: 1179px) {
+  .cx2-tiles {
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  }
+}
+.cx2-tile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px #262c3d;
+}
+.cx2-tile .btn {
+  flex: none;
+}
+.cx2-example {
+  align-self: flex-start;
+  font-size: 12.5px;
+}
+.cx2-webhook {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+.cx2-table-wrap {
+  overflow-x: auto;
+}
+.cx2-request {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 18px;
+  border: 1px dashed #3a4058;
+  border-radius: 12px;
+}
+/* ≤ 720 (phone, 375 included): text wraps (no …), "Settings" goes — the row opens the sheet; NEXT buttons fill the row */
+@media (max-width: 720px) {
+  .cx2 .cx2-wide {
+    display: none;
+  }
+  .cx2-row {
+    flex-wrap: wrap;
+    padding: 10px 14px;
+  }
+  .cx2-next-btns {
+    flex-basis: 100%;
+  }
+  .cx2-next-btns > .btn,
+  .cx2-next-btns > a.btn {
+    flex: 1;
+    justify-content: center;
+  }
+  .cx2-hook,
+  .cx2-keys {
+    padding: 0 14px 14px;
+  }
+  .cx2-key {
+    flex-wrap: wrap;
+  }
+  .cx2-key-btns {
+    flex-basis: 100%;
+  }
+  .cx2-tile {
+    flex-wrap: wrap;
+  }
+  .cx2-request {
+    flex-wrap: wrap;
+  }
+}
+/* "· 2 to do" / "다음에 할 것 2개" is a sentence, not a mono label */
+.cx2-h-next .cx2-n {
+  margin-left: 4px;
+  font-family: var(--sans);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
 /* ─── dev-71 (qa-23): herdr stopped hint, committed .oma, Universe hand-off offer, start cancel/retry, discard integration ─── */
 .herdr-start {
   display: inline-flex;
