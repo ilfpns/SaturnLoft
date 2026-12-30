@@ -243,6 +243,8 @@ export interface HarnessRuntimeState {
   lockedBy?: HarnessLock;
   /** 이어받기 진행 (dev-73) */
   takeover?: HarnessTakeoverView;
+  /** D78 (dev-79): when this server reconnected the approved team by itself (the web shows "reconnected [Stop]") */
+  reconnectedAt?: number;
 }
 
 export type GateKind = 'merge-main' | 'push' | 'pr';

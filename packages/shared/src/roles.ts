@@ -170,7 +170,54 @@ export interface AutoStartStatus {
   herdrDown?: 'not-running' | 'error';
   /** 지금 에이전트를 띄우는 중 (취소할 수 있다 — N3) */
   starting?: boolean;
+  /**
+   * D78 (plan-11 §5.5, dev-79): the team the user approved for this project vs now. ok = reconnects without asking;
+   * changed = only these changes need a look (weaker ones ask once); none / repo-changed = no approval for this repository
+   */
+  team?: TeamCheckView;
 }
+
+/** one role as it counts for approval (D78 rolesFingerprint — the role body is not part of it) */
+export interface TeamRoleSummary {
+  name: string;
+  kind: string;
+  runner: string;
+  model: string;
+  orchestrator: boolean;
+  write: boolean;
+  git: string;
+  paths: string[];
+  permissionMode: string;
+}
+
+/** what identifies the repository the approval was given for (plan-13 §5.3); '' = unknown */
+export interface RepoIdentity {
+  rootCommit: string;
+  commonDir: string;
+  origin: string;
+}
+
+/** `~/.oh-my-agents/config.json` autoStart[<repo root>] — the approved team (replaces the old `true`) */
+export interface TeamRecord {
+  v: 1;
+  approvedAt: string;
+  repo: RepoIdentity;
+  prefix: string;
+  fingerprint: string;
+  roles: TeamRoleSummary[];
+}
+
+/** one difference from the approved team. weaker = gives an agent more than before (asks once) */
+export interface TeamChange {
+  role: string;
+  kind: 'added' | 'removed' | 'changed' | 'prefix';
+  field?: 'kind' | 'runner' | 'model' | 'orchestrator' | 'write' | 'git' | 'paths' | 'permissionMode';
+  from?: string;
+  to?: string;
+  weaker: boolean;
+}
+
+export type TeamCheckView = { state: 'ok' } | { state: 'none' } | { state: 'repo-changed' } | { state: 'changed'; changes: TeamChange[] };
 
 /** GET /api/skills/oma-agent — `~/.claude/skills/oma-agent/` */
 export interface SkillStatus {

@@ -40,6 +40,7 @@ import { breakable } from '../components/breakable.tsx';
 import { noteHarnessStatus, NotRepoCard, type NotRepoInfo } from '../components/NotRepo.tsx';
 import { takeOver, TakeoverBanner } from './Takeover.tsx';
 import { OmaSettingsChange } from './ChangeReview.tsx';
+import { TeamChangeCard } from './TeamReconnect.tsx';
 
 export const TASK_COLORS: Record<TaskStatus, number> = {
   pending: 0x8d8a83,
@@ -498,6 +499,8 @@ export function TaskGraph() {
       {mode === 'harness' && officeId && runtime?.orchestrationPending ? (
         <OmaSettingsChange officeId={officeId} pending={runtime.orchestrationPending} onToast={(text, kind) => setToast({ text, kind })} />
       ) : null}
+      {/* D78 (dev-79): the approved team got more power since — only the changes, asked once */}
+      {mode === 'harness' && officeId && <TeamChangeCard officeId={officeId} onToast={(text, kind) => setToast({ text, kind })} />}
       {mode === 'harness' && officeId && <AutoStartBar officeId={officeId} status={autoStatus} now={now} onOffer={() => setAutoOpen(true)} onToast={(text, kind) => setToast({ text, kind })} onChanged={reloadAuto} />}
       {/* dev-73: who holds it · last signal · [Take over here] (plan-11 D77) */}
       {mode === 'locked' && runtime && officeId && <TakeoverBanner officeId={officeId} runtime={runtime} />}

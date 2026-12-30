@@ -1,0 +1,141 @@
+import { createHash } from 'node:crypto';
+import { realpath } from 'node:fs/promises';
+import type { RepoIdentity, RoleDef, TeamChange, TeamCheckView, TeamRecord, TeamRoleSummary } from '@oma/shared';
+import type { GitRunner } from '../../git/exec.ts';
+import { parseRemotes, redactUrl } from '../../git/parse.ts';
+
+/**
+ * D78 "reconnect without asking again" (plan-11 §5.5, plan-13 §5.3, plan-16 S4 — dev-79).
+ * The approval lives where the auto-start consent (D49) always lived: `~/.oh-my-agents/config.json` autoStart[<repo root>],
+ * now a record instead of `true` — one store, so "approved this team" and "start missing agents" can't disagree.
+ * - repo identity: root commit · real git common dir · origin URL (redacted). Any difference = no approval (full ask)
+ * - rolesFingerprint: per role {name, kind, runner, model, orchestrator, write, git, paths, permissionMode} — the role
+ *   body is not in it (D78 A): a body-only change reconnects; the role-trust hold (D92) still shows it as a notice
+ * - same → reconnect; changed → only the changes; weaker ones (more power for an agent) ask once, narrowing updates quietly
+ */
+
+export function roleSummary(r: RoleDef): TeamRoleSummary {
+  const pm = r.extra?.permissionMode;
+  return {
+    name: r.name,
+    kind: r.kind,
+    runner: r.runner ?? 'auto',
+    model: r.model ?? '',
+    orchestrator: !!r.orchestrator,
+    write: !!r.permissions.write,
+    git: r.permissions.git,
+    paths: [...r.permissions.paths].sort(),
+    permissionMode: typeof pm === 'string' ? pm : 'default',
+  };
+}
+
+export function rolesFingerprint(roles: readonly TeamRoleSummary[]): string {
+  const canonical = [...roles].sort((a, b) => a.name.localeCompare(b.name)).map((r) => [r.name, r.kind, r.runner, r.model, r.orchestrator, r.write, r.git, r.paths, r.permissionMode]);
+  return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
+}
+
+export async function repoIdentity(runner: GitRunner, root: string, commonDir?: string): Promise<RepoIdentity> {
+  const git = (args: string[]) => runner.git(args, { cwd: root }).catch(() => '');
+  const roots = (await git(['rev-list', '--max-parents=0', 'HEAD'])).split('\n').map((s) => s.trim()).filter(Boolean).sort();
+  const common = commonDir ?? (await git(['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim();
+  const remotes = parseRemotes(await git(['remote', '-v']));
+  const origin = remotes.get('origin') ?? '';
+  return { rootCommit: roots[0] ?? '', commonDir: common ? await realpath(common).catch(() => common) : '', origin: origin ? redactUrl(origin) : '' };
+}
+
+const GIT_RANK: Record<string, number> = { none: 0, read: 1, write: 2 };
+/** permission modes that let an agent act without asking (anything else counts as the default) */
+const LOOSE_MODES = new Set(['acceptEdits', 'bypassPermissions', 'auto', 'dontAsk']);
+
+/** differences between the approved team and now, each marked weaker (an agent gets more) or not */
+export function teamChanges(rec: Pick<TeamRecord, 'prefix' | 'roles'>, prefix: string, roles: readonly TeamRoleSummary[]): TeamChange[] {
+  const out: TeamChange[] = [];
+  if (rec.prefix !== prefix) out.push({ role: '', kind: 'prefix', from: rec.prefix, to: prefix, weaker: true });
+  const before = new Map(rec.roles.map((r) => [r.name, r]));
+  const now = new Map(roles.map((r) => [r.name, r]));
+  for (const r of roles) if (!before.has(r.name)) out.push({ role: r.name, kind: 'added', weaker: true });
+  for (const r of rec.roles) if (!now.has(r.name)) out.push({ role: r.name, kind: 'removed', weaker: false });
+  for (const [name, a] of before) {
+    const b = now.get(name);
+    if (!b) continue;
+    const add = (field: NonNullable<TeamChange['field']>, from: string, to: string, weaker: boolean) => from !== to && out.push({ role: name, kind: 'changed', field, from, to, weaker });
+    add('kind', a.kind, b.kind, true);
+    add('runner', a.runner, b.runner, true);
+    add('model', a.model, b.model, true);
+    add('orchestrator', String(a.orchestrator), String(b.orchestrator), !a.orchestrator && b.orchestrator);
+    add('write', String(a.write), String(b.write), !a.write && b.write);
+    add('git', a.git, b.git, (GIT_RANK[b.git] ?? 2) > (GIT_RANK[a.git] ?? 2));
+    // paths: any path not approved before widens it; [] means "anywhere" for a write role
+    // sec-33 S33-2: dropping an exclusion (`!…`) widens too
+    const wider = (b.paths.length === 0 && a.paths.length > 0) || b.paths.some((p) => !p.trim().startsWith('!') && !a.paths.includes(p)) || a.paths.some((p) => p.trim().startsWith('!') && !b.paths.includes(p));
+    add('paths', a.paths.join(', ') || '*', b.paths.join(', ') || '*', a.paths.length > 0 && wider);
+    add('permissionMode', a.permissionMode, b.permissionMode, LOOSE_MODES.has(b.permissionMode) && !LOOSE_MODES.has(a.permissionMode));
+  }
+  return out;
+}
+
+const sameRepo = (a: RepoIdentity, b: RepoIdentity) =>
+  // a field that was unknown when approving (no commit yet, no origin) doesn't block; a known one must match
+  (!a.rootCommit || a.rootCommit === b.rootCommit) && (!a.commonDir || a.commonDir === b.commonDir) && (!a.origin || a.origin === b.origin);
+
+export interface TeamStore {
+  get(root: string): Promise<TeamRecord | true | undefined>;
+  set(root: string, rec: TeamRecord | undefined): Promise<void>;
+}
+
+export interface TeamInfo {
+  root: string;
+  prefix: string;
+  roles: readonly RoleDef[];
+}
+
+export class TeamTrust {
+  constructor(private readonly opts: { store: TeamStore; runner: GitRunner; now?: () => Date }) {}
+
+  private async current(info: TeamInfo): Promise<{ repo: RepoIdentity; roles: TeamRoleSummary[]; fingerprint: string }> {
+    const roles = info.roles.map(roleSummary);
+    return { repo: await repoIdentity(this.opts.runner, info.root), roles, fingerprint: rolesFingerprint(roles) };
+  }
+
+  private record(info: TeamInfo, cur: { repo: RepoIdentity; roles: TeamRoleSummary[]; fingerprint: string }): TeamRecord {
+    return { v: 1, approvedAt: (this.opts.now?.() ?? new Date()).toISOString(), repo: cur.repo, prefix: info.prefix, fingerprint: cur.fingerprint, roles: cur.roles };
+  }
+
+  /**
+   * Compare with the approval. A legacy `true` (consent before dev-79) becomes a record of what is there now (trust on first use —
+   * the same thing the old flag allowed). Only narrowing changes → the record follows quietly (plan-11 §5.5)
+   */
+  async check(info: TeamInfo): Promise<TeamCheckView> {
+    const have = await this.opts.store.get(info.root).catch(() => undefined);
+    if (!have) return { state: 'none' };
+    const cur = await this.current(info);
+    if (have === true) {
+      await this.opts.store.set(info.root, this.record(info, cur));
+      return { state: 'ok' };
+    }
+    if (!sameRepo(have.repo, cur.repo)) return { state: 'repo-changed' };
+    if (have.fingerprint === cur.fingerprint && have.prefix === info.prefix) return { state: 'ok' };
+    const changes = teamChanges(have, info.prefix, cur.roles);
+    if (!changes.some((c) => c.weaker)) {
+      await this.opts.store.set(info.root, this.record(info, cur));
+      return { state: 'ok' };
+    }
+    return { state: 'changed', changes };
+  }
+
+  /** the user approved this team (wizard done · start with "don't ask again" · [Reconnect as it is] · role change accepted) */
+  async approve(info: TeamInfo): Promise<TeamRecord> {
+    const rec = this.record(info, await this.current(info));
+    await this.opts.store.set(info.root, rec);
+    return rec;
+  }
+
+  /** only when there already is an approval (role change accepted while auto-start is on) */
+  async refresh(info: TeamInfo): Promise<void> {
+    if (await this.opts.store.get(info.root).catch(() => undefined)) await this.approve(info);
+  }
+
+  forget(root: string): Promise<void> {
+    return this.opts.store.set(root, undefined);
+  }
+}

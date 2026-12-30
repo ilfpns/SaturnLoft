@@ -163,7 +163,10 @@ describe('autostart API (D49)', () => {
   it('status/plan read-only; writes need CSRF; setting is stored in the app config keyed by repo root (not in .oma/)', async () => {
     await init();
     const st = (await app!.inject({ url: `/api/offices/${OFFICE}/autostart` })).json<AutoStartStatus>();
-    expect(st).toMatchObject({ herdr: true, enabled: false, maxPanes: 4, needed: [], agents: [] });
+    // D78 (dev-79): finishing the wizard approves this team → consent on, team ok
+    expect(st).toMatchObject({ herdr: true, enabled: true, maxPanes: 4, needed: [], agents: [], team: { state: 'ok' } });
+    // turning it off forgets the approval
+    expect((await app!.inject({ method: 'PUT', url: `/api/offices/${OFFICE}/autostart`, headers: H, payload: { enabled: false } })).json<AutoStartStatus>()).toMatchObject({ enabled: false, team: { state: 'none' } });
     const plan = (await app!.inject({ url: `/api/offices/${OFFICE}/autostart/plan` })).json<AutoStartPlan>();
     expect(plan.items.map((i) => [i.agent, i.place, i.permissionMode])).toEqual([
       ['rdemo-master', 'tab', 'default'],
@@ -182,7 +185,8 @@ describe('autostart API (D49)', () => {
     expect(calls.some((c) => c[1] === 'focus' || c[1] === 'start')).toBe(false);
     const on = (await app!.inject({ method: 'PUT', url: `/api/offices/${OFFICE}/autostart`, headers: H, payload: { enabled: true } })).json<AutoStartStatus>();
     expect(on.enabled).toBe(true);
-    expect(JSON.parse(await readFile(join(dir, 'c.json'), 'utf8')).autoStart).toEqual({ [root]: true });
+    // the approval is a team record (repo identity + role fingerprint), still keyed by repo root in the user config
+    expect(JSON.parse(await readFile(join(dir, 'c.json'), 'utf8')).autoStart).toEqual({ [root]: expect.objectContaining({ v: 1, prefix: 'rdemo', fingerprint: expect.stringMatching(/^[0-9a-f]{64}$/) }) });
     expect(await readFile(join(root, '.oma', 'config.json'), 'utf8')).not.toContain('autoStart');
     const foreign = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/autostart/focus`, headers: H, payload: { agent: 'oma-dev' } });
     expect(foreign.statusCode).toBe(400);
@@ -191,5 +195,61 @@ describe('autostart API (D49)', () => {
     const notWaiting = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/autostart/ready`, headers: H, payload: { agent: 'rdemo-dev' } });
     expect(notWaiting.statusCode).toBe(409);
     expect(calls.some((c) => c[1] === 'prompt')).toBe(false);
+  });
+});
+
+describe('D78 reconnect after a restart (dev-79)', () => {
+  const restart = async () => {
+    await app!.close();
+    const service = new OmaService({ runner: new GitRunner(), offices: () => [{ id: OFFICE, name: 'demo', path: root }] });
+    app = (
+      await buildApp({
+        connections: new ConnectionStore(join(dir, 'c.json')),
+        harnessOffices: service,
+        herdr,
+        runtimeOptions: { scanMs: 0, runtime: { tickMs: 0, watch: false } },
+        conflictOptions: { home, intervalMs: 0 },
+        skillOptions: { home },
+        actionRoutes: { sessionToken: TOKEN, origins: new Set([ORIGIN]) },
+      })
+    ).app;
+  };
+  const starts = () => calls.filter((c) => c[0] === 'agent' && c[1] === 'start').map((c) => c[2]);
+  const waitStarts = async (n: number) => {
+    for (let i = 0; i < 500 && starts().length < n; i++) await new Promise((r) => setTimeout(r, 10)); // up to 5 s: identity + conflict scan can be slow under load (sec-33)
+  };
+
+  it('wizard done = approved; right after it nothing starts by itself; after a restart the team reconnects with no dialog and the web is told', async () => {
+    await init();
+    expect((await app!.inject(`/api/offices/${OFFICE}/tasks`)).statusCode).toBe(200);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(starts()).toEqual([]); // the setup itself isn't a "reconnect"
+    await restart();
+    calls.length = 0;
+    expect((await app!.inject(`/api/offices/${OFFICE}/tasks`)).statusCode).toBe(200); // the runtime starts (as on any server start)
+    await waitStarts(1);
+    expect(starts()[0]).toBe('rdemo-master'); // lead first (the rest follow one by one after each handshake)
+    const t = (await app!.inject(`/api/offices/${OFFICE}/tasks`)).json() as { runtime: { reconnectedAt?: number } };
+    expect(t.runtime.reconnectedAt).toEqual(expect.any(Number));
+    expect((await app!.inject(`/api/offices/${OFFICE}/autostart`)).json<AutoStartStatus>()).toMatchObject({ enabled: true, team: { state: 'ok' } });
+  });
+
+  it('a role that got more power while closed → no reconnect, only that change is shown; the body-only edit alone would not ask', async () => {
+    await init();
+    const { writeFile } = await import('node:fs/promises');
+    const dev = join(root, '.oma', 'roles', 'dev.md');
+    await writeFile(dev, (await readFile(dev, 'utf8')).replace('git: none', 'git: write'));
+    await restart();
+    calls.length = 0;
+    await app!.inject(`/api/offices/${OFFICE}/tasks`);
+    await new Promise((r) => setTimeout(r, 80));
+    expect(starts()).toEqual([]);
+    const st = (await app!.inject(`/api/offices/${OFFICE}/autostart`)).json<AutoStartStatus>();
+    expect(st).toMatchObject({ enabled: false, team: { state: 'changed', changes: [{ role: 'dev', field: 'git', from: 'none', to: 'write', weaker: true }] } });
+    // approve once (CSRF) → reconnects
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/autostart/approve-team` })).statusCode).toBe(403);
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/autostart/approve-team`, headers: H })).json<AutoStartStatus>()).toMatchObject({ team: { state: 'ok' } });
+    await waitStarts(1);
+    expect(starts()[0]).toBe('rdemo-master');
   });
 });

@@ -3,7 +3,7 @@ import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { LicenseProviderConfig } from '@oma/ee/license';
-import { isSummaryLang, keyOptional, msg, parsePricing, PROVIDERS, REMOTE_DEFAULT_PORT, type ConnectionInfo, type ConnectionInput, type HarnessOrchestration, type HarnessUserSettings, type Msg, type PricingTable, type Provider, type RemoteSettings, type SummaryLang } from '@oma/shared';
+import { isSummaryLang, keyOptional, msg, parsePricing, PROVIDERS, REMOTE_DEFAULT_PORT, type ConnectionInfo, type ConnectionInput, type HarnessOrchestration, type HarnessUserSettings, type Msg, type PricingTable, type Provider, type RemoteSettings, type SummaryLang, type TeamRecord } from '@oma/shared';
 import { orchestrationError } from '@oma/harness-core';
 
 /** config.json에 저장되는 연결 (apiKey 원문 포함 — 이 파일 밖으로 내보내지 않는다) */
@@ -36,6 +36,18 @@ interface ConfigFile {
 }
 
 /** `harness[root]` (lenient: bad values dropped → defaults) */
+/** a stored team approval (D78); anything malformed = no approval */
+export function parseTeamRecord(v: unknown): TeamRecord | undefined {
+  if (typeof v !== 'object' || v === null) return undefined;
+  const r = v as Partial<TeamRecord>;
+  const str = (x: unknown) => typeof x === 'string';
+  if (r.v !== 1 || !str(r.prefix) || !str(r.fingerprint) || !str(r.approvedAt) || !Array.isArray(r.roles) || typeof r.repo !== 'object' || r.repo === null) return undefined;
+  const repo = r.repo as Partial<TeamRecord['repo']>;
+  if (!str(repo.rootCommit) || !str(repo.commonDir) || !str(repo.origin)) return undefined;
+  const roles = r.roles.filter((x): x is TeamRecord['roles'][number] => typeof x === 'object' && x !== null && str((x as { name?: unknown }).name) && Array.isArray((x as { paths?: unknown }).paths));
+  return { v: 1, approvedAt: r.approvedAt!, prefix: r.prefix!, fingerprint: r.fingerprint!, repo: { rootCommit: repo.rootCommit!, commonDir: repo.commonDir!, origin: repo.origin! }, roles };
+}
+
 export function parseHarnessUserSettings(raw: unknown): HarnessUserSettings {
   const r = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
   const orchestration = typeof r.orchestration === 'object' && r.orchestration !== null && !orchestrationError(r.orchestration) ? { ...(r.orchestration as Partial<HarnessOrchestration>) } : {};
@@ -164,23 +176,37 @@ export class ConnectionStore {
   }
 
   /** 자동 시작 동의 (저장소 최상위 경로마다). 읽지 못하면 꺼짐 */
+  /** auto-start consent (D49) = an approved team exists for this repo (D78: the value is now a team record; legacy `true` still counts) */
   async autoStart(root: string): Promise<boolean> {
+    return !!(await this.teamRecord(root));
+  }
+
+  /** on: keep the approval if there is one (else the legacy `true`); off: forget it */
+  async setAutoStart(root: string, on: boolean): Promise<void> {
+    const have = await this.teamRecord(root);
+    await this.setTeamRecord(root, on ? (have ?? true) : undefined);
+  }
+
+  /** D78 (dev-79): the team approved for this repo root — a record, the pre-dev-79 `true`, or none */
+  async teamRecord(root: string): Promise<TeamRecord | true | undefined> {
     try {
       const m = (await this.load()).autoStart;
-      return typeof m === 'object' && m !== null && (m as Record<string, unknown>)[root] === true;
+      const v = typeof m === 'object' && m !== null ? (m as Record<string, unknown>)[root] : undefined;
+      return v === true ? true : parseTeamRecord(v);
     } catch {
-      return false;
+      return undefined;
     }
   }
 
-  async setAutoStart(root: string, on: boolean): Promise<void> {
+  async setTeamRecord(root: string, rec: TeamRecord | true | undefined): Promise<void> {
     const cfg = await this.load();
     const prev = typeof cfg.autoStart === 'object' && cfg.autoStart !== null ? (cfg.autoStart as Record<string, unknown>) : {};
-    const next: Record<string, boolean> = {};
-    for (const [k, v] of Object.entries(prev)) if (v === true && k !== root) next[k] = true;
-    if (on) next[root] = true;
+    const next: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(prev)) if (k !== root && (v === true || parseTeamRecord(v))) next[k] = v;
+    if (rec) next[root] = rec;
     await this.save({ ...cfg, autoStart: next });
   }
+
 
   /** 이 오피스는 이어받기를 넘겨줄 때 사람의 [넘겨주기]가 필요한가 (S29-2 c). 읽지 못하면 true (안전한 쪽) */
   async takeoverConfirm(root: string): Promise<boolean> {

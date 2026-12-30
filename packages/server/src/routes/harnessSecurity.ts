@@ -13,6 +13,8 @@ export interface SecuritySource {
   guardedAgents?(root: string): string[];
   /** 설정이 바뀌면 런타임 tick */
   changed?(officeId: string): void;
+  /** a role-file change was accepted (D78: an existing team approval follows it) */
+  roleAccepted?(officeId: string): Promise<void>;
 }
 
 /**
@@ -86,6 +88,7 @@ export function registerHarnessSecurityRoutes(app: FastifyInstance, src: Securit
       if (isOmaError(o)) return reply.code(o.status).send({ error: o.error });
       const ok = action === 'accept' ? await trust.accept(o.root, req.params.role) : await trust.restore(o.root, req.params.role);
       if (!ok) return reply.code(404).send({ error: 'unknown role' });
+      if (action === 'accept') await src.roleAccepted?.(req.params.id).catch(() => undefined);
       src.changed?.(req.params.id);
       return { role: req.params.role, action };
     });
