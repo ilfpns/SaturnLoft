@@ -118,4 +118,27 @@ describe('D78 team check', () => {
     await t.refresh(info(wider));
     expect(await t.check(info(wider))).toEqual({ state: 'ok' });
   });
+  it('dev2-44 B4: a role the user accepted in chat joins the approval — only that role (other pending changes still ask)', async () => {
+    const { t, store } = trust();
+    const guide: RoleDef = { ...roles().find((r) => r.name === 'dev')!, name: 'guide-writer', permissions: { write: true, git: 'none', paths: ['docs/guide/**'] } };
+    // no approval → nothing recorded
+    expect(await t.addRoles(info([...roles(), guide]), ['guide-writer'])).toBe(false);
+    expect(store.has(ROOT)).toBe(false);
+    await t.approve(info());
+    expect(await t.addRoles(info([...roles(), guide]), ['guide-writer'])).toBe(true);
+    expect(await t.check(info([...roles(), guide]))).toEqual({ state: 'ok' });
+    // a widening made elsewhere meanwhile is not swallowed by the accept
+    const other: RoleDef = { ...guide, name: 'other' };
+    const gitWrites = edit([...roles(), guide, other], 'git', (r) => ({ ...r, permissions: { ...r.permissions, write: true } }));
+    const before = { ...(store.get(ROOT) as TeamRecord) };
+    expect(await t.addRoles(info(gitWrites), ['guide-writer'])).toBe(false); // already approved → unchanged
+    expect(store.get(ROOT)).toEqual(before);
+    const check = await t.check(info(gitWrites));
+    expect(check).toMatchObject({ state: 'changed' });
+    expect((check as { changes: { role: string }[] }).changes.map((c) => c.role).sort()).toEqual(['git', 'other']);
+    // another repo at the same path → not added
+    const { t: t2, git } = trust(new Map([[ROOT, (store.get(ROOT) as TeamRecord)]]));
+    git.id.root = 'beef';
+    expect(await t2.addRoles(info([...roles(), guide, other]), ['other'])).toBe(false);
+  });
 });

@@ -2,7 +2,7 @@ import { constants } from 'node:fs';
 import { lstat, mkdir, open, rename, rm, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
-import type { FailCause, FailureInfo, Gate, HarnessGoal, Msg, ProgressEvent, ProgressKind, ProgressLink, Task, TaskAttention } from '@oma/shared';
+import { awaitingMainMerge, type FailCause, type FailureInfo, type Gate, type HarnessGoal, type Msg, type ProgressEvent, type ProgressKind, type ProgressLink, type Task, type TaskAttention } from '@oma/shared';
 import { readRegularText } from './safeRead.ts';
 
 /**
@@ -27,6 +27,8 @@ export function failCause(t: Task): FailCause {
   if (t.attention === 'merge-conflict') return 'conflict';
   if (t.attention === 'budget-stop' || t.attention === 'rate-limited') return 'budget';
   if (t.attention && ENV.has(t.attention)) return 'environment';
+  // a work folder with changes the harness may not keep for you (qa-29 B2) — setup, not the worker; a plain retry hits it again
+  if (code === 'wt.dirty' || code === 'wt.holderDirty') return 'environment';
   if (t.attention === 'approval-waiting' || code === 'task.protectedChange' || code === 'task.ownsViolation') return 'permission';
   return 'agent';
 }
@@ -152,8 +154,8 @@ export class ProgressTracker {
     return undefined;
   }
 
-  /** 목표 상태 → 계획 줄·목표 줄 */
-  onGoals(goals: readonly HarnessGoal[], tasks: readonly Task[]): ProgressEvent[] {
+  /** 목표 상태 → 계획 줄·목표 줄. gates가 있으면 main 합치기 승인 전의 끝은 "승인을 기다려요" (qa-29 N7) */
+  onGoals(goals: readonly HarnessGoal[], tasks: readonly Task[], gates?: readonly Gate[]): ProgressEvent[] {
     const out: ProgressEvent[] = [];
     for (const g of goals) {
       if (!this.goals.has(g.goalId)) continue;
@@ -171,7 +173,15 @@ export class ProgressTracker {
       }
       const goalLine: Line | undefined =
         g.state === 'done'
-          ? { kind: 'goal.done', data: { criteriaPassed: g.acceptance?.criteria.filter((c) => c.passes).length ?? 0, criteria: g.acceptance?.criteria.length ?? 0, ...(g.reportPath ? { report: g.reportPath } : {}) } }
+          ? {
+              kind: 'goal.done',
+              data: {
+                criteriaPassed: g.acceptance?.criteria.filter((c) => c.passes).length ?? 0,
+                criteria: g.acceptance?.criteria.length ?? 0,
+                ...(g.reportPath ? { report: g.reportPath } : {}),
+                ...(gates && awaitingMainMerge(mine, gates) ? { mergeWaiting: true } : {}),
+              },
+            }
           : g.state === 'escalated' && g.escalation
             ? { kind: 'goal.escalated', data: { code: g.escalation } }
             : undefined;

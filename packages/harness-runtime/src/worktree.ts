@@ -43,6 +43,22 @@ export function taskBranch(taskId: string): string {
   return `oma/${safe || 'task'}`;
 }
 
+/**
+ * qa-29 N5: git refused a merge because files in the folder would be overwritten (git runs with LC_ALL=C, so the text is stable).
+ * untracked = a file not recorded yet has the same name as a new file; local = uncommitted changes to tracked files
+ */
+export function overwrittenFiles(e: unknown): { kind: 'untracked' | 'local'; files: string[] } | undefined {
+  if (!(e instanceof CommandFailed)) return undefined;
+  const text = `${e.stderr}\n${e.stdout}`;
+  const m = /(untracked working tree files|local changes to the following files) would be (?:overwritten|removed) by (?:merge|checkout)[^\n]*:\n((?:\t[^\n]*\n?)+)/.exec(text);
+  if (!m) return undefined;
+  const files = m[2]!.split('\n').map((l) => l.trim()).filter(Boolean);
+  return files.length ? { kind: m[1]!.startsWith('untracked') ? 'untracked' : 'local', files } : undefined;
+}
+
+/** a short file list for a message (first 5, then "+n") */
+const fileList = (files: readonly string[]) => (files.length > 5 ? `${files.slice(0, 5).join(', ')} +${files.length - 5}` : files.join(', '));
+
 /** git 오류 → 사람용 한 줄 */
 export function gitErrorText(e: unknown): string {
   if (e instanceof CommandFailed) return (e.stderr || e.stdout || e.message).trim().split('\n').slice(-3).join(' ').slice(0, 300);
@@ -79,7 +95,15 @@ export function parseNumstat(text: string): { path: string; added: number; delet
     });
 }
 
-export type PrepareResult = { ok: true; path: string; branch: string; created: boolean } | { ok: false; dirty: boolean; reason: string; reasonMsg?: Msg };
+/** dev2-44 (qa-29 B2): uncommitted changes a failed task left in a role worktree, kept on their own branch (nothing is thrown away) */
+export interface KeptLeftovers {
+  /** the task branch they were left on */
+  from: string;
+  /** `oma/leftover-<task>[-n]` — the user (or a later task) can look at or merge it */
+  branch: string;
+  files: number;
+}
+export type PrepareResult = { ok: true; path: string; branch: string; created: boolean; kept?: KeptLeftovers[] } | { ok: false; dirty: boolean; reason: string; reasonMsg?: Msg };
 export type MergeResult = { ok: true; commit: string } | { ok: false; conflict: true; files: string[]; reason: string; reasonMsg?: Msg } | { ok: false; conflict: false; reason: string; reasonMsg?: Msg };
 
 /** 실패 사유: 한국어 reason + 메시지 코드 */
@@ -208,16 +232,26 @@ export class Worktrees {
         const path = await freeWorktreePath(this.root, agent, wts);
         const mine = wts.find((w) => w.path === path);
         if (mine && mine.branch === branch) return { ok: true, path, branch, created: false };
+        const kept: KeptLeftovers[] = [];
         if (mine) {
           const dirty = await this.status(path);
-          if (dirty.length)
-            return { ok: false, dirty: true, ...why(msg('wt.dirty', { path, n: dirty.length, branch: mine.branch ?? 'detached' })) };
+          if (dirty.length) {
+            // a failed task's leftovers (qa-29 B2): keep them on their own branch instead of blocking every later task of this role
+            const k = mine.branch ? await this.keepLeftovers(path, mine.branch, dirty.length) : undefined;
+            if (!k) return { ok: false, dirty: true, ...why(msg('wt.dirty', { path, n: dirty.length, branch: mine.branch ?? 'detached' })) };
+            kept.push(k);
+          }
         }
         const holder = wts.find((w) => w.branch === branch && w.path !== path);
         if (holder) {
           if (!holder.path.startsWith(worktreesRoot(this.root))) return { ok: false, dirty: false, ...why(msg('wt.branchOutside', { branch, path: holder.path })) };
-          if ((await this.status(holder.path)).length) return { ok: false, dirty: true, ...why(msg('wt.holderDirty', { branch, path: holder.path })) };
-          await this.write(['switch', '--detach'], holder.path);
+          const dirty = await this.status(holder.path);
+          if (dirty.length) {
+            // this task's earlier try by another agent: same rule — kept, and the holder then sits on the kept branch
+            const k = await this.keepLeftovers(holder.path, branch, dirty.length);
+            if (!k) return { ok: false, dirty: true, ...why(msg('wt.holderDirty', { branch, path: holder.path })) };
+            kept.push(k);
+          } else await this.write(['switch', '--detach'], holder.path);
         }
         if (!(await this.branchExists(branch))) await this.write(['branch', branch, INTEGRATION_BRANCH]);
         if (mine) await this.write(['switch', branch], path);
@@ -226,11 +260,44 @@ export class Worktrees {
           await this.write(['worktree', 'prune']);
           await this.write(['worktree', 'add', path, branch]);
         }
-        return { ok: true, path, branch, created: !mine };
+        return { ok: true, path, branch, created: !mine, ...(kept.length ? { kept } : {}) };
       } catch (e) {
         return { ok: false, dirty: false, ...why(msg('wt.prepareFailed', { error: gitErrorText(e) })) };
       }
     });
+  }
+
+  /**
+   * Uncommitted changes in a harness worktree on a task branch `oma/<task>` → commit them on a new `oma/leftover-<task>[-n]`
+   * branch (that worktree then sits there, clean). The task branch itself is untouched, so a retry starts from its last
+   * commit. Only harness branches; anything else (detached, the user's branch, a merge in progress) → undefined (ask a human).
+   * Uses only the write forms the git whitelist already has (`switch -c`, `add -- .`, `commit -m`). Call inside `serial`.
+   */
+  private async keepLeftovers(path: string, from: string, files: number): Promise<KeptLeftovers | undefined> {
+    if (!from.startsWith('oma/') || from === INTEGRATION_BRANCH || !path.startsWith(worktreesRoot(this.root))) return undefined;
+    const merging = await this.git(['rev-parse', '--verify', '--quiet', 'MERGE_HEAD'], path).then(
+      () => true,
+      () => false,
+    );
+    if (merging) return undefined;
+    const base = `oma/leftover-${from.slice(4).replace(/^leftover-/, '')}`.slice(0, 120);
+    let name = base;
+    for (let i = 2; (await this.branchExists(name)) && i < 100; i++) name = `${base}-${i}`;
+    if (await this.branchExists(name)) return undefined;
+    try {
+      await this.write(['switch', '-c', name], path); // the changes come along
+    } catch {
+      return undefined;
+    }
+    try {
+      await this.write(['add', '--', '.'], path);
+      await this.write(['commit', '-m', `oma: unfinished changes left on ${from} (kept so nothing is lost)`], path);
+      return { from, branch: name, files };
+    } catch {
+      // e.g. a commit hook refused: go back with the changes as they were (the branch stays, empty — harmless)
+      await this.write(['switch', from], path).catch(() => undefined);
+      return undefined;
+    }
   }
 
   /** 담당이 커밋하지 않은 변경을 커밋한다 (진행 중인 머지도 마무리). 커밋했으면 true */
@@ -350,6 +417,9 @@ export class Worktrees {
         await this.write(['merge', '--abort'], cwd).catch(() => undefined);
         return { ok: false, conflict: true, files, ...why(msg('wt.mergeConflict', { files: files.join(', ') })) };
       }
+      // qa-29 N5: the project folder has files in the way → name them, no raw git text
+      const o = cwd === this.root ? overwrittenFiles(e) : undefined;
+      if (o) return { ok: false, conflict: false, ...why(msg(o.kind === 'untracked' ? 'wt.untrackedInTheWay' : 'wt.localChangesInTheWay', { files: fileList(o.files) })) };
       return { ok: false, conflict: false, ...why(msg('wt.mergeFailed', { error: gitErrorText(e) })) };
     }
     return { ok: true, commit: (await this.git(['rev-parse', 'HEAD'], cwd)).trim() };
