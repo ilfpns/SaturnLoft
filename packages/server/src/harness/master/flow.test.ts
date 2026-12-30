@@ -66,6 +66,7 @@ function fakeHerdr(names: string[]) {
 let base: string;
 let root: string;
 beforeEach(async () => {
+  flows.length = 0;
   base = await realpath(await mkdtemp(join(tmpdir(), 'oma-ns1-')));
   root = join(base, 'repo');
   await mkdir(root);
@@ -82,6 +83,10 @@ beforeEach(async () => {
 afterEach(async () => {
   await rm(base, { recursive: true, force: true });
 });
+
+/** 이 테스트에서 만든 MasterFlow (drain이 모두 기다린다) */
+const flows: MasterFlow[] = [];
+const keep = (f: MasterFlow) => (flows.push(f), f);
 
 describe('NS1a Master flow (fake herdr, real git)', () => {
   const config: HarnessConfig = { prefix: 'ns', testCommand: 'npm test', dailyBudgetUsd: null, lang: { user: 'ko', worker: 'en' }, hooksConsent: false, createdAt: '', version: 1 };
@@ -118,13 +123,20 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
       guard: { write: async (_root, agent, policy) => void policies.push({ agent, policy }) },
       broadcast: (_o, e) => events.push(e),
     });
+    keep(flow);
     return { h, rt, flow, events, policies };
   }
   /** 비동기 알림(onTask/onGates → flow)이 끝날 때까지 */
+  /**
+   * 비동기 알림(onTask/onGates → flow)이 끝날 때까지 — 타이머가 아니라 런타임 게이트 단계와 MasterFlow의 처리 중인 일이 모두 끝날 때까지
+   * (flow 처리가 새 tick·게이트를 부를 수 있어서 둘 다 조용해질 때까지 반복)
+   */
   const drain = async (rt: HarnessRuntime) => {
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 50; i++) {
       await rt.settle();
-      await new Promise((r) => setTimeout(r, 20));
+      await Promise.all(flows.map((f) => f.idle()));
+      await new Promise((r) => setImmediate(r));
+      if (!(rt as unknown as { pipelineRuns: Set<unknown> }).pipelineRuns.size && !(rt as unknown as { ticking?: unknown }).ticking && flows.every((f) => !(f as unknown as { inflight: Set<unknown> }).inflight.size)) return;
     }
   };
 
@@ -210,7 +222,7 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
     const pushed: [number, string][] = [];
     const watcher = new MasterFlow({ office: async () => ({ root, prefix: 'ns', roles: async () => ROLES }), runtime: async () => rt, peekRuntime: () => rt, broadcast: () => undefined, onInbox: (_o, count, head) => pushed.push([count, head.phase]) });
     await watcher.onGates('o', rt.gates(), rt);
-    await new Promise((r) => setTimeout(r, 20));
+    await watcher.idle();
     expect(pushed.at(-1)).toEqual([1, 'waiting']);
     expect(await watcher.inboxCounts(['o'])).toEqual({ total: 1, offices: { o: 1 } });
 
@@ -423,6 +435,7 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
           },
         },
       });
+      keep(flow);
       return { h, rt, flow, events, office, made, plans: () => plans, startCalls };
     }
     const propose = async (flow: MasterFlow, newRoles: unknown[]) => {

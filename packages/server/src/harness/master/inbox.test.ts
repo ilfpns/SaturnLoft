@@ -54,7 +54,11 @@ describe('inbox (D109)', () => {
     expect(by['preview:g-2']).toMatchObject({ taskIds: ['pv1', 'pv2'], primary: { url: '/api/offices/o/goals/g-2/approve' } });
     expect(by['failed:test']).toMatchObject({ count: 2, taskIds: ['f1', 'f2'] });
     expect(by['failed:test']!.primary).toBeUndefined();
-    expect(by['failed:conflict']).toMatchObject({ primary: { id: 'restart', url: '/api/offices/o/tasks/rv/restart-branch' }, secondary: { id: 'skip', method: 'PATCH', body: { status: 'skipped' } } });
+    expect(by['failed:conflict']).toMatchObject({ primary: { id: 'restart', url: '/api/offices/o/tasks/rv/restart-branch' }, secondary: { id: 'stop', method: 'PATCH', body: { status: 'skipped' } } });
+    // 실패 표준 (D113): 하나일 때 카드 데이터 전부 — 원인·사람 말·추천 이유·보장 문구·버튼 순서
+    expect(by['failed:conflict']!.failure).toMatchObject({ cause: 'conflict', reason: { code: 'fail.reason.conflict' }, guarantee: { code: 'fail.nothingMerged' }, actions: [{ id: 'restart', why: { code: 'fail.why.revertFailed' } }, { id: 'stop' }] });
+    expect(by['failed:conflict']!.why).toEqual({ code: 'fail.reason.conflict', params: {} });
+    expect(by['failed:test']!.failure).toBeUndefined(); // 묶음은 카드 데이터 없이 (각 작업에서)
     expect(by['perm:ns-dev']).toMatchObject({ primary: { body: { action: 'allow', fingerprint: 'fp' } }, secondary: { body: { action: 'deny' } }, feedId: 'perm:ns-dev' });
     expect(by['question:a:1:0']).toMatchObject({ primary: { url: '/api/offices/o/master/questions/a%3A1%3A0/answer' }, why: { code: 'raw', params: { s: 'Add lodash?' } } });
     for (const i of items) expect(i.ifIgnored.code, i.id).toMatch(/^inbox\.ignore/);
@@ -62,7 +66,12 @@ describe('inbox (D109)', () => {
 
   it('a single failed task gets [다시 해 보기] (PATCH queued) and [이 작업 빼고 계속]; refused permission prompts have no allow button', () => {
     const [f] = buildInbox({ ...base, tasks: [task('f', { status: 'failed', attention: 'needs-human' })] });
-    expect(f).toMatchObject({ id: 'failed:agent', primary: { id: 'retry', method: 'PATCH', url: '/api/offices/o/tasks/f', body: { status: 'queued' } } });
+    expect(f).toMatchObject({ id: 'failed:agent', primary: { id: 'retry', method: 'PATCH', url: '/api/offices/o/tasks/f', body: { status: 'queued' } }, secondary: { id: 'stop' }, failure: { cause: 'agent', actions: [{ id: 'retry', why: { code: 'fail.why.agent' } }, { id: 'stop' }] } });
+    // 예산: 추천이 화면 열기 → primary 없음 (failure.actions로 그린다), secondary = 그만두기
+    const [b] = buildInbox({ ...base, tasks: [task('b', { status: 'failed', attention: 'budget-stop' })] });
+    expect(b!.failure!.actions.map((a) => a.id)).toEqual(['open-budget', 'stop']);
+    expect(b!.primary).toBeUndefined();
+    expect(b!.secondary).toMatchObject({ id: 'stop' });
     const [p] = buildInbox({ ...base, feed: [{ id: 'perm:ns-m', kind: 'pane.waitingPermission', at: 1, firstAt: 1, agent: 'ns-m', data: { tool: 'Bash', writes: false, oneTimeAllowed: false, refusal: { code: 'perm.readOnlyBash' }, fingerprint: 'x', state: 'waiting' } }] });
     expect(p!.primary).toBeUndefined();
     expect(p).toMatchObject({ risk: 'medium', why: { code: 'perm.readOnlyBash' }, secondary: { id: 'deny' } });

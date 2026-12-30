@@ -227,8 +227,11 @@ describe('HarnessRuntime H4 (worktrees, gates)', () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     let testsRun = 0;
+    let started!: () => void;
+    const testStarted = new Promise<void>((r) => (started = r));
     const slowTest = async (cmd: string, cwd: string) => {
       testsRun++;
+      started();
       await gate;
       return runTest(cmd, cwd);
     };
@@ -241,7 +244,7 @@ describe('HarnessRuntime H4 (worktrees, gates)', () => {
     h.status.set(a.assigneeName!, 'idle');
     await writeFile(join(root, a.resultPath!), '# Summary\n\nworker done\n');
     await rt.checkResult(a.resultPath!);
-    for (let i = 0; i < 50 && testsRun === 0; i++) await new Promise((r) => setTimeout(r, 10));
+    await testStarted; // 시간이 아니라 테스트 명령이 실제로 시작된 때까지 (부하에서도 결정적)
     expect(testsRun).toBe(1); // the test command is running on the old side
     await rt.handOver(20); // drain window ends while the test still runs
     release();
