@@ -6707,6 +6707,10 @@ button.tb-card:focus-visible {
 .tl-step.todo {
   opacity: 0.5;
 }
+/* nothing to do for this step (no changes → nothing to merge): neutral, readable, not pending */
+.tl-step.skipped .tl-step-name {
+  color: var(--dim);
+}
 .tl-step.failed .tl-step-name {
   color: color-mix(in srgb, var(--st-err) 70%, white);
 }

@@ -94,6 +94,13 @@ describe('task timeline', () => {
     // qa-23 C1: a finished task shows only the steps it went through (no test command, no review role → no "Review — done")
     expect(states(task({ ...w, status: 'done', mergedAs: 'abc' }))).toEqual(['assigned:done', 'work:done', 'merge:done']);
   });
+  it('a task that changed nothing: merge is skipped, not "not yet" (qa-25 C1)', () => {
+    const w = { branch: 'oma/t1' };
+    const none = task({ ...w, status: 'done', startedAt: 10, endedAt: 20, reasonMsg: { code: 'task.noChanges', params: { branch: 'oma/t1', integration: 'oma/integration' } } });
+    expect(states(none)).toEqual(['assigned:done', 'work:done', 'merge:skipped']);
+    expect(taskTimeline(none)[1]).toEqual({ id: 'work', state: 'done', ts: 20 });
+    expect(states(task({ ...w, status: 'running', reasonMsg: { code: 'task.noChanges' } })).pop()).toBe('merge:todo');
+  });
 });
 
 describe('git board recommended action', () => {

@@ -59,9 +59,9 @@ export const PHASE_LABEL: Record<TaskPhase, string> = labels({ work: 'tp.work', 
 
 const STEP_LABEL: Record<StepId, string> = labels({ assigned: 'tb.stAssigned', work: 'tb.stWork', test: 'tb.stTest', review: 'tb.stReview', merge: 'tb.stMerge' });
 export const STEP_FAILED: Record<StepId, string> = labels({ assigned: 'tb.stAssignedFail', work: 'tb.stWorkFail', test: 'tb.stTestFail', review: 'tb.stReviewFail', merge: 'tb.stMergeFail' });
-const STEP_STATE: Record<StepState, string> = labels({ done: 'tb.stateDone', failed: 'tb.stateFailed', current: 'tb.stateCurrent', todo: 'tb.stateTodo' });
-const STEP_TONE: Record<StepState, Tone> = { done: 'done', failed: 'err', current: 'work', todo: 'rest' };
-const STEP_GLYPH: Record<StepState, GlyphName> = { done: 'done', failed: 'err', current: 'work', todo: 'dot' };
+const STEP_STATE: Record<StepState, string> = labels({ done: 'tb.stateDone', failed: 'tb.stateFailed', current: 'tb.stateCurrent', todo: 'tb.stateTodo', skipped: 'tb.stateSkipped' });
+const STEP_TONE: Record<StepState, Tone> = { done: 'done', failed: 'err', current: 'work', todo: 'rest', skipped: 'rest' };
+const STEP_GLYPH: Record<StepState, GlyphName> = { done: 'done', failed: 'err', current: 'work', todo: 'dot', skipped: 'dot' };
 const hhmm = (ts: number) => {
   const d = new Date(ts);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -75,7 +75,7 @@ export function TaskTimeline({ task }: { task: Task }) {
         <li key={st.id} className={`tl-step ${st.state}`} aria-current={st.state === 'current' ? 'step' : undefined}>
           <StatusDot tone={STEP_TONE[st.state]} glyph={STEP_GLYPH[st.state]} />
           <span className="tl-step-name">
-            {st.state === 'failed' ? STEP_FAILED[st.id] : st.state === 'current' && st.id === 'work' ? t('tb.stWorking') : STEP_LABEL[st.id]}
+            {st.state === 'failed' ? STEP_FAILED[st.id] : st.state === 'skipped' ? t('tb.stMergeNone') : st.state === 'current' && st.id === 'work' ? t('tb.stWorking') : STEP_LABEL[st.id]}
             <span className="sr-only"> — {STEP_STATE[st.state]}</span>
           </span>
           {st.ts !== undefined && <span className="tl-step-ts">{hhmm(st.ts)}</span>}
