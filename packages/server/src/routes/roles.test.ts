@@ -234,6 +234,53 @@ describe('D78 reconnect after a restart (dev-79)', () => {
     expect((await app!.inject(`/api/offices/${OFFICE}/autostart`)).json<AutoStartStatus>()).toMatchObject({ enabled: true, team: { state: 'ok' } });
   });
 
+  // dev3-52 (qa-31 #8): a role the user adds in the Team roles editor is approved right away; one dropped on disk still asks
+  const dev2: RoleDraft = { ...reviewer, name: 'dev2', permissions: { write: true, git: 'none', paths: [] }, body: '# 책임\n두 번째 개발자.\n' };
+  const taskFor = async (role: string) => {
+    const posted = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/goals`, headers: H, payload: { goal: `Work for ${role}` } });
+    const id = (posted.json() as { tasks: { id: string }[] }).tasks[0]!.id;
+    expect((await app!.inject({ method: 'PATCH', url: `/api/offices/${OFFICE}/tasks/${id}`, headers: H, payload: { role } })).statusCode).toBe(200);
+    return id;
+  };
+  const taskOf = async (id: string) => ((await app!.inject(`/api/offices/${OFFICE}/tasks`)).json() as { tasks: { id: string; attention?: string; reasonMsg?: { code: string } }[] }).tasks.find((t) => t.id === id)!;
+  const tick = async (until: () => Promise<boolean>) => {
+    for (let i = 0; i < 300 && !(await until()); i++) {
+      await app!.inject(`/api/offices/${OFFICE}/tasks`);
+      await new Promise((r) => setTimeout(r, 15));
+    }
+  };
+
+  it('dev3-52: a role added in the Team roles editor joins the approved team → auto-start starts it with no approval', async () => {
+    await init();
+    await restart();
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/roles`, headers: H, payload: dev2 })).statusCode).toBe(200);
+    const st = (await app!.inject(`/api/offices/${OFFICE}/autostart`)).json<AutoStartStatus>();
+    expect(st).toMatchObject({ enabled: true, team: { state: 'ok' } });
+    calls.length = 0;
+    const id = await taskFor('dev2');
+    await tick(async () => starts().includes('rdemo-dev2'));
+    expect(starts()).toContain('rdemo-dev2');
+    expect((await taskOf(id)).reasonMsg?.code).not.toBe('task.roleNeedsApproval');
+    // removing it in the editor drops it from the record (no stale "changed" left behind)
+    expect((await app!.inject({ method: 'DELETE', url: `/api/offices/${OFFICE}/roles/dev2`, headers: H })).statusCode).toBe(200);
+    expect((await app!.inject(`/api/offices/${OFFICE}/autostart`)).json<AutoStartStatus>()).toMatchObject({ enabled: true, team: { state: 'ok' } });
+  });
+
+  it('dev3-52: a role file dropped on disk (not through the editor) still asks, and its task says the team change needs approval', async () => {
+    await init();
+    await restart();
+    const { writeFile } = await import('node:fs/promises');
+    const text = (await readFile(join(root, '.oma', 'roles', 'dev.md'), 'utf8')).replace(/^name: dev$/m, 'name: dev3');
+    await writeFile(join(root, '.oma', 'roles', 'dev3.md'), text);
+    const st = (await app!.inject(`/api/offices/${OFFICE}/autostart`)).json<AutoStartStatus>();
+    expect(st).toMatchObject({ enabled: false, team: { state: 'changed', changes: [{ role: 'dev3', kind: 'added', weaker: true }] } });
+    calls.length = 0;
+    const id = await taskFor('dev3');
+    await tick(async () => (await taskOf(id)).reasonMsg?.code === 'task.roleNeedsApproval');
+    expect(await taskOf(id)).toMatchObject({ attention: 'no-agent-for-role', reasonMsg: { code: 'task.roleNeedsApproval', params: { role: 'dev3', name: 'rdemo-dev3' } } });
+    expect(starts()).not.toContain('rdemo-dev3');
+  });
+
   it('a role that got more power while closed → no reconnect, only that change is shown; the body-only edit alone would not ask', async () => {
     await init();
     const { writeFile } = await import('node:fs/promises');

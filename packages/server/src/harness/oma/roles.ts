@@ -21,6 +21,11 @@ export interface RoleServiceOptions {
   onStarted?: (officeId: string, prefix: string, role: RoleDef, root: string, r: PaneStartResult) => void;
   /** 앱이 역할 파일을 썼다·지웠다 → 승인한 내용으로 기록 (sec-25 S25-2, RoleTrust) */
   onRoleWritten?: (root: string, role: string, text: string | null) => Promise<void>;
+  /**
+   * dev3-52 (qa-31 #8): the user added / removed roles in the Team roles editor (local CSRF routes only) → the approved team
+   * (D78) follows, like a chat-accepted role. Roles that appear on disk any other way still ask
+   */
+  onTeamEdited?: (officeId: string, change: { added: string[]; removed: string[] }) => Promise<void>;
 }
 
 type Ready = { status: HarnessStatus & { config: NonNullable<HarnessStatus['config']> } };
@@ -80,6 +85,11 @@ export class RoleService {
       throw e;
     }
     await this.opts.onRoleWritten?.(r.status.root, file.replace(/\.md$/, ''), p.text);
+    // a name that wasn't a role before = the user added it here (edits can't rename — rv.noRename; `removed` is only a safeguard)
+    if (!files.some((f) => f.role?.name === role.name)) {
+      const removed = editing && editing !== role.name ? [editing] : [];
+      await this.opts.onTeamEdited?.(officeId, { added: [role.name], removed }).catch(() => undefined);
+    }
     this.opts.onChange?.(officeId);
     return { ...out, file: `${OMA_DIR}/roles/${file}`, exists: true };
   }
@@ -116,6 +126,7 @@ export class RoleService {
     if (!f || !/^[a-z0-9][a-z0-9._-]*\.md$/i.test(f.file)) return omaError(404, msg('role.missing', { name }));
     await unlink(join(r.status.root, OMA_DIR, 'roles', f.file));
     await this.opts.onRoleWritten?.(r.status.root, f.file.replace(/\.md$/, ''), null).catch(() => undefined);
+    if (f.role) await this.opts.onTeamEdited?.(officeId, { added: [], removed: [f.role.name] }).catch(() => undefined);
     this.opts.onChange?.(officeId);
     return { removed: `${OMA_DIR}/roles/${f.file}` };
   }

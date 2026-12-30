@@ -153,6 +153,21 @@ export class TeamTrust {
     return true;
   }
 
+  /**
+   * dev3-52 (qa-31 #8): the user removed roles in the Team roles editor — drop them from the record too, so a removal never
+   * lingers as a "changed" item next to other pending changes. Removing is never weaker; nothing else in the record moves
+   */
+  async removeRoles(info: TeamInfo, names: readonly string[]): Promise<boolean> {
+    const have = await this.opts.store.get(info.root).catch(() => undefined);
+    if (!have || have === true) return false;
+    if (!sameRepo(have.repo, await repoIdentity(this.opts.runner, info.root))) return false;
+    const gone = new Set(names.filter((n) => !info.roles.some((r) => r.name === n)));
+    const roles = have.roles.filter((r) => !gone.has(r.name));
+    if (roles.length === have.roles.length) return false;
+    await this.opts.store.set(info.root, { ...have, approvedAt: (this.opts.now?.() ?? new Date()).toISOString(), roles, fingerprint: rolesFingerprint(roles) });
+    return true;
+  }
+
   forget(root: string): Promise<void> {
     return this.opts.store.set(root, undefined);
   }

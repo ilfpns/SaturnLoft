@@ -11,6 +11,17 @@ import { t, type Key } from '../i18n/index.ts';
  *   (same shape as dev-77's change review: [Show changes] · [Not now] (recommended) · [Reconnect as it is] after a confirm)
  */
 
+/** dev3-52: a task waits because the approved team changed (server reason code, D78) */
+export const TEAM_APPROVAL_CODE = 'task.roleNeedsApproval';
+const TEAM_CHANGE_EVENT = 'oma:team-change';
+
+/** "Review the team change" from a waiting task: the Tasks board's team-change card opens its list and takes focus */
+export function showTeamChange(officeId: string): void {
+  useStore.getState().openTask(officeId);
+  // the board (and its card) may mount after this click → tell it on the next frames
+  setTimeout(() => window.dispatchEvent(new CustomEvent(TEAM_CHANGE_EVENT, { detail: officeId })), 0);
+}
+
 /** how recent a reconnect must be to still be news when the page opens */
 const FRESH_MS = 2 * 60_000;
 
@@ -89,7 +100,25 @@ export function TeamChangeCard({ officeId, onToast }: { officeId: string; onToas
   // qa-29 C4: the confirm takes focus (its safe button), Esc goes back, and focus returns to [Reconnect as it is]
   const cancelRef = useRef<HTMLButtonElement>(null);
   const reconnectRef = useRef<HTMLButtonElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
   const wasConfirm = useRef(false);
+  // dev3-52: "Review the team change" from a task → show the list here, scrolled into view
+  const [asked, setAsked] = useState(0);
+  useEffect(() => {
+    const on = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== officeId) return;
+      setDismissed(false);
+      setOpen(true);
+      setAsked((n) => n + 1);
+    };
+    window.addEventListener(TEAM_CHANGE_EVENT, on);
+    return () => window.removeEventListener(TEAM_CHANGE_EVENT, on);
+  }, [officeId]);
+  useEffect(() => {
+    if (!asked || !cardRef.current) return;
+    cardRef.current.scrollIntoView({ block: 'nearest' });
+    cardRef.current.querySelector<HTMLButtonElement>('button')?.focus();
+  }, [asked, changes]);
   useEffect(() => {
     if (confirm) cancelRef.current?.focus();
     else if (wasConfirm.current) reconnectRef.current?.focus();
@@ -126,7 +155,7 @@ export function TeamChangeCard({ officeId, onToast }: { officeId: string; onToas
     }
   };
   return (
-    <div className="rt-warn cr-card team-change" role="status">
+    <div ref={cardRef} className="rt-warn cr-card team-change" role="status">
       <p className="cr-line">
         <b>{t('rc.changedTitle')}</b> — <span className="cr-weaker">{t('rc.changedWeaker', { list: weaker })}</span>
       </p>

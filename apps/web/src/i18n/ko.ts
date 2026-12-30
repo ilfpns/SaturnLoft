@@ -885,6 +885,8 @@ export const ko: Record<keyof typeof en, string> = {
   'ts.queued': 'queued',
   'ts.skipped': '건너뜀',
   'ta.noAgent': '맡을 에이전트가 없어요',
+  'ta.needsTeamApproval': '팀 변경 승인을 기다려요',
+  'ts.reviewTeamChange': '팀 변경 보기',
   'ta.busy': '맡은 에이전트가 다른 작업 중이에요',
   'ta.needsTerminal': '터미널에서 직접 해 주세요',
   'ta.blocked': '맡은 에이전트가 응답을 기다려요',
