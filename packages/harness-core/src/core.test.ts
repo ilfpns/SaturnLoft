@@ -107,7 +107,11 @@ describe('prefix', () => {
     expect(suggestPrefix('Oh-my-Agents')).toBe('oh-my-agents');
     expect(suggestPrefix('My Cool_Project.v2')).toBe('my-cool-proj');
     expect(suggestPrefix('a-very-long-name-')).toBe('a-very-long');
-    expect(suggestPrefix('한글')).toBe('oma');
+    // Korean folder names get a readable name, not "oma" (onb-3 U9); other scripts still fall back
+    expect(suggestPrefix('한글')).toBe('hangeul');
+    expect(suggestPrefix('기획서')).toBe('gihoekseo');
+    expect(suggestPrefix('회의록 2025')).toBe('hoeuirok-202');
+    expect(suggestPrefix('日本')).toBe('oma');
   });
 
   it('uniqueness against herdr panes (other repo = taken) and other offices', () => {

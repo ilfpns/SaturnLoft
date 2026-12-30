@@ -13,3 +13,4 @@ export * from './particle.ts';
 export * from './license.ts';
 export * from './remote.ts';
 export * from './plan.ts';
+export * from './gitInit.ts';

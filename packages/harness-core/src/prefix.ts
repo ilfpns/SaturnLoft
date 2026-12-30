@@ -2,9 +2,27 @@ import { resolve, sep } from 'node:path';
 import { koText, PREFIX_MAX, type PrefixCheck } from '@oma/shared';
 import { prefixError } from './config.ts';
 
-/** 저장소 이름 → 접두사 제안 (소문자, [a-z0-9-], 12자 이하) */
+const RR_INITIAL = ['g', 'kk', 'n', 'd', 'tt', 'r', 'm', 'b', 'pp', 's', 'ss', '', 'j', 'jj', 'ch', 'k', 't', 'p', 'h'];
+const RR_MEDIAL = ['a', 'ae', 'ya', 'yae', 'eo', 'e', 'yeo', 'ye', 'o', 'wa', 'wae', 'oe', 'yo', 'u', 'wo', 'we', 'wi', 'yu', 'eu', 'ui', 'i'];
+const RR_FINAL = ['', 'k', 'k', 'k', 'n', 'n', 'n', 't', 'l', 'k', 'm', 'p', 'l', 'l', 'p', 'l', 'm', 'p', 'p', 't', 't', 'ng', 't', 't', 'k', 't', 'p', 't'];
+
+/** Hangul syllables → Revised Romanization (letter by letter, no sound changes): 기획서 → gihoekseo (onb-3 U9) */
+export function romanizeHangul(text: string): string {
+  let out = '';
+  for (const ch of text) {
+    const c = ch.codePointAt(0)! - 0xac00;
+    if (c < 0 || c > 11171) {
+      out += ch;
+      continue;
+    }
+    out += RR_INITIAL[Math.floor(c / 588)]! + RR_MEDIAL[Math.floor((c % 588) / 28)]! + RR_FINAL[c % 28]!;
+  }
+  return out;
+}
+
+/** 저장소 이름 → 접두사 제안 (소문자, [a-z0-9-], 12자 이하). 한글 폴더 이름은 로마자로 (기획서 → gihoekseo) */
 export function suggestPrefix(repoName: string): string {
-  const s = repoName
+  const s = romanizeHangul(repoName)
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, '-')
     .replace(/-+/g, '-')

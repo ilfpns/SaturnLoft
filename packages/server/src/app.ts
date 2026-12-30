@@ -14,6 +14,8 @@ import { registerRepoRoutes, type RepoSource } from './routes/repos.ts';
 import { allowedOrigins, registerActionRoutes, type ActionRouteOptions, type ActionSource, type CsrfGuard } from './routes/actions.ts';
 import { registerLocalGate } from './security.ts';
 import { registerHarnessRoutes, type HarnessSource } from './routes/harness.ts';
+import { registerGitInitRoutes } from './routes/gitInit.ts';
+import { GitInitService } from './git/gitInit.ts';
 import { errBody, isOmaError, omaError, OmaService, type OmaError } from './harness/oma/service.ts';
 import { GitRunner } from './git/exec.ts';
 import { HarnessRuntimes, type HarnessRuntimesOptions, type RuntimeInfoSource } from './harness/runtime/runtimes.ts';
@@ -62,6 +64,8 @@ export interface AppOptions {
   repos?: RepoSource;
   /** 저장소 갱신 구독 → WS {type:'repo'} 브로드캐스트. 해제 함수를 돌려준다 */
   onRepo?: (listener: (repo: RepoState) => void) => () => void;
+  /** "바뀐 내용 기록 만들기" (D119). 기본: GitInitService (git allowlist runner). 테스트에서 바꾼다 */
+  gitInit?: Pick<GitInitService, 'preview' | 'create' | 'undo'>;
   /** 저장소 안전 조작 (GitActions). 없으면 조작 라우트는 404 */
   actions?: ActionSource | ((llm: LlmClient, store: ConnectionStore) => ActionSource);
   /** 세션 토큰·허용 Origin (테스트용) */
@@ -209,6 +213,18 @@ export async function buildApp(
     for (const a of bus.snapshot().agents) if (a.office) map.set(a.office.id, a.office);
     return [...map.values()];
   };
+  // D119: a project folder without git history gets one on the user's click (preview → confirm → create / undo)
+  registerGitInitRoutes(
+    app,
+    opts.gitInit ??
+      new GitInitService({
+        runner: new GitRunner(),
+        offices,
+        ...(opts.harnessHome ? { logFile: join(opts.harnessHome, 'git-init.log') } : {}),
+        onCreated: (id) => opts.repos?.recheck?.(id),
+      }),
+    guard,
+  );
   // role-guard 훅 (D90) · 역할 지문 (S25-2) — 사용자 소유 폴더가 있을 때만
   const roleGuard = opts.harnessHome ? new GuardFiles(join(opts.harnessHome, 'guard')) : undefined;
   const roleTrust = opts.harnessHome ? new RoleTrust(join(opts.harnessHome, 'role-trust')) : undefined;
