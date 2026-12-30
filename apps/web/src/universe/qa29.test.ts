@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentState, ChatEntry, FailureInfo } from '@oma/shared';
 import { getLang, setLang } from '../i18n/index.ts';
-import { byOrder, runFailureAction, upsertEvent, type ProgressEvent } from './masterFlow.ts';
+import { byOrder, failureActionUrlOk, runFailureAction, upsertEvent, type ProgressEvent } from './masterFlow.ts';
 import { cardKind, EventCard, failSettled, failureOf, triedText } from './MasterCards.tsx';
 import { timeline } from './MasterChat.tsx';
 import { panelChip, panelLead } from './MasterPanel.tsx';
@@ -141,5 +141,35 @@ describe('qa-29 C3: the Master header chip follows the center planet', () => {
     expect(panelChip(panelLead('master:o1', {}, 'o1', null), true)).toBe('sleeping');
     expect(panelChip(mk('shop-master', 'tool'), true)).toBe('planning');
     expect(panelLead('shop-dev', agents, 'o1', null)?.id).toBe('shop-dev');
+  });
+});
+
+describe('sec-35 S35-2: failure-card action URLs', () => {
+  it('only the two shapes the server builds; no dot segments (.., %2e%2e, any case), query, hash, other office or extra path', async () => {
+    expect(failureActionUrlOk('o1', 'PATCH', '/api/offices/o1/tasks/t-1')).toBe(true);
+    expect(failureActionUrlOk('o1', 'POST', '/api/offices/o1/tasks/t-1/restart-branch')).toBe(true);
+    for (const [m, u] of [
+      ['PATCH', '/api/offices/o1/../../api/settings'],
+      ['PATCH', '/api/offices/o1/tasks/../../x'],
+      ['PATCH', '/api/offices/o1/tasks/%2e%2e/%2e%2e/x'],
+      ['PATCH', '/api/offices/o1/tasks/%2E%2E'],
+      ['PATCH', '/api/offices/o1/tasks/.%2e'],
+      ['PATCH', '/api/offices/o1/tasks/.'],
+      ['POST', '/api/offices/o1/tasks/%2e%2E/restart-branch'],
+      ['PATCH', '/api/offices/o1/tasks/t?x=1'],
+      ['PATCH', '/api/offices/o1/tasks/t#x'],
+      ['PATCH', '/api/offices/o1/tasks/t\\..\\x'],
+      ['PATCH', '/api/offices/o2/tasks/t'],
+      ['PATCH', '//evil/api/offices/o1/tasks/t'],
+      ['PATCH', 'http://evil/api/offices/o1/tasks/t'],
+      ['POST', '/api/offices/o1/tasks/t'],
+      ['PATCH', '/api/offices/o1/tasks/t/restart-branch'],
+      ['POST', '/api/offices/o1/tasks/t/restart-branch/x'],
+      ['PATCH', '/api/offices/o1/tasks/'],
+      ['DELETE', '/api/offices/o1/tasks/t'],
+    ] as const)
+      expect(failureActionUrlOk('o1', m, u), `${m} ${u}`).toBe(false);
+    // runFailureAction refuses before any request
+    await expect(runFailureAction('o1', { method: 'PATCH', url: '/api/offices/o1/tasks/%2e%2e/%2e%2e/settings' })).rejects.toThrow('bad action');
   });
 });
