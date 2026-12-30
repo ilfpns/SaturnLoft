@@ -6,6 +6,7 @@ export * from './exclude.ts';
 export * from './gates.ts';
 export * from './instruction.ts';
 export * from './lock.ts';
+export * from './takeover.ts';
 export * from './noop.ts';
 export * from './planning.ts';
 export * from './rateLimit.ts';

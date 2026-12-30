@@ -221,6 +221,53 @@ describe('HarnessRuntime H4 (worktrees, gates)', () => {
     roles = [role('worker')];
   });
 
+  // sec-29 S29-3: fencing — the old holder stops before its next git write once the hand-over started
+  it('S29-3: a test step still running when the hand-over starts never merges afterwards (fenced)', async () => {
+    const h = fakeHerdr(['h4-worker']);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let testsRun = 0;
+    const slowTest = async (cmd: string, cwd: string) => {
+      testsRun++;
+      await gate;
+      return runTest(cmd, cwd);
+    };
+    const rt = make(h, [t('a')], { runTest: slowTest });
+    await rt.start();
+    await rt.plan('one file');
+    await rt.tick();
+    const a = get(rt, 'a');
+    await writeFile(join(a.worktree!, 'a.txt'), 'A\n');
+    h.status.set(a.assigneeName!, 'idle');
+    await writeFile(join(root, a.resultPath!), '# Summary\n\nworker done\n');
+    await rt.checkResult(a.resultPath!);
+    for (let i = 0; i < 50 && testsRun === 0; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(testsRun).toBe(1); // the test command is running on the old side
+    await rt.handOver(20); // drain window ends while the test still runs
+    release();
+    await rt.settle();
+    expect(await git(root, 'ls-tree', '--name-only', 'oma/integration')).not.toContain('a.txt');
+    expect(get(rt, 'a').mergedAs).toBeUndefined();
+    // state.json still has the task mid-pipeline for the new holder
+    expect(JSON.parse(await readFile(join(root, '.oma/tasks/state.json'), 'utf8')).tasks.find((x: Task) => x.id === 'a')).toMatchObject({ status: 'running' });
+    await rt.stop();
+  });
+
+  it('S29-3: the lock is re-checked right before merging into the integration branch', async () => {
+    const h = fakeHerdr(['h4-worker']);
+    let mine = true;
+    const rt = make(h, [t('a')], { stillMine: async () => mine });
+    await rt.start();
+    await rt.plan('one file');
+    await rt.tick();
+    mine = false; // another server took the lock meanwhile
+    await finishWork(rt, h, 'a', { 'a.txt': 'A\n' });
+    expect(get(rt, 'a')).toMatchObject({ status: 'running', phase: 'merge' });
+    expect(get(rt, 'a').mergedAs).toBeUndefined();
+    expect(await git(root, 'ls-tree', '--name-only', 'oma/integration')).not.toContain('a.txt');
+    await rt.stop();
+  });
+
   it('two write tasks run in parallel in separate worktrees → test → merge → merge-main gate → approve → main has both', async () => {
     const h = fakeHerdr(['h4-worker', 'h4-worker-2']);
     const rt = make(h, [t('a'), t('b')]);

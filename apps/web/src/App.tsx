@@ -2,6 +2,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { MasterPanel } from './universe/MasterPanel.tsx';
 import { WaitingPop } from './universe/WaitingPop.tsx';
 import { HandoffOffer } from './views/HandoffOffer.tsx';
+import { TakeoverNotice } from './views/Takeover.tsx';
 import { shownMode, useStore, type View } from './store.ts';
 import { Head, Rail } from './components/shell/Shell.tsx';
 import { Starfield } from './components/shell/Starfield.tsx';
@@ -335,6 +336,7 @@ function AppMain() {
       <ShortcutHelp />
       {!REMOTE && <AssignDialog />}
       {!REMOTE && <HandoffOffer />}
+      {!REMOTE && <TakeoverNotice />}
       <VersionBanner />
       {!classic && !REMOTE && <WaitingPop />}
       <Notice />

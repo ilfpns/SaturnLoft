@@ -455,6 +455,13 @@ export const SRV_KO = {
   'integ.gateClosed': "통합을 비워서 닫았어요 — 내용은 {branch}에 남아 있어요",
   'task.mergeParked': "통합에서 뺐어요 — main에는 없고 {branch}에 남아 있어요",
   'task.mergeRejected': "main으로 합치기를 거절했어요 ({gate}) — 아직 통합 브랜치에 있어요",
+  'takeover.handingOver': "이 프로젝트 하네스를 다른 SaturnLoft로 넘겨주는 중이에요",
+  'takeover.moved': "이 프로젝트 하네스는 다른 SaturnLoft({host})로 옮겨졌어요",
+  'takeover.alreadyHere': "이미 여기서 이 프로젝트 하네스를 돌리고 있어요",
+  'takeover.notStale': "그쪽 SaturnLoft가 아직 신호를 보내고 있어서 강제로 이어받을 수 없어요",
+  'takeover.busy': "다른 곳({host})에서 이미 이어받기를 요청하고 있어요",
+  'takeover.noRequest': "거절할 이어받기 요청이 없어요",
+  'takeover.failed': "이어받기 요청을 쓰지 못했어요: {error}",
   // ─── generic ───
   'raw': '{s}',
   'join.dot': '{a}\u00a0· {b}',

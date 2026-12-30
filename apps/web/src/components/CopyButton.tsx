@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { t } from '../i18n/index.ts';
+import { LineIcon } from './AboutIcons.tsx';
 
 export async function copyText(text: string): Promise<boolean> {
   try {
@@ -19,9 +20,13 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
-/** className을 주면 그 버튼 모양으로 (기본: 코드 블록 위 작은 복사 버튼) */
-export function CopyButton({ text, label = t('copy.copy'), className = 'copy' }: { text: string; label?: string; className?: string }) {
+/**
+ * className을 주면 그 버튼 모양으로 (기본: 코드 블록 위 작은 복사 버튼).
+ * `icons` (brief-33 §3-4, 진단 창): copy / check / circle-x 아이콘 + 글자, 결과는 aria-live로 읽어 준다 (색만으로 구분하지 않음)
+ */
+export function CopyButton({ text, label = t('copy.copy'), className = 'copy', icons = false }: { text: string; label?: string; className?: string; icons?: boolean }) {
   const [state, setState] = useState<'idle' | 'ok' | 'fail'>('idle');
+  const words = state === 'ok' ? t('copy.copied') : state === 'fail' ? t('copy.failed') : label;
   return (
     <button
       type="button"
@@ -31,7 +36,14 @@ export function CopyButton({ text, label = t('copy.copy'), className = 'copy' }:
         setTimeout(() => setState('idle'), 1500);
       }}
     >
-      {state === 'ok' ? t('copy.copied') : state === 'fail' ? t('copy.failed') : label}
+      {icons ? (
+        <>
+          <LineIcon name={state === 'ok' ? 'check' : state === 'fail' ? 'circleX' : 'copy'} className="copy-ic" />
+          <span aria-live="polite">{words}</span>
+        </>
+      ) : (
+        words
+      )}
     </button>
   );
 }
