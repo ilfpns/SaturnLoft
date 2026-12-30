@@ -104,6 +104,8 @@ interface OfficeState {
   unknownSince: Map<string, number>;
   running: boolean;
   lastKick: number;
+  /** dev3-52: the last consent check found the approved team changed (D78) — auto-start waits for the user's approval */
+  teamBlocked?: boolean;
 }
 
 const ONE_LINE = (s: string) => s.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
@@ -217,12 +219,25 @@ export class AutoStarter {
     // 연결됐던 담당이 사라졌다 → 다시 띄울 수 있게 잊는다
     if (a) o.agents.delete(name);
     if (this.herdr) void this.kick(officeId);
+    // dev3-52 (qa-31 #8): auto-start is on but waits for the team change to be approved — say that, not "no agent for role"
+    if (this.herdr && o.teamBlocked) return { attention: 'no-agent-for-role', reason: msg('task.roleNeedsApproval', { role: role.name, name }) };
     return undefined;
   }
 
+  /** dev3-52: the user changed the team in the app (roles editor) and the record followed — try starting again now */
+  teamApproved(officeId: string): void {
+    const o = this.offices.get(officeId);
+    if (o) o.lastKick = 0;
+    if (this.herdr) void this.kick(officeId).then(() => this.opts.onChange?.(officeId));
+  }
+
   /** consent = the approved team still matches (D78), or the plain per-repo flag when no TeamTrust is wired */
-  private async consent(info: AutoStartInfo): Promise<boolean> {
-    if (this.opts.team) return (await this.opts.team.check(info).catch(() => ({ state: 'none' as const }))).state === 'ok';
+  private async consent(info: AutoStartInfo, o?: OfficeState): Promise<boolean> {
+    if (this.opts.team) {
+      const state = (await this.opts.team.check(info).catch(() => ({ state: 'none' as const }))).state;
+      if (o) o.teamBlocked = state === 'changed' || state === 'repo-changed';
+      return state === 'ok';
+    }
     return this.opts.settings.get(info.root).catch(() => false);
   }
 
@@ -233,7 +248,11 @@ export class AutoStarter {
     const o = this.office(officeId, info.prefix);
     if (this.claimed.has(officeId) || this.now() - o.lastKick < (this.opts.retryMs ?? 30_000)) return false;
     o.lastKick = this.now();
-    if (!(await this.consent(info))) return false;
+    const wasBlocked = !!o.teamBlocked;
+    const ok = await this.consent(info, o);
+    // the waiting tasks' reason depends on it (dev3-52) → let the runtime look again when it flips
+    if (!!o.teamBlocked !== wasBlocked) this.opts.onChange?.(officeId);
+    if (!ok) return false;
     if (await this.lockedOut(officeId)) return false;
     if (this.claimed.has(officeId)) return false;
     this.claimed.add(officeId);

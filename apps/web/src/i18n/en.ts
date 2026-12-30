@@ -884,6 +884,8 @@ export const en = {
   'ts.queued': 'queued',
   'ts.skipped': 'Skipped',
   'ta.noAgent': 'No agent for role',
+  'ta.needsTeamApproval': 'Waiting for your team approval',
+  'ts.reviewTeamChange': 'Review the team change',
   'ta.busy': 'Agent busy elsewhere',
   'ta.needsTerminal': 'Needs you in its terminal',
   'ta.blocked': 'Agent awaiting approval',
@@ -2370,6 +2372,7 @@ export const en = {
 export const enSrv: Record<SrvCode, string> = {
   'task.pinMissing': 'Pinned agent missing: herdr {pin}',
   'task.roleMissing': 'No herdr agent named {name} is running. Press Start on the role in Team roles.',
+  'task.roleNeedsApproval': 'The {role} role starts once you approve the team change ({name}).',
   'task.noOtherAgent': 'No other agent available (avoiding: {avoid})',
   'task.agentBusyTask': '{name}: running another harness task',
   'task.agentBusyWorking': '{name}: working',

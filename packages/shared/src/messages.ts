@@ -17,6 +17,7 @@ export const SRV_KO = {
   // ─── task reasons (harness runtime) ───
   'task.pinMissing': '고정한 에이전트가 없어요: herdr {pin}',
   'task.roleMissing': 'herdr에 {name} 에이전트가 없어요. 팀 역할에서 시작하기를 눌러 주세요.',
+  'task.roleNeedsApproval': '팀 변경을 승인해야 {role} 역할이 시작돼요 ({name}).',
   'task.noOtherAgent': '다른 에이전트가 없어요 (피할 에이전트: {avoid})',
   'task.agentBusyTask': '{name}: 다른 하네스 작업을 하는 중이에요',
   'task.agentBusyWorking': '{name}: working',

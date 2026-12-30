@@ -494,6 +494,15 @@ export async function buildApp(
     // 손으로 띄운 담당도 핸드셰이크
     onStarted: (id, prefix, role, root, r) => autoStarter.adopt(id, prefix, role, root, r),
     ...(onRoleWritten ? { onRoleWritten } : {}),
+    // dev3-52 (qa-31 #8): a role the user adds in the Team roles editor is approved right away (like a chat-accepted role,
+    // dev2-44); a removed one leaves the record. Then autostart may start it without asking (D78)
+    onTeamEdited: async (id, change) => {
+      const i = await teamInfo(id);
+      if (!i) return;
+      if (change.removed.length) await teamTrust.removeRoles(i, change.removed);
+      if (change.added.length) await teamTrust.addRoles(i, change.added);
+      autoStarter.teamApproved(id);
+    },
   });
   registerAutoStartRoutes(app, autoStarter, officeGuard);
   // Master chat (plan-11 D79): laptop only, CSRF + office lock guard

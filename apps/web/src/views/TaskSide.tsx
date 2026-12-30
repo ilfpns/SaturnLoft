@@ -16,6 +16,7 @@ import { focusTarget } from './autoStartModel.ts';
 import { openPane } from './AutoStart.tsx';
 import { RoleChangeReview } from './ChangeReview.tsx';
 import { ResultSummary } from './ResultSummary.tsx';
+import { TEAM_APPROVAL_CODE, showTeamChange } from './TeamReconnect.tsx';
 
 export const STATUS_LABEL: Record<TaskStatus, string> = labels({
   pending: 'ts.pending',
@@ -57,6 +58,8 @@ export function attentionLabel(a: TaskAttention, herdr: HerdrCheck | undefined, 
   if (a === 'herdr-missing') return t(herdrAttentionKey(herdr));
   // a login / first-run screen in the agent's terminal is not an approval (qa-24 C1): the same words as the start bar
   if (a === 'agent-blocked' && reasonCode === 'auto.needsTerminal') return t('ta.needsTerminal');
+  // dev3-52 (qa-31 #8): auto-start waits for the team change to be approved (D78), not for a missing agent
+  if (a === 'no-agent-for-role' && reasonCode === TEAM_APPROVAL_CODE) return t('ta.needsTeamApproval');
   return ATTENTION_LABEL[a];
 }
 
@@ -330,7 +333,11 @@ export function TaskSide({
           title={attentionLabel(task.attention, herdr, task.reasonMsg?.code)}
           sub={reason}
           action={
-            paneAgent ? (
+            task.reasonMsg?.code === TEAM_APPROVAL_CODE ? (
+              <button className="btn sm" type="button" onClick={() => showTeamChange(officeId)}>
+                {t('ts.reviewTeamChange')}
+              </button>
+            ) : paneAgent ? (
               <button className="btn sm" type="button" onClick={() => void openPane(officeId, paneAgent, onToast)}>
                 {t('auto.openPane')}
               </button>

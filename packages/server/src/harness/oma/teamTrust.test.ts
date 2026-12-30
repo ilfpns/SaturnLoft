@@ -156,4 +156,21 @@ describe('D78 team check', () => {
     git.id.root = 'beef';
     expect(await t.roleApproved(info(), 'dev')).toBe(false); // another repo
   });
+
+  it('dev3-52: a role removed in the editor leaves the record; other pending changes still ask; a role still on disk stays', async () => {
+    const { t, store } = trust();
+    const guide: RoleDef = { ...roles().find((r) => r.name === 'dev')!, name: 'guide-writer', permissions: { write: true, git: 'none', paths: ['docs/guide/**'] } };
+    expect(await t.removeRoles(info(roles()), ['guide-writer'])).toBe(false); // no approval → nothing
+    await t.approve(info([...roles(), guide]));
+    // a widening made elsewhere meanwhile, then guide-writer removed in the editor
+    const gitWrites = edit(roles(), 'git', (r) => ({ ...r, permissions: { ...r.permissions, write: true } }));
+    expect(await t.removeRoles(info(gitWrites), ['guide-writer', 'git'])).toBe(true); // git is still on disk → kept
+    const rec = store.get(ROOT) as TeamRecord;
+    expect(rec.roles.map((r) => r.name)).not.toContain('guide-writer');
+    expect(rec.roles.map((r) => r.name)).toContain('git');
+    const check = await t.check(info(gitWrites));
+    expect(check).toMatchObject({ state: 'changed' });
+    expect((check as { changes: { role: string; kind: string }[] }).changes).toEqual([expect.objectContaining({ role: 'git', kind: 'changed' })]); // no stale "removed guide-writer"
+    expect(await t.removeRoles(info(gitWrites), ['guide-writer'])).toBe(false);
+  });
 });
