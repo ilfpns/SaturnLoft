@@ -135,6 +135,24 @@ export class TeamTrust {
     if (await this.opts.store.get(info.root).catch(() => undefined)) await this.approve(info);
   }
 
+  /**
+   * dev2-44 (qa-29 B4): the user accepted new roles from a chat proposal (NS1b) — that accept is the approval of those roles only.
+   * Adds them to an existing record of the same repo; anything else that changed since stays a pending change (nothing else widens).
+   * No record (or legacy `true`, or another repo) → nothing (the next check / wizard decides as before)
+   */
+  async addRoles(info: TeamInfo, names: readonly string[]): Promise<boolean> {
+    const have = await this.opts.store.get(info.root).catch(() => undefined);
+    if (!have || have === true) return false;
+    const cur = await this.current(info);
+    if (!sameRepo(have.repo, cur.repo)) return false;
+    const known = new Set(have.roles.map((r) => r.name));
+    const add = cur.roles.filter((r) => names.includes(r.name) && !known.has(r.name));
+    if (!add.length) return false;
+    const roles = [...have.roles, ...add];
+    await this.opts.store.set(info.root, { ...have, approvedAt: (this.opts.now?.() ?? new Date()).toISOString(), roles, fingerprint: rolesFingerprint(roles) });
+    return true;
+  }
+
   forget(root: string): Promise<void> {
     return this.opts.store.set(root, undefined);
   }

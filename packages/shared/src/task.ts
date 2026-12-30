@@ -177,6 +177,8 @@ export interface Task {
   ownsViolation?: string[];
   /** P2 거절 되돌리기가 실패 (D106) → [브랜치 버리고 처음부터 다시] */
   revertFailed?: boolean;
+  /** dev2-44 (qa-29 B2): uncommitted changes this task left in its worktree, kept on their own branch when the role's next task started */
+  kept?: { branch: string; files: number; at: number };
   /** 테스트 게이트가 본 브랜치 끝 커밋 (S27-5) — 머지 때 다르면 머지하지 않는다 */
   testedHead?: string;
   /** protected-review에서 사용자가 보는 커밋 (S27-5) — diff·승인이 이 커밋에 묶인다 */
@@ -370,4 +372,12 @@ export interface TaskFiles {
   result?: { path: string; text: string };
   /** `…-detail.md` next to the result (2-layer result, D45) — only when it exists */
   detail?: { path: string; text: string };
+}
+
+/**
+ * qa-29 N7: finished work that is in the integration branch but not yet added to the project — some task was merged
+ * (`mergedAs`) and no approved merge-main gate includes it. "Done" is only said after that approval.
+ */
+export function awaitingMainMerge(tasks: readonly Task[], gates: readonly Gate[]): boolean {
+  return tasks.some((t) => !!t.mergedAs && !gates.some((g) => g.kind === 'merge-main' && g.status === 'approved' && g.taskIds.includes(t.id)));
 }

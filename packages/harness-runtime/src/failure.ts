@@ -43,7 +43,8 @@ export function failureInfo(t: Task, c: FailureContext): FailureInfo {
   } else if (cause === 'budget') {
     actions.push({ id: 'open-budget', label: msg('fail.btnBudget'), why: msg('fail.why.budget'), open: { kind: 'budget' } });
   } else {
-    actions.push({ id: 'open-terminal', label: msg('fail.btnTerminal'), why: msg('fail.why.environment'), open: { kind: 'terminal', ...(t.assigneeName ? { id: t.assigneeName } : {}) } });
+    const dirty = t.reasonMsg?.code === 'wt.dirty' || t.reasonMsg?.code === 'wt.holderDirty';
+    actions.push({ id: 'open-terminal', label: msg('fail.btnTerminal'), why: msg(dirty ? 'fail.why.dirty' : 'fail.why.environment'), open: { kind: 'terminal', ...(t.assigneeName ? { id: t.assigneeName } : {}) } });
     actions.push(retry());
   }
   actions.push(stop);
@@ -61,6 +62,7 @@ export function failureInfo(t: Task, c: FailureContext): FailureInfo {
     nothingMerged,
     projectUnchanged,
     ...(guarantee ? { guarantee } : {}),
+    ...(t.kept ? { kept: msg('fail.kept', { n: t.kept.files, branch: t.kept.branch }) } : {}),
     actions: actions.slice(0, 4),
   };
 }

@@ -43,6 +43,8 @@ export interface MasterOffice {
 export interface MasterRolePort {
   create(officeId: string, name: string, text: string): Promise<{ file: string } | OmaError>;
   start(officeId: string, name: string): Promise<PaneStartResult | OmaError>;
+  /** dev2-44 B4: the user's accept approves these new roles in the D78 team record (only these; only if a record exists) */
+  approve?(officeId: string, names: string[]): Promise<void>;
 }
 
 export interface MasterFlowOptions {
@@ -296,6 +298,8 @@ export class MasterFlow {
           return made;
         }
         createdRoles.add(nr.name);
+        // the accept is the user's approval of this role (D78) — before its pane starts, so Tasks / restart don't ask again
+        await this.opts.roles!.approve?.(officeId, [nr.name]).catch((e: unknown) => this.opts.log?.('master role approve failed', { office: officeId, role: nr.name, error: String(e) }));
         const data: AgentCreatedData = { agent, role: nr.name, base: nr.base, kind: nr.kind, colorSeed: this.colorSeed(agent), new: true };
         const ev = s.tracker.put(`agent:${agent}`, { kind: 'agent.created', agent, role: nr.name, link: { kind: 'agent', id: agent }, data: data as unknown as Record<string, unknown> });
         if (ev) roleEvents.push(ev);
@@ -346,7 +350,7 @@ export class MasterFlow {
     const tasks = rt.tasks();
     const out: ProgressEvent[] = [];
     for (const t of tasks) out.push(...s.tracker.onTask(t));
-    out.push(...s.tracker.onGoals(rt.goals(), tasks));
+    out.push(...s.tracker.onGoals(rt.goals(), tasks, rt.gates()));
     await this.emit(officeId, s, out);
   }
 
@@ -365,7 +369,7 @@ export class MasterFlow {
     const s = await this.state(officeId);
     if (isOmaError(s) || !rt) return;
     if (task.status === 'failed') await this.refreshCtx(officeId, s, rt);
-    const out = [...s.tracker.onTask(task), ...s.tracker.onGoals(rt.goals(), rt.tasks())];
+    const out = [...s.tracker.onTask(task), ...s.tracker.onGoals(rt.goals(), rt.tasks(), rt.gates())];
     await this.emit(officeId, s, out);
     // D111: 끝난 작업의 needs-decision → Master 먼저 (기준·권한·비용·보호 파일은 사용자)
     if ((task.status === 'done' || task.status === 'failed') && task.summary && !task.kind && !task.reviewOf) await this.noteQuestions(officeId, s, task, rt);
@@ -410,7 +414,7 @@ export class MasterFlow {
         out.push(s.tracker.put(e.id, { kind: 'merge.done', data: data as unknown as Record<string, unknown> }) ?? e);
       } else out.push(e);
     }
-    out.push(...s.tracker.onGoals(rt.goals(), tasks));
+    out.push(...s.tracker.onGoals(rt.goals(), tasks, gates));
     await this.emit(officeId, s, out);
     void this.track(this.refreshInbox(officeId));
   }

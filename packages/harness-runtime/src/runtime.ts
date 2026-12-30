@@ -998,6 +998,12 @@ export class HarnessRuntime {
       }
       workdir = p.path;
       this.update(task, { worktree: p.path, branch: p.branch });
+      // qa-29 B2: a failed task's leftovers were kept on their own branch — note it on that task ("nothing was thrown away")
+      for (const k of p.kept ?? []) {
+        const from = this.state.tasks.find((t) => t.branch === k.from && t.id !== task.id) ?? (task.branch === k.from ? task : undefined);
+        if (from) this.update(from, { kept: { branch: k.branch, files: k.files, at: this.now() } });
+        this.opts.log?.('harness kept leftover changes', { office: this.officeId, task: from?.id, from: k.from, branch: k.branch, files: k.files });
+      }
       if (task.conflictFiles?.length) {
         // 병합 충돌 뒤 사람이 다시 보냄 → 통합 브랜치를 먼저 머지해 두고 충돌 표시만 고치게 한다
         const m = await this.wt!.mergeIntegrationInto(p.path);

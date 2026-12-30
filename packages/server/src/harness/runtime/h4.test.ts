@@ -116,7 +116,7 @@ describe('git write whitelist (H4 additions)', () => {
 });
 
 describe('worktree helpers', () => {
-  it('create → reuse on a new task branch → dirty refuses (needs-human)', async () => {
+  it('create → reuse on a new task branch → leftovers kept on their own branch (qa-29 B2) · detached dirty refuses (needs-human)', async () => {
     const wt = new Worktrees(root, new GitRunner());
     expect(await wt.usable()).toBe(true);
     const p1 = await wt.prepare('h-worker', 'a');
@@ -129,17 +129,40 @@ describe('worktree helpers', () => {
     const p2 = await wt.prepare('h-worker', 'b');
     expect(p2).toMatchObject({ ok: true, created: false, branch: 'oma/b', path: agentWorktree(root, 'h-worker') });
     expect((await git(agentWorktree(root, 'h-worker'), 'rev-parse', '--abbrev-ref', 'HEAD')).trim()).toBe('oma/b');
-    // 커밋 안 된 변경이 있으면 버리지 않고 멈춘다
-    await writeFile(join(agentWorktree(root, 'h-worker'), 'wip.txt'), 'wip\n');
+    // qa-29 B2: a failed task's uncommitted changes → kept on oma/leftover-b (nothing lost), oma/b untouched, next task starts clean
+    const w = agentWorktree(root, 'h-worker');
+    const tipB = await git(root, 'rev-parse', 'oma/b');
+    await writeFile(join(w, 'wip.txt'), 'wip\n');
+    await writeFile(join(w, 'README.md'), 'changed\n');
     const p3 = await wt.prepare('h-worker', 'c');
-    expect(p3).toMatchObject({ ok: false, dirty: true });
-    expect(await exists(join(agentWorktree(root, 'h-worker'), 'wip.txt'))).toBe(true);
-    expect(await wt.branchExists('oma/c')).toBe(false);
+    expect(p3).toMatchObject({ ok: true, branch: 'oma/c', kept: [{ from: 'oma/b', branch: 'oma/leftover-b', files: 2 }] });
+    expect(await exists(join(w, 'wip.txt'))).toBe(false);
+    expect(await wt.status(w)).toEqual([]);
+    expect(await git(root, 'rev-parse', 'oma/b')).toBe(tipB);
+    expect(await git(root, 'show', 'oma/leftover-b:wip.txt')).toBe('wip\n');
+    expect(await git(root, 'show', 'oma/leftover-b:README.md')).toBe('changed\n');
+    // again from the same task branch → a new name, the first is kept
+    await wt.prepare('h-worker', 'b');
+    await writeFile(join(w, 'wip.txt'), 'wip2\n');
+    expect(await wt.prepare('h-worker', 'c')).toMatchObject({ ok: true, kept: [{ branch: 'oma/leftover-b-2', files: 1 }] });
+    // not a harness branch (detached by hand) → refuse, untouched (needs-human)
+    await git(w, 'switch', '--detach');
+    await writeFile(join(w, 'wip.txt'), 'mine\n');
+    expect(await wt.prepare('h-worker', 'd')).toMatchObject({ ok: false, dirty: true, reasonMsg: { code: 'wt.dirty' } });
+    expect(await readFile(join(w, 'wip.txt'), 'utf8')).toBe('mine\n');
+    expect(await wt.branchExists('oma/d')).toBe(false);
+    await rm(join(w, 'wip.txt'));
     // 다른 담당에게 재시도: 브랜치를 쥔 worktree가 깨끗하면 떼어 낸다
-    await rm(join(agentWorktree(root, 'h-worker'), 'wip.txt'));
+    await wt.prepare('h-worker', 'b');
     const p4 = await wt.prepare('h-worker-2', 'b');
     expect(p4).toMatchObject({ ok: true, branch: 'oma/b', created: true });
-    expect((await git(agentWorktree(root, 'h-worker'), 'rev-parse', '--abbrev-ref', 'HEAD')).trim()).toBe('HEAD');
+    expect((await git(w, 'rev-parse', '--abbrev-ref', 'HEAD')).trim()).toBe('HEAD');
+    // …and when it is dirty (this task's earlier try by another agent), its leftovers are kept too
+    await wt.prepare('h-worker', 'e');
+    await writeFile(join(w, 'e.txt'), 'e\n');
+    const p5 = await wt.prepare('h-worker-2', 'e');
+    expect(p5).toMatchObject({ ok: true, branch: 'oma/e', kept: [{ from: 'oma/e', branch: 'oma/leftover-e', files: 1 }] });
+    expect((await git(w, 'rev-parse', '--abbrev-ref', 'HEAD')).trim()).toBe('oma/leftover-e');
   });
 
   it('qa-23 N5: a plain folder left at the worktree path is kept and a free path is used (no "already exists" loop)', async () => {
@@ -271,6 +294,28 @@ describe('HarnessRuntime H4 (worktrees, gates)', () => {
     await rt.stop();
   });
 
+  it('qa-29 B2: a failed task leaves files in the role worktree → the role\'s next task still runs; the leftovers are kept and noted on the failed task', async () => {
+    const h = fakeHerdr(['h4-worker']);
+    const rt = make(h, [t('a'), t('b')]);
+    await rt.start();
+    await rt.plan('two');
+    await rt.tick();
+    await rt.settle();
+    // the worker gives up and leaves a modified file behind
+    await finishWork(rt, h, 'a', { 'half.md': 'half done\n' }, 'failed');
+    for (let i = 0; i < 3 && get(rt, 'b').status === 'queued'; i++) {
+      if (get(rt, 'a').status === 'running') await finishWork(rt, h, 'a', { 'half.md': 'still half\n' }, 'failed');
+      await rt.tick();
+      await rt.settle();
+    }
+    expect(get(rt, 'a').status).toBe('failed');
+    expect(get(rt, 'b')).toMatchObject({ status: 'running', assigneeName: 'h4-worker', branch: 'oma/b' });
+    expect(get(rt, 'a').kept).toMatchObject({ branch: 'oma/leftover-a', files: 1 });
+    expect(await git(root, 'show', 'oma/leftover-a:half.md')).toContain('half');
+    expect(await exists(join(get(rt, 'b').worktree!, 'half.md'))).toBe(false);
+    await rt.stop();
+  });
+
   it('two write tasks run in parallel in separate worktrees → test → merge → merge-main gate → approve → main has both', async () => {
     const h = fakeHerdr(['h4-worker', 'h4-worker-2']);
     const rt = make(h, [t('a'), t('b')]);
@@ -309,6 +354,24 @@ describe('HarnessRuntime H4 (worktrees, gates)', () => {
     expect((await git(root, 'ls-tree', '--name-only', 'main')).split('\n').filter(Boolean).sort()).toEqual(['a.txt', 'b.txt', 'shared.txt']);
     expect(await loadGates(root)).toMatchObject([{ status: 'approved' }]);
     expect(rt.runtimeState().gatesPending).toBe(0);
+    await rt.stop();
+  });
+
+  it('qa-29 N5: a new file colliding with an untracked file in the project folder → plain reason naming the file, no raw git text', async () => {
+    const h = fakeHerdr(['h4-worker']);
+    const rt = make(h, [t('a')]);
+    await rt.start();
+    await rt.plan('one file');
+    await rt.tick();
+    await finishWork(rt, h, 'a', { 'a.txt': 'A\n' });
+    const [gate] = rt.gates();
+    await writeFile(join(root, 'a.txt'), 'my own draft\n'); // the user's untracked file in main
+    const r = await rt.approveGate(gate!.id, {});
+    expect(JSON.stringify(r)).toContain('wt.untrackedInTheWay');
+    expect(JSON.stringify(r)).toContain('a.txt');
+    expect(JSON.stringify(r)).not.toMatch(/Please move or remove|Aborting|strategy ort/);
+    expect(await readFile(join(root, 'a.txt'), 'utf8')).toBe('my own draft\n'); // untouched
+    await rm(join(root, 'a.txt'));
     await rt.stop();
   });
 
@@ -856,7 +919,7 @@ describe('HarnessRuntime H4 (worktrees, gates)', () => {
     await rt.stop();
   });
 
-  it('dirty agent worktree at dispatch → needs-human, nothing discarded', async () => {
+  it('dirty agent worktree at dispatch → kept on oma/leftover-<task> (qa-29 B2), the next task runs, nothing discarded', async () => {
     const h = fakeHerdr(['h4-worker']);
     const rt = make(h, [t('a'), t('b', { deps: ['a'] })]);
     await rt.start();
@@ -871,9 +934,10 @@ describe('HarnessRuntime H4 (worktrees, gates)', () => {
     await writeFile(join(wtPath, 'stray.txt'), 'stray');
     await rt.resume();
     await rt.tick();
-    expect(get(rt, 'b')).toMatchObject({ status: 'failed', attention: 'needs-human' });
-    expect(get(rt, 'b').reason).toContain('commit 안 한 변경');
-    expect(await readFile(join(wtPath, 'stray.txt'), 'utf8')).toBe('stray');
+    expect(get(rt, 'b')).toMatchObject({ status: 'running', branch: 'oma/b' });
+    expect(get(rt, 'a').kept).toMatchObject({ branch: 'oma/leftover-a', files: 1 });
+    expect(await git(root, 'show', 'oma/leftover-a:stray.txt')).toBe('stray');
+    expect(await exists(join(wtPath, 'stray.txt'))).toBe(false);
     await rt.stop();
   });
 
