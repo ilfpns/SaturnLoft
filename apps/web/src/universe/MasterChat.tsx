@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { ChatEntry, ChatView } from '@oma/shared';
 import { ChatPostError, fetchChat, fetchRoles, planPaneStart, postChat, startPane } from '../api.ts';
 import { useStore } from '../store.ts';
+import { waitingFor } from '../offices.ts';
 import { msgText, t } from '../i18n/index.ts';
 import { HarnessDialog } from '../components/HarnessDialog.tsx';
 import { useNotRepo } from '../components/NotRepo.tsx';
@@ -175,6 +176,8 @@ export function MasterChatBox({ officeId, goalActive = false, goals = 0 }: { off
   // qa-28 N2 / qa-29 N1: not before the chat view says where we are, and never without a team (no feed to read)
   const feedOk = feedAllowed(view);
   const events = useStore((s) => s.progress[officeId]) ?? NO_EVENTS;
+  // qa-29 N2: the footer's "Waiting N" is the same number as the rail / Waiting popover (the server inbox + questions)
+  const waitingN = useStore((s) => waitingFor(s.agents, s.runtimes, officeId, s.tasks, s.inbox).n);
   useEffect(() => {
     if (!feedOk) return;
     let alive = true;
@@ -381,7 +384,7 @@ export function MasterChatBox({ officeId, goalActive = false, goals = 0 }: { off
         )}
         <div className="mc-hint">
           <span>{t('mc.hint')}</span>
-          <span className="mc-hint-r">{t('mc.counts', { goals, n: view?.queued ?? 0 })}</span>
+          <span className="mc-hint-r">{t('mc.counts', { goals, n: waitingN })}</span>
           {/* plan-16 Q5: the chat / send-as-goal toggle stays an advanced item under "···" */}
           {!chatOff && (
             <details className="mc-more">

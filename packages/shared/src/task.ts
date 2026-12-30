@@ -286,6 +286,19 @@ export interface GateDetail {
   carried?: IntegrationCarried;
 }
 
+/**
+ * gate tests that ran a command (qa-29 N6): with no test command the test step passes with an empty command — that is
+ * "no test command", never "tests 1/1 passed"
+ */
+export function ranTests<T extends { command: string }>(tests: readonly T[]): T[] {
+  return tests.filter((x) => x.command.trim() !== '');
+}
+
+/** every test record is a "no test command" pass */
+export function noTestCommand(tests: readonly { command: string }[]): boolean {
+  return tests.length > 0 && ranTests(tests).length === 0;
+}
+
 /** work sitting in `oma/integration` that no one approved (qa-23 M5) */
 export interface IntegrationCarried {
   /** commits ahead of the default branch when it was noticed */
