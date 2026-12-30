@@ -99,7 +99,8 @@ export function eventText(e: ProgressEvent): string {
     case 'merge.done':
       return t('ev.mergeDone');
     case 'goal.done':
-      return t('ev.goalDone', { done: num(d.criteriaPassed), total: num(d.criteria) });
+      // qa-29 N7: not "finished" until the merge into the project is approved
+      return t(d.mergeWaiting ? 'ev.goalDoneWaiting' : 'ev.goalDone', { done: num(d.criteriaPassed), total: num(d.criteria) });
     case 'question.asked':
       return t('ev.question', { text: str(d.text) });
     case 'question.answered':
