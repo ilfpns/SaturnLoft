@@ -8,6 +8,7 @@ import { getLang, msgText, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 import { HerdrRequirement, herdrState, useHerdrCheck } from './HerdrStatus.tsx';
 import { useStore } from '../store.ts';
+import { NotRepoText } from './NotRepo.tsx';
 
 /**
  * 오피스 하네스 (H1): 아직 `.oma/`가 없으면 3단계 설정 (소개·herdr 확인 → 팀 고르기 → 확인, brief-10 §3-11) → 만든 파일 목록, 있으면 읽기 전용 역할 목록.
@@ -39,6 +40,16 @@ export function HarnessDialog({ officeId, onClose }: { officeId: string; onClose
     return (
       <Modal title={t('rp.harness')} onClose={onClose}>
         <p className="note">{t('common.loading')}</p>
+      </Modal>
+    );
+  // qa-25 N2: not a git repository root → the reason and the next step, not a wizard that can't finish
+  if (status.notRepo)
+    return (
+      <Modal title={t('rp.harness')} onClose={onClose}>
+        <div className="not-repo">
+          <h3>{t('tg.notRepoTitle')}</h3>
+          <NotRepoText info={status} />
+        </div>
       </Modal>
     );
   if (result) return <InitDone result={result} onRoles={() => (setStatus(result.status), setResult(undefined))} onClose={onClose} />;

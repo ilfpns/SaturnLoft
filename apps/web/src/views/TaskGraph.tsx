@@ -35,6 +35,7 @@ import { agentsInOffice } from '../offices.ts';
 import { GOAL_CELLS, goalSummary } from './goalPanel.ts';
 import { termTip } from '../components/Term.tsx';
 import { breakable } from '../components/breakable.tsx';
+import { NotRepoCard, type NotRepoInfo } from '../components/NotRepo.tsx';
 
 export const TASK_COLORS: Record<TaskStatus, number> = {
   pending: 0x8d8a83,
@@ -386,14 +387,21 @@ export function TaskGraph() {
   // 하네스가 없고 작업도 없으면 그래프 자리에 안내 카드 (외부 하네스가 Task를 올렸으면 그래프만). 일 맡기기는 창으로 (brief-27)
   const noHarness = mode === 'legacy' && tasks.length === 0;
   // M8: a harness exists but `.oma/` is committed → explain + fix instead of "Set up the harness"
+  // qa-25 N2: a folder that isn't a git repository root can't have a harness → say so instead of "Set up the harness"
   const [committed, setCommitted] = useState(false);
+  const [notRepo, setNotRepo] = useState<NotRepoInfo>();
   const [committedSeq, setCommittedSeq] = useState(0);
   useEffect(() => {
     setCommitted(false);
+    setNotRepo(undefined);
     if (!noHarness || !officeId) return;
     let alive = true;
     fetchHarness(officeId)
-      .then((s) => alive && setCommitted(!!s.committed))
+      .then((s) => {
+        if (!alive) return;
+        setCommitted(!!s.committed);
+        setNotRepo(s.notRepo ? { root: s.root, notRepo: s.notRepo, ...(s.repoTop ? { repoTop: s.repoTop } : {}) } : undefined);
+      })
       .catch(() => undefined);
     return () => {
       alive = false;
@@ -488,7 +496,9 @@ export function TaskGraph() {
       <div className="graph-wrap">
         <div className="graph-area">
           {noHarness ? (
-            officeId && committed ? (
+            officeId && notRepo ? (
+              <NotRepoCard info={notRepo} onRecheck={() => setCommittedSeq((n) => n + 1)} />
+            ) : officeId && committed ? (
               <CommittedOmaCard onRecheck={() => setCommittedSeq((n) => n + 1)} />
             ) : officeId ? (
               <EmptyCard

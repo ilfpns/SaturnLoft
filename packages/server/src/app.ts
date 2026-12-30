@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
 import type { WebSocket } from 'ws';
 import { freemem, homedir, loadavg, totalmem } from 'node:os';
-import { isSummaryLang, msg, SNAPSHOT_LOG_LIMIT, type AgentOffice, type AgentState, type HerdrCheck, type RepoState, type ServerInfo, type ServerMessage, type SourceStatus, type SystemStatus } from '@oma/shared';
+import { isSummaryLang, msg, SNAPSHOT_LOG_LIMIT, type AgentOffice, type AgentState, type HarnessStatus, type HerdrCheck, type RepoState, type ServerInfo, type ServerMessage, type SourceStatus, type SystemStatus } from '@oma/shared';
 import { Bus } from './bus.ts';
 import { registerWebhookRoutes } from './adapters/webhook.ts';
 import { ApiKeyAdapter, LlmClient } from './adapters/apiKey.ts';
@@ -14,7 +14,7 @@ import { registerRepoRoutes, type RepoSource } from './routes/repos.ts';
 import { allowedOrigins, registerActionRoutes, type ActionRouteOptions, type ActionSource, type CsrfGuard } from './routes/actions.ts';
 import { registerLocalGate } from './security.ts';
 import { registerHarnessRoutes, type HarnessSource } from './routes/harness.ts';
-import { errBody, isOmaError, omaError, OmaService } from './harness/oma/service.ts';
+import { errBody, isOmaError, omaError, OmaService, type OmaError } from './harness/oma/service.ts';
 import { GitRunner } from './git/exec.ts';
 import { HarnessRuntimes, type HarnessRuntimesOptions, type RuntimeInfoSource } from './harness/runtime/runtimes.ts';
 import { execHerdr, type GitPort, type HarnessRuntime, type HerdrExec } from '@oma/harness-runtime';
@@ -316,16 +316,17 @@ export async function buildApp(
     const held = await runtimes.heldElsewhere(id);
     if (held) return reply.code(409).send(errBody(omaError(409, msg('lock.heldBy', { pid: held.pid, host: held.host }))));
   };
+  const withRuntime = (id: string, s: HarnessStatus | OmaError): HarnessStatus | OmaError => {
+    if (isOmaError(s) || s.notRepo) return s;
+    const rt = runtimes.peek(id);
+    return rt ? { ...s, ...(rt.budget ? { budget: rt.budget } : {}), limits: rt.limits ?? [] } : s;
+  };
   registerHarnessRoutes(
     app,
     {
       // 런타임이 떠 있으면 오늘 예산·레이트리밋을 붙인다
-      status: async (id) => {
-        const s = await oma.status(id);
-        if (isOmaError(s)) return s;
-        const rt = runtimes.peek(id);
-        return rt ? { ...s, ...(rt.budget ? { budget: rt.budget } : {}), limits: rt.limits ?? [] } : s;
-      },
+      status: async (id) => withRuntime(id, await oma.status(id)),
+      view: async (id) => withRuntime(id, await (oma.view ? oma.view(id) : oma.status(id))),
       prefixCheck: (id, p) => oma.prefixCheck(id, p),
       // 초기화하면 바로 런타임을 띄운다
       init: async (id, body) => {

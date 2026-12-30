@@ -12657,6 +12657,21 @@ button.cx2-row-btn {
   flex-wrap: wrap;
   margin: 10px 0 4px;
 }
+/* qa-25 N2: folder that can't hold a harness (Tasks empty card + harness dialog) — long paths wrap */
+.not-repo-path code,
+.not-repo-note code {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.empty-card .not-repo-note {
+  margin-bottom: 12px;
+}
+.not-repo h3 {
+  margin: 0 0 8px;
+}
+.not-repo .committed-cmd {
+  justify-content: flex-start;
+}
 .autostart-starting {
   display: flex;
   align-items: center;

@@ -6,6 +6,7 @@ import { stationEmpty } from './offices.ts';
 import { cpuCores } from './views/dashboardModel.ts';
 import { usageCells } from './components/panel/parts.tsx';
 import { DisconnectedBanner, EmptyState } from './components/EmptyState.tsx';
+import { NotRepoCard } from './components/NotRepo.tsx';
 import { en } from './i18n/en.ts';
 import { ko } from './i18n/ko.ts';
 import { getLang, setLang } from './i18n/index.ts';
@@ -72,6 +73,42 @@ describe('welcome card / disconnected banner copy', () => {
     for (const [k, v] of Object.entries(ko)) {
       expect(v.includes('pnpm dev'), k).toBe(false);
       expect(v.includes('제어 패널'), k).toBe(false);
+    }
+  });
+});
+
+describe('Tasks empty state for a folder that isn\'t a git repository root (qa-25 N2)', () => {
+  const render = (info: Parameters<typeof NotRepoCard>[0]['info']) => renderToStaticMarkup(createElement(NotRepoCard, { info, onRecheck: () => undefined }));
+  it('says so up front in EN/KO, shows the folder and git init, and offers no setup button', () => {
+    const before = getLang();
+    try {
+      for (const [lang, cat] of [['en', en], ['ko', ko]] as const) {
+        setLang(lang, false);
+        const html = render({ root: '/Users/me/notes', notRepo: 'none' });
+        expect(html).toContain(cat['tg.notRepoTitle']);
+        expect(html).toContain(cat['tg.notRepoBody'].replace(/'/g, '&#x27;'));
+        expect(html).toContain('<code>/Users/me/notes</code>');
+        expect(html).toContain('<code>git init</code>');
+        expect(html).toContain(cat['hd.recheck']);
+        expect(html).not.toContain(cat['tg.setupHarness']);
+      }
+      setLang('ko', false);
+      expect(ko['tg.notRepoBody']).toBe('이 폴더는 git 저장소가 아니에요. 하네스는 git 저장소에서만 켤 수 있어요.');
+      expect(en['tg.notRepoBody']).toBe("This folder isn't a git repository — the harness needs one.");
+    } finally {
+      setLang(before, false);
+    }
+  });
+  it('a subfolder of a repository points at the top folder instead of git init', () => {
+    const before = getLang();
+    try {
+      setLang('en', false);
+      const html = render({ root: '/r/app/pkg', notRepo: 'subfolder', repoTop: '/r/app' });
+      expect(html).toContain(en['tg.subfolderBody'].replace(/'/g, '&#x27;'));
+      expect(html).toContain('<code>/r/app</code>');
+      expect(html).not.toContain('git init');
+    } finally {
+      setLang(before, false);
     }
   });
 });

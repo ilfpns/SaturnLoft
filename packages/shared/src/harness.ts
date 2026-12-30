@@ -114,6 +114,12 @@ export interface HarnessStatus {
   configErrorMsg?: Msg;
   /** `.oma/` is committed to git (HEAD) → the runtime won't start (qa-23 M8: the UI shows the reason and the fix) */
   committed?: boolean;
+  /**
+   * qa-25 N2: the office folder can't hold a harness — `none` = not inside a git repository, `subfolder` = inside one but not
+   * its top (`repoTop`). Only GET /harness reports this (200, everything else empty); init and the other routes still 400
+   */
+  notRepo?: 'none' | 'subfolder';
+  repoTop?: string;
   roles: RoleFileInfo[];
   /** 역할 사이의 점검 (orchestrator 중복, git: write 여러 개 등) */
   officeIssues: RoleIssue[];

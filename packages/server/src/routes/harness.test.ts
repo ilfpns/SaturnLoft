@@ -27,6 +27,7 @@ beforeEach(async () => {
   plain = join(dir, 'plain');
   await mkdir(root);
   await mkdir(plain);
+  await mkdir(join(root, 'pkg'));
   sh(root, 'init', '-b', 'main');
   await writeFile(join(root, '.gitignore'), 'node_modules\ndist\n');
   await writeFile(join(root, 'package.json'), JSON.stringify({ scripts: { test: 'vitest run' } }));
@@ -39,6 +40,7 @@ beforeEach(async () => {
     offices: () => [
       { id: OFFICE, name: 'demo', path: root },
       { id: 'o-plain', name: 'plain', path: plain },
+      { id: 'o-sub', name: 'sub', path: join(root, 'pkg') },
       { id: 'lounge', name: '라운지', path: '' },
     ],
     panes: () => [{ name: 'taken-dev', cwd: '/somewhere/else' }],
@@ -56,11 +58,25 @@ const body = { prefix: 'demo', testCommand: 'pnpm test', dailyBudgetUsd: null, l
 const init = (payload: object) => app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/harness/init`, payload, headers: { origin: ORIGIN, 'x-oma-session': TOKEN } });
 
 describe('harness API', () => {
-  it('GET status before init, 400 for non-git offices, 404 unknown', async () => {
+  it('GET status before init, notRepo for non-git folders (200), 400 lounge, 404 unknown', async () => {
     const res = await app!.inject(`/api/offices/${OFFICE}/harness`);
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ root, initialized: false, roles: [], lock: null, excludeRegistered: false, suggestedPrefix: 'demo', suggestedTestCommand: 'pnpm test' });
-    expect((await app!.inject('/api/offices/o-plain/harness')).statusCode).toBe(400);
+    expect(res.json().notRepo).toBeUndefined();
+    // qa-25 N2: an expected state, not an error → no failed request in the browser
+    const plainRes = await app!.inject('/api/offices/o-plain/harness');
+    expect(plainRes.statusCode).toBe(200);
+    expect(plainRes.json()).toMatchObject({ root: plain, initialized: false, notRepo: 'none', roles: [] });
+    expect(plainRes.json().repoTop).toBeUndefined();
+    const subRes = await app!.inject('/api/offices/o-sub/harness');
+    expect(subRes.statusCode).toBe(200);
+    expect(subRes.json()).toMatchObject({ initialized: false, notRepo: 'subfolder', repoTop: root });
+    // the other routes still refuse
+    const initPlain = await app!.inject({ method: 'POST', url: '/api/offices/o-plain/harness/init', payload: body, headers: { origin: ORIGIN, 'x-oma-session': TOKEN } });
+    expect(initPlain.statusCode).toBe(400);
+    expect(initPlain.json().errorMsg).toMatchObject({ code: 'oma.notRepoRoot' });
+    expect((await app!.inject('/api/offices/o-sub/harness/prefix-check?prefix=x')).statusCode).toBe(400);
+    expect(await readdir(plain)).toEqual([]);
     expect((await app!.inject('/api/offices/lounge/harness')).statusCode).toBe(400);
     expect((await app!.inject('/api/offices/nope/harness')).statusCode).toBe(404);
   });

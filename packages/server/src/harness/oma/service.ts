@@ -123,6 +123,34 @@ export class OmaService {
     return isOmaError(o) ? o : this.read(o);
   }
 
+  /**
+   * GET /harness: status(), but a folder that can't hold a harness is an expected state there, not an error (qa-25 N2) —
+   * 200 with `notRepo` (and `repoTop` when it's a subfolder of a repository) so the Tasks view says so without a failed request.
+   * Other errors (unknown office, the lounge) stay errors; init·prefix-check keep the 400
+   */
+  async view(officeId: string): Promise<HarnessStatus | OmaError> {
+    const o = await this.office(officeId);
+    if (!isOmaError(o)) return this.read(o);
+    const path = this.opts.offices().find((x) => x.id === officeId)?.path;
+    if (o.errorMsg?.code !== 'oma.notRepoRoot' || !path) return o;
+    const top = await this.opts.runner
+      .git(['rev-parse', '--show-toplevel'], { cwd: path })
+      .then((out) => out.trim())
+      .catch(() => '');
+    return {
+      root: path,
+      initialized: false,
+      notRepo: top ? 'subfolder' : 'none',
+      ...(top ? { repoTop: top } : {}),
+      roles: [],
+      officeIssues: [],
+      lock: null,
+      excludeRegistered: false,
+      suggestedPrefix: '',
+      suggestedTestCommand: '',
+    };
+  }
+
   private async read({ office, dirs }: Office): Promise<HarnessStatus> {
     const root = dirs.root;
     const cfg = await readConfig(root);
