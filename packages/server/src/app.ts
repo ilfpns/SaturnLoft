@@ -305,7 +305,7 @@ export async function buildApp(
     },
     settings: { get: (root) => store.autoStart(root), set: (root, on) => store.setAutoStart(root, on) },
     // D78 (dev-79): the consent is the approved team record (same autoStart store) — matching team = no question
-    team: { check: (i) => teamTrust.check(i), approve: (i) => teamTrust.approve(i), forget: (root) => teamTrust.forget(root), roleApproved: (i, role) => teamTrust.roleApproved(i, role) },
+    team: { check: (i) => teamTrust.check(i), approve: (i, keep) => teamTrust.approve(i, keep), forget: (root) => teamTrust.forget(root), roleApproved: (i, role) => teamTrust.roleApproved(i, role) },
     onReconnect: (id) => runtimes.noteReconnected(id),
     ...(roleTrust ? { roleHeld: async (root: string, role: string) => !!(await roleTrust.hold(root, role)) } : {}),
     summaryLang: () => store.uiLang(),
@@ -463,9 +463,17 @@ export async function buildApp(
         return isOmaError(i) ? i : { root: i.root, localOrchestration: (i.readConfig ? await i.readConfig().catch(() => null) : i.config)?.orchestration };
       },
       changed: (id) => void runtimes.running(id)?.tick(),
-      roleAccepted: async (id) => {
+      // dev3-55: the role-trust card listed this role's team change → approve exactly that role (never the whole team)
+      roleAccepted: async (id, role) => {
         const i = await teamInfo(id);
-        if (i) await teamTrust.refresh(i);
+        if (i) await teamTrust.acceptRoles(i, [role]);
+        autoStarter.teamApproved(id);
+      },
+      teamChanges: async (id) => {
+        const i = await teamInfo(id);
+        if (!i) return [];
+        const v = await teamTrust.check(i);
+        return v.state === 'changed' ? v.changes : [];
       },
       ...(paneStarter ? { guardedAgents: (root: string) => paneStarter.guardedAgents(root) } : {}),
     },
@@ -494,6 +502,8 @@ export async function buildApp(
     // 손으로 띄운 담당도 핸드셰이크
     onStarted: (id, prefix, role, root, r) => autoStarter.adopt(id, prefix, role, root, r),
     ...(onRoleWritten ? { onRoleWritten } : {}),
+    teamHolds: (id, role) => autoStarter.teamHolds(id, role),
+    retired: (id) => autoStarter.retired(id),
     // dev3-52 (qa-31 #8): a role the user adds in the Team roles editor is approved right away (like a chat-accepted role,
     // dev2-44); a removed one leaves the record. Then autostart may start it without asking (D78)
     onTeamEdited: async (id, change) => {
@@ -501,6 +511,8 @@ export async function buildApp(
       if (!i) return;
       if (change.removed.length) await teamTrust.removeRoles(i, change.removed);
       if (change.added.length) await teamTrust.addRoles(i, change.added);
+      // dev3-54 (qa-33 N2): a deleted role's idle panes close now (busy ones stay listed until they can be closed)
+      if (change.removed.length) await autoStarter.retire(id, change.removed);
       autoStarter.teamApproved(id);
     },
   });

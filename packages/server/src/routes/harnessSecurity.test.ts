@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import type { HarnessStatus, OfficeTasks, Task } from '@oma/shared';
+import type { AutoStartStatus, HarnessStatus, OfficeRoles, OfficeTasks, Task } from '@oma/shared';
 import { buildApp } from '../app.ts';
 import type { Bus } from '../bus.ts';
 import { ConnectionStore } from '../connections.ts';
@@ -179,3 +179,59 @@ describe('qa-26 M2: [Keep previous settings]', () => {
   });
 });
 
+
+describe('dev3-55: a role file that appears on disk has ONE card (role-trust + its team change)', () => {
+  const qa = (name: string) => `---\nname: ${name}\nkind: claude\npermissions:\n  write: true\n  git: none\nlang: en\n---\nCheck the work.\n`;
+  const auto = async () => (await app!.inject(`/api/offices/${OFFICE}/autostart`)).json<AutoStartStatus>();
+  const changes = async () => (await app!.inject(`/api/offices/${OFFICE}/role-changes`)).json() as { role: string; approved?: string; current?: string; team?: { role: string; kind: string; weaker: boolean }[] }[];
+  const setup = async () => {
+    await initEmpty();
+    expect(await changes()).toEqual([]); // first look trusts what is there (and seeds role-trust)
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/autostart/approve-team`, headers: H })).json<AutoStartStatus>()).toMatchObject({ team: { state: 'ok' } });
+  };
+
+  it('accept: the role-trust card lists the team change; accepting approves both (only that role) and no D78 card is left for it', async () => {
+    await setup();
+    // a change made in the editor (a widening) — not covered by a role-trust card, so it stays on the D78 card
+    const roles = (await app!.inject(`/api/offices/${OFFICE}/roles`)).json<OfficeRoles>();
+    const worker = roles.roles.find((r) => r.role?.name === 'worker')!.role!;
+    expect((await app!.inject({ method: 'PUT', url: `/api/offices/${OFFICE}/roles/worker`, headers: H, payload: { ...worker, permissions: { ...worker.permissions, git: 'write' } } })).statusCode).toBe(200);
+    await writeFile(join(root, '.oma', 'roles', 'qa.md'), qa('qa'));
+    const st = await auto();
+    expect(st.team).toMatchObject({ state: 'changed' });
+    expect((st.team as { changes: { role: string }[] }).changes.map((c) => c.role).sort()).toEqual(['qa', 'worker']);
+    expect(st.roleTrust).toEqual(['qa']); // the D78 card leaves qa to the role-trust card
+    const list = await changes();
+    expect(list).toEqual([expect.objectContaining({ role: 'qa', current: qa('qa'), team: [expect.objectContaining({ role: 'qa', kind: 'added', weaker: true })] })]);
+    expect(list[0]!.approved).toBeUndefined();
+    // [Use the changed version] = role-trust accepted + qa approved in the team record; the worker widening is still asked
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/role-changes/qa/accept`, headers: H })).statusCode).toBe(200);
+    expect(await changes()).toEqual([]);
+    const after = await auto();
+    expect(after.team).toMatchObject({ state: 'changed', changes: [expect.objectContaining({ role: 'worker', field: 'git' })] });
+    expect((after.team as { changes: unknown[] }).changes).toHaveLength(1);
+    expect(after.roleTrust).toBeUndefined();
+  });
+
+  it('a team approval on the D78 card does not decide a role that waits on its role-trust card; only-covered changes don\'t block the rest', async () => {
+    await setup();
+    await writeFile(join(root, '.oma', 'roles', 'qa.md'), qa('qa'));
+    const st = await auto();
+    expect(st).toMatchObject({ enabled: true, team: { state: 'changed' }, roleTrust: ['qa'] }); // the other roles still reconnect
+    await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/autostart/approve-team`, headers: H });
+    expect(await auto()).toMatchObject({ team: { state: 'changed', changes: [expect.objectContaining({ role: 'qa', kind: 'added' })] }, roleTrust: ['qa'] });
+    expect((await changes()).map((c) => c.role)).toEqual(['qa']);
+  });
+
+  it('reject: "don\'t add this role" sets the dropped file aside — no role, no team change, no card', async () => {
+    await setup();
+    await writeFile(join(root, '.oma', 'roles', 'qa.md'), qa('qa'));
+    expect((await auto()).team).toMatchObject({ state: 'changed' });
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/role-changes/qa/restore`, headers: H })).statusCode).toBe(200);
+    await expect(stat(join(root, '.oma', 'roles', 'qa.md'))).rejects.toThrow();
+    expect(await readFile(join(root, '.oma', 'roles', 'qa.md.rejected'), 'utf8')).toBe(qa('qa'));
+    expect(await changes()).toEqual([]);
+    expect(await auto()).toMatchObject({ team: { state: 'ok' } });
+    expect((await app!.inject(`/api/offices/${OFFICE}/roles`)).json<OfficeRoles>().roles.map((r) => r.role?.name)).toEqual(['worker']);
+  });
+});

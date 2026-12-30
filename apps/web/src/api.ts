@@ -1,4 +1,4 @@
-import type { ChatEntry, ChatView, AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RoleScaleDown, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff, Msg, HerdrCheck, IntegrationPreview, HarnessTakeoverStatus, HarnessUserSettings, HarnessOrchestration, OfficeInbox, GitInitPreview, GitInitResult } from '@oma/shared';
+import type { ChatEntry, ChatView, AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RoleScaleDown, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff, Msg, HerdrCheck, IntegrationPreview, HarnessTakeoverStatus, HarnessUserSettings, HarnessOrchestration, OfficeInbox, GitInitPreview, GitInitResult, TeamChange } from '@oma/shared';
 import { getLang, msgText, subscribeLang } from './i18n/index.ts';
 
 /** 오류 본문 → 지금 언어 문구 (서버가 코드를 보냈으면 번역) */
@@ -247,7 +247,8 @@ export function keepLocalOrchestration(officeId: string): Promise<unknown> {
 }
 
 /** role files changed outside the app: approved vs current text (qa-26 M2/N6) */
-export function fetchRoleChanges(officeId: string): Promise<{ role: string; file: string; approved?: string; current?: string }[]> {
+/** team = this role's part of a pending team change (D78) — accepting the card approves it too (dev3-55) */
+export function fetchRoleChanges(officeId: string): Promise<{ role: string; file: string; approved?: string; current?: string; team?: TeamChange[] }[]> {
   return getJson(officeUrl(officeId, '/role-changes'));
 }
 
@@ -382,6 +383,11 @@ export function scaleRoleDown(officeId: string, name: string): Promise<RoleScale
   return postJson(officeUrl(officeId, `/roles/${encodeURIComponent(name)}/scale`), undefined, true, 'DELETE');
 }
 
+/** dev3-54: close an idle pane of a deleted role */
+export function closeRetiredPane(officeId: string, agent: string): Promise<RoleScaleDown> {
+  return postJson(officeUrl(officeId, `/autostart/retired/${encodeURIComponent(agent)}`), undefined, true, 'DELETE');
+}
+
 // ─── 빠진 역할 자동 시작 (D49) ──────
 
 export function fetchAutoStart(officeId: string): Promise<AutoStartStatus> {
@@ -394,8 +400,9 @@ export function planAutoStart(officeId: string): Promise<AutoStartPlan> {
 
 /** 확인 창 동의 → 띄우기 (always = 이 오피스는 다음부터 묻지 않음) */
 /** roles: only these roles (a failed row's "Retry") */
-export function runAutoStart(officeId: string, always: boolean, roles?: string[]): Promise<AutoStartStatus> {
-  return postJson(officeUrl(officeId, '/autostart'), { always, ...(roles?.length ? { roles } : {}) });
+/** approveTeam: the user saw "Newly allowed: …" in the dialog and approves that team change with this start (dev3-54) */
+export function runAutoStart(officeId: string, always: boolean, roles?: string[], approveTeam = false): Promise<AutoStartStatus> {
+  return postJson(officeUrl(officeId, '/autostart'), { always, ...(roles?.length ? { roles } : {}), ...(approveTeam ? { approveTeam: true } : {}) });
 }
 
 /** stop starting agents (a hung `herdr agent start`, qa-23 N3) */

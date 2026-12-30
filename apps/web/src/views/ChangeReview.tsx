@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import type { HarnessOrchestration } from '@oma/shared';
+import type { HarnessOrchestration, TeamChange } from '@oma/shared';
 import { acceptLocalOrchestration, fetchHarnessSettings, fetchRoleChanges, keepLocalOrchestration, roleChangeAction } from '../api.ts';
+import { teamChangeText, teamWeakerList } from './TeamReconnect.tsx';
 import { t, type Key } from '../i18n/index.ts';
 import { compactDiff, lineDiff, orchestrationChanges, roleRiskChanged, type OrchChange } from './changeReview.ts';
 
@@ -115,8 +116,24 @@ export function OmaSettingsChange({ officeId, pending, onToast }: { officeId: st
 }
 
 /** a role file changed outside the app: diff, [Keep the original] (recommended), [Use the changed version] after a confirm */
+/** dev3-55: the part of the team change (D78) a role-trust card decides — "Accepting it also approves this team change: …" */
+export function RoleTeamNote({ team }: { team: readonly TeamChange[] }) {
+  return (
+    <>
+      <p className="cr-line cr-weaker">{t('cr.roleTeam', { list: teamWeakerList(team) || team.map(teamChangeText).join(', ') })}</p>
+      <ul className="cr-list">
+        {team.map((c, i) => (
+          <li key={i} className={c.weaker ? 'weaker' : ''}>
+            {teamChangeText(c)}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 export function RoleChangeReview({ officeId, role, onToast, onDone }: { officeId: string; role: string; onToast: Toast; onDone?: () => void }) {
-  const [change, setChange] = useState<{ approved?: string; current?: string }>();
+  const [change, setChange] = useState<{ approved?: string; current?: string; team?: TeamChange[] }>();
   const [error, setError] = useState<string>();
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -134,6 +151,7 @@ export function RoleChangeReview({ officeId, role, onToast, onDone }: { officeId
     };
   }, [officeId, role]);
   const risky = !!change && roleRiskChanged(change.approved, change.current);
+  const fresh = !!change && change.approved === undefined && change.current !== undefined;
   const run = async (action: 'accept' | 'restore') => {
     setBusy(true);
     try {
@@ -154,6 +172,8 @@ export function RoleChangeReview({ officeId, role, onToast, onDone }: { officeId
         {risky && <span className="cr-weaker"> · {t('cr.roleRisk')}</span>}
       </p>
       {error && <p className="cr-none">{t('cr.loadFailed', { error })}</p>}
+      {/* dev3-55: one card per change — the team change (D78) this file brings is listed and approved here, not on a second card */}
+      {change?.team?.length ? <RoleTeamNote team={change.team} /> : null}
       {open && change && <DiffBlock before={change.approved} after={change.current} />}
       {confirm ? (
         <div className="cr-confirm" role="alertdialog" aria-label={t('cr.roleConfirm')}>
@@ -172,8 +192,9 @@ export function RoleChangeReview({ officeId, role, onToast, onDone }: { officeId
           <button type="button" className="btn sm ghost" aria-expanded={open} disabled={!change} onClick={() => setOpen((o) => !o)}>
             {open ? t('cr.hide') : t('cr.view')}
           </button>
-          <button type="button" className="btn sm primary" disabled={busy} title={t('cr.roleKeepTip')} onClick={() => void run('restore')}>
-            {t('cr.roleKeep')}
+          {/* a file the app never approved has no original: "keep the original" = don't add the role (the file is set aside) */}
+          <button type="button" className="btn sm primary" disabled={busy || !change} title={fresh ? t('cr.roleDropTip', { role }) : t('cr.roleKeepTip')} onClick={() => void run('restore')}>
+            {fresh ? t('cr.roleDrop') : t('cr.roleKeep')}
           </button>
           <button type="button" className="btn sm" disabled={busy || !change} onClick={() => setConfirm(true)}>
             {t('cr.roleUse')}

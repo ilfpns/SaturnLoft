@@ -54,6 +54,11 @@ export interface RoleRow extends RoleFileInfo {
 export interface OfficeRoles {
   prefix: string;
   roles: RoleRow[];
+  /**
+   * dev3-54 (qa-33 N2): live panes of this project (`<prefix>-…`) whose role was deleted — still running a task, or not
+   * closed yet. Listed so they can be closed once idle (DELETE /autostart/retired/:agent); they count toward the cap until then
+   */
+  retired?: { role: string; pane: RolePane }[];
   officeIssues: RoleIssue[];
   /** herdr를 찾을 수 없으면 false (pane 띄우기 불가) */
   herdr: boolean;
@@ -166,6 +171,11 @@ export interface AutoStartPlan {
   blockersMsg?: Msg[];
   /** 막는 충돌 중 앱에서 바로 고를 수 있는 것 (위험 수용·Claude로 바꾸기 — qa-23 M7: 막힌 이유만 보이고 할 일이 없지 않게) */
   blockerActions?: { conflictId: string; code?: string; what: string; whatMsg?: Msg; actions: ConflictAction[] }[];
+  /**
+   * dev3-54 (qa-33 B1): the approved team changed (D78) and these planned roles got more power — they start only with
+   * `approveTeam: true` on POST /autostart (the dialog lists `team.changes` as "Newly allowed: …")
+   */
+  teamPending?: { roles: string[]; team: TeamCheckView };
 }
 
 /** GET /api/offices/:id/autostart */
@@ -187,6 +197,11 @@ export interface AutoStartStatus {
    * changed = only these changes need a look (weaker ones ask once); none / repo-changed = no approval for this repository
    */
   team?: TeamCheckView;
+  /**
+   * dev3-55: roles in `team.changes` whose file changed outside the app (role-trust hold, D92). Their card is the role-trust
+   * card, which also lists the team change and approves both — the D78 card leaves them out (one card per change)
+   */
+  roleTrust?: string[];
 }
 
 /** one role as it counts for approval (D78 rolesFingerprint — the role body is not part of it) */

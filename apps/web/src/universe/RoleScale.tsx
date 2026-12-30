@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AUTO_START_MAX_PANES, ROLE_MAX_PANES, type OfficeRoles } from '@oma/shared';
-import { ApiError, scaleRole, scaleRoleDown } from '../api.ts';
+import { ApiError, closeRetiredPane, scaleRole, scaleRoleDown } from '../api.ts';
 import { useStore } from '../store.ts';
 import { msgText, t } from '../i18n/index.ts';
 import { hasTeam, loadRoles, useOfficeRoles } from '../officeRoles.ts';
@@ -29,7 +29,8 @@ export interface ScaleRow {
  */
 export function scaleRows(roles: OfficeRoles | null | undefined, worktrees: boolean, herdr: HerdrState = 'unknown'): ScaleRow[] {
   if (!roles) return [];
-  const total = roles.roles.reduce((n, r) => n + r.panes.length, 0);
+  // a deleted role's panes still count until they are closed (dev3-54, the server cap counts every live pane)
+  const total = roles.roles.reduce((n, r) => n + r.panes.length, 0) + (roles.retired?.length ?? 0);
   return roles.roles.flatMap((r): ScaleRow[] => {
     const role = r.role;
     if (!role || role.orchestrator || !role.permissions.write || !r.panes.length) return [];
@@ -50,6 +51,15 @@ export function scaleRows(roles: OfficeRoles | null | undefined, worktrees: bool
   });
 }
 
+/** dev3-54 (qa-33 N2): a pane whose role was deleted in the editor — "dev2 · role deleted [Close]" (Close only when idle) */
+export interface RetiredRow {
+  agent: string;
+  role: string;
+  idle: boolean;
+}
+export const retiredRows = (roles: OfficeRoles | null | undefined): RetiredRow[] =>
+  (roles?.retired ?? []).map((x) => ({ agent: x.pane.name, role: x.role, idle: x.pane.status === 'idle' || x.pane.status === 'done' }));
+
 /** Master panel · Team tab: "개발 ×2 [한 명 더]" per write role (one project runs several write tasks at once) */
 export function RoleScale({ officeId }: { officeId: string }) {
   const roles = useOfficeRoles(officeId);
@@ -62,15 +72,15 @@ export function RoleScale({ officeId }: { officeId: string }) {
   useEffect(() => {
     if (team) loadRoles(officeId, true);
   }, [officeId, team, agents]);
-  return <RoleScaleStrip officeId={officeId} rows={scaleRows(roles, worktrees, herdrState(check))} onFailed={() => void recheck()} />;
+  return <RoleScaleStrip officeId={officeId} rows={scaleRows(roles, worktrees, herdrState(check))} retired={retiredRows(roles)} onFailed={() => void recheck()} />;
 }
 
-export function RoleScaleStrip({ officeId, rows, onFailed }: { officeId: string; rows: readonly ScaleRow[]; onFailed?: () => void }) {
+export function RoleScaleStrip({ officeId, rows, retired = [], onFailed }: { officeId: string; rows: readonly ScaleRow[]; retired?: readonly RetiredRow[]; onFailed?: () => void }) {
   const [busy, setBusy] = useState<string>();
   const [note, setNote] = useState<{ text: string; error?: boolean }>();
   const later = useRef<number[]>([]);
   useEffect(() => () => later.current.forEach((h) => clearTimeout(h)), []);
-  if (!rows.length) return null;
+  if (!rows.length && !retired.length) return null;
   // the role list reads herdr panes through the conflict scan → read again now and once the new pane shows up
   const refresh = () => {
     loadRoles(officeId, true);
@@ -91,6 +101,19 @@ export function RoleScaleStrip({ officeId, rows, onFailed }: { officeId: string;
     } catch (e) {
       setNote({ text: e instanceof ApiError || e instanceof Error ? e.message : String(e), error: true });
       onFailed?.(); // herdr may have stopped since the last check → the buttons turn off with the reason
+    } finally {
+      setBusy(undefined);
+    }
+  };
+  const close = async (x: RetiredRow) => {
+    setBusy(x.agent);
+    setNote(undefined);
+    try {
+      const out = await closeRetiredPane(officeId, x.agent);
+      setNote({ text: t('sc.removed', { agent: out.stopped }) });
+      refresh();
+    } catch (e) {
+      setNote({ text: e instanceof Error ? e.message : String(e), error: true });
     } finally {
       setBusy(undefined);
     }
@@ -123,6 +146,19 @@ export function RoleScaleStrip({ officeId, rows, onFailed }: { officeId: string;
               <span id={`sc-why-${r.role}`} className="sc-why ez-dim">
                 {r.why}
               </span>
+            )}
+          </li>
+        ))}
+        {retired.map((x) => (
+          <li key={x.agent} className="sc-row sc-retired">
+            <b className="ez-ell mono-sm">{x.agent}</b>
+            <span className="ez-chip">{t('sc.retired')}</span>
+            {x.idle ? (
+              <button type="button" className="btn sm ghost" disabled={!!busy} onClick={() => void close(x)}>
+                {busy === x.agent ? t('sc.working') : t('sc.close')}
+              </button>
+            ) : (
+              <span className="sc-why ez-dim">{t('sc.retiredBusy')}</span>
             )}
           </li>
         ))}

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { RoleDef, TeamRecord } from '@oma/shared';
 import { presetRoles } from '@oma/harness-core';
 import type { GitRunner } from '../../git/exec.ts';
-import { roleSummary, rolesFingerprint, teamChanges, TeamTrust } from './teamTrust.ts';
+import { roleSummary, rolesFingerprint, teamChanges, TeamTrust, pendingRoles } from './teamTrust.ts';
 
 const ROOT = '/work/app';
 const roles = () => presetRoles({ user: 'ko', worker: 'en' }); // master · dev · git
@@ -172,5 +172,34 @@ describe('D78 team check', () => {
     expect(check).toMatchObject({ state: 'changed' });
     expect((check as { changes: { role: string; kind: string }[] }).changes).toEqual([expect.objectContaining({ role: 'git', kind: 'changed' })]); // no stale "removed guide-writer"
     expect(await t.removeRoles(info(gitWrites), ['guide-writer'])).toBe(false);
+  });
+
+  it('dev3-54: pendingRoles — only the roles that got more power; another repo or a widened prefix holds all', () => {
+    const names = ['master', 'dev', 'git'];
+    expect(pendingRoles({ state: 'ok' }, names)).toEqual([]);
+    expect(pendingRoles({ state: 'none' }, names)).toEqual([]);
+    expect(pendingRoles({ state: 'repo-changed' }, names)).toEqual(names);
+    expect(pendingRoles({ state: 'changed', changes: [{ role: 'dev', kind: 'changed', field: 'git', from: 'none', to: 'write', weaker: true }, { role: 'git', kind: 'changed', field: 'write', from: 'true', to: 'false', weaker: false }] }, names)).toEqual(['dev']);
+    expect(pendingRoles({ state: 'changed', changes: [{ role: '', kind: 'prefix', from: 'a', to: 'b', weaker: true }] }, names)).toEqual(names);
+  });
+
+  it('dev3-55: acceptRoles records exactly those roles (added / changed / gone); approve(keep) leaves a held role as it was', async () => {
+    const { t, store } = trust();
+    const guide: RoleDef = { ...roles().find((r) => r.name === 'dev')!, name: 'guide', permissions: { write: true, git: 'none', paths: ['docs/**'] } };
+    expect(await t.acceptRoles(info([...roles(), guide]), ['guide'])).toBe(false); // no approval yet → nothing
+    await t.approve(info());
+    const gitWrites = edit([...roles(), guide], 'git', (r) => ({ ...r, permissions: { ...r.permissions, write: true } }));
+    expect(await t.acceptRoles(info(gitWrites), ['guide'])).toBe(true);
+    const check = await t.check(info(gitWrites));
+    expect((check as { changes: { role: string }[] }).changes.map((c) => c.role)).toEqual(['git']); // the other change still asks
+    // approve with keep: the held role's new state isn't recorded
+    const wider = edit(gitWrites, 'guide', (r) => ({ ...r, permissions: { ...r.permissions, git: 'write' } }));
+    await t.approve(info(wider), ['guide']);
+    const after = await t.check(info(wider));
+    expect(after).toMatchObject({ state: 'changed', changes: [{ role: 'guide', field: 'git', weaker: true }] });
+    expect((store.get(ROOT) as TeamRecord).roles.find((r) => r.name === 'git')!.write).toBe(true);
+    // a gone role leaves the record when accepted
+    expect(await t.acceptRoles(info(roles().map((r) => (r.name === 'git' ? { ...r, permissions: { ...r.permissions, write: true } } : r))), ['guide'])).toBe(true);
+    expect((store.get(ROOT) as TeamRecord).roles.map((r) => r.name)).not.toContain('guide');
   });
 });

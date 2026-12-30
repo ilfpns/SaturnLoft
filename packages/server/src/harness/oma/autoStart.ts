@@ -3,6 +3,7 @@ import { isRoleAgent, OMA_DIR, type HerdrPane } from '@oma/harness-core';
 import { HerdrDispatcher, judgeScreen, SCREEN_LINES, TASKS_DIR, type AutoStartNote, type AutoStartPort, type HerdrExec, type ScreenVerdict } from '@oma/harness-runtime';
 import { agentStartArgv, commandMsg, herdrErrorMsg, herdrNotRunning, showCommand, type PaneStarter } from './paneStart.ts';
 import { isOmaError, omaError, type OmaError } from './service.ts';
+import { pendingRoles } from './teamTrust.ts';
 
 /**
  * 빠진 역할 자동 시작 (dev2-20, D49).
@@ -48,7 +49,8 @@ export interface AutoStartSettings {
 /** D78 (dev-79): the approved team per repo (TeamTrust). When given, it replaces `settings` as the consent */
 export interface AutoStartTeam {
   check(info: AutoStartInfo): Promise<TeamCheckView>;
-  approve(info: AutoStartInfo): Promise<unknown>;
+  /** keep = roles held by role-trust: their part is decided on that card (dev3-55) */
+  approve(info: AutoStartInfo, keep?: readonly string[]): Promise<unknown>;
   forget(root: string): Promise<void>;
   /** dev2-46: this role is in the approved team as it is now (TeamTrust.roleApproved) */
   roleApproved?(info: AutoStartInfo, role: string): Promise<boolean>;
@@ -224,6 +226,29 @@ export class AutoStarter {
     return undefined;
   }
 
+  /** dev3-55: roles whose file waits on a role-trust card — a team approval never decides their change */
+  private async heldRoles(info: AutoStartInfo): Promise<string[]> {
+    if (!this.opts.roleHeld) return [];
+    const held = await Promise.all(info.roles.map((r) => this.opts.roleHeld!(info.root, r.name).catch(() => false)));
+    return info.roles.filter((_, i) => held[i]).map((r) => r.name);
+  }
+
+  /** dev3-54 (qa-33 B1): roles/:name/start asks this — a role held by a pending team change doesn't start */
+  async teamHolds(officeId: string, role: string): Promise<boolean> {
+    const info = await this.opts.info(officeId).catch(() => undefined);
+    if (!info || isOmaError(info)) return false;
+    return !!(await this.teamChange(info))?.includes(role);
+  }
+
+  /** dev3-54: the roles held by a pending D78 change (another repo / prefix → all of them), or undefined when nothing is pending */
+  private async teamChange(info: AutoStartInfo): Promise<string[] | undefined> {
+    if (!this.opts.team) return undefined;
+    const view = await this.opts.team.check(info).catch(() => undefined);
+    if (!view || (view.state !== 'changed' && view.state !== 'repo-changed')) return undefined;
+    const roles = pendingRoles(view, info.roles.map((r) => r.name));
+    return roles.length ? roles : undefined;
+  }
+
   /** dev3-52: the user changed the team in the app (roles editor) and the record followed — try starting again now */
   teamApproved(officeId: string): void {
     const o = this.offices.get(officeId);
@@ -234,9 +259,16 @@ export class AutoStarter {
   /** consent = the approved team still matches (D78), or the plain per-repo flag when no TeamTrust is wired */
   private async consent(info: AutoStartInfo, o?: OfficeState): Promise<boolean> {
     if (this.opts.team) {
-      const state = (await this.opts.team.check(info).catch(() => ({ state: 'none' as const }))).state;
-      if (o) o.teamBlocked = state === 'changed' || state === 'repo-changed';
-      return state === 'ok';
+      const view = await this.opts.team.check(info).catch(() => ({ state: 'none' as const }));
+      let ok = view.state === 'ok';
+      // dev3-55: a change only in roles held by role-trust is decided on that card (and those roles never start meanwhile)
+      if (view.state === 'changed') {
+        const pending = pendingRoles(view, info.roles.map((r) => r.name));
+        const held = await this.heldRoles(info);
+        ok = pending.length > 0 && pending.every((r) => held.includes(r));
+      }
+      if (o) o.teamBlocked = !ok && (view.state === 'changed' || view.state === 'repo-changed');
+      return ok;
     }
     return this.opts.settings.get(info.root).catch(() => false);
   }
@@ -298,7 +330,7 @@ export class AutoStarter {
     if (isOmaError(info)) return info;
     const locked = await this.lockedOut(officeId);
     if (locked) return locked;
-    if (this.opts.team) await this.opts.team.approve(info);
+    if (this.opts.team) await this.opts.team.approve(info, await this.heldRoles(info));
     else await this.opts.settings.set(info.root, true);
     this.office(officeId, info.prefix).lastKick = 0;
     if (this.herdr) await this.kick(officeId);
@@ -331,6 +363,13 @@ export class AutoStarter {
       ...(this.claimed.has(officeId) ? { starting: true } : {}),
     };
     if (this.opts.team) out.team = await this.opts.team.check(info).catch(() => ({ state: 'none' as const }));
+    // dev3-55: changes of roles held by role-trust belong to that card (it approves both) — tell the D78 card to leave them out
+    if (out.team?.state === 'changed' && this.opts.roleHeld) {
+      const roles = [...new Set(out.team.changes.map((c) => c.role).filter(Boolean))];
+      const held = await Promise.all(roles.map((r) => this.opts.roleHeld!(info.root, r).catch(() => false)));
+      const covered = roles.filter((_, i) => held[i]);
+      if (covered.length) out.roleTrust = covered;
+    }
     const queued = new Set(this.opts.runtime(officeId)?.needed ?? []);
     if (this.herdr) {
       try {
@@ -412,10 +451,14 @@ export class AutoStarter {
         if (c.actions.length) blockerActions.push({ conflictId: c.id, ...(c.code ? { code: c.code } : {}), what: c.what, ...(c.whatMsg ? { whatMsg: c.whatMsg } : {}), actions: c.actions });
       }
     }
+    // dev3-54 (qa-33 B1): roles that got more power since the team was approved start only after the user approves that change
+    const team = this.opts.team ? await this.opts.team.check(info).catch(() => undefined) : undefined;
+    const pending = team ? pendingRoles(team, now.map((r) => r.name)) : [];
     return {
       tab: { label: info.prefix, exists: !!tab?.panes.length },
       cwd: info.root,
       items,
+      ...(team && pending.length ? { teamPending: { roles: pending, team } } : {}),
       deferred: [...startable.slice(this.maxPanes), ...limited].map((r) => r.name),
       maxPanes: this.maxPanes,
       blockers: blockersMsg.map(koText),
@@ -445,8 +488,16 @@ export class AutoStarter {
       }
       if (plan.blockersMsg?.length) return omaError(409, msg('pane.resolveFirst', { list: plan.blockersMsg.slice(1).reduce<Msg>((a, b) => msg('join.slash', { a, b }), plan.blockersMsg[0]!) }));
       if (!plan.items.length) return omaError(409, msg('auto.nothing'));
-      if (isRecord(body) && body.always === true) {
-        if (this.opts.team) await this.opts.team.approve(info);
+      const always = isRecord(body) && body.always === true;
+      // dev3-54 (qa-33 B1): never approve a team change the user wasn't shown. With a D78 change pending, a widened role
+      // starts (and "always" approves the team) only with `approveTeam: true` — the dialog that listed "Newly allowed: …"
+      const changed = await this.teamChange(info);
+      if (changed) {
+        const approveTeam = isRecord(body) && body.approveTeam === true;
+        if (approveTeam) await this.opts.team!.approve(info, await this.heldRoles(info));
+        else if (plan.teamPending || always) return omaError(409, msg('auto.teamPending', { roles: (plan.teamPending?.roles ?? changed).join(', ') }));
+      } else if (always) {
+        if (this.opts.team) await this.opts.team.approve(info, await this.heldRoles(info));
         else await this.opts.settings.set(info.root, true);
       }
       for (const it of plan.items) o.agents.delete(it.agent);
@@ -471,7 +522,10 @@ export class AutoStarter {
     if (!isRecord(body) || typeof body.enabled !== 'boolean') return omaError(400, msg('val.bool', { field: 'enabled' }));
     const info = await this.opts.info(officeId);
     if (isOmaError(info)) return info;
-    if (this.opts.team) await (body.enabled ? this.opts.team.approve(info) : this.opts.team.forget(info.root));
+    // dev3-54: turning it on approves the team as it is — not while a change the user hasn't seen is pending
+    const changed = body.enabled && body.approveTeam !== true ? await this.teamChange(info) : undefined;
+    if (changed) return omaError(409, msg('auto.teamPending', { roles: changed.join(', ') }));
+    if (this.opts.team) await (body.enabled ? this.opts.team.approve(info, await this.heldRoles(info)) : this.opts.team.forget(info.root));
     else await this.opts.settings.set(info.root, body.enabled);
     const o = this.office(officeId, info.prefix);
     o.lastKick = 0;
@@ -605,6 +659,77 @@ export class AutoStarter {
     this.opts.log?.('harness role scaled down', { office: officeId, agent: idle.name });
     this.opts.onChange?.(officeId);
     return { stopped: idle.name };
+  }
+
+  // ─── dev3-54 (qa-33 N2): panes of a deleted role ─────────────
+
+  /** live panes of this project (`<prefix>-…`) that match no role any more (the role was deleted), with whether they can close now */
+  private async orphans(officeId: string): Promise<{ info: AutoStartInfo; list: { role: string; pane: HerdrPane; idle: boolean }[] } | OmaError> {
+    const info = await this.opts.info(officeId);
+    if (isOmaError(info)) return info;
+    const live = await this.liveAgents(info.prefix);
+    const d = this.dispatcher(info.prefix);
+    const names = info.roles.map((r) => r.name);
+    const busy = this.opts.runtime(officeId)?.busyAgents ?? new Set<string>();
+    const list = live.flatMap((p) => {
+      if (!p.name || !d.owns(p.name) || names.some((n) => isRoleAgent(p.name!, info.prefix, n, names))) return [];
+      const role = p.name.slice(info.prefix.length + 1).replace(/-\d+$/, '');
+      return [{ role, pane: p, idle: (p.status === 'idle' || p.status === 'done') && !busy.has(p.name) }];
+    });
+    return { info, list };
+  }
+
+  /** OfficeRoles.retired: deleted roles' panes still running (they count toward the cap until closed) */
+  async retired(officeId: string): Promise<{ role: string; pane: { name: string; status: string; paneId?: string } }[]> {
+    if (!this.herdr) return [];
+    const o = await this.orphans(officeId).catch(() => undefined);
+    if (!o || isOmaError(o)) return [];
+    return o.list.map((x) => ({ role: x.role, pane: { name: x.pane.name!, status: x.idle ? (x.pane.status ?? 'idle') : 'working', ...(x.pane.paneId ? { paneId: x.pane.paneId } : {}) } }));
+  }
+
+  /** the role was deleted in the editor: close its idle panes now, the same way as scaleDown (a busy one stays listed) */
+  async retire(officeId: string, roles: readonly string[]): Promise<string[]> {
+    if (!this.herdr) return [];
+    const o = await this.orphans(officeId).catch(() => undefined);
+    if (!o || isOmaError(o)) return [];
+    const closed: string[] = [];
+    for (const x of o.list) if (roles.includes(x.role) && x.idle && (await this.closePane(officeId, o.info.prefix, x.pane))) closed.push(x.pane.name!);
+    if (closed.length) this.opts.log?.('harness closed panes of a deleted role', { office: officeId, agents: closed });
+    return closed;
+  }
+
+  /** DELETE /autostart/retired/:agent — close one pane of a deleted role, only when it is idle */
+  async closeRetired(officeId: string, agent: string): Promise<RoleScaleDown | OmaError> {
+    if (!this.herdr) return omaError(503, msg('role.noHerdr'));
+    const locked = await this.lockedOut(officeId);
+    if (locked) return locked;
+    let o: Awaited<ReturnType<AutoStarter['orphans']>>;
+    try {
+      o = await this.orphans(officeId);
+    } catch (e) {
+      return omaError(herdrNotRunning(e) ? 503 : 502, msg('role.herdrReadFailed', { error: herdrErrorMsg(e) }));
+    }
+    if (isOmaError(o)) return o;
+    const x = o.list.find((y) => y.pane.name === agent);
+    if (!x) return omaError(404, msg('auto.notRetired', { agent: agent.slice(0, 80) }));
+    if (!x.idle) return omaError(409, msg('auto.retiredBusy', { agent }));
+    if (!(await this.closePane(officeId, o.info.prefix, x.pane))) return omaError(502, msg('scale.stopFailed', { agent, error: '' }));
+    return { stopped: agent };
+  }
+
+  private async closePane(officeId: string, prefix: string, p: HerdrPane): Promise<boolean> {
+    if (!p.paneId || !p.name) return false;
+    try {
+      await this.opts.exec!(['pane', 'close', p.paneId], 10_000);
+    } catch {
+      return false;
+    }
+    const o = this.office(officeId, prefix);
+    o.agents.delete(p.name);
+    o.sentAt.delete(p.name);
+    o.sawWork.delete(p.name);
+    this.opts.onChange?.(officeId);
+    return true;
   }
 
   /** "에이전트 준비됨" (codex 등 confirm 대기): 사용자가 그 pane이 준비됐다고 확인 → 핸드셰이크를 보낸다 */
