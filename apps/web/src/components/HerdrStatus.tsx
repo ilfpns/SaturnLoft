@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import type { HerdrCheck } from '@oma/shared';
 import { fetchHerdr } from '../api.ts';
+import { CopyButton } from './CopyButton.tsx';
 import { t } from '../i18n/index.ts';
 
 export const HERDR_URL = 'https://herdr.dev';
@@ -44,15 +45,41 @@ export function useHerdrCheck(auto = true): { check: HerdrCheck | undefined; bus
 /**
  * One herdr state for every surface (N-7):
  * - running: this server was started with herdr (tasks go out)
+ * - stopped: herdr is installed and wired, but its server isn't running / answering (qa-23 M2 — never "connected")
  * - restart: herdr is installed but this server started without it
  * - missing: herdr isn't installed (the only state with an Install button)
  * - unknown: not checked yet
  */
-export type HerdrState = 'running' | 'restart' | 'missing' | 'unknown';
+export type HerdrState = 'running' | 'stopped' | 'restart' | 'missing' | 'unknown';
 export function herdrState(check: HerdrCheck | undefined): HerdrState {
   if (!check) return 'unknown';
   if (check.connected) return 'running';
+  if (check.started && check.down) return 'stopped';
   return check.installed ? 'restart' : 'missing';
+}
+
+/**
+ * Tasks header chip (qa-24 N4): the same source as the banners under it, so it never says "running" while a herdr
+ * banner says tasks can't go out. `herdrMissing` = the runtime's own flag (HerdrBanner), else the live check (HerdrDownBanner)
+ */
+export type HarnessChip = 'running' | 'paused' | 'noHerdr';
+export function harnessChip(paused: boolean, herdrMissing: boolean | undefined, check: HerdrCheck | undefined): HarnessChip {
+  if (paused) return 'paused';
+  if (herdrMissing || herdrState(check) === 'stopped') return 'noHerdr';
+  return 'running';
+}
+
+/** The command that starts herdr (copy button) */
+export const HERDR_START_CMD = 'herdr';
+
+/** "Run herdr in a terminal" + copy, for the stopped state */
+function HerdrStartHint() {
+  return (
+    <span className="herdr-start">
+      <code>{HERDR_START_CMD}</code>
+      <CopyButton text={HERDR_START_CMD} />
+    </span>
+  );
 }
 
 /** Task chip text for the 'herdr-missing' attention: "waiting for herdr" once it is installed */
@@ -86,6 +113,19 @@ export function HerdrRequirement({ check, busy, onRecheck, inlineRecheck = true 
         <span className="herdr-req-text muted">{t('hd.checking')}</span>
       </div>
     );
+  const state = herdrState(check);
+  if (state === 'stopped')
+    return (
+      <div className="herdr-req missing" role="status">
+        <span className="herdr-req-text">
+          <span className="herdr-icon" aria-hidden>
+            !
+          </span>
+          {t('hx.herdrStopped')} <HerdrStartHint />
+        </span>
+        <HerdrButtons busy={busy} onRecheck={onRecheck} install={false} recheck={inlineRecheck} />
+      </div>
+    );
   return (
     <>
       <div className={`herdr-req ${check.installed ? 'ok' : 'missing'}`} role="status">
@@ -98,6 +138,7 @@ export function HerdrRequirement({ check, busy, onRecheck, inlineRecheck = true 
         {!check.installed && <HerdrButtons busy={busy} onRecheck={onRecheck} recheck={inlineRecheck} />}
       </div>
       {check.installed && !check.connected && <p className="note small">{t('hd.restart')}</p>}
+      {check.connected && check.down === 'no-workspace' && <p className="note small">{t('hd.noWorkspace')}</p>}
     </>
   );
 }
@@ -113,8 +154,9 @@ export function HerdrBannerView({ check, busy, rechecked, onRecheck }: { check: 
         ⏸
       </span>
       <span className="herdr-banner-text">
-        {state === 'restart' ? t('tg.herdrRestart') : state === 'missing' ? t('tg.herdrNotInstalled') : t('tg.herdrMissing')}
-        {state === 'missing' && rechecked && <span className="herdr-banner-sub">{t('hd.stillMissing')}</span>}
+        {state === 'stopped' ? t('tg.herdrStopped') : state === 'restart' ? t('tg.herdrRestart') : state === 'missing' ? t('tg.herdrNotInstalled') : t('tg.herdrMissing')}
+        {state === 'stopped' && <HerdrStartHint />}
+        {(state === 'missing' || state === 'stopped') && rechecked && <span className="herdr-banner-sub">{t(state === 'stopped' ? 'hd.stillStopped' : 'hd.stillMissing')}</span>}
       </span>
       <HerdrButtons busy={busy} onRecheck={onRecheck} install={state === 'missing'} />
     </div>
@@ -125,5 +167,20 @@ export function HerdrBannerView({ check, busy, rechecked, onRecheck }: { check: 
 export function HerdrBanner() {
   const { check, busy, recheck } = useHerdrCheck();
   const [rechecked, setRechecked] = useState(false);
+  return <HerdrBannerView check={check} busy={busy} rechecked={rechecked} onRecheck={() => void recheck().then(() => setRechecked(true))} />;
+}
+
+/**
+ * herdr installed and wired, but its server stopped (qa-23 M2): the harness looks fine otherwise, so watch the live check
+ * every 15 s and show the stopped banner only then
+ */
+export function HerdrDownBanner() {
+  const { check, busy, recheck } = useHerdrCheck();
+  const [rechecked, setRechecked] = useState(false);
+  useEffect(() => {
+    const id = setInterval(() => void recheck(), 15_000);
+    return () => clearInterval(id);
+  }, [recheck]);
+  if (herdrState(check) !== 'stopped') return null;
   return <HerdrBannerView check={check} busy={busy} rechecked={rechecked} onRecheck={() => void recheck().then(() => setRechecked(true))} />;
 }

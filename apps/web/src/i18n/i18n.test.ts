@@ -51,7 +51,7 @@ describe('i18n catalogs', () => {
   });
 
   it('placeholders match between languages', () => {
-    const ph = (s: string) => [...new Set([...s.matchAll(/\{(\w+)(?::obj)?(?:\}|, plural,)/g)].map((m) => m[1]))].sort();
+    const ph = (s: string) => [...new Set([...s.matchAll(/\{(\w+)(?::(?:obj|subj|top|with|dir))?(?:\}|, plural,)/g)].map((m) => m[1]))].sort();
     for (const k of Object.keys(en) as (keyof typeof en)[]) expect(ph(ko[k]), k).toEqual(ph(en[k]));
     for (const k of Object.keys(SRV_KO) as (keyof typeof SRV_KO)[]) expect(ph(enSrv[k]), k).toEqual(ph(SRV_KO[k]));
   });

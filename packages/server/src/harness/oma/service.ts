@@ -115,9 +115,42 @@ export class OmaService {
     return { root, config: cfg, roles, roleErrors, readConfig: reread };
   }
 
+  /** `.oma/`가 HEAD에 커밋돼 있나 (런타임이 돌고 있는 동안에도 확인 — M8) */
+  committed(root: string): Promise<boolean> {
+    return omaCommitted(this.opts.runner, root);
+  }
+
   async status(officeId: string): Promise<HarnessStatus | OmaError> {
     const o = await this.office(officeId);
     return isOmaError(o) ? o : this.read(o);
+  }
+
+  /**
+   * GET /harness: status(), but a folder that can't hold a harness is an expected state there, not an error (qa-25 N2) —
+   * 200 with `notRepo` (and `repoTop` when it's a subfolder of a repository) so the Tasks view says so without a failed request.
+   * Other errors (unknown office, the lounge) stay errors; init·prefix-check keep the 400
+   */
+  async view(officeId: string): Promise<HarnessStatus | OmaError> {
+    const o = await this.office(officeId);
+    if (!isOmaError(o)) return this.read(o);
+    const path = this.opts.offices().find((x) => x.id === officeId)?.path;
+    if (o.errorMsg?.code !== 'oma.notRepoRoot' || !path) return o;
+    const top = await this.opts.runner
+      .git(['rev-parse', '--show-toplevel'], { cwd: path })
+      .then((out) => out.trim())
+      .catch(() => '');
+    return {
+      root: path,
+      initialized: false,
+      notRepo: top ? 'subfolder' : 'none',
+      ...(top ? { repoTop: top } : {}),
+      roles: [],
+      officeIssues: [],
+      lock: null,
+      excludeRegistered: false,
+      suggestedPrefix: '',
+      suggestedTestCommand: '',
+    };
   }
 
   private async read({ office, dirs }: Office): Promise<HarnessStatus> {
@@ -137,6 +170,7 @@ export class OmaService {
       suggestedTestCommand,
     };
     if (config) status.config = config;
+    if (cfg !== null && (await omaCommitted(this.opts.runner, root))) status.committed = true;
     if (cfg && 'error' in cfg) {
       status.configError = cfg.error;
       if (cfg.errorMsg) status.configErrorMsg = cfg.errorMsg;

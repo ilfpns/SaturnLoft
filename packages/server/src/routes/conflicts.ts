@@ -15,10 +15,10 @@ const send = <T extends object>(reply: FastifyReply, r: T | OmaError) => (isOmaE
 /**
  * GET  /api/offices/:id/conflicts              → { conflicts, scannedAt }
  * POST /api/offices/:id/conflicts/scan         → 지금 다시 검사 (CSRF)
- * POST /api/conflicts/:id/actions/:action      → 해결 조치 (CSRF, 앱 권한 안의 것만)
+ * POST /api/conflicts/:id/actions/:action      → 해결 조치 (CSRF, 앱 권한 안의 것만; actionGuard = CSRF + lock holder check, sec-26)
  * 초기화 전 오피스는 409.
  */
-export function registerConflictRoutes(app: FastifyInstance, src: ConflictSource, guard: CsrfGuard): void {
+export function registerConflictRoutes(app: FastifyInstance, src: ConflictSource, guard: CsrfGuard, actionGuard: CsrfGuard = guard): void {
   type P = { Params: { id: string } };
   app.get<P>('/api/offices/:id/conflicts', async (req, reply) => send(reply, await src.list(req.params.id)));
   app.post<P>('/api/offices/:id/conflicts/scan', { preHandler: guard }, async (req, reply) => {
@@ -26,7 +26,7 @@ export function registerConflictRoutes(app: FastifyInstance, src: ConflictSource
     if (isOmaError(r)) return reply.code(r.status).send(errBody(r));
     return src.list(req.params.id);
   });
-  app.post<{ Params: { id: string; action: string } }>('/api/conflicts/:id/actions/:action', { preHandler: guard }, async (req, reply) =>
+  app.post<{ Params: { id: string; action: string } }>('/api/conflicts/:id/actions/:action', { preHandler: actionGuard }, async (req, reply) =>
     send(reply, await src.action(req.params.id, req.params.action)),
   );
 }

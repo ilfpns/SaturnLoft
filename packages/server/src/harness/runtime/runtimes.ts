@@ -1,15 +1,18 @@
 import { access } from 'node:fs/promises';
 import { isAbsolute, join, normalize, sep } from 'node:path';
-import type { AcceptanceList, AgentOffice, Gate, HarnessConfig, HarnessGoal, HarnessLock, HarnessRuntimeState, OfficeTasks, RoleDef, Task, TaskFiles } from '@oma/shared';
+import { detailPathOf, type AcceptanceList, type AgentOffice, type Gate, type HarnessConfig, type HarnessGoal, type HarnessLock, type HarnessRuntimeState, type IntegrationPreview, type OfficeTasks, type RoleDef, type SummaryLang, type Task, type TaskFiles } from '@oma/shared';
 import type { Harness, HarnessContext } from '../types.ts';
 import { configPath, isOmaError, omaError, type OmaError } from '@oma/harness-core';
 import {
   acquireLock,
+  heartbeatLock,
   HarnessRuntime,
+  isMine,
   HerdrDispatcher,
   HerdrRunner,
   OMA_STATE_MAX,
   RateLimits,
+  readLock,
   readRegularText,
   releaseLock,
   TASKS_DIR,
@@ -61,6 +64,10 @@ export interface HarnessRuntimesOptions {
   autoStart?: (officeId: string, prefix: string) => AutoStartPort;
   /** 오피스마다 더할 런타임 옵션 (sec-25: 사용자 설정·역할 지문·role-guard·비밀 가리기) */
   extras?: (officeId: string, root: string, prefix: string) => Partial<HarnessRuntimeOptions>;
+  /** 사용자 앱 화면 언어 (지시 파일의 요약 언어, dev-70) */
+  summaryLang?: () => Promise<SummaryLang>;
+  /** `.oma/`가 커밋됐나 (M8: 도는 동안 커밋하면 곧 멈춘다). 없으면 시작할 때만 확인 */
+  committed?: (root: string) => Promise<boolean>;
   /** 런타임을 띄웠다 (오피스 첫 활성화 → 충돌 점검) */
   onStarted?: (officeId: string) => void;
   log?: (msg: string, extra?: Record<string, unknown>) => void;
@@ -85,6 +92,7 @@ export class HarnessRuntimes {
   /** 죽은 pid의 `.oma/lock`을 회수해서 띄운 오피스 → 회수한 잠금 (충돌 점검이 자동 처리 기록으로 남긴다) */
   private readonly reclaimedLocks = new Map<string, { at: number }>();
   private timer: NodeJS.Timeout | undefined;
+  private scans = 0;
   readonly limits: RateLimits;
   private readonly offs: (() => void)[] = [];
 
@@ -125,8 +133,10 @@ export class HarnessRuntimes {
     await Promise.all(all.map((r) => (isOmaError(r) ? undefined : r.stop().then(() => releaseLock(r.root, this.opts.lockEnv).catch(() => false)))));
   }
 
-  /** config.json이 있는 오피스의 런타임을 띄운다 */
+  /** config.json이 있는 오피스의 런타임을 띄운다. 띄운 런타임은 잠금 주기 신호를 갱신한다 (M3) */
   async scan(): Promise<void> {
+    await this.heartbeat();
+    if (this.scans++ % 3 === 0) await this.checkCommitted();
     for (const o of this.opts.offices()) {
       if (!o.path || this.map.has(o.id)) continue;
       if (await exists(configPath(o.path))) await this.get(o.id);
@@ -180,6 +190,7 @@ export class HarnessRuntimes {
       ...(this.opts.git ? { git: this.opts.git } : {}),
       onGates: (g) => this.opts.onGates?.(officeId, g),
       ...(this.opts.holds ? { holds: () => this.opts.holds!(officeId) } : {}),
+      ...(this.opts.summaryLang ? { summaryLang: this.opts.summaryLang } : {}),
       ...(this.opts.log ? { log: this.opts.log } : {}),
       ...this.opts.extras?.(officeId, info.root, prefix),
       ...this.opts.runtime,
@@ -191,6 +202,57 @@ export class HarnessRuntimes {
     void rt.tick();
     this.opts.onStarted?.(officeId);
     return rt;
+  }
+
+  /**
+   * 띄운 런타임마다 `.oma/lock` heartbeatAt 갱신. 잠금이 더는 내 것이 아니면(다른 서버가 멈춘 잠금으로 보고 회수) 이 런타임을 내린다 —
+   * 두 서버가 같은 저장소를 동시에 돌리지 않게
+   */
+  async heartbeat(): Promise<void> {
+    for (const r of [...this.ready]) {
+      const beat = await heartbeatLock(r.root, this.opts.lockEnv).catch(() => 'ok' as const);
+      if (beat === 'ok') continue;
+      this.opts.log?.('harness lock lost to another server — stopping this runtime', { office: r.officeId });
+      this.ready = this.ready.filter((x) => x !== r);
+      this.map.delete(r.officeId);
+      await r.stop().catch(() => undefined);
+      const held = await readLock(r.root, this.opts.lockEnv).catch(() => null);
+      if (held) this.markLocked(r.officeId, r.runtimeState().prefix, held);
+    }
+  }
+
+  /**
+   * 도는 런타임의 `.oma/`가 커밋됐다 (M8): 저장소가 보낸 지시를 자동으로 보내지 않게 바로 내린다 (잠금도 놓는다).
+   * 다음 점검은 runtimeInfo의 oma.committed(409)로 다시 띄우지 않는다
+   */
+  async checkCommitted(): Promise<void> {
+    if (!this.opts.committed) return;
+    for (const r of [...this.ready]) {
+      if (!(await this.opts.committed(r.root).catch(() => false))) continue;
+      this.opts.log?.('harness .oma is committed — stopping this runtime', { office: r.officeId });
+      this.ready = this.ready.filter((x) => x !== r);
+      this.map.delete(r.officeId);
+      await r.stop().catch(() => undefined);
+      await releaseLock(r.root, this.opts.lockEnv).catch(() => false);
+      this.opts.onState?.({ officeId: r.officeId, state: 'stopped', prefix: r.runtimeState().prefix, planner: this.opts.planner.id });
+    }
+  }
+
+  /**
+   * 다른 SaturnLoft 서버가 이 오피스의 잠금을 (살아서) 잡고 있으면 그 잠금 (M4: 잡지 않은 쪽은 pane을 띄우거나 `.oma/`를 바꾸지 않는다).
+   * 잠금이 없거나·내 것이거나·멈췄으면 undefined
+   */
+  async heldElsewhere(officeId: string): Promise<HarnessLock | undefined> {
+    let root = this.opts.offices().find((o) => o.id === officeId)?.path;
+    if (!root) {
+      const info = await this.opts.info(officeId).catch(() => undefined);
+      root = info && !isOmaError(info) ? info.root : undefined;
+    }
+    if (!root) return undefined;
+    const lock = await readLock(root, this.opts.lockEnv).catch(() => null);
+    if (!lock || lock.stale || (await isMine(lock, this.opts.lockEnv))) return undefined;
+    const { stale: _s, ...held } = lock;
+    return held;
   }
 
   /** 띄워 둔 런타임 (동기, 없으면 undefined) */
@@ -313,6 +375,16 @@ export class HarnessRuntimes {
     return action === 'approve' ? r.approveGate(gateId, body) : r.rejectGate(gateId, body);
   }
 
+  async integration(officeId: string): Promise<IntegrationPreview | OmaError> {
+    const r = await this.get(officeId);
+    return isOmaError(r) ? r : r.integrationPreview();
+  }
+
+  async discardIntegration(officeId: string, body: unknown): Promise<IntegrationPreview | OmaError> {
+    const r = await this.get(officeId);
+    return isOmaError(r) ? r : r.discardIntegration(body);
+  }
+
   /** 지시·결과 파일 (`.oma/tasks/` 안의 것만) */
   async files(officeId: string, taskId: string): Promise<TaskFiles | OmaError> {
     const r = await this.get(officeId);
@@ -330,9 +402,10 @@ export class HarnessRuntimes {
         return undefined;
       }
     };
-    const [instruction, result] = await Promise.all([read(task.instructionPath), read(task.resultPath)]);
+    const [instruction, result, detail] = await Promise.all([read(task.instructionPath), read(task.resultPath), read(task.resultPath && detailPathOf(task.resultPath))]);
     if (instruction) out.instruction = instruction;
     if (result) out.result = result;
+    if (detail) out.detail = detail;
     return out;
   }
 }

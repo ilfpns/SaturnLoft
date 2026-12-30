@@ -292,7 +292,7 @@ describe('shared', () => {
         reclaimedLock: { at: 5 },
       }),
     );
-    expect(fs.map((f) => f.key)).toEqual(['shared:branch:oma/integration:/work/app', 'shared:lock-reclaimed:5']);
+    expect(fs.map((f) => f.key)).toEqual(['shared:branch:oma/integration:/work/app', 'shared:lock-reclaimed']);
   });
 });
 
@@ -351,6 +351,16 @@ describe('permission', () => {
     const panes = [{ name: 'oma-master', agent: 'codex', agentId: 'codex:1' }];
     expect(detectPermission(world({ roles: reader, panes, agents: [agent('codex:1', { sandbox: 'read-only' }, { source: 'codex' })] }))).toEqual([]);
     expect(detectPermission(world({ roles: reader, panes, agents: [agent('codex:1', { sandbox: 'workspace-write' }, { source: 'codex' })] }))[0]!.code).toBe('U6');
+  });
+  it('qa-23 M7: before the first start the sandbox comes from our own --sandbox flag, not "unknown"', () => {
+    const reader = roles().map((r) => (r.name === 'master' ? { ...r, kind: 'codex' as const } : r));
+    expect(detectPermission(world({ roles: reader }))).toEqual([]); // read-only role → app launches --sandbox read-only
+    const writer = roles().map((r) => (r.name === 'dev' ? { ...r, kind: 'codex' as const } : r));
+    const [f] = detectPermission(world({ roles: writer }));
+    expect(f).toMatchObject({ code: 'U6', whatMsg: { params: { sandbox: { code: 'cf.codex.sandbox', params: { list: 'workspace-write' } } } } });
+    // a pane with an unread sandbox stays "unknown" (it may have been started by hand)
+    const panes = [{ name: 'oma-master', agent: 'codex', agentId: 'codex:1' }];
+    expect(detectPermission(world({ roles: reader, panes, agents: [agent('codex:1', {}, { source: 'codex' })] }))[0]!.code).toBe('U6');
   });
 });
 
@@ -537,7 +547,7 @@ describe('ConflictScanner (fixture repos)', () => {
     expect(await s.action(u7.id, 'nope')).toMatchObject({ status: 400 });
     const r = await s.action(u7.id, 'change-prefix');
     if ('error' in r) throw new Error(r.error);
-    expect(r.conflict).toMatchObject({ resolution: '이름 앞부분을 oma2(으)로 바꿨어요' });
+    expect(r.conflict).toMatchObject({ resolution: '이름 앞부분을 oma2로 바꿨어요' });
     expect(((await readConfig(f.repo)) as HarnessConfig).prefix).toBe('oma2');
     expect(restarts).toEqual(['o1']);
     expect(r.conflicts.filter((c) => c.code === 'U7' && c.resolvedAt === undefined)).toEqual([]);

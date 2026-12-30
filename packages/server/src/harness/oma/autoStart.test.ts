@@ -9,15 +9,19 @@ const ROOT = '/work/app';
 const roles = () => presetRoles({ user: 'ko', worker: 'en' }); // master(lead) · dev · git
 
 /** 상태가 있는 가짜 herdr: argv를 기록하고 탭·pane·에이전트를 흉내 낸다 (실제 herdr는 부르지 않는다) */
-function fakeHerdr(o: { trust?: string[]; live?: string[] } = {}) {
+function fakeHerdr(o: { trust?: string[]; live?: string[]; hang?: string[]; fail?: string[]; down?: { on: boolean } } = {}) {
   const calls: string[][] = [];
+  /** `agent read` 화면 (없으면 입력 대기 화면) */
+  const screens = new Map<string, string>();
   const tabs: { tab_id: string; label: string; workspace_id: string }[] = [];
   const panes: { pane_id: string; tab_id: string }[] = [];
   const agents = new Map<string, { pane_id: string; status: string }>((o.live ?? []).map((n, i) => [n, { pane_id: `w1:p${90 + i}`, status: 'idle' }]));
   let n = 20;
-  const exec: HerdrExec = async (args) => {
+  const exec: HerdrExec = async (args, _ms, signal) => {
     calls.push(args);
     const [a, b] = args;
+    if (o.down?.on) throw new HerdrCallError('{"error":{"code":"server_not_running","message":"no herdr server is running"}}', 'server_not_running');
+    if (a === 'pane' && b === 'close') return '{"result":{}}';
     if (a === 'tab' && b === 'list') return JSON.stringify({ result: { tabs } });
     if (a === 'pane' && b === 'list') return JSON.stringify({ result: { panes } });
     if (a === 'tab' && b === 'create') {
@@ -40,6 +44,9 @@ function fakeHerdr(o: { trust?: string[]; live?: string[] } = {}) {
     if (a === 'agent' && b === 'start') {
       const name = args[2]!;
       const pane = args[args.indexOf('--pane') + 1]!;
+      if (o.hang?.includes(name))
+        return new Promise<string>((_, reject) => signal?.addEventListener('abort', () => reject(new HerdrCallError('cancelled', 'aborted'))));
+      if (o.fail?.includes(name)) throw new HerdrCallError('{"error":{"code":"agent_start_failed","message":"failed to start claude: command exited with status 127"}}', 'agent_start_failed');
       if (o.trust?.includes(name)) {
         agents.set(name, { pane_id: pane, status: 'blocked' });
         throw new HerdrCallError('{"error":{"code":"agent_not_ready"}}', 'agent_not_ready');
@@ -52,12 +59,13 @@ function fakeHerdr(o: { trust?: string[]; live?: string[] } = {}) {
       return '{"result":{}}';
     }
     if (a === 'agent' && b === 'focus') return '{"result":{}}';
+    if (a === 'agent' && b === 'read') return screens.get(args[2]!) ?? '╭──╮\n│ > │\n╰──╯\n  ? for shortcuts\n';
     throw new Error(`unexpected herdr ${args.join(' ')}`);
   };
-  return { exec, calls, agents };
+  return { exec, calls, agents, screens };
 }
 
-function setup(over: { trust?: string[]; live?: string[]; enabled?: boolean; view?: Partial<AutoStartRuntimeView>; maxPanes?: number; roles?: RoleDef[] } = {}) {
+function setup(over: { trust?: string[]; live?: string[]; hang?: string[]; fail?: string[]; down?: { on: boolean }; enabled?: boolean; view?: Partial<AutoStartRuntimeView>; maxPanes?: number; roles?: RoleDef[]; lang?: 'en' | 'ko' } = {}) {
   const h = fakeHerdr(over);
   let now = 1_000;
   const store = new Map<string, boolean>(over.enabled ? [[ROOT, true]] : []);
@@ -67,13 +75,14 @@ function setup(over: { trust?: string[]; live?: string[]; enabled?: boolean; vie
     starter: new PaneStarter({ exec: h.exec }),
     info: async () => ({ root: ROOT, prefix: 'app', roles: over.roles ?? roles() }),
     settings: { get: async (r) => store.get(r) === true, set: async (r, on) => void store.set(r, on) },
-    runtime: () => ({ needed: ['dev'], budgetStop: false, limitedKinds: new Set(), ...over.view }),
+    runtime: () => ({ needed: ['master', 'dev', 'git'], budgetStop: false, limitedKinds: new Set(), ...over.view }),
     onChange: (id) => changes.push(id),
     pollMs: 0,
     settleMs: 5_000,
     retryMs: 0,
     now: () => now,
     ...(over.maxPanes ? { maxPanes: over.maxPanes } : {}),
+    ...(over.lang ? { summaryLang: async () => over.lang! } : {}),
   });
   const settle = async () => {
     for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
@@ -244,6 +253,96 @@ describe('auto-start run + handshake', () => {
     expect(h.calls.some(isKeys)).toBe(false);
   });
 
+  it('qa-23 M1: a login / first-run / trust screen that herdr calls idle never gets keys; the handshake waits for the ready prompt', async () => {
+    const { h, auto, settle, tick } = setup({ roles: roles().slice(0, 2) });
+    const login = ' Claude Code can be used with your Claude subscription\n Select login method:\n ❯ 1. Claude account with subscription\n   2. Anthropic Console account\n';
+    h.screens.set('app-master', login);
+    h.screens.set('app-dev', ' Browser didn\'t open? Use the url below to sign in\nhttps://claude.com/cai/oauth/authorize?code=true\n Paste code here if prompted >');
+    await auto.start('o1', {});
+    await settle();
+    for (let i = 0; i < 3; i++) await auto.poll();
+    expect(h.calls.filter((c) => c[1] === 'prompt')).toEqual([]); // herdr says idle, the screen says login
+    const st = await auto.status('o1');
+    if (!('agents' in st)) throw new Error('status failed');
+    expect(st.agents.map((a) => [a.agent, a.state, a.need, a.messageMsg?.code])).toEqual([
+      ['app-master', 'trust-pending', 'login', 'auto.needsTerminal'],
+      ['app-dev', 'trust-pending', 'login', 'auto.needsTerminal'],
+    ]);
+    expect(auto.port('o1', 'app').pending('app-dev')).toMatchObject({ attention: 'agent-blocked' });
+    // a click doesn't override the screen
+    // (not a confirm row → 409 notWaiting; the screen check is what keeps it safe)
+    expect(await auto.ready('o1', { agent: 'app-master' })).toMatchObject({ status: 409 });
+    // the user logs in: the old menu is still in the scrollback, the ready prompt comes after it → send
+    h.screens.set('app-master', `${login}\n✻ Welcome to Claude Code!\n  /help for help\n╭──╮\n│ > │\n╰──╯\n  ? for shortcuts`);
+    await auto.poll();
+    expect(h.calls.filter((c) => c[1] === 'prompt').map((c) => c[2])).toEqual(['app-master']);
+    // an unknown screen (still drawing): no keys for readyWaitMs, then the user must click "Agent is ready"
+    h.screens.set('app-dev', 'loading…');
+    await auto.poll();
+    expect(auto.port('o1', 'app').pending('app-dev')).toMatchObject({ reason: { code: 'auto.checkingScreen' } });
+    tick(25_000);
+    await auto.poll();
+    expect(auto.port('o1', 'app').pending('app-dev')).toMatchObject({ reason: { code: 'auto.confirmWait' } });
+    expect(h.calls.filter((c) => c[1] === 'prompt' && c[2] === 'app-dev')).toEqual([]);
+    // clicked while a trust prompt is on screen → refused, nothing typed
+    h.screens.set('app-dev', ' Do you trust the files in this folder?\n ❯ 1. Yes, proceed\n   2. No, exit');
+    expect(await auto.ready('o1', { agent: 'app-dev' })).toMatchObject({ status: 409, errorMsg: { code: 'auto.stillNeedsUser' } });
+    expect(h.calls.filter((c) => c[1] === 'prompt' && c[2] === 'app-dev')).toEqual([]);
+    expect(h.calls.some(isKeys)).toBe(false);
+  });
+
+  it('qa-23 N4: only the roles queued tasks need are planned (a single dev task does not start the whole team)', async () => {
+    const one = setup({ view: { needed: ['dev'] } });
+    expect(await one.auto.plan('o1')).toMatchObject({ items: [{ agent: 'app-dev' }], deferred: [] });
+    // nothing queued (manual "Start team agents") → every missing role
+    expect(await setup({ view: { needed: [] } }).auto.plan('o1')).toMatchObject({ items: [{ agent: 'app-master' }, { agent: 'app-dev' }, { agent: 'app-git' }] });
+  });
+
+  it('qa-23 N1/N2: a failed role stays as a failed row with a plain reason; Retry starts only that role', async () => {
+    const { h, auto, settle } = setup({ fail: ['app-git'] });
+    await auto.start('o1', {});
+    await settle();
+    const st = await auto.status('o1');
+    if (!('agents' in st)) throw new Error('status failed');
+    const git = st.agents.find((a) => a.agent === 'app-git')!;
+    expect(git).toMatchObject({ state: 'failed', messageMsg: { code: 'auto.failed', params: { error: { code: 'pane.startFailed', params: { error: { code: 'herdr.toolMissing' } } } } } });
+    expect(h.calls.filter((c) => c[0] === 'pane' && c[1] === 'close')).toHaveLength(1); // its empty pane was closed
+    h.agents.delete('app-git');
+    const again = await auto.start('o1', { roles: ['git'] });
+    expect(again).toMatchObject({ starting: true });
+    await settle();
+    expect(h.calls.filter((c) => c[1] === 'start').map((c) => c[2])).toEqual(['app-master', 'app-dev', 'app-git', 'app-git']);
+  });
+
+  it('qa-23 N3: a hung agent start can be cancelled; the rest are not started and the project is free again', async () => {
+    const { h, auto, settle } = setup({ hang: ['app-master'] });
+    await auto.start('o1', {});
+    await settle();
+    expect(await auto.status('o1')).toMatchObject({ starting: true });
+    expect(await auto.start('o1', {})).toMatchObject({ status: 409, errorMsg: { code: 'auto.busy' } });
+    expect(await auto.cancel('o1')).toMatchObject({ agents: expect.any(Array) });
+    await settle();
+    const st = await auto.status('o1');
+    if (!('agents' in st)) throw new Error('status failed');
+    expect(st.starting).toBeUndefined();
+    expect(st.agents.map((a) => [a.agent, a.state])).toEqual([
+      ['app-master', 'failed'],
+      ['app-dev', 'failed'],
+      ['app-git', 'failed'],
+    ]);
+    expect(h.calls.filter((c) => c[1] === 'start').map((c) => c[2])).toEqual(['app-master']);
+    expect(await auto.cancel('o1')).toMatchObject({ status: 409 });
+  });
+
+  it('qa-23 M2: herdr stopped → status says so (no "Start" offer, no stale "connected"), start/plan answer in plain words', async () => {
+    const down = { on: true };
+    const { auto } = setup({ down });
+    expect(await auto.status('o1')).toMatchObject({ herdr: true, herdrDown: 'not-running', needed: [] });
+    const plan = await auto.plan('o1');
+    expect(plan).toMatchObject({ status: 502, errorMsg: { code: 'role.herdrReadFailed', params: { error: { code: 'herdr.notRunning' } } } });
+    expect('error' in plan && plan.error).not.toContain('{');
+  });
+
   it('codex started by hand from the roles tab (adopt) also waits for the click; claude adopt keeps the auto handshake', async () => {
     const { h, auto, settle } = setup();
     const cx = { ...roles()[1]!, kind: 'codex' as const };
@@ -293,6 +392,25 @@ describe('handshake text + focus', () => {
     expect(t).toContain("SaturnLoft's harness");
     expect(t).not.toContain('sk-ant');
     expect(t).not.toMatch(/\n/);
+  });
+  it('summary language: KO app → summary values in Korean, keys and done line unchanged (dev-70)', () => {
+    const dev = roles()[1]!;
+    const en = handshakeText({ agent: 'app-dev', role: dev, root: ROOT });
+    expect(en).toBe(handshakeText({ agent: 'app-dev', role: dev, root: ROOT, lang: 'en' }));
+    expect(en).toContain('Write the summary values in English');
+    const ko = handshakeText({ agent: 'app-dev', role: dev, root: ROOT, lang: 'ko' });
+    expect(ko).toContain(resultFormatText('.oma/tasks/app-dev--<N>-result.md', 'dev', 'ko'));
+    expect(ko).toContain('Write the summary values in Korean');
+    expect(ko).toContain('status: changed: verify: risks: needs-decision: blocking: detail:');
+    expect(ko).toContain('"dev done"');
+    expect(ko).not.toMatch(/\n/);
+  });
+  it('the handshake uses the app language at send time', async () => {
+    const { h, auto, settle } = setup({ lang: 'ko' });
+    await auto.start('o1', { always: true });
+    await settle();
+    const prompts = h.calls.filter((c) => c[1] === 'prompt');
+    expect(prompts[1]![3]).toBe(handshakeText({ agent: 'app-dev', role: roles()[1]!, root: ROOT, lang: 'ko' }));
   });
   it('focus only this office agents; herdr agent focus, no keys', async () => {
     const { h, auto } = setup();

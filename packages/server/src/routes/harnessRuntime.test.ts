@@ -142,6 +142,10 @@ describe('office harness runtime API', () => {
     expect(files.instruction.path).toBe('.oma/tasks/hdemo-worker--1.md');
     expect(files.instruction.text).toContain('hello.txt contains hi');
     expect(files.result).toEqual({ path: '.oma/tasks/hdemo-worker--1-result.md', text: '# Summary\nhi\nworker done\n' });
+    expect(files.detail).toBeUndefined();
+    // 2층 결과: 자세히 파일이 있으면 같이 (dev-70 — 요약의 "자세히" 링크)
+    await writeFile(join(root, '.oma/tasks/hdemo-worker--1-detail.md'), 'long log\n');
+    expect((await app!.inject(`/api/offices/${OFFICE}/tasks/${id}/files`)).json().detail).toEqual({ path: '.oma/tasks/hdemo-worker--1-detail.md', text: 'long log\n' });
     expect((await app!.inject(`/api/offices/${OFFICE}/tasks/zzz/files`)).statusCode).toBe(404);
   });
 
@@ -206,6 +210,64 @@ describe('office lock (D21)', () => {
     expect((await app!.inject({ method: 'GET', url: `/api/offices/${OFFICE}/tasks` })).statusCode).toBe(200);
     const { readFile } = await import('node:fs/promises');
     expect(JSON.parse(await readFile(lock, 'utf8'))).toMatchObject({ pid: process.pid });
+  });
+});
+
+describe('qa-23 M4: a non-holder never starts panes or rewrites .oma while another live server holds the lock', () => {
+  it('autostart, role start, init force and role edits → 409 lock.heldBy; nothing reaches herdr', async () => {
+    const { hostname } = await import('node:os');
+    const { readFile } = await import('node:fs/promises');
+    await initEmpty();
+    const lock = join(root, '.oma', 'lock');
+    await rm(lock, { force: true });
+    await writeFile(lock, JSON.stringify({ harness: 'oh-my-agents', pid: process.ppid, startedAt: '', host: hostname() }));
+    const config = await readFile(join(root, '.oma', 'config.json'), 'utf8');
+    const calls = [
+      { method: 'POST' as const, url: `/api/offices/${OFFICE}/autostart`, payload: {} },
+      { method: 'GET' as const, url: `/api/offices/${OFFICE}/autostart/plan` },
+      { method: 'POST' as const, url: `/api/offices/${OFFICE}/autostart/ready`, payload: { agent: 'hdemo-worker' } },
+      { method: 'POST' as const, url: `/api/offices/${OFFICE}/roles/worker/start`, payload: {} },
+      { method: 'POST' as const, url: `/api/offices/${OFFICE}/roles/worker/start/preview`, payload: {} },
+      { method: 'DELETE' as const, url: `/api/offices/${OFFICE}/roles/worker` },
+      { method: 'POST' as const, url: `/api/offices/${OFFICE}/harness/init`, payload: { force: true, prefix: 'other', testCommand: '', dailyBudgetUsd: null, lang: { user: 'ko', worker: 'en' }, roleSet: 'empty', addExclude: false } },
+    ];
+    for (const c of calls) {
+      const res = await app!.inject({ ...c, headers: H });
+      expect([c.url, res.statusCode, res.json().errorMsg?.code]).toEqual([c.url, 409, 'lock.heldBy']);
+    }
+    expect(await readFile(join(root, '.oma', 'config.json'), 'utf8')).toBe(config);
+    expect(prompts).toEqual([]);
+  });
+
+  it('M3: the holder refreshes heartbeatAt; if another server took the lock, this runtime stops and shows locked', async () => {
+    const { hostname } = await import('node:os');
+    const { readFile } = await import('node:fs/promises');
+    await initEmpty();
+    expect((await app!.inject({ method: 'GET', url: `/api/offices/${OFFICE}/tasks` })).statusCode).toBe(200);
+    const lock = join(root, '.oma', 'lock');
+    expect(JSON.parse(await readFile(lock, 'utf8'))).toMatchObject({ v: 2, pid: process.pid, heartbeatAt: expect.any(String) });
+    await runtimes.heartbeat();
+    expect(runtimes.peek(OFFICE)).toMatchObject({ state: 'running' });
+    await writeFile(lock, JSON.stringify({ harness: 'oh-my-agents', pid: process.ppid, startedAt: '', host: hostname() }));
+    await runtimes.heartbeat();
+    expect(runtimes.peek(OFFICE)).toMatchObject({ state: 'locked', lockedBy: { pid: process.ppid } });
+    expect(runtimes.running(OFFICE)).toBeUndefined();
+  });
+});
+
+describe('qa-23 M8: committed .oma', () => {
+  it('committing .oma while running stops the runtime at the next check; status says committed (not "no harness")', async () => {
+    await initEmpty();
+    expect((await app!.inject({ method: 'GET', url: `/api/offices/${OFFICE}/tasks` })).statusCode).toBe(200);
+    expect(runtimes.running(OFFICE)).toBeDefined();
+    sh(root, '-c', 'user.email=t@t', '-c', 'user.name=t', 'add', '-f', '.oma/config.json');
+    sh(root, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'oops');
+    await runtimes.checkCommitted();
+    expect(runtimes.running(OFFICE)).toBeUndefined();
+    const tasks = await app!.inject({ method: 'GET', url: `/api/offices/${OFFICE}/tasks` });
+    expect([tasks.statusCode, tasks.json().errorMsg?.code]).toEqual([409, 'oma.committed']);
+    const st = (await app!.inject({ method: 'GET', url: `/api/offices/${OFFICE}/harness` })).json() as HarnessStatus;
+    expect(st).toMatchObject({ initialized: true, committed: true });
   });
 });
 
@@ -281,5 +343,26 @@ describe('conflicts API', () => {
     const act = await app!.inject({ method: 'POST', url: `/api/conflicts/${u2.id}/actions/${encodeURIComponent('grant-git:worker')}`, headers: H });
     expect(act.statusCode).toBe(200);
     expect((act.json() as { conflict: { resolvedAt?: number } }).conflict.resolvedAt).toBeTypeOf('number');
+  });
+
+  it('sec-26 S26-1: a non-holder cannot run conflict actions (they rewrite .oma/roles) while another live server holds the lock', async () => {
+    const { hostname } = await import('node:os');
+    const { readFile } = await import('node:fs/promises');
+    await initEmpty();
+    await writeFile(join(root, 'CLAUDE.md'), '- Always commit directly after each change.\n');
+    const scan = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/conflicts/scan`, headers: H });
+    const u2 = (scan.json() as { conflicts: { id: string; code?: string }[] }).conflicts.find((c) => c.code === 'U2')!;
+    const lock = join(root, '.oma', 'lock');
+    await rm(lock, { force: true });
+    await writeFile(lock, JSON.stringify({ harness: 'oh-my-agents', pid: process.ppid, startedAt: '', host: hostname() }));
+    const roleFile = join(root, '.oma', 'roles', 'worker.md');
+    const before = await readFile(roleFile, 'utf8');
+    // CSRF still comes first
+    expect((await app!.inject({ method: 'POST', url: `/api/conflicts/${u2.id}/actions/grant-git:worker` })).statusCode).toBe(403);
+    const res = await app!.inject({ method: 'POST', url: `/api/conflicts/${u2.id}/actions/${encodeURIComponent('grant-git:worker')}`, headers: H });
+    expect([res.statusCode, res.json().errorMsg?.code]).toEqual([409, 'lock.heldBy']);
+    expect(await readFile(roleFile, 'utf8')).toBe(before);
+    // unknown conflict ids keep the route's own 404
+    expect((await app!.inject({ method: 'POST', url: `/api/conflicts/nope/actions/accept`, headers: H })).statusCode).toBe(404);
   });
 });

@@ -48,7 +48,8 @@ export function columnCount(board: Board, col: BoardColumn): number {
 // ─── 작업 상세: 진행 단계 ────────────────────────────────────
 
 export type StepId = 'assigned' | 'work' | 'test' | 'review' | 'merge';
-export type StepState = 'done' | 'failed' | 'current' | 'todo';
+/** skipped: nothing to do for this step (merge of a task that changed nothing, qa-25 C1) */
+export type StepState = 'done' | 'failed' | 'current' | 'todo' | 'skipped';
 
 export interface TimelineStep {
   id: StepId;
@@ -70,10 +71,12 @@ function failedStep(task: Task): StepId {
 
 /**
  * 맡김 → 작업 완료 → 검사 → 리뷰 → 합치기. worktree 없는(브랜치 없는) Task는 맡김 → 작업 완료만.
+ * 끝난 Task는 실제로 거친 단계만 (검사 기록이 없으면 검사, 리뷰 기록이 없으면 리뷰를 빼다 — qa-23 C1: 리뷰 역할이 없는데 "리뷰 — 완료").
  * 지난 단계 done, 지금 단계 current(실패면 failed), 앞으로 todo.
  */
 export function taskTimeline(task: Task): TimelineStep[] {
-  const ids = task.branch ? WRITE_STEPS : PLAIN_STEPS;
+  const ended = task.status === 'done' || task.status === 'skipped';
+  const ids = task.branch ? WRITE_STEPS.filter((id) => !ended || (id !== 'test' && id !== 'review') || (id === 'test' ? !!task.test : !!task.review || !!task.reviewTask)) : PLAIN_STEPS;
   let at: number; // 지금 단계 위치 (ids.length = 모두 끝남)
   let failed = false;
   if (task.status === 'pending' || task.status === 'queued') at = 0;
@@ -88,7 +91,10 @@ export function taskTimeline(task: Task): TimelineStep[] {
   // 끝났는데 합친 기록이 없는 쓰기 Task (건너뜀 등) → 합치기는 아직
   if (at === ids.length && task.branch && !task.mergedAs) at = ids.length - 1;
   const doneAll = task.status === 'done' || task.status === 'skipped';
+  // finished with no commits ahead: there is nothing to merge, so the merge step is skipped, not "not yet"
+  const nothingToMerge = task.status === 'done' && task.reasonMsg?.code === 'task.noChanges' && !task.mergedAs;
   return ids.map((id, i): TimelineStep => {
+    if (id === 'merge' && nothingToMerge) return { id, state: 'skipped' };
     const state: StepState = i < at ? 'done' : i === at ? (failed ? 'failed' : doneAll ? 'todo' : 'current') : 'todo';
     // 시각: 맡김 = 보낸(없으면 만든) 시각, 실패한 단계·마지막으로 끝난 단계 = 끝난 시각
     const ts = id === 'assigned' ? (task.startedAt ?? task.createdAt) : state === 'failed' || (state === 'done' && i === at - 1 && doneAll) ? task.endedAt : undefined;

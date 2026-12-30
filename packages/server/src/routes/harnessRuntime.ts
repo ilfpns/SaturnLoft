@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import type { AcceptanceList, Gate, HarnessGoal, HarnessRuntimeState, OfficeTasks, Task, TaskFiles } from '@oma/shared';
+import type { AcceptanceList, Gate, HarnessGoal, HarnessRuntimeState, IntegrationPreview, OfficeTasks, Task, TaskFiles } from '@oma/shared';
 import { errBody, isOmaError, type OmaError } from '../harness/oma/service.ts';
 import type { CsrfGuard } from './actions.ts';
 
@@ -20,6 +20,8 @@ export interface RuntimeSource {
   files(officeId: string, taskId: string): Promise<TaskFiles | OmaError>;
   gates?(officeId: string): Promise<Gate[] | OmaError>;
   gateAction?(officeId: string, action: 'create' | 'approve' | 'reject', gateId: string | undefined, body: unknown): Promise<Gate | OmaError>;
+  integration?(officeId: string): Promise<IntegrationPreview | OmaError>;
+  discardIntegration?(officeId: string, body: unknown): Promise<IntegrationPreview | OmaError>;
 }
 
 const send = <T extends object>(reply: FastifyReply, r: T | OmaError) => (isOmaError(r) ? reply.code(r.status).send(errBody(r)) : r);
@@ -39,6 +41,8 @@ const send = <T extends object>(reply: FastifyReply, r: T | OmaError) => (isOmaE
  * POST  /api/offices/:id/gates { kind: push|pr }  → 게이트 만들기 (CSRF)
  * POST  /api/offices/:id/gates/:gateId/approve { note? } | reject { reason }  (CSRF, merge-main 승인은 main 머지)
  *       approve?soft=1 → 거절(409)도 200 { refused: { error, errorMsg? } }
+ * GET   /api/offices/:id/integration              → "통합 비우기" 미리보기 (qa-23 M5)
+ * POST  /api/offices/:id/integration/discard { confirm: true } → 통합 내용을 oma/parked-*로 남기고 기본 브랜치로 (CSRF)
  * 초기화 전 오피스는 409.
  */
 export function registerRuntimeRoutes(app: FastifyInstance, rt: RuntimeSource, guard: CsrfGuard): void {
@@ -90,6 +94,13 @@ export function registerRuntimeRoutes(app: FastifyInstance, rt: RuntimeSource, g
         return send(reply, r);
       });
     }
+  }
+
+  const integration = rt.integration?.bind(rt);
+  const discard = rt.discardIntegration?.bind(rt);
+  if (integration && discard) {
+    app.get<P>('/api/offices/:id/integration', async (req, reply) => send(reply, await integration(req.params.id)));
+    app.post<P>('/api/offices/:id/integration/discard', { preHandler: guard }, async (req, reply) => send(reply, await discard(req.params.id, req.body)));
   }
 
   for (const action of ['pause', 'resume'] as const) {

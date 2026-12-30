@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import { MasterPanel } from './universe/MasterPanel.tsx';
 import { WaitingPop } from './universe/WaitingPop.tsx';
+import { HandoffOffer } from './views/HandoffOffer.tsx';
 import { shownMode, useStore, type View } from './store.ts';
 import { Head, Rail } from './components/shell/Shell.tsx';
 import { Starfield } from './components/shell/Starfield.tsx';
@@ -26,6 +27,7 @@ import { retryableLazy, RouteBoundary } from './routes.tsx';
 import { allowedView, REMOTE } from './remote/mode.ts';
 import { AddHomeHint, RemoteGate, RemoteTabs, RemoteUnreachable, useAddHomeOnce } from './remote/RemoteChrome.tsx';
 import { watchPhoneStatus } from './remote/status.ts';
+import { watchUiLang } from './api.ts';
 // 오피스 외 뷰는 열 때 불러온다 (작업 그래프의 xyflow 등으로 첫 화면이 무거워지지 않게).
 // 첫 연결 뒤 한가할 때 미리 받아 둔다: 조각도 같은 서버가 주므로, 끊긴 뒤 처음 여는 뷰가 오류 화면이 되지 않게
 const routes = {
@@ -120,6 +122,7 @@ function AppMain() {
   const view = useStore((s) => s.view);
   const selected = useStore((s) => s.selectedAgentId);
   const officeId = useStore((s) => s.officeId);
+  const classicTitle = useStore((s) => (s.officeId ? Object.values(s.agents).find((a) => a.office?.id === s.officeId)?.office?.name : undefined));
   const repoOpen = useStore((s) => s.repoOpen);
   const officeMode = useStore((s) => shownMode(s.officeMode, s.classicView));
   const classic = useStore((s) => s.classicView);
@@ -139,6 +142,8 @@ function AppMain() {
   // laptop: keep the "Phone access on" chip honest (sec-15 S1)
   useEffect(() => (REMOTE ? undefined : watchPhoneStatus()), []);
   const [addHome, setAddHome] = useAddHomeOnce();
+  // app language → server (result summaries are written in it, dev-70); again after a reconnect
+  useEffect(() => (REMOTE || !connected ? undefined : watchUiLang()), [connected]);
 
   // 처음 연결되면 나머지 뷰 조각을 미리 받아 둔다
   useEffect(() => {
@@ -234,7 +239,8 @@ function AppMain() {
       }
       // 단축키 도움말이 떠 있는 동안 뒤 화면 단축키는 쉰다 (qa-14 N2)
       if (s.helpOpen) return;
-      if (e.key === '/') {
+      // 검색 칸은 클래식 대시보드에만 있다. 우주 화면은 ⌘K 찾기를 쓴다 (qa-24 N2)
+      if (e.key === '/' && s.classicView) {
         e.preventDefault();
         if (s.view !== 'dashboard') {
           s.setView('dashboard');
@@ -295,6 +301,8 @@ function AppMain() {
       <main className="main" tabIndex={-1}>
         {/* 오피스는 다른 뷰로 가도 내리지 않는다 (Pixi 재초기화 방지). 블록·기록 보기 동안은 멈춘다 */}
         {classic && <OfficeView active={onOffice && officeMode === 'office'} />}
+        {/* classic project (station / block / log): the canvas is aria-hidden, so name the page (qa-24 C4, like the universe levels) */}
+        {classic && onOffice && <h1 className="sr-only">{classicTitle ?? t('tab.office')}</h1>}
         <RouteBoundary connected={connected} onRetry={retryRoutes} resetKey={`${view === 'lobby' && !classic ? 'office' : view}:${officeMode}`}>
           <Suspense fallback={<div className="view" />}>
             {/* stays mounted between lobby ⇄ office ⇄ activity so the zoom is one continuous flight; paused when not shown */}
@@ -326,6 +334,7 @@ function AppMain() {
       {REMOTE && addHome && <AddHomeHint onClose={() => setAddHome(false)} />}
       <ShortcutHelp />
       {!REMOTE && <AssignDialog />}
+      {!REMOTE && <HandoffOffer />}
       <VersionBanner />
       {!classic && !REMOTE && <WaitingPop />}
       <Notice />

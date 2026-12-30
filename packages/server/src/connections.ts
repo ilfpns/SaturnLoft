@@ -3,7 +3,7 @@ import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { LicenseProviderConfig } from '@oma/ee/license';
-import { keyOptional, msg, parsePricing, PROVIDERS, REMOTE_DEFAULT_PORT, type ConnectionInfo, type ConnectionInput, type HarnessOrchestration, type HarnessUserSettings, type Msg, type PricingTable, type Provider, type RemoteSettings } from '@oma/shared';
+import { isSummaryLang, keyOptional, msg, parsePricing, PROVIDERS, REMOTE_DEFAULT_PORT, type ConnectionInfo, type ConnectionInput, type HarnessOrchestration, type HarnessUserSettings, type Msg, type PricingTable, type Provider, type RemoteSettings, type SummaryLang } from '@oma/shared';
 import { orchestrationError } from '@oma/harness-core';
 
 /** config.json에 저장되는 연결 (apiKey 원문 포함 — 이 파일 밖으로 내보내지 않는다) */
@@ -24,6 +24,8 @@ interface ConfigFile {
   autoStart?: unknown;
   /** Phone access (B40): { enabled, bind, port }. Off unless the user turns it on in the local UI */
   remote?: unknown;
+  /** The web app's language (dev-70): result summaries are written in it. Only the local UI sets it */
+  uiLang?: unknown;
   /** Harness settings per office (key = repo root, sec-25 S25-4): orchestration, daily caps, consent. Never in `.oma/` */
   harness?: unknown;
 }
@@ -190,6 +192,23 @@ export class ConnectionStore {
     const clean = parseHarnessUserSettings(next);
     await this.save({ ...cfg, harness: { ...prev, [root]: clean } });
     return clean;
+  }
+
+  /** The web app's language (summary language for harness agents). Unset/unreadable → en */
+  async uiLang(): Promise<SummaryLang> {
+    try {
+      const v = (await this.load()).uiLang;
+      return isSummaryLang(v) ? v : 'en';
+    } catch {
+      return 'en';
+    }
+  }
+
+  /** Writes only when it changes (the web sends it on every load) */
+  async setUiLang(lang: SummaryLang): Promise<void> {
+    const cfg = await this.load();
+    if (cfg.uiLang === lang) return;
+    await this.save({ ...cfg, uiLang: lang });
   }
 
   /** Phone access settings. Unreadable → off */

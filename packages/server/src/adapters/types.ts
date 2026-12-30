@@ -9,4 +9,6 @@ export interface Adapter {
   stop(): Promise<void> | void;
   /** /api/sources에 덧붙일 정보 (선택) */
   sourceInfo?(): Record<string, unknown>;
+  /** 시작한 뒤에도 지금 응답하는지 (선택; false면 /api/sources running:false — 예: herdr 서버가 꺼짐, qa-23 M2) */
+  healthy?(): boolean;
 }

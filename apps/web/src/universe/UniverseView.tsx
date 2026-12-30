@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { useStore } from '../store.ts';
-import { agentsInOffice, buildOffices } from '../offices.ts';
+import { agentsInOffice, buildOffices, waitingFor } from '../offices.ts';
 import { pickMainAgent } from '../control.ts';
 import { useMedia, useNow } from '../hooks.ts';
 import { t, useLang } from '../i18n/index.ts';
@@ -63,6 +63,8 @@ export function UniverseView({ active }: { active: boolean }) {
   const reduced = useMedia('(prefers-reduced-motion: reduce)');
   const [anchor, setAnchor] = useState<{ x: number; y: number; r: number } | null>(null);
   const [kbd, setKbd] = useState<string | null>(null);
+  /** brief-30 §39-4: a planet that hopped orbits is announced once, when it lands */
+  const [arrived, setArrived] = useState('');
   const [, setTick] = useState(0);
   const empty = useStationEmpty();
 
@@ -85,7 +87,7 @@ export function UniverseView({ active }: { active: boolean }) {
   useEffect(() => {
     const el = host.current!;
     setAgoFormatter((ms) => relTime(Date.now() - ms, Date.now()));
-    const r = new UniverseRenderer(el, { onAnchor: setAnchor });
+    const r = new UniverseRenderer(el, { onAnchor: setAnchor, onArrive: setArrived });
     r.setFitElement(fit.current);
     rRef.current = r;
     if (import.meta.env.DEV) (window as unknown as { __omaUniverse: unknown }).__omaUniverse = r;
@@ -295,6 +297,8 @@ export function UniverseView({ active }: { active: boolean }) {
   return (
     <div className={`universe ${narrow ? 'u-narrow' : ''} ${reduced ? 'u-reduced' : ''} ${active ? '' : 'u-off'}`} aria-hidden={active ? undefined : true}>
       <div ref={fit} className="u-fit" aria-hidden />
+      {/* qa-22 N8: one h1 per level — Space · the project · the agent */}
+      {active && <h1 className="sr-only">{level === 0 ? t('u.lvGalaxy') : level === 2 && focusAgent ? focusAgent.name : officeName || t('u.lvSystem')}</h1>}
       <div ref={host} className="u-host" role="img" aria-label={t('u.canvas')} {...handlers} />
       <ul className="sr-only u-list" role="list" aria-label={level === 0 ? t('u.listOffices') : t('u.listAgents', { office: officeName })} onKeyDown={onListKey}>
         {items.map((it) => (
@@ -304,9 +308,12 @@ export function UniverseView({ active }: { active: boolean }) {
             </button>
           </li>
         ))}
-        {/* brief-31 §3-7: the connections in words ("checkout-api이(가) test-runner에게 작업을 넘기는 중") */}
+        {/* brief-31 §3-7: the connections in words ("checkout-api가 test-runner에게 작업을 넘기는 중") */}
         {level === 1 && sys?.links.map((l) => <li key={`l:${l.id}`}>{l.label}</li>)}
       </ul>
+      <p className="sr-only" aria-live="polite">
+        {level === 1 ? arrived : ''}
+      </p>
       {level === 0 && active && !empty && <p className="u-hint muted">{t('u.hint')}</p>}
       {active && !empty && <GettingStarted />}
       {active && empty && !REMOTE && <UniverseEmpty />}
@@ -345,20 +352,23 @@ type SheetH = 'min' | 'half' | 'full';
 /** Phone (≤599): "Needs you" sheet at the bottom — folded / half / full (brief-25 §3-6 + addendum) */
 function NeedsSheet({ officeId }: { officeId: string | null }) {
   const agents = useStore((s) => s.agents);
+  const runtimes = useStore((s) => s.runtimes);
   const [h, setH] = useState<SheetH>('min');
-  const list = useMemo(() => attentionItems(Object.values(agents)).filter((i) => i.kind !== 'context' && (!officeId || i.office.id === officeId)), [agents, officeId]);
+  // qa-24 N5: the same "waiting" as the rail count — questions + merge approvals; failing agents are not waiting
+  const list = useMemo(() => attentionItems(Object.values(agents)).filter((i) => i.kind === 'waiting' && (!officeId || i.office.id === officeId)), [agents, officeId]);
+  const { approvals, n } = useMemo(() => waitingFor(agents, runtimes, officeId), [agents, runtimes, officeId]);
   const now = useNow(15_000);
   const next: Record<SheetH, SheetH> = { min: 'half', half: 'full', full: 'min' };
   return (
-    <section className={`u-sheet h-${h}`} aria-label={t('u.needsYou', { n: list.length })}>
+    <section className={`u-sheet h-${h}`} aria-label={t('u.needsYou', { n })}>
       <button type="button" className="u-sheet-head" aria-expanded={h !== 'min'} onClick={() => setH(next[h])}>
         <span className="u-sheet-grip" aria-hidden />
         <StatusTile tone="wait" className="" />
-        <b>{t('u.needsYou', { n: list.length })}</b>
+        <b>{t('u.needsYou', { n })}</b>
       </button>
       {h !== 'min' && (
         <div className="u-sheet-body">
-          {list.length === 0 && <p className="muted">{t('u.nothing')}</p>}
+          {n === 0 && <p className="muted">{t('u.nothing')}</p>}
           {list.map((it) => {
             const tone = toneOf(it.agent.status);
             return (
@@ -382,6 +392,25 @@ function NeedsSheet({ officeId }: { officeId: string | null }) {
               </button>
             );
           })}
+          {approvals.map((r) => (
+            <button
+              key={`gate-${r.officeId}`}
+              type="button"
+              className="u-card wait"
+              disabled={REMOTE}
+              onClick={() => {
+                openMerge(r.officeId);
+                setH('min');
+              }}
+            >
+              <span className="u-card-h">
+                <StatusTile tone="wait" className="" />
+                <b>merge</b>
+                <span className="muted">{r.n > 1 ? t('dh.approvalN', { n: r.n }) : ''}</span>
+              </span>
+              <span className="u-card-q">{t('dh.kMerge')}</span>
+            </button>
+          ))}
         </div>
       )}
     </section>

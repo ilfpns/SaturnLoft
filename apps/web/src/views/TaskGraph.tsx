@@ -6,7 +6,8 @@ import { useStore } from '../store.ts';
 import { cssColor } from '../office/palette.ts';
 import { StarIcon } from '../components/StarIcon.tsx';
 import { layoutTasks } from './taskLayout.ts';
-import { acceptLocalOrchestration, approveGate, fetchGates, fetchOfficeTasks, guardedFetch, setHarnessPaused } from '../api.ts';
+import { acceptLocalOrchestration, approveGate, fetchGates, fetchHarness, fetchOfficeTasks, guardedFetch, setHarnessPaused } from '../api.ts';
+import { CopyButton } from '../components/CopyButton.tsx';
 import { attentionLabel, LOUD_ATTENTIONS, PHASE_LABEL, STATUS_LABEL, TaskFilesModal, TaskSide } from './TaskSide.tsx';
 import { GATE_QUESTION, GatesPanel } from './GatesPanel.tsx';
 import { ConflictsPanel } from './ConflictsPanel.tsx';
@@ -18,7 +19,7 @@ import { useNow, useStationEmpty } from '../hooks.ts';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
 import { HarnessDialog } from '../components/HarnessDialog.tsx';
 import { EmptyCard, EmptyState, HARNESS_README_URL } from '../components/EmptyState.tsx';
-import { HerdrBanner, useLastHerdrCheck } from '../components/HerdrStatus.tsx';
+import { harnessChip, HerdrBanner, HerdrDownBanner, useLastHerdrCheck } from '../components/HerdrStatus.tsx';
 import { locale, msgText, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 import { StatusPill, Seg, Toast as ToastView } from '../components/ui.tsx';
@@ -34,6 +35,7 @@ import { agentsInOffice } from '../offices.ts';
 import { GOAL_CELLS, goalSummary } from './goalPanel.ts';
 import { termTip } from '../components/Term.tsx';
 import { breakable } from '../components/breakable.tsx';
+import { NotRepoCard, type NotRepoInfo } from '../components/NotRepo.tsx';
 
 export const TASK_COLORS: Record<TaskStatus, number> = {
   pending: 0x8d8a83,
@@ -82,7 +84,7 @@ function TaskNodeView({ data }: NodeProps<TaskNode>) {
       )}
       {task.attention && (
         <div className={`task-attention${LOUD_ATTENTIONS.has(task.attention) ? ` loud ${task.attention}` : ''}`} title={msgText(task.reasonMsg, task.reason)}>
-          ! {attentionLabel(task.attention, herdr)}
+          ! {attentionLabel(task.attention, herdr, task.reasonMsg?.code)}
           {task.attention === 'approval-waiting' && task.screenTail ? ` · ${t('tg.viewScreen')}` : ''}
         </div>
       )}
@@ -93,6 +95,31 @@ function TaskNodeView({ data }: NodeProps<TaskNode>) {
 }
 
 const nodeTypes = { task: TaskNodeView };
+
+/** `.oma/` is committed to git (qa-23 M8): the runtime won't start — say why and how to fix it, instead of "no harness" */
+export const UNTRACK_OMA_CMD = 'git rm -r --cached .oma';
+export function CommittedOmaCard({ onRecheck }: { onRecheck: () => void }) {
+  return (
+    <div className="empty-overlay">
+      <div className="empty-card" role="region" aria-labelledby="committed-oma-title">
+        <h2 id="committed-oma-title" className="empty-card-title">
+          {t('tg.committedTitle')}
+        </h2>
+        <p className="empty-card-body">{t('tg.committedBody')}</p>
+        <div className="committed-cmd">
+          <code>{UNTRACK_OMA_CMD}</code>
+          <CopyButton text={UNTRACK_OMA_CMD} />
+        </div>
+        <p className="empty-card-note">{t('tg.committedNote')}</p>
+        <div className="empty-card-actions">
+          <button type="button" className="empty-card-primary" onClick={onRecheck}>
+            {t('hd.recheck')}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 const usd = (n: number) => `$${n < 10 ? n.toFixed(2) : n.toFixed(1)}`;
 const KIND_NAME: Record<HarnessLimit['kind'], string> = { claude: 'Claude', codex: 'Codex' };
@@ -191,6 +218,7 @@ export function TaskGraph() {
   const allTasks = useStore((s) => s.tasks);
   const agents = useStore((s) => s.agents);
   const runtime = useStore((s) => (officeId ? s.runtimes[officeId] : undefined));
+  const herdrCheck = useLastHerdrCheck();
   // dollar budget = API-key spend only: no API-key agent in this project → no budget meter / goal cost (dev3-39)
   const budget = runtime?.budget && officeHasApi(agents, officeId) ? runtime.budget : undefined;
   const apply = useStore((s) => s.apply);
@@ -202,7 +230,7 @@ export function TaskGraph() {
   const [confirmClear, setConfirmClear] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [filesFor, setFilesFor] = useState<string | null>(null);
+  const [filesFor, setFilesFor] = useState<{ id: string; focus?: 'detail' } | null>(null);
   const [gatesOpen, setGatesOpen] = useState(false);
   const [conflictsOpen, setConflictsOpen] = useState(false);
   const [rolesOpen, setRolesOpen] = useState(false);
@@ -222,7 +250,7 @@ export function TaskGraph() {
   // 런타임은 WS(snapshot·harness-runtime)로 알려지므로, 없는 오피스는 요청하지 않는다 (404 콘솔 오류 없이 외부 하네스 모드).
   // 나중에 런타임이 생기면(하네스 만들기) hasRuntime이 바뀌어 다시 받는다.
   // 끊긴 동안에는 요청하지 않고(마지막 목록을 읽기 전용으로), 다시 붙어 스냅샷이 오면 한 번 다시 받는다 (qa-8 P1-1)
-  const hasRuntime = !!runtime;
+  const hasRuntime = !!runtime && runtime.state !== 'stopped';
   const locked = runtime?.state === 'locked';
   const snapshotSeq = useStore((s) => s.snapshotSeq);
   const synced = useStore((s) => s.synced);
@@ -299,9 +327,11 @@ export function TaskGraph() {
   const [autoStatus, reloadAuto] = useAutoStart(mode === 'harness' ? (officeId ?? undefined) : undefined, mode === 'harness' && waiting);
   const [autoOpen, setAutoOpen] = useState(false);
   const offer = shouldOffer(autoStatus);
+  // never on top of another dialog (qa-23 N7: "Add agent" opened Team roles and this one stacked) — it opens after that one closes
+  const otherDialog = rolesOpen || gatesOpen || conflictsOpen || harnessOpen || !!confirmGate || confirmClear;
   useEffect(() => {
-    if (offer && officeId && !offeredOnce(officeId)) setAutoOpen(true);
-  }, [offer, officeId]);
+    if (offer && officeId && !otherDialog && !offeredOnce(officeId)) setAutoOpen(true);
+  }, [offer, officeId, otherDialog]);
 
   const { nodes, edges } = useMemo(() => {
     const layout = layoutTasks(tasks);
@@ -344,6 +374,7 @@ export function TaskGraph() {
   };
 
   const paused = runtime?.state === 'paused';
+  const chip = harnessChip(paused, runtime?.herdrMissing, herdrCheck);
   // brief-27 §3-6 goal panel (universe mode; classic keeps the old page)
   const classic = useStore((s) => s.classicView);
   const goalView = useMemo(() => (mode === 'harness' ? goalPanel(tasks) : undefined), [mode, tasks]);
@@ -355,6 +386,27 @@ export function TaskGraph() {
   });
   // 하네스가 없고 작업도 없으면 그래프 자리에 안내 카드 (외부 하네스가 Task를 올렸으면 그래프만). 일 맡기기는 창으로 (brief-27)
   const noHarness = mode === 'legacy' && tasks.length === 0;
+  // M8: a harness exists but `.oma/` is committed → explain + fix instead of "Set up the harness"
+  // qa-25 N2: a folder that isn't a git repository root can't have a harness → say so instead of "Set up the harness"
+  const [committed, setCommitted] = useState(false);
+  const [notRepo, setNotRepo] = useState<NotRepoInfo>();
+  const [committedSeq, setCommittedSeq] = useState(0);
+  useEffect(() => {
+    setCommitted(false);
+    setNotRepo(undefined);
+    if (!noHarness || !officeId) return;
+    let alive = true;
+    fetchHarness(officeId)
+      .then((s) => {
+        if (!alive) return;
+        setCommitted(!!s.committed);
+        setNotRepo(s.notRepo ? { root: s.root, notRepo: s.notRepo, ...(s.repoTop ? { repoTop: s.repoTop } : {}) } : undefined);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [noHarness, officeId, committedSeq]);
   const stationEmpty = useStationEmpty();
   // "하네스 ▾": 역할 · 승인 · 충돌 · 일시정지/재개 · 하네스 설정 (예전 한 줄 버튼들)
   const harnessItems: MenuItem[] = [
@@ -384,8 +436,8 @@ export function TaskGraph() {
           </StatusPill>
         ) : mode === 'harness' && runtime ? (
           <>
-            <StatusPill tone={paused ? 'rest' : 'work'} title={t('tg.rtTip', { p: runtime.prefix })}>
-              {paused ? t('tb.harnessPaused') : t('tb.harnessRunning')}
+            <StatusPill tone={chip === 'paused' ? 'rest' : chip === 'noHerdr' ? 'wait' : 'work'} title={t('tg.rtTip', { p: runtime.prefix })}>
+              {chip === 'paused' ? t('tb.harnessPaused') : chip === 'noHerdr' ? t('tb.harnessNoHerdr') : t('tb.harnessRunning')}
             </StatusPill>
             {budget && <BudgetMeter budget={budget} />}
             <LimitChips limits={runtime.limits ?? []} now={now} />
@@ -426,8 +478,8 @@ export function TaskGraph() {
           )
         )}
       </header>
-      {goalView && !classic && <TaskGoalPanel goal={goalView} {...(leadName ? { lead: leadName } : {})} {...(budget ? { budget } : {})} />}
-      {mode === 'harness' && runtime?.herdrMissing && <HerdrBanner />}
+      {goalView && !classic && <TaskGoalPanel goal={goalView} direct={runtime?.planner === 'noop'} {...(leadName ? { lead: leadName } : {})} {...(budget ? { budget } : {})} />}
+      {mode === 'harness' && (runtime?.herdrMissing ? <HerdrBanner /> : <HerdrDownBanner />)}
       {mode === 'harness' && runtime?.roleErrors?.length ? (
         <div className="rt-warn" role="alert">
           {t('tg.roleErrors', { n: runtime.roleErrors.length, list: runtime.roleErrors.join(' · ') })}
@@ -461,7 +513,11 @@ export function TaskGraph() {
       <div className="graph-wrap">
         <div className="graph-area">
           {noHarness ? (
-            officeId ? (
+            officeId && notRepo ? (
+              <NotRepoCard info={notRepo} onRecheck={() => setCommittedSeq((n) => n + 1)} />
+            ) : officeId && committed ? (
+              <CommittedOmaCard onRecheck={() => setCommittedSeq((n) => n + 1)} />
+            ) : officeId ? (
               <EmptyCard
                 overlay
                 title={t('tg.noneTitle')}
@@ -488,7 +544,7 @@ export function TaskGraph() {
                 <p>{t('tg.emptyLocked')}</p>
               ) : mode === 'harness' ? (
                 <>
-                  <p>{t('tg.emptyHarness', { prefix: runtime?.prefix ?? '' })}</p>
+                  <p>{t(runtime?.planner === 'noop' ? 'tg.emptyHarnessDirect' : 'tg.emptyHarness', { prefix: runtime?.prefix ?? '' })}</p>
                   {/* 일 맡기기는 창으로만 (brief-27 §3-1): 작업이 비었을 때의 안내에서 연다 */}
                   {officeId && (
                     <button type="button" className="btn primary lg" onClick={() => useStore.getState().openAssign(officeId)}>
@@ -533,7 +589,7 @@ export function TaskGraph() {
               task={p.task}
               tasks={tasks}
               onClose={() => setSelectedId(null)}
-              onFiles={() => setFilesFor(p.task.id)}
+              onFiles={(focus) => setFilesFor({ id: p.task.id, ...(focus ? { focus } : {}) })}
               onToast={(text, kind) => setToast({ text, kind })}
             />
           )}
@@ -545,7 +601,7 @@ export function TaskGraph() {
       {conflictsOpen && officeId && <ConflictsPanel officeId={officeId} onClose={() => setConflictsOpen(false)} onToast={(text, kind) => setToast({ text, kind })} />}
       {gatesOpen && officeId && <GatesPanel officeId={officeId} onClose={() => setGatesOpen(false)} onToast={(text, kind, sticky) => setToast({ text, kind, ...(sticky ? { sticky } : {}) })} />}
       {harnessOpen && officeId && <HarnessDialog officeId={officeId} onClose={() => setHarnessOpen(false)} />}
-      {filesFor && officeId && <TaskFilesModal officeId={officeId} taskId={filesFor} onClose={() => setFilesFor(null)} />}
+      {filesFor && officeId && <TaskFilesModal officeId={officeId} taskId={filesFor.id} {...(filesFor.focus ? { focus: filesFor.focus } : {})} onClose={() => setFilesFor(null)} />}
       {confirmGate && (
         <ConfirmModal title={GATE_QUESTION[confirmGate.kind]} confirmLabel={t('tb.mergeConfirm')} onClose={() => setConfirmGate(null)} onConfirm={() => void approveMerge(confirmGate)}>
           {t('tb.mergeBody', { from: confirmGate.detail?.from ?? 'oma/integration', to: confirmGate.detail?.to ?? 'main' })}

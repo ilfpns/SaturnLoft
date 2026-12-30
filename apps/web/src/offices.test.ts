@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentOffice, AgentState } from '@oma/shared';
-import { agentsInOffice, buildOffices, formatHash, neighborOffice, otherOfficeAlerts, parseHash, pickStartOffice, staleOfficeFallback } from './offices.ts';
+import { agentsInOffice, buildOffices, waitingFor, waitingTotal, formatHash, neighborOffice, otherOfficeAlerts, parseHash, pickStartOffice, staleOfficeFallback } from './offices.ts';
 import { clampPanelWidth, defaultPanelWidth, PANEL_MIN } from './panel.ts';
 
 const OMA: AgentOffice = { id: 'o-oma', name: 'Oh-my-Agents', path: '/w/oma' };
@@ -103,5 +103,29 @@ describe('clampPanelWidth', () => {
     expect(clampPanelWidth(5000, 1440, 'repo')).toBe(1080);
     expect(clampPanelWidth(400, 300, 'side')).toBe(300);
     expect(defaultPanelWidth('repo', 1440)).toBe(440);
+  });
+});
+
+describe('qa-24 N5: one waiting definition', () => {
+  it('questions + merge approvals, never failing agents; scoped to one project or all', () => {
+    const agents = {
+      w1: A('w1', OMA, { status: 'waiting-user', statusSince: 20 }),
+      w0: A('w0', OMA, { status: 'waiting-user', statusSince: 10 }),
+      e1: A('e1', OMA, { status: 'error' }),
+      w2: A('w2', CUDA, { status: 'waiting-user' }),
+      e2: A('e2', CUDA, { status: 'error' }),
+      i1: A('i1', LANCE),
+    };
+    const runtimes = { [OMA.id]: { gatesPending: 2 }, [LANCE.id]: { gatesPending: 0 } };
+    const all = waitingFor(agents, runtimes);
+    expect(all.questions.map((a) => a.id)).toEqual(['w0', 'w1', 'w2']); // oldest first (w2 has no statusSince → lastTs)
+    expect(all.n).toBe(5);
+    expect(waitingTotal(agents, runtimes)).toBe(5);
+    const oma = waitingFor(agents, runtimes, OMA.id);
+    expect(oma.questions.map((a) => a.id)).toEqual(['w0', 'w1']);
+    expect(oma.approvals).toEqual([{ officeId: OMA.id, n: 2 }]);
+    expect(oma.n).toBe(4);
+    expect(waitingFor(agents, runtimes, CUDA.id).n).toBe(1);
+    expect(waitingFor(agents, runtimes, LANCE.id).n).toBe(0);
   });
 });

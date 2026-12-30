@@ -104,6 +104,48 @@ export function createdPaneId(out: string): string | undefined {
   return undefined;
 }
 
+/** herdr 서버가 없다 (설치는 됨, `herdr`를 아직 안 띄움 — qa-23 M2) */
+export function herdrNotRunning(e: unknown): boolean {
+  const code = e instanceof HerdrCallError ? e.code : '';
+  return code === 'server_not_running' || /server_not_running|no herdr server is running|ECONNREFUSED/i.test(String((e as Error)?.message ?? ''));
+}
+
+/** `workspace list` 응답에 워크스페이스가 하나도 없다 (헤드리스 서버만 떠 있음 — M9) */
+export function noWorkspace(out: string): boolean {
+  try {
+    const j = JSON.parse(out) as unknown;
+    return isRecord(j) && isRecord(j.result) && Array.isArray(j.result.workspaces) && j.result.workspaces.length === 0;
+  } catch {
+    return false;
+  }
+}
+
+/** herdr 오류 JSON의 message (없으면 원문 앞부분) — 화면에 JSON을 그대로 보이지 않게 */
+function herdrMessage(e: unknown): string {
+  const text = String((e as Error)?.message ?? e);
+  for (const chunk of [text, ...text.split('\n')]) {
+    try {
+      const j = JSON.parse(chunk) as unknown;
+      if (isRecord(j) && isRecord(j.error) && typeof j.error.message === 'string') return j.error.message.slice(0, 200);
+    } catch {
+      // JSON 아님
+    }
+  }
+  return text.split('\n')[0]!.slice(0, 200);
+}
+
+/** herdr 호출 실패 → 사람이 읽을 이유 (N2: 원문 JSON 대신. 127 = 도구가 설치되지 않음) */
+export function herdrErrorMsg(e: unknown, kind?: RoleDef['kind']): Msg {
+  const code = e instanceof HerdrCallError ? e.code : '';
+  if (herdrNotRunning(e)) return msg('herdr.notRunning');
+  if (code === 'workspace_not_found') return msg('herdr.noWorkspace');
+  if (code === 'timeout') return msg('herdr.timedOut');
+  if (code === 'aborted') return msg('herdr.cancelled');
+  const text = herdrMessage(e);
+  if (/status 127|exit(ed)?( with)?( code| status)? 127|command not found/i.test(text)) return msg('herdr.toolMissing', { tool: kind === 'codex' ? 'Codex' : kind === 'claude' ? 'Claude Code' : 'claude / codex' });
+  return msg('herdr.failed', { error: text });
+}
+
 /** pane 번호 순 (w1:p2 < w1:p10) */
 const paneNo = (id: string) => Number(/p(\d+)$/.exec(id)?.[1] ?? 0);
 
@@ -157,14 +199,18 @@ export class PaneStarter {
   }
 
   /** 열린 충돌 중 이 역할 시작을 막는 것 (이름 공간 전부, 이 역할·pane을 말하는 권한 항목) */
-  async blockers(t: StartTarget): Promise<Msg[]> {
+  async blockingConflicts(t: StartTarget): Promise<Conflict[]> {
     if (!this.opts.scan) return [];
     const r = await this.opts.scan(t.officeId);
     if (!Array.isArray(r)) return [];
     const agent = `${t.prefix}-${t.role.name}`;
     return r
       .filter(isOpenConflict)
-      .filter((c) => c.item === 'namespace' || (c.item === 'permission' && (c.what.includes(agent) || c.what.includes(`\`${t.role.name}\``) || c.with.includes(`\`${t.role.name}\``))))
+      .filter((c) => c.item === 'namespace' || (c.item === 'permission' && (c.what.includes(agent) || c.what.includes(`\`${t.role.name}\``) || c.with.includes(`\`${t.role.name}\``))));
+  }
+
+  async blockers(t: StartTarget): Promise<Msg[]> {
+    return (await this.blockingConflicts(t))
       .map((c) => {
         const what = c.whatMsg ?? c.what;
         const w = c.withMsg ?? c.with;
@@ -212,13 +258,34 @@ export class PaneStarter {
     return plan;
   }
 
-  /** 실제로 띄운다. 막는 충돌이 있거나 이미 떠 있으면 409 */
-  async start(t: StartTarget): Promise<PaneStartResult | OmaError> {
+  /**
+   * 워크스페이스가 아직 없다 (헤드리스 `herdr server`, TUI를 한 번도 안 염 — M9): 저장소 폴더로 하나 만들고 첫 탭 이름을 접두사로.
+   * 만든 워크스페이스의 첫 pane을 돌려준다
+   */
+  private async createWorkspace(t: StartTarget, signal?: AbortSignal): Promise<string | undefined> {
+    const out = await this.opts.exec(['workspace', 'create', '--cwd', t.root, '--label', t.prefix, '--no-focus'], this.timeoutMs, signal);
+    const j = JSON.parse(out) as unknown;
+    const tab = isRecord(j) && isRecord(j.result) && isRecord(j.result.tab) ? str(j.result.tab.tab_id) : undefined;
+    if (tab) await this.opts.exec(['tab', 'rename', tab, t.prefix], this.timeoutMs, signal).catch(() => undefined);
+    return createdPaneId(out);
+  }
+
+  /** 시작에 실패한 새 pane을 닫는다 (다시 시도할 때 빈 pane이 쌓이지 않게 — N1). 닫기 실패는 무시 */
+  private async closePane(paneId: string): Promise<void> {
+    await this.opts.exec(['pane', 'close', paneId], this.timeoutMs).catch(() => undefined);
+  }
+
+  /** 실제로 띄운다. 막는 충돌이 있거나 이미 떠 있으면 409. signal = 사용자가 취소 (N3) */
+  async start(t: StartTarget, signal?: AbortSignal): Promise<PaneStartResult | OmaError> {
     const agent = `${t.prefix}-${t.role.name}`;
-    if (await this.live(agent)) return omaError(409, msg('pane.alreadyRunning', { agent }));
+    try {
+      if (await this.live(agent)) return omaError(409, msg('pane.alreadyRunning', { agent }));
+    } catch (e) {
+      return omaError(herdrNotRunning(e) ? 503 : 502, msg('role.herdrReadFailed', { error: herdrErrorMsg(e) }));
+    }
     const blockers = await this.blockers(t);
     if (blockers.length) return omaError(409, msg('pane.resolveFirst', { list: joinSlash(blockers) }));
-    // role-guard 훅 준비 (실패 닫힘: 못 하면 띄우지 않는다)
+    // role-guard 훅 준비 (실패 닫힘: 못 하면 띄우지 않는다 — pane을 만들기 전에)
     let settings: string | undefined;
     if (this.opts.guard && t.role.kind === 'claude') {
       try {
@@ -227,12 +294,17 @@ export class PaneStarter {
         return omaError(500, msg('pane.guardFailed', { error: (e as Error).message.slice(0, 200) }));
       }
     }
-    const layout = await this.layout(t);
     let paneId: string | undefined;
     try {
-      paneId = createdPaneId(await this.opts.exec(layout.argv, this.timeoutMs));
+      const layout = await this.layout(t);
+      try {
+        paneId = createdPaneId(await this.opts.exec(layout.argv, this.timeoutMs, signal));
+      } catch (e) {
+        if (!(e instanceof HerdrCallError && e.code === 'workspace_not_found')) throw e;
+        paneId = await this.createWorkspace(t, signal);
+      }
     } catch (e) {
-      return omaError(502, msg('pane.createFailed', { error: (e as Error).message }));
+      return omaError(herdrNotRunning(e) ? 503 : 502, msg('pane.createFailed', { error: herdrErrorMsg(e) }));
     }
     if (!paneId) return omaError(502, msg('pane.noPaneId'));
     try {
@@ -243,7 +315,7 @@ export class PaneStarter {
         this.guarded.set(t.root, set);
       };
       try {
-        await this.opts.exec(agentStartArgv(t.prefix, t.role, paneId, settings), AGENT_START_TIMEOUT_MS + 10_000);
+        await this.opts.exec(agentStartArgv(t.prefix, t.role, paneId, settings), AGENT_START_TIMEOUT_MS + 10_000, signal);
       } finally {
         mark(); // 승인 화면에서 멈춰도 그 pane은 훅을 단 채로 떠 있다
       }
@@ -253,7 +325,10 @@ export class PaneStarter {
       // 승인 화면(폴더 신뢰 등)에서 멈춤: 이름은 잡혀 있다. 승인은 사용자가 그 pane에서 직접
       if (e instanceof HerdrCallError && (e.code === 'agent_not_ready' || e.code === 'agent_blocked'))
         return { agent, paneId, state: 'trust-pending', message: TRUST_PENDING_MESSAGE, messageMsg: msg('pane.trustPending') };
-      return omaError(502, msg('pane.startFailed', { pane: paneId, error: (e as Error).message }));
+      // the pane is closed here, so the message doesn't name it (qa-24 C2)
+      await this.closePane(paneId);
+      const timedOut = e instanceof HerdrCallError && e.code === 'timeout';
+      return omaError(timedOut ? 504 : 502, timedOut ? msg('pane.startTimedOut', { agent, s: Math.round(AGENT_START_TIMEOUT_MS / 1000) }) : msg('pane.startFailed', { error: herdrErrorMsg(e, t.role.kind) }));
     }
   }
 }

@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { resultFormatText, TIER_CAPS, type AcceptanceList, type RoleDef, type Task, type TaskGraph } from '@oma/shared';
+import { resultFormatText, TIER_CAPS, type AcceptanceList, type RoleDef, type SummaryLang, type Task, type TaskGraph } from '@oma/shared';
 import { OMA_DIR, validateAcceptanceList, validateTaskGraph, type Harness, type PlanIssue, type PlanIssueCode, type PlanOffice } from '@oma/harness-core';
 import { fenced, untrustedBlock } from './instruction.ts';
 import { noopHarness } from './noop.ts';
@@ -127,6 +127,8 @@ export interface PlannerInstructionInput {
   previousFailure?: string | undefined;
   /** 재계획 (H7c): 직전 기준·계획, 진행 요약, 실패 요약, 사용자 고정 */
   replan?: { acceptance: AcceptanceList; graph: TaskGraph; progress: string; failures: string; pinned: string; reason: string } | undefined;
+  /** 사용자 앱 화면 언어 — 요약 값 (dev-70) */
+  summaryLang?: SummaryLang | undefined;
 }
 
 const TIER_TABLE = [
@@ -203,7 +205,7 @@ export function renderPlannerInstruction(i: PlannerInstructionInput): string {
     `If the goal contradicts itself or cannot be done as asked, do not invent a plan: write only the acceptance list with \`tierReason\` starting \`${CRITERIA_CONFLICT}\` and the reason, skip step 2, and finish. The harness asks the user.`,
   );
   if (i.previousFailure?.trim()) lines.push('', '## Fix the previous attempt', 'The harness rejected the files you wrote last time. Write both files again and fix these problems:', '', untrustedBlock(i.previousFailure.trim()));
-  lines.push('', '## Result', resultFormatText(abs(resultPath), role.name), '', 'In the summary, `changed:` lists the two JSON files.');
+  lines.push('', '## Result', resultFormatText(abs(resultPath), role.name, i.summaryLang), '', 'In the summary, `changed:` lists the two JSON files.');
   if (role.lang && role.lang !== 'en') lines.push('', `Write the result file in language: ${role.lang}. The JSON keys stay in English.`);
   lines.push('');
   return lines.join('\n');

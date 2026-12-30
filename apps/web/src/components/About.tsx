@@ -112,15 +112,16 @@ export function AboutMenu({ children, className = 'about-btn', label }: { childr
           <ClassicToggle />
           {/* Settings > Phone access (B40, laptop only — the phone never sees this menu) */}
           <p className="about-links ez-row ez-wrap">
+            {/* brief-30 §42-1: Mobile is its own menu tab now — this old path just leads there */}
             <button
               type="button"
-              className="btn sm"
+              className="link-btn"
               onClick={() => {
                 setOpen(false);
                 useStore.getState().setView('phone');
               }}
             >
-              {t('ph.menu')}
+              {t('ph.openTab')}
             </button>
           </p>
             </>

@@ -443,7 +443,7 @@ export const detectShared: Detector = coded((w) => {
   }
   if (w.reclaimedLock)
     out.push({
-      key: `shared:lock-reclaimed:${w.reclaimedLock.at}`,
+      key: `shared:lock-reclaimed`, // one record per office, not one more per takeover (qa-23 N6)
       item: 'shared',
       severity: 'auto-resolved',
       what: msg('cf.lock.what'),
@@ -545,7 +545,9 @@ export const detectPermission: Detector = coded((w) => {
     if (role.kind !== 'codex') continue;
     const names = w.roles.map((r) => r.name);
     const panes = (w.panes ?? []).filter((p) => p.name && isRoleAgent(p.name, w.prefix, role.name, names));
-    const sandboxes = [...new Set(panes.map((p) => agentOf(w, p)?.meta?.sandbox).filter((s): s is string => typeof s === 'string'))];
+    const seen = [...new Set(panes.map((p) => agentOf(w, p)?.meta?.sandbox).filter((s): s is string => typeof s === 'string'))];
+    // 아직 pane이 없다 (첫 시작 전): 앱이 띄울 때 붙이는 --sandbox로 판단한다 (qa-23 M7 — "알 수 없음"으로 시작을 막지 않게)
+    const sandboxes = seen.length || panes.length ? seen : [role.permissions.write ? 'workspace-write' : 'read-only'];
     const readOnly = sandboxes.length > 0 && sandboxes.every((s) => s === 'read-only');
     if (!role.permissions.write && readOnly) continue; // 읽기 역할을 read-only sandbox로 → 경계가 지켜진다
     const sb = sandboxes.length ? msg('cf.codex.sandbox', { list: sandboxes.join(', ') }) : msg('cf.codex.sandboxUnknown');

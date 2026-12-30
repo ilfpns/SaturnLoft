@@ -14,6 +14,7 @@ import { relTime } from '../time.ts';
 import { taskTimeline, type StepId, type StepState } from './taskBoard.ts';
 import { focusTarget } from './autoStartModel.ts';
 import { openPane } from './AutoStart.tsx';
+import { ResultSummary } from './ResultSummary.tsx';
 
 export const STATUS_LABEL: Record<TaskStatus, string> = labels({
   pending: 'ts.pending',
@@ -51,8 +52,11 @@ export const ATTENTION_LABEL: Record<TaskAttention, string> = labels({
 });
 
 /** Attention chip text; 'herdr-missing' follows the shared herdr check (installed → "waiting for herdr", N-7) */
-export function attentionLabel(a: TaskAttention, herdr: HerdrCheck | undefined): string {
-  return a === 'herdr-missing' ? t(herdrAttentionKey(herdr)) : ATTENTION_LABEL[a];
+export function attentionLabel(a: TaskAttention, herdr: HerdrCheck | undefined, reasonCode?: string): string {
+  if (a === 'herdr-missing') return t(herdrAttentionKey(herdr));
+  // a login / first-run screen in the agent's terminal is not an approval (qa-24 C1): the same words as the start bar
+  if (a === 'agent-blocked' && reasonCode === 'auto.needsTerminal') return t('ta.needsTerminal');
+  return ATTENTION_LABEL[a];
 }
 
 /** 담당 카드의 출처 표시 이름 (fix-2 P2-1) */
@@ -62,9 +66,9 @@ export const PHASE_LABEL: Record<TaskPhase, string> = labels({ work: 'tp.work', 
 
 const STEP_LABEL: Record<StepId, string> = labels({ assigned: 'tb.stAssigned', work: 'tb.stWork', test: 'tb.stTest', review: 'tb.stReview', merge: 'tb.stMerge' });
 export const STEP_FAILED: Record<StepId, string> = labels({ assigned: 'tb.stAssignedFail', work: 'tb.stWorkFail', test: 'tb.stTestFail', review: 'tb.stReviewFail', merge: 'tb.stMergeFail' });
-const STEP_STATE: Record<StepState, string> = labels({ done: 'tb.stateDone', failed: 'tb.stateFailed', current: 'tb.stateCurrent', todo: 'tb.stateTodo' });
-const STEP_TONE: Record<StepState, Tone> = { done: 'done', failed: 'err', current: 'work', todo: 'rest' };
-const STEP_GLYPH: Record<StepState, GlyphName> = { done: 'done', failed: 'err', current: 'work', todo: 'dot' };
+const STEP_STATE: Record<StepState, string> = labels({ done: 'tb.stateDone', failed: 'tb.stateFailed', current: 'tb.stateCurrent', todo: 'tb.stateTodo', skipped: 'tb.stateSkipped' });
+const STEP_TONE: Record<StepState, Tone> = { done: 'done', failed: 'err', current: 'work', todo: 'rest', skipped: 'rest' };
+const STEP_GLYPH: Record<StepState, GlyphName> = { done: 'done', failed: 'err', current: 'work', todo: 'dot', skipped: 'dot' };
 const hhmm = (ts: number) => {
   const d = new Date(ts);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -78,7 +82,7 @@ export function TaskTimeline({ task }: { task: Task }) {
         <li key={st.id} className={`tl-step ${st.state}`} aria-current={st.state === 'current' ? 'step' : undefined}>
           <StatusDot tone={STEP_TONE[st.state]} glyph={STEP_GLYPH[st.state]} />
           <span className="tl-step-name">
-            {st.state === 'failed' ? STEP_FAILED[st.id] : st.state === 'current' && st.id === 'work' ? t('tb.stWorking') : STEP_LABEL[st.id]}
+            {st.state === 'failed' ? STEP_FAILED[st.id] : st.state === 'skipped' ? t('tb.stMergeNone') : st.state === 'current' && st.id === 'work' ? t('tb.stWorking') : STEP_LABEL[st.id]}
             <span className="sr-only"> — {STEP_STATE[st.state]}</span>
           </span>
           {st.ts !== undefined && <span className="tl-step-ts">{hhmm(st.ts)}</span>}
@@ -201,7 +205,8 @@ export function TaskSide({
   task: Task;
   tasks: Task[];
   onClose: () => void;
-  onFiles: () => void;
+  /** 지시·결과 파일 보기 (focus = 'detail': 자세히 파일로 바로) */
+  onFiles: (focus?: 'detail') => void;
   onToast: (text: string, kind: 'ok' | 'warn' | 'err') => void;
 }) {
   const apply = useStore((s) => s.apply);
@@ -301,7 +306,7 @@ export function TaskSide({
           title={
             <>
               <b>{t('tb.failedTitle')}</b>
-              {failedStepLabel ? ` — ${failedStepLabel}` : task.attention ? ` — ${attentionLabel(task.attention, herdr)}` : reason ? ` — ${reason}` : ''}
+              {failedStepLabel ? ` — ${failedStepLabel}` : task.attention ? ` — ${attentionLabel(task.attention, herdr, task.reasonMsg?.code)}` : reason ? ` — ${reason}` : ''}
             </>
           }
           sub={(task.attention || failedStepLabel) && reason ? `${reason}${noticeSub ? ` · ${noticeSub}` : ''}` : noticeSub}
@@ -309,7 +314,7 @@ export function TaskSide({
       ) : task.attention ? (
         <Notice
           tone={LOUD_ATTENTIONS.has(task.attention) ? 'wait' : 'rest'}
-          title={attentionLabel(task.attention, herdr)}
+          title={attentionLabel(task.attention, herdr, task.reasonMsg?.code)}
           sub={reason}
           action={
             paneAgent ? (
@@ -321,6 +326,13 @@ export function TaskSide({
         />
       ) : null}
 
+      {/* 결과 요약은 맨 위에, 펼치지 않아도 보이게 (qa-24 N1). 고치기 양식은 아래 "자세히" 안에 접혀 있다 */}
+      {task.summary && (
+        <div className="ez-card ts-summary">
+          <Label>{t('ts.summary')}</Label>
+          <ResultSummary text={task.summary} {...(task.resultPath ? { onDetail: () => onFiles('detail') } : {})} />
+        </div>
+      )}
       {(task.attention === 'role-changed' || task.attention === 'protected-review') && <HoldActions officeId={officeId} task={task} onToast={onToast} />}
 
       {(failed || assignee) && (
@@ -509,15 +521,9 @@ export function TaskSide({
         </fieldset>
 
         {(task.instructionPath || task.resultPath) && (
-          <button className="btn ghost sm" type="button" onClick={onFiles}>
+          <button className="btn ghost sm" type="button" onClick={() => onFiles()}>
             {t('ts.viewFiles')}
           </button>
-        )}
-        {task.summary && (
-          <>
-            <div className="mini-label">{t('ts.summary')}</div>
-            <pre className="modal-pre">{task.summary}</pre>
-          </>
         )}
         {task.fallbackOutput && (
           <>
@@ -531,8 +537,13 @@ export function TaskSide({
 }
 
 /** 지시·결과 파일 보기 (읽기 전용) */
-export function TaskFilesModal({ officeId, taskId, onClose }: { officeId: string; taskId: string; onClose: () => void }) {
+export function TaskFilesModal({ officeId, taskId, focus, onClose }: { officeId: string; taskId: string; focus?: 'detail'; onClose: () => void }) {
   const [files, setFiles] = useState<TaskFiles | null>(null);
+  const detailRef = useRef<HTMLParagraphElement>(null);
+  // 요약의 "자세히" 링크로 열었으면 자세히 파일로 스크롤 (dev-70)
+  useEffect(() => {
+    if (focus === 'detail' && files?.detail) detailRef.current?.scrollIntoView({ block: 'start' });
+  }, [focus, files]);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
@@ -564,6 +575,12 @@ export function TaskFilesModal({ officeId, taskId, onClose }: { officeId: string
             {files.instruction && <pre className="modal-pre">{files.instruction.text}</pre>}
             <p className="modal-sub">{t('ts.result')} {files.result ? <span className="mono-sm">{files.result.path}</span> : `— ${t('ts.notYet')}`}</p>
             {files.result && <pre className="modal-pre">{files.result.text}</pre>}
+            {(files.detail || focus === 'detail') && (
+              <p ref={detailRef} className="modal-sub">
+                {t('rs.detail')} {files.detail ? <span className="mono-sm">{files.detail.path}</span> : `— ${t('ts.notYet')}`}
+              </p>
+            )}
+            {files.detail && <pre className="modal-pre">{files.detail.text}</pre>}
           </>
         )}
       </div>

@@ -9,7 +9,8 @@ import { Ticks } from './dashboard/Ticks.tsx';
  * a big average-progress number with "done X of N · Y in progress" · a 40-cell monochrome bar.
  * Status colours stay on the stage cards below.
  */
-export function TaskGoalPanel({ goal, lead, budget }: { goal: GoalPanel; lead?: string; budget?: HarnessBudget }) {
+/** direct: the default (noop) planner hands the goal over as it is — no lead split it (qa-23 N4) */
+export function TaskGoalPanel({ goal, lead, budget, direct = false }: { goal: GoalPanel; lead?: string; budget?: HarnessBudget; direct?: boolean }) {
   const pct = Math.round(goal.progress * 100);
   return (
     <section className="tgp" aria-label={t('tgp.label')}>
@@ -17,7 +18,7 @@ export function TaskGoalPanel({ goal, lead, budget }: { goal: GoalPanel; lead?: 
         <div className="ez-grow">
           <div className="tgp-k">{t('tgp.current')}</div>
           <h2 className="tgp-title">{goal.title}</h2>
-          <div className="tgp-sub">{t('tgp.split', { lead: lead ?? t('u.lead'), n: goal.total })}</div>
+          <div className="tgp-sub">{direct ? t('tgp.direct', { n: goal.total }) : t('tgp.split', { lead: lead ?? t('u.lead'), n: goal.total })}</div>
         </div>
         {budget && budget.limitUsd !== null && <div className="tgp-cost">{t('tgp.cost', { usd: formatUsd(budget.todayUsd), max: formatUsd(budget.limitUsd) })}</div>}
       </header>

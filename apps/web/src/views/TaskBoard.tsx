@@ -31,7 +31,7 @@ function gateLine(g: Gate): string | undefined {
 function failedLine(task: Task, herdr: ReturnType<typeof useLastHerdrCheck>): string {
   const step = taskTimeline(task).find((s) => s.state === 'failed');
   if (step && step.id !== 'work' && step.id !== 'assigned') return STEP_FAILED[step.id];
-  return task.attention ? attentionLabel(task.attention, herdr) : t('tb.failed');
+  return task.attention ? attentionLabel(task.attention, herdr, task.reasonMsg?.code) : t('tb.failed');
 }
 
 type Who = Pick<AgentState, 'id' | 'source' | 'name' | 'status'>;
@@ -75,7 +75,7 @@ function TaskCard({ task, tasks, agents, onOpen }: { task: Task; tasks: readonly
           <StatusDot tone="err" /> {failedLine(task, herdr)}
         </span>
       ) : task.attention && task.status !== 'done' ? (
-        <span className="tb-line warn-text">{attentionLabel(task.attention, herdr)}</span>
+        <span className="tb-line warn-text">{attentionLabel(task.attention, herdr, task.reasonMsg?.code)}</span>
       ) : (
         line && <span className="tb-line">{line}</span>
       )}

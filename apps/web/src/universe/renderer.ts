@@ -2,6 +2,10 @@ import { alpha01, ease, GATE_END, groupOf, FOCUS_SEGMENTS, GALAXY, PLANET_PALETT
 import { BAYER, PixBuf, prng, rgb, ringBuf, ringPx, sphere, type RGB } from './pixels.ts';
 import type { Tone } from '../components/ui.tsx';
 import { statusSvg } from './icons.tsx';
+import { chipWord, type ChipKey } from './chips.ts';
+import { t as tr } from '../i18n/index.ts';
+import { HOP, hopAt, hopColor, hopDuration, hopTurn, type HopPath } from './hop.ts';
+import { avoidPass, PROTECTED_PRI, pushApart, TAG_PRI, tonePri, type TagBox } from './tagAvoid.ts';
 
 /**
  * Universe renderer (brief-25 §3-4, from the cosmos3 mock): three stacked canvases —
@@ -16,6 +20,8 @@ export type Hit = { kind: 'office'; id: string } | { kind: 'planet'; id: string 
 export interface RendererCallbacks {
   /** close-up planet position (CSS px in the root) once it has settled, null while moving / not in close-up */
   onAnchor?: (a: { x: number; y: number; r: number } | null) => void;
+  /** a planet landed on its new orbit (screen-reader line, announced once — brief-30 §39-4) */
+  onArrive?: (label: string) => void;
 }
 
 /** 1 pixel-buffer cell = 2 CSS px */
@@ -57,21 +63,57 @@ const GATE_RING: readonly (readonly [number, number])[] = [
 
 interface PState {
   ang: number;
+  /** orbit index it sits on or is flying to */
   orb: number;
+  /** current orbit radius (logical px, unscaled) */
+  R: number;
   r: number;
+  /** what is drawn and tagged: the old planet until a hop lands (brief-30 §39-4) */
+  shown: Planet;
+  /** latest model planet (shown on arrival) */
+  next: Planet;
+  hop: Hop | null;
+}
+
+/** one orbit hop (brief-30 §39). Path fields are filled when it begins (after the stagger) */
+interface Hop extends HopPath {
+  to: number;
+  /** orbit it left from (cancel before take-off = stay) */
+  from: number;
+  col: RGB;
+  /** reduced motion: 150 ms fade out, 150 ms fade in */
+  rm: boolean;
+  began: boolean;
+  done: boolean;
 }
 
 interface Tag {
   el: HTMLDivElement;
-  line: SVGLineElement | null;
+  /** leader: elbow polyline + 4 px status pin (brief-30 §40-1) */
+  line: SVGGElement | null;
   key: string;
   w: number;
   h: number;
+  /** §40-5 crowding: 0 full · 1 name only · 2 hidden, and when it last changed (ms) */
+  level: 0 | 1 | 2;
+  levelT: number;
+  /** since when it has kept overlapping / kept having room for its bigger box (0 = not now) — hysteresis */
+  hitT: number;
+  clearT: number;
+  /** last measured full-size box (kept while the tag is small / hidden) */
+  fw: number;
+  fh: number;
   x: number;
   y: number;
   placed: boolean;
   shown: boolean;
   dirty: boolean;
+  /** qa-25 N1: faded this frame because it crosses a higher-priority tag; when it last overlapped (ms) */
+  faded?: boolean;
+  fadeT?: number;
+  /** the position last written to the DOM transform */
+  wx?: number;
+  wy?: number;
 }
 
 interface Placed {
@@ -82,6 +124,22 @@ interface Placed {
 }
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+
+/** a box in the tag layout (root CSS px). ax/ay/ar = the body it points at */
+interface TagRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  fixed?: boolean;
+  key?: string;
+  ax?: number;
+  ay?: number;
+  ar?: number;
+  flipped?: boolean;
+  /** §40-5 crowding priority (higher keeps its full tag) */
+  pri?: number;
+}
 const svgNS = 'http://www.w3.org/2000/svg';
 
 function escapeHtml(s: string): string {
@@ -103,6 +161,12 @@ export class UniverseRenderer {
   private H = 0;
   private dpr = 1;
   private stage = { x: 0, y: 0, w: 0, h: 0 };
+  /** the root's part inside the window (root CSS px) and the zoom switch box — §40-5 */
+  private visible = { l: 0, t: 0, r: 1e5, b: 1e5 };
+  private dialBox: { x: number; y: number; w: number; h: number } | null = null;
+  /** other fixed chrome over the stage ("Add agent", the docked hand-off card), same coordinates (qa-24 N6) */
+  private chromeBoxes: { x: number; y: number; w: number; h: number }[] = [];
+  private boundsAt = 0;
   private panelW = 0;
   /** eased side-panel width the system level makes room for (Master panel at the Project level, qa-19 B9) */
   private inset = 0;
@@ -135,6 +199,11 @@ export class UniverseRenderer {
   /** per-dust displacement (x, y) pushed by the pointer; springs back ×0.93 per frame */
   private dustOff = new Float32Array(0);
   private states = new Map<string, PState>();
+  /** hop clock (s): runs under reduced motion too (the fade needs it) */
+  private hopT = 0;
+  /** hops waiting for a flight slot (seat order) and the last take-off time (stagger) */
+  private hopQ: string[] = [];
+  private hopLast = -1;
   private tags = new Map<string, Tag>();
   private stars: [number, number, number, number][] = [];
   private dust: [number, number, number][] = [];
@@ -434,6 +503,7 @@ export class UniverseRenderer {
     const dt = Math.min(0.1, Math.max(0, (now - this.last) / 1000));
     this.last = now;
     if (!this.reduced) this.T += dt;
+    this.hopT += dt;
     let tgt = this.target;
     if (this.pendingSys !== undefined) {
       if (this.d <= 0) {
@@ -457,6 +527,7 @@ export class UniverseRenderer {
     // the Project level slides left of an open side panel (the close-up places itself; Space has no panel)
     const inset = this.target === 1 && !this.narrow ? this.panelW : 0;
     this.inset = this.reduced || Math.abs(inset - this.inset) < 0.5 ? inset : this.inset + (inset - this.inset) * k;
+    if (this.fpsFrames % 30 === 0) this.bounds();
     this.draw(now, dt);
     this.fpsFrames++;
     if (now - this.fpsT0 >= 1000) {
@@ -489,6 +560,7 @@ export class UniverseRenderer {
       this.px.style.height = `${ph * K}px`;
       this.buf.resize(pw, ph);
     }
+    this.bounds();
     const f = this.fitEl;
     if (f) {
       const a = f.getBoundingClientRect();
@@ -496,6 +568,20 @@ export class UniverseRenderer {
       this.stage = { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height };
     } else this.stage = { x: 0, y: 0, w: W, h: H };
     this.kick();
+  }
+
+  /** §40-5: what part of the root is inside the window, and where the zoom switch sits (root CSS px) */
+  private bounds() {
+    const rb = this.root.getBoundingClientRect();
+    this.visible = { l: Math.max(0, -rb.left), t: Math.max(0, -rb.top), r: Math.min(this.W, window.innerWidth - rb.left), b: Math.min(this.H, window.innerHeight - rb.top) };
+    const box = (el: Element | null | undefined) => {
+      const d = el?.getBoundingClientRect();
+      return d && d.width > 0 ? { x: d.left - rb.left - 6, y: d.top - rb.top - 6, w: d.width + 12, h: d.height + 12 } : null;
+    };
+    const host = this.root.parentElement;
+    this.dialBox = box(host?.querySelector('.u-dial'));
+    this.chromeBoxes = [...(host?.querySelectorAll('.u-add') ?? []), ...document.querySelectorAll('.handoff-offer')].map(box).filter((b): b is NonNullable<typeof b> => !!b);
+    this.boundsAt = performance.now();
   }
 
   // ─── geometry (logical px = CSS / 2) ──────────────────
@@ -535,12 +621,17 @@ export class UniverseRenderer {
   }
 
   private applySystem(sys: SystemModel | null) {
+    const prevOffice = this.sys?.officeId;
     this.sys = sys;
     if (!sys) {
       this.states.clear();
+      this.hopQ = [];
       this.dropTags((k) => k.startsWith('p:') || k.startsWith('s:') || k === 'gate' || k === 'focus');
       return;
     }
+    // brief-30 §39-7: orbit changes fly only while the System level is on screen; elsewhere they land at once
+    const fly = prevOffice === sys.officeId && this.running() && this.target === 1 && Math.abs(this.d - 1) < 0.02;
+    const radius = (o: number) => sys.orbits[o]?.r ?? sys.orbits[0]?.r ?? 78;
     // new planets: spread evenly over their orbit (seat order); kept planets keep their angle (no teleport)
     const byOrbit = new Map<number, Planet[]>();
     for (const p of sys.planets) byOrbit.set(p.orbit, [...(byOrbit.get(p.orbit) ?? []), p]);
@@ -548,42 +639,254 @@ export class UniverseRenderer {
       list.sort((a, b) => a.seat - b.seat);
       const base = (orbit * 0.37 + 0.08) * 2 * Math.PI;
       list.forEach((p, i) => {
-        if (!this.states.has(p.id)) this.states.set(p.id, { ang: base + (i / list.length) * 2 * Math.PI, orb: p.orbit, r: p.r });
+        if (!this.states.has(p.id)) this.states.set(p.id, { ang: base + (i / list.length) * 2 * Math.PI, orb: p.orbit, R: radius(p.orbit), r: p.r, shown: p, next: p, hop: null });
       });
     }
     const ids = new Set(sys.planets.map((p) => p.id));
     for (const id of [...this.states.keys()]) if (!ids.has(id)) this.states.delete(id);
-    for (const p of sys.planets) this.tagContent(`p:${p.id}`, this.groups.s, p.tone, p.name, p.sub);
-    if (sys.sun) this.tagContent(`s:${sys.sun.id}`, this.groups.s, sys.sun.tone, sys.sun.name, sys.sun.sub, sys.sun.chip);
-    if (sys.gate) this.tagContent('gate', this.groups.s, sys.gate.pending > 0 ? 'wait' : 'rest', sys.gate.label, sys.gate.sub, undefined, '✓');
+    this.hopQ = this.hopQ.filter((id) => ids.has(id));
+    const fresh: Planet[] = [];
+    for (const p of sys.planets) {
+      const st = this.states.get(p.id)!;
+      st.next = p;
+      const h = st.hop;
+      const flying = !!h && !h.done;
+      if (p.orbit === st.orb) {
+        // same orbit as where it sits / flies to: status only (§39-7) — while flying the new value waits for the landing
+        if (!flying) st.shown = p;
+        continue;
+      }
+      if (!fly) {
+        st.orb = p.orbit;
+        st.R = radius(p.orbit);
+        st.hop = null;
+        st.shown = p;
+        continue;
+      }
+      st.orb = p.orbit;
+      if (h && !h.done && !h.began) {
+        // not yet off the ground: retarget, or stay if it is back to where it sits
+        if (p.orbit === h.from) {
+          st.hop = null;
+          st.shown = p;
+          this.hopQ = this.hopQ.filter((x) => x !== p.id);
+        } else h.to = p.orbit;
+        continue;
+      }
+      if (flying) {
+        // §39-5: changed again mid-flight — a new flight from where it is now (no jump), no stagger
+        st.hop = this.newHop(st, p.orbit, this.hopT, radius);
+        continue;
+      }
+      fresh.push(p);
+    }
+    // §39-5: one update's movers leave in seat order
+    fresh.sort((a, b) => a.seat - b.seat);
+    for (const p of fresh) {
+      const st = this.states.get(p.id)!;
+      st.hop = this.newHop(st, p.orbit, -1, radius);
+      this.hopQ.push(p.id);
+    }
+    for (const p of sys.planets) this.planetTag(this.states.get(p.id)!.shown, false);
+    if (sys.sun) {
+      const sun = sys.sun;
+      this.tagContent(`s:${sun.id}`, this.groups.s, sun.tone, sun.name, sun.detail ?? '', { chip: sun.word, ...(sun.progress ? { progress: sun.progress } : {}), ...(sun.latest ? { latest: sun.latest } : {}) });
+    }
+    if (sys.gate) this.tagContent('gate', this.groups.s, sys.gate.pending > 0 ? 'wait' : 'rest', sys.gate.label, sys.gate.sub, { glyph: '✓', ...(sys.gate.pending > 0 ? { chip: 'approval' as const } : {}) });
     const keep = new Set([...sys.planets.map((p) => `p:${p.id}`), ...(sys.sun ? [`s:${sys.sun.id}`] : []), ...(sys.gate ? ['gate'] : []), 'focus']);
     this.dropTags((k) => (k.startsWith('p:') || k.startsWith('s:') || k === 'gate') && !keep.has(k));
   }
 
+  // ─── orbit hop (brief-30 §39) ─────────────────────────
+
+  private newHop(st: PState, to: number, t0: number, radius: (o: number) => number): Hop {
+    return { to, from: this.orbitAt(st.R), col: rgb(hopColor(st.next.tone)), rm: this.reduced, began: false, done: false, t0, D: 0, r0: st.R, r1: radius(to), ang0: st.ang, w0: 0, dth: 0 };
+  }
+
+  /** fractional orbit index of a radius (between the orbit rings) */
+  private orbitIdx(R: number): number {
+    const o = this.sys?.orbits ?? [];
+    if (o.length < 2 || R <= o[0]!.r) return 0;
+    for (let i = 1; i < o.length; i++) if (R <= o[i]!.r) return i - 1 + (R - o[i - 1]!.r) / (o[i]!.r - o[i - 1]!.r);
+    return o.length - 1;
+  }
+
+  private orbitAt(R: number): number {
+    return Math.round(this.orbitIdx(R));
+  }
+
+  /** angular speed (rad/s) of a body with this speed at this radius: outer orbits turn slower */
+  private omega(speed: number, R: number): number {
+    return (2 * Math.PI * BASE_REV * speed) / (1 + this.orbitIdx(R) * 0.35);
+  }
+
+  private planetTag(p: Planet, swap: boolean) {
+    this.tagContent(`p:${p.id}`, this.groups.s, p.tone, p.name, p.detail ?? '', { chip: p.chip, ...(p.latest ? { latest: p.latest } : {}) });
+    const tg = this.tags.get(`p:${p.id}`);
+    if (!swap || !tg || this.reduced) return;
+    // §39-4: the tag text crossfades (150 ms) on arrival
+    tg.el.classList.remove('u-swap');
+    void tg.el.offsetWidth;
+    tg.el.classList.add('u-swap');
+  }
+
+  private land(st: PState) {
+    st.shown = st.next;
+    this.planetTag(st.shown, true);
+    this.cb.onArrive?.(st.shown.label);
+  }
+
+  /** take-offs (stagger, at most 4 in the air), flight, landing; plain orbiting for everyone else */
+  private stepPlanets(sys: SystemModel, dt: number) {
+    const now = this.hopT;
+    let inAir = 0;
+    for (const st of this.states.values()) if (st.hop && !st.hop.done && (st.hop.began || st.hop.t0 >= 0)) inAir++;
+    while (this.hopQ.length && inAir < HOP.maxFlying) {
+      const st = this.states.get(this.hopQ.shift()!);
+      if (!st?.hop || st.hop.done || st.hop.began || st.hop.t0 >= 0) continue;
+      st.hop.t0 = Math.max(now, this.hopLast + HOP.stagger);
+      this.hopLast = st.hop.t0;
+      inAir++;
+    }
+    for (const p of sys.planets) {
+      const st = this.states.get(p.id);
+      if (!st) continue;
+      st.r = this.reduced ? p.r : st.r + (p.r - st.r) * Math.min(1, dt * 3);
+      const h = st.hop;
+      if (h && !h.began && h.t0 >= 0 && now >= h.t0) this.takeOff(st, h, sys, now);
+      if (h && h.began && !h.done) {
+        const k = (now - h.t0) / h.D;
+        if (h.rm) {
+          // §39-6: fade out on the old orbit, switch at the dimmest moment, fade in on the new one (same angle)
+          if (k >= 0.5 && st.R !== h.r1) {
+            st.R = h.r1;
+            this.land(st);
+          }
+          if (k >= 1) h.done = true;
+        } else {
+          const q = hopAt(h, k);
+          st.ang = q.ang;
+          st.R = q.R;
+          if (k >= 1) {
+            h.done = true;
+            this.land(st);
+          }
+        }
+        continue;
+      }
+      if (h && h.done && now > h.t0 + h.D * (1 + HOP.tail) + HOP.pulse) st.hop = null;
+      if (!this.reduced) st.ang += dt * this.omega(st.shown.speed, st.R);
+    }
+  }
+
+  private takeOff(st: PState, h: Hop, sys: SystemModel, now: number) {
+    h.began = true;
+    h.t0 = now;
+    h.r0 = st.R;
+    h.ang0 = st.ang;
+    h.rm = this.reduced;
+    h.col = rgb(hopColor(st.next.tone));
+    h.r1 = sys.orbits[h.to]?.r ?? h.r1;
+    const steps = Math.max(1, Math.abs(h.to - this.orbitAt(st.R)));
+    h.D = h.rm ? 2 * HOP.rmFade : hopDuration(steps);
+    h.w0 = h.rm || this.reduced ? 0 : this.omega(st.shown.speed, st.R);
+    if (h.rm) return;
+    // §39-1/§39-5: keep clear of bodies on the target orbit at arrival, including ones still flying there
+    const others: number[] = [];
+    for (const o of this.states.values()) {
+      if (o === st || o.orb !== h.to) continue;
+      const oh = o.hop;
+      if (oh && oh.began && !oh.done && !oh.rm) others.push(hopAt(oh, 1).ang + this.omega(o.next.speed, oh.r1) * Math.max(0, now + h.D - (oh.t0 + oh.D)));
+      else if (!oh || oh.done) others.push(o.ang + this.omega(o.shown.speed, o.R) * h.D);
+    }
+    h.dth = hopTurn(steps, h.ang0 + h.w0 * h.D, others, this.tilt());
+  }
+
+  /** trail (last 35 % of the path, 44 dots, brightest at the planet; drawn into the landing point after arrival) + arrival ring */
+  private drawHops(sys: SystemModel, placed: Map<string, Placed>, O: { x: number; y: number }, S: number, tilt: number, alpha: number) {
+    const f = this.fctx;
+    const now = this.hopT;
+    for (const p of sys.planets) {
+      const st = this.states.get(p.id);
+      const h = st?.hop;
+      if (!st || !h || !h.began || h.rm || this.reduced) continue;
+      const k = (now - h.t0) / h.D;
+      if (k <= 0) continue;
+      const [cr, cg, cb] = h.col;
+      for (let j = 0; j < HOP.trailN; j++) {
+        const kk = Math.min(1, k - HOP.tail * (1 - j / HOP.trailN));
+        if (kk < 0) continue;
+        if (k >= 1 && j < (HOP.trailN * (k - 1)) / HOP.tail) continue;
+        const q = hopAt(h, kk);
+        const x = O.x + Math.cos(q.ang) * q.R * S;
+        const y = O.y + Math.sin(q.ang) * q.R * S * tilt;
+        const fr = j / HOP.trailN;
+        const sz = (1.2 + 1.4 * fr) / K;
+        f.fillStyle = `rgba(${cr},${cg},${cb},${alpha01((0.12 + 0.78 * fr) * alpha)})`;
+        f.fillRect(x - sz / 2, y - sz / 2, sz, sz);
+      }
+      const since = now - (h.t0 + h.D);
+      const at = placed.get(p.id);
+      if (h.done && at && since >= 0 && since < HOP.pulse) {
+        const ph = since / HOP.pulse;
+        const r = this.hits.planets.get(p.id)?.r ?? at.r * K;
+        ringBuf(this.buf, at.x, at.y, r / K + 3 + ph * 6, h.col, 0.55 * (1 - ph) * alpha);
+      }
+    }
+  }
+
+  /** reduced-motion hop: planet alpha (150 ms out, 150 ms in) */
+  private hopFade(st: PState): number {
+    const h = st.hop;
+    if (!h || !h.began || !h.rm || h.done) return 1;
+    const k = (this.hopT - h.t0) / h.D;
+    return k < 0.5 ? 1 - k / 0.5 : (k - 0.5) / 0.5;
+  }
+
   // ─── tags (DOM made once, only position changes per frame) ──
 
-  private tagContent(key: string, group: HTMLDivElement, tone: Tone, name: string, sub: string, chip?: string, glyph?: string) {
-    const g = glyph ?? { work: '▶', think: '…', wait: '?', err: '!', rest: 'z', done: '✓' }[tone];
-    const content = `${tone}|${name}|${sub}|${chip ?? ''}|${g}`;
+  /**
+   * Tag content (brief-30 §40-2): line 1 name (+ progress for the Master), line 2 the English chip word in its status
+   * colour + " · " + a short detail. The latest activity is only in the DOM for hover / focus (`.u-more`, §40-3).
+   * Without a chip (galaxy offices, focus) line 2 is the plain text.
+   */
+  private tagContent(key: string, group: HTMLDivElement, tone: Tone, name: string, sub: string, o: { chip?: ChipKey; progress?: string; latest?: string; glyph?: string } = {}) {
+    const g = o.glyph ?? { work: '▶', think: '…', wait: '?', err: '!', rest: 'z', done: '✓' }[tone];
+    const content = `${tone}|${name}|${sub}|${o.chip ?? ''}|${o.progress ?? ''}|${o.latest ?? ''}|${g}`;
     let tg = this.tags.get(key);
     if (!tg) {
       const el = document.createElement('div');
       el.className = 'u-tag';
       group.appendChild(el);
-      let line: SVGLineElement | null = null;
+      let line: SVGGElement | null = null;
       if (key !== 'focus') {
-        line = document.createElementNS(svgNS, 'line');
+        line = document.createElementNS(svgNS, 'g');
+        line.appendChild(document.createElementNS(svgNS, 'polyline'));
+        const pin = document.createElementNS(svgNS, 'rect');
+        pin.setAttribute('width', '4');
+        pin.setAttribute('height', '4');
+        line.appendChild(pin);
         this.svg.appendChild(line);
       }
-      tg = { el, line, key: '', w: 0, h: 0, x: 0, y: 0, placed: false, shown: true, dirty: true };
+      tg = { el, line, key: '', w: 0, h: 0, level: 0, levelT: 0, hitT: 0, clearT: 0, fw: 0, fh: 0, x: 0, y: 0, placed: false, shown: true, dirty: true };
       this.tags.set(key, tg);
     }
     if (tg.key === content) return;
     tg.key = content;
     tg.dirty = true;
-    tg.el.className = `u-tag t-${tone}${tone === 'wait' ? ' wait' : tone === 'err' ? ' err' : ''}${key.startsWith('s:') ? ' sun' : ''}`;
-    tg.el.innerHTML = `<i style="background:${TONE_HEX[tone]}">${statusSvg(g === '✓' && tone !== 'done' ? 'done' : tone)}</i><span><b>${escapeHtml(name)}${chip ? ` <em>♛ ${escapeHtml(chip)}</em>` : ''}</b><small>${escapeHtml(sub)}</small></span>`;
+    const keep = ['on', 'hov', 'kbd', 'dimmed', 'mini', 'u-swap', 'faded'].filter((c) => tg!.el.classList.contains(c));
+    tg.el.className = `u-tag t-${tone}${tone === 'wait' ? ' wait' : tone === 'err' ? ' err' : ''}${key.startsWith('s:') ? ' sun' : ''}${keep.map((c) => ` ${c}`).join('')}`;
+    const line2 = o.chip ? `<em class="c-${o.chip}">${escapeHtml(chipWord(o.chip))}</em>${sub ? `\u00a0· ${escapeHtml(sub)}` : ''}` : escapeHtml(sub);
+    const more = o.latest ? `<span class="u-more">${escapeHtml(tr('u.latest', { text: o.latest }))}</span>` : '';
+    tg.el.innerHTML = `<i style="background:${TONE_HEX[tone]}">${statusSvg(g === '✓' && tone !== 'done' ? 'done' : tone)}</i><span><b><span>${escapeHtml(name)}</span>${o.progress ? `<u>${escapeHtml(o.progress)}</u>` : ''}</b><small>${line2}</small>${more}</span>`;
     if (tg.line) tg.line.setAttribute('class', `t-${tone}`);
+  }
+
+  /** toggle a class; the ones that change the tag's size mark it for re-measuring */
+  private cls(tg: Tag, name: string, on: boolean) {
+    if (tg.el.classList.contains(name) === on) return;
+    tg.el.classList.toggle(name, on);
+    if (name === 'on' || name === 'mini') tg.dirty = true;
   }
 
   private dropTags(drop: (key: string) => boolean) {
@@ -606,8 +909,14 @@ export class UniverseRenderer {
   private measure() {
     for (const tg of this.tags.values()) {
       if (!tg.dirty || !tg.shown) continue;
-      tg.w = tg.el.offsetWidth;
-      tg.h = tg.el.offsetHeight;
+      // §40-5: the on-screen size (any CSS scale included), not the layout box
+      const r = tg.el.getBoundingClientRect();
+      tg.w = r.width;
+      tg.h = r.height;
+      if (tg.level === 0 && !tg.el.classList.contains('on')) {
+        tg.fw = tg.w;
+        tg.fh = tg.h;
+      }
       if (tg.w > 0) tg.dirty = false;
     }
   }
@@ -616,33 +925,51 @@ export class UniverseRenderer {
     const k = snap || !tg.placed || this.reduced ? 1 : TAG_LERP;
     const nx = tg.x + (x - tg.x) * k;
     const ny = tg.y + (y - tg.y) * k;
-    if (!tg.placed || Math.abs(nx - tg.x) > 0.05 || Math.abs(ny - tg.y) > 0.05) tg.el.style.transform = `translate(${nx.toFixed(1)}px, ${ny.toFixed(1)}px)`;
+    // compare with what was last written: many sub-0.05 px steps used to add up to a tag painted px away from x/y (qa-25 N1)
+    if (!tg.placed || Math.abs(nx - (tg.wx ?? nx)) > 0.05 || Math.abs(ny - (tg.wy ?? ny)) > 0.05 || tg.wx === undefined) {
+      tg.el.style.transform = `translate(${nx.toFixed(1)}px, ${ny.toFixed(1)}px)`;
+      tg.wx = nx;
+      tg.wy = ny;
+    }
     tg.x = nx;
     tg.y = ny;
     tg.placed = true;
   }
 
-  /** leader line from the body edge to the tag edge that faces it (0 px gap) */
+  /**
+   * Leader (brief-30 §40-1): body edge (r + 3) → diagonal → 10 px horizontal shelf → the tag side that faces the body,
+   * at the name row (17 px below the tag top), ending in a 4 px square pin in the status colour. A body right next to
+   * the tag gets the shelf only.
+   */
   private leader(tg: Tag, px: number, py: number, pr: number) {
     if (!tg.line) return;
-    const left = tg.x + tg.w / 2 < px;
-    const ax = left ? tg.x + tg.w : tg.x;
-    const ay = Math.max(tg.y + 3, Math.min(tg.y + tg.h - 3, py));
-    const dx = ax - px;
+    const side = tg.x + tg.w / 2 >= px ? 1 : -1;
+    const ax = side > 0 ? tg.x : tg.x + tg.w;
+    const ay = tg.y + Math.min(17, tg.h / 2);
+    const bx = ax - side * 10;
+    const dx = bx - px;
     const dy = ay - py;
     const len = Math.hypot(dx, dy) || 1;
-    const sx = px + (dx / len) * (pr + 3);
-    const sy = py + (dy / len) * (pr + 3);
-    const set = (n: string, v: number) => tg.line!.setAttribute(n, v.toFixed(1));
-    if (len <= pr + 4) {
-      tg.line.style.visibility = 'hidden';
-      return;
-    }
-    tg.line.style.visibility = '';
-    set('x1', sx);
-    set('y1', sy);
-    set('x2', ax);
-    set('y2', ay);
+    const pts = len > pr + 4 ? [px + (dx / len) * (pr + 3), py + (dy / len) * (pr + 3), bx, ay, ax, ay] : [bx, ay, ax, ay];
+    this.drawLeader(tg, pts, ax, ay);
+  }
+
+  /** Master (§40-4): a vertical line from the sun down to a pin at the top middle of its tag */
+  private leaderDown(tg: Tag, sx: number, sy: number, sr: number) {
+    if (!tg.line) return;
+    const ax = Math.max(tg.x + 10, Math.min(tg.x + tg.w - 10, sx));
+    const ay = tg.y;
+    this.drawLeader(tg, ay - (sy + sr) > 2 ? [sx, sy + sr, ax, ay] : [ax, ay, ax, ay], ax, ay);
+  }
+
+  private drawLeader(tg: Tag, pts: number[], ax: number, ay: number) {
+    const [poly, pin] = [tg.line!.firstChild as SVGPolylineElement, tg.line!.lastChild as SVGRectElement];
+    let str = '';
+    for (let i = 0; i < pts.length; i += 2) str += `${i ? ' ' : ''}${pts[i]!.toFixed(1)},${pts[i + 1]!.toFixed(1)}`;
+    if (poly.getAttribute('points') !== str) poly.setAttribute('points', str);
+    pin.setAttribute('x', (Math.round(ax) - 2).toString());
+    pin.setAttribute('y', (Math.round(ay) - 2).toString());
+    tg.line!.style.visibility = '';
   }
 
   // ─── drawing ──────────────────────────────────────────
@@ -832,6 +1159,7 @@ export class UniverseRenderer {
       rects.push({ x: sx + 22, y: sy - 46, w: tg.w, h: tg.h, key: `g:${o.id}`, ax: sx, ay: sy });
       rects.push({ x: sx - 10, y: sy - 10, w: 20, h: 20, fixed: true });
     }
+    rects.push(...this.obstacles());
     this.relax(rects);
     for (const r of rects) {
       if (!r.key) continue;
@@ -842,9 +1170,49 @@ export class UniverseRenderer {
     }
   }
 
-  /** push overlapping tags apart vertically (fixed rects stay), clamp inside the stage */
-  private relax(rects: { x: number; y: number; w: number; h: number; fixed?: boolean; key?: string }[]) {
+  /**
+   * brief-30 §40-5 safe area (root CSS px): the part of the stage that is really on screen (the phone stage can be wider
+   * than the window), 12 px in from every edge. The zoom switch is a fixed obstacle (added by the callers)
+   */
+  private safeArea(): { l: number; t: number; r: number; b: number } {
+    // the dial / "Add agent" move without a root resize (the phone sheet, the hand-off card): re-measure twice a second
+    if (performance.now() - this.boundsAt > 500) this.bounds();
     const st = this.openStage();
+    const v = this.visible;
+    const l = Math.max(st.x, v.l) + 12;
+    const t = Math.max(st.y, v.t) + 12;
+    const r = Math.min(st.x + st.w, v.r) - 12;
+    let b = Math.min(st.y + st.h, v.b) - 12;
+    // qa-24 N6: a dial across most of the width (centred above the phone tab bar) leaves no room beside it — tags stay above
+    const d = this.dialBox;
+    if (d && d.w > (r - l) * 0.6 && d.y < b) b = Math.min(b, d.y - 4);
+    return { l, t, r: Math.max(l + 40, r), b: Math.max(t + 40, b) };
+  }
+
+  /** inside the relax loop (§40-5): a tag spilling over the side flips to the other side of its body once, then clamps */
+  private keepIn(A: TagRect, sa: { l: number; t: number; r: number; b: number }) {
+    if (A.ax !== undefined && !A.flipped) {
+      const gap = (A.ar ?? 0) + 16;
+      if (A.x + A.w > sa.r && A.x >= A.ax) {
+        A.x = A.ax - gap - A.w;
+        A.flipped = true;
+      } else if (A.x < sa.l && A.x + A.w <= A.ax) {
+        A.x = A.ax + gap;
+        A.flipped = true;
+      }
+    }
+    A.x = Math.max(sa.l, Math.min(sa.r - A.w, A.x));
+    A.y = Math.max(sa.t, Math.min(sa.b - A.h, A.y));
+  }
+
+  /** the zoom switch, "Add agent" and the hand-off card as fixed rects in root px (refreshed with the safe area) */
+  private obstacles(): TagRect[] {
+    return [...(this.dialBox ? [this.dialBox] : []), ...this.chromeBoxes].map((b) => ({ ...b, fixed: true }));
+  }
+
+  /** push overlapping tags apart vertically (fixed rects stay), clamp inside the stage */
+  private relax(rects: TagRect[]) {
+    const sa = this.safeArea();
     const movable = rects.filter((r) => !r.fixed);
     for (let it = 0; it < RELAX_ITERS; it++) {
       let moved = false;
@@ -861,13 +1229,14 @@ export class UniverseRenderer {
           if (B.fixed && ox < mv) A.x += (A.x + A.w / 2 < B.x + B.w / 2 ? -1 : 1) * (ox + 2);
           else if (B.fixed) A.y += sgn * (mv + 2);
           else {
-            A.y += sgn * (mv / 2 + 1);
-            B.y -= sgn * (mv / 2 + 1);
+            // qa-25 N1: the lower-priority tag gives way (Master, waiting, failing keep their spot)
+            const [da, db] = pushApart(A.pri ?? 0, B.pri ?? 0, sgn, mv);
+            A.y += da;
+            B.y += db;
           }
           moved = true;
         }
-        A.x = Math.max(st.x + 6, Math.min(st.x + st.w - A.w - 6, A.x));
-        A.y = Math.max(st.y + 6, Math.min(st.y + st.h - A.h - 6, A.y));
+        this.keepIn(A, sa);
       }
       if (!moved) break;
     }
@@ -875,8 +1244,8 @@ export class UniverseRenderer {
     // over a body is fine, a tag over a tag is not. Move it to the first free spot beside / above / below the tag it
     // covers (inside the stage, clear of every other tag); none free → the spot with the least tag overlap
     const tags = rects.filter((r) => r.key);
-    const clampX = (x: number, w: number) => Math.max(st.x + 6, Math.min(st.x + st.w - w - 6, x));
-    const clampY = (y: number, h: number) => Math.max(st.y + 6, Math.min(st.y + st.h - h - 6, y));
+    const clampX = (x: number, w: number) => Math.max(sa.l, Math.min(sa.r - w, x));
+    const clampY = (y: number, h: number) => Math.max(sa.t, Math.min(sa.b - h, y));
     const cover = (A: { x: number; y: number; w: number; h: number }, x: number, y: number) => {
       let area = 0;
       for (const B of tags) {
@@ -887,7 +1256,8 @@ export class UniverseRenderer {
       }
       return area;
     };
-    for (const A of movable) {
+    // lowest priority first, so the tag that gives way is the less important one
+    for (const A of [...movable].sort((a, b) => (a.pri ?? 0) - (b.pri ?? 0))) {
       if (!A.key || cover(A, A.x, A.y) === 0) continue;
       const B = tags.find((b) => b !== A && Math.min(A.x + A.w, b.x + b.w) > Math.max(A.x, b.x) && Math.min(A.y + A.h, b.y + b.h) > Math.max(A.y, b.y))!;
       const spots = [
@@ -924,25 +1294,16 @@ export class UniverseRenderer {
     const sunPos = { x: O.x + (far.x - O.x) * zf, y: O.y + (far.y - O.y) * zf };
     const q = Math.max(0.27, k) * (1 - zf * 0.62) * Math.min(1.15, Math.max(0.75, Math.sqrt(S / Math.max(0.01, k))));
 
-    // planets: integrate angles (one clock), ease orbit changes
+    // planets: integrate angles (one clock); orbit changes fly a spiral hop (brief-30 §39)
+    this.stepPlanets(sys, dt);
     const placed = new Map<string, Placed>();
     for (const p of sys.planets) {
       const st = this.states.get(p.id);
       if (!st) continue;
-      if (!this.reduced) {
-        const orbitK = 1 + st.orb * 0.35;
-        st.ang += dt * 2 * Math.PI * BASE_REV * p.speed / orbitK;
-        st.orb += (p.orbit - st.orb) * Math.min(1, dt * 1.5);
-        st.r += (p.r - st.r) * Math.min(1, dt * 3);
-      } else {
-        st.orb = p.orbit;
-        st.r = p.r;
-      }
-      const lo = Math.floor(st.orb);
-      const hi = Math.min(sys.orbits.length - 1, lo + 1);
-      const R = (sys.orbits[lo]?.r ?? 78) + ((sys.orbits[hi]?.r ?? 78) - (sys.orbits[lo]?.r ?? 78)) * (st.orb - lo);
-      placed.set(p.id, { x: O.x + Math.cos(st.ang) * R * S, y: O.y + Math.sin(st.ang) * R * S * tilt, r: st.r, z: Math.sin(st.ang) });
+      placed.set(p.id, { x: O.x + Math.cos(st.ang) * st.R * S, y: O.y + Math.sin(st.ang) * st.R * S * tilt, r: st.r, z: Math.sin(st.ang) });
     }
+    // until a hop lands the planet keeps its old status (ring colour, tag) — §39-4
+    const shown = sys.planets.map((p) => this.states.get(p.id)?.shown ?? p);
     // orbits: fine dust, back half .32 / 1.4 px (brief-30 §25-2), front half .42 / 1.6 px, slow drift. No stage labels (§25-3).
     // §29: each dot tints toward the nearest planet's own body colour (not the merge orbit), within RR = 75 · S
     if (others > 0) {
@@ -996,14 +1357,16 @@ export class UniverseRenderer {
     const kShrink = Math.max(0.3, k) * (this.narrow ? 0.85 : 1);
     if (others > 0) this.drawLinks(sys, placed, sunPos, 15 * q, gatePos, kShrink, others);
 
-    const order = sys.planets.filter((p) => placed.has(p.id) && !(zf > 0 && p.id === this.focusId)).sort((a, b2) => placed.get(a.id)!.z - placed.get(b2.id)!.z);
+    const order = shown.filter((p) => placed.has(p.id) && !(zf > 0 && p.id === this.focusId)).sort((a, b2) => placed.get(a.id)!.z - placed.get(b2.id)!.z);
     for (const p of order) {
       const pos = placed.get(p.id)!;
       const ctx = pos.z < 0 ? b : f;
       const dimmed = !!this.filter && groupOf(p.tone) !== this.filter;
-      const r = this.drawPlanet(ctx, p, pos, sunPos, kShrink, dimmed ? others * 0.22 : others);
+      const st = this.states.get(p.id);
+      const r = this.drawPlanet(ctx, p, pos, sunPos, kShrink, (dimmed ? others * 0.22 : others) * (st ? this.hopFade(st) : 1));
       this.hits.planets.set(p.id, { x: pos.x * K, y: pos.y * K, r: r * K, z: pos.z });
     }
+    if (others > 0) this.drawHops(sys, placed, O, S, tilt, others);
     this.drawSun(sunPos, q, alpha, sys);
     this.hits.sun = { x: sunPos.x * K, y: sunPos.y * K, r: 22 * q * K, z: 0 };
     if (gatePos && others > 0) {
@@ -1014,32 +1377,31 @@ export class UniverseRenderer {
     const fp = this.focusId ? placed.get(this.focusId) : undefined;
     this.focusFrom = fp ? { x: fp.x, y: fp.y, r: fp.r * kShrink } : null;
     this.sunNow = sunPos;
-    this.layoutSystemTags(sys, placed, sunPos, q, gatePos, O, tagAlpha > 0 && others > 0);
+    this.layoutSystemTags({ ...sys, planets: shown }, placed, sunPos, q, gatePos, O, tagAlpha > 0 && others > 0);
   }
 
   /**
    * Agent connections, link style 5 (brief-31): on the back canvas (behind the planets, the sun and the tags).
-   * Every line = dashed [3,5] 1.2 px in the sender's status colour (α .42) + an arrowhead 8 px before the receiver.
-   * While the sender is working / planning / waiting, three pulse rings travel sender → receiver (~3.3 s per line);
-   * reduced motion: the rings rest at the middle. Hover / keyboard focus lights the lines touching that body (α .75,
-   * 1.6 px) and dims the rest to 35 %; the status filter dims lines touching filtered-out planets to 22 %.
+   * brief-30 §43 (softer): every line = dashed [3,5] 1 px in the sender's status colour (α .24) + an arrowhead (α .5)
+   * 8 px before the receiver. No travelling pulse rings — direction is the arrowhead, "handing over" is the tag's chip word.
+   * Hover / keyboard focus lights the lines touching that body (α .55, 1.4 px, arrowhead .8) and dims the rest to 35 %;
+   * the status filter dims lines touching filtered-out planets to 22 %.
    * Sizes are CSS px (÷K: the canvas is in logical px).
    */
   private drawLinks(sys: SystemModel, placed: Map<string, Placed>, sun: { x: number; y: number }, sunR: number, gate: { x: number; y: number } | null, kShrink: number, alpha: number) {
     if (!sys.links.length) return;
     const b = this.bctx;
-    const t = this.T;
     const sunId = sys.sun?.id;
     const end = (id: string): { x: number; y: number; r: number; tone: Tone } | undefined => {
       if (id === GATE_END) return gate ? { x: gate.x, y: gate.y, r: 4, tone: 'wait' } : undefined;
       if (id === sunId) return { x: sun.x, y: sun.y, r: sunR, tone: sys.sun!.tone };
       const pos = placed.get(id);
-      const p = pos && sys.planets.find((x) => x.id === id);
+      const p = pos && (this.states.get(id)?.shown ?? sys.planets.find((x) => x.id === id));
       return pos && p ? { x: pos.x, y: pos.y, r: pos.r * kShrink * (0.8 + 0.2 * (pos.z + 1) / 2), tone: p.tone } : undefined;
     };
     const hotId = this.kbdKey ?? (this.hoverKey?.startsWith('p:') || this.hoverKey?.startsWith('s:') ? this.hoverKey.slice(2) : this.hoverKey === 'gate' ? GATE_END : null);
     const px = 1 / K;
-    sys.links.forEach((l, i) => {
+    sys.links.forEach((l) => {
       const A = end(l.from);
       const B = end(l.to);
       if (!A || !B) return;
@@ -1055,33 +1417,21 @@ export class UniverseRenderer {
       const tone: Tone = l.from === sunId && l.tone === 'work' ? 'think' : l.tone;
       const [r, g, bl] = rgb(TONE_HEX[tone]);
       const col = (a: number) => `rgba(${r},${g},${bl},${alpha01(a * k)})`;
-      b.strokeStyle = col(hot ? 0.75 : 0.42);
-      b.lineWidth = (hot ? 1.6 : 1.2) * px;
+      b.strokeStyle = col(hot ? 0.55 : 0.24);
+      b.lineWidth = (hot ? 1.4 : 1) * px;
       b.setLineDash([3 * px, 5 * px]);
       b.beginPath();
       b.moveTo(A.x, A.y);
       b.lineTo(B.x, B.y);
       b.stroke();
       b.setLineDash([]);
-      if (l.live) {
-        const f = this.reduced ? 0.5 : (t * 0.3 + i * 0.13) % 1;
-        const cx = A.x + dx * f;
-        const cy = A.y + dy * f;
-        b.lineWidth = px;
-        for (let n = 0; n < 3; n++) {
-          b.strokeStyle = col(0.6 - n * 0.18);
-          b.beginPath();
-          b.arc(cx, cy, (3 + n * 3 + (this.reduced ? 0 : (f * 4) % 3)) * px, 0, Math.PI * 2);
-          b.stroke();
-        }
-      }
       // arrowhead: 8 px before the receiver's edge, 8 px long, ±0.5 rad
       const ang = Math.atan2(dy, dx);
       const back = B.r + 8 * px;
       if (back < len - 4 * px) {
         const tx = B.x - Math.cos(ang) * back;
         const ty = B.y - Math.sin(ang) * back;
-        b.fillStyle = col(0.9);
+        b.fillStyle = col(hot ? 0.8 : 0.5);
         b.beginPath();
         b.moveTo(tx, ty);
         b.lineTo(tx - Math.cos(ang - 0.5) * 8 * px, ty - Math.sin(ang - 0.5) * 8 * px);
@@ -1199,29 +1549,49 @@ export class UniverseRenderer {
   }
 
   private layoutSystemTags(sys: SystemModel, placed: Map<string, Placed>, sun: { x: number; y: number }, q: number, gate: { x: number; y: number } | null, O: { x: number; y: number }, on: boolean) {
-    type R = { x: number; y: number; w: number; h: number; fixed?: boolean; key?: string; ax?: number; ay?: number; ar?: number };
-    const rects: R[] = [];
+    const rects: TagRect[] = [];
+    /** §40-5: tags the crowding rule hides right now — kept out of the layout, only probed for room to come back */
+    const parked: TagRect[] = [];
     const tilt = this.tilt();
+    const sa = this.safeArea();
     const sunTag = sys.sun ? this.tags.get(`s:${sys.sun.id}`) : undefined;
     const sx = sun.x * K;
     const sy = sun.y * K;
+    const sunR = 17 * q * K;
+    const hotKey = (key: string) => this.hoverKey === key || (key.startsWith('p:') || key.startsWith('s:') ? this.kbdKey === key.slice(2) : this.kbdKey === key);
+    const add = (tg: Tag, r: TagRect) => {
+      const hot = r.pri! >= TAG_PRI.hot;
+      this.cls(tg, 'mini', !hot && tg.level === 1);
+      if (!hot && tg.level === 2) {
+        this.show(tg, false);
+        parked.push({ ...r, w: tg.fw || tg.w, h: tg.fh || tg.h });
+        return;
+      }
+      this.show(tg, true);
+      rects.push(r);
+    };
     if (sunTag) {
-      this.show(sunTag, on);
-      if (on) {
+      if (!on) this.show(sunTag, false);
+      else {
+        const key = `s:${sys.sun!.id}`;
         sunTag.el.classList.toggle('kbd', this.kbdKey === sys.sun!.id);
-        sunTag.el.classList.toggle('hov', this.hoverKey === `s:${sys.sun!.id}`);
-        rects.push({ x: sx - sunTag.w / 2, y: sy + 58 * q * K * 0.62 + 14, w: sunTag.w, h: sunTag.h, fixed: true, key: `s:${sys.sun!.id}`, ax: sx, ay: sy, ar: 17 * q * K });
+        sunTag.el.classList.toggle('hov', this.hoverKey === key);
+        this.cls(sunTag, 'on', hotKey(key));
+        // §40-4: centred right under the sun (kept inside the safe area)
+        const x = Math.max(sa.l, Math.min(sa.r - sunTag.w, sx - sunTag.w / 2));
+        add(sunTag, { x, y: sy + 58 * q * K * 0.62 + 14, w: sunTag.w, h: sunTag.h, fixed: true, key, ax: sx, ay: sy, ar: sunR, pri: hotKey(key) ? TAG_PRI.hot : TAG_PRI.master });
       }
     }
-    // the sun body is a fixed obstacle
-    rects.push({ x: sx - 26 * q * K, y: sy - 18 * q * K, w: 52 * q * K, h: 36 * q * K, fixed: true });
+    // the sun body and the zoom switch are fixed obstacles
+    rects.push({ x: sx - 26 * q * K, y: sy - 18 * q * K, w: 52 * q * K, h: 36 * q * K, fixed: true }, ...this.obstacles());
     const gateTag = this.tags.get('gate');
     if (gateTag) {
-      this.show(gateTag, on && !!gate);
-      if (on && gate) {
+      if (!on || !gate) this.show(gateTag, false);
+      else {
         gateTag.el.classList.toggle('kbd', this.kbdKey === 'gate');
         gateTag.el.classList.toggle('hov', this.hoverKey === 'gate');
-        rects.push({ x: gate.x * K + 16, y: gate.y * K - 60, w: gateTag.w, h: gateTag.h, key: 'gate', ax: gate.x * K, ay: gate.y * K, ar: 8 });
+        this.cls(gateTag, 'on', hotKey('gate'));
+        add(gateTag, { x: gate.x * K + 16, y: gate.y * K - 60, w: gateTag.w, h: gateTag.h, key: 'gate', ax: gate.x * K, ay: gate.y * K, ar: 8, pri: hotKey('gate') ? TAG_PRI.hot : sys.gate!.pending > 0 ? TAG_PRI.gate : TAG_PRI.rest });
       }
     }
     for (const p of sys.planets) {
@@ -1230,14 +1600,16 @@ export class UniverseRenderer {
       if (!tg) continue;
       const hot = this.hoverKey === `p:${p.id}` || this.kbdKey === p.id;
       const visible = on && !!pos && (!sys.dense || p.tone === 'wait' || p.tone === 'err' || hot);
-      this.show(tg, visible);
-      if (!visible || !pos) continue;
+      if (!visible || !pos) {
+        this.show(tg, false);
+        continue;
+      }
       tg.el.classList.toggle('kbd', this.kbdKey === p.id);
       tg.el.classList.toggle('hov', this.hoverKey === `p:${p.id}`);
-      tg.el.classList.toggle('on', hot);
+      this.cls(tg, 'on', hot);
       const dim = !!this.filter && groupOf(p.tone) !== this.filter;
       tg.el.classList.toggle('dimmed', dim);
-      if (tg.line) tg.line.style.opacity = dim ? '0.2' : '';
+      if (tg.line) tg.line.style.opacity = tg.faded ? '0.15' : dim ? '0.2' : '';
       const px = pos.x * K;
       const py = pos.y * K;
       let dx = pos.x - O.x;
@@ -1246,20 +1618,108 @@ export class UniverseRenderer {
       dx /= len;
       dy /= len;
       const dist = (p.r + 16) * K;
-      rects.push({ x: px + dx * dist + (dx < 0 ? -tg.w : 0), y: py + dy * dist * 0.6 - tg.h / 2 + (dy < 0 ? -16 : 16), w: tg.w, h: tg.h, key: `p:${p.id}`, ax: px, ay: py, ar: (p.r + 2) * K });
+      // qa-25 N1 priority: hover / focus > Master > waiting > failing > merge approval > working > sleeping / done
+      const pri = tonePri(p.tone, hot);
+      add(tg, { x: px + dx * dist + (dx < 0 ? -tg.w : 0), y: py + dy * dist * 0.6 - tg.h / 2 + (dy < 0 ? -16 : 16), w: tg.w, h: tg.h, key: `p:${p.id}`, ax: px, ay: py, ar: (p.r + 2) * K, pri });
       // dense: too many bodies to dodge — tags only avoid each other and the sun
       if (!sys.dense) rects.push({ x: px - (p.r + 3) * K, y: py - (p.r + 3) * K, w: (p.r + 3) * 2 * K, h: (p.r + 3) * 2 * K, fixed: true });
     }
     if (!on) return;
+    for (const r of parked) this.keepIn(r, sa);
     this.relax(rects);
+    this.crowd(rects, parked);
+    for (const r of rects) {
+      if (!r.key) continue;
+      this.moveTag(this.tags.get(r.key)!, r.x, r.y, !!r.fixed);
+    }
+    if (!this.reduced) this.avoid(rects);
     for (const r of rects) {
       if (!r.key) continue;
       const tg = this.tags.get(r.key)!;
-      this.moveTag(tg, r.x, r.y, !!r.fixed);
-      this.leader(tg, r.ax!, r.ay!, r.ar!);
+      if (r.key.startsWith('s:')) this.leaderDown(tg, r.ax!, r.ay!, r.ar!);
+      else this.leader(tg, r.ax!, r.ay!, r.ar!);
       this.hits.tagRects.set(r.key, { x: tg.x, y: tg.y, w: tg.w, h: tg.h });
       // hovered / focused tag comes to the front
       tg.el.style.zIndex = tg.el.classList.contains('on') ? '2' : '';
+    }
+  }
+
+  /**
+   * qa-25 N1: tags ease towards their spots, so two can still cross while the planets orbit. Check where they are now
+   * (no DOM reads — kept x/y/w/h): a protected tag (Master, waiting, failing) that is crossed snaps to its spot, a lower
+   * one fades at once (its planet stays) and comes back 300 ms after it is clear. Opacity / transform writes only.
+   */
+  private avoid(rects: TagRect[]) {
+    const now = performance.now();
+    const live = rects.filter((r) => r.key && this.tags.get(r.key)?.shown);
+    const boxes = (): TagBox[] =>
+      live.map((r) => {
+        const tg = this.tags.get(r.key!)!;
+        return { key: r.key!, x: tg.x, y: tg.y, w: tg.w, h: tg.h, pri: r.pri ?? 0 };
+      });
+    let { fade, snap } = avoidPass(boxes());
+    if (snap.size) {
+      // a snapped tag can land on a lower one: check again where everything is now
+      for (const r of live) if (snap.has(r.key!)) this.moveTag(this.tags.get(r.key!)!, r.x, r.y, true);
+      ({ fade, snap } = avoidPass(boxes()));
+    }
+    for (const r of live) {
+      const tg = this.tags.get(r.key!)!;
+      const hit = fade.has(r.key!) && (r.pri ?? 0) < PROTECTED_PRI;
+      if (hit) tg.fadeT = now;
+      const faded = hit || (!!tg.faded && now - (tg.fadeT ?? 0) < 300);
+      if (faded === !!tg.faded) continue;
+      tg.faded = faded;
+      tg.el.classList.toggle('faded', faded);
+      if (tg.line) tg.line.style.opacity = faded ? '0.15' : tg.el.classList.contains('dimmed') ? '0.2' : '';
+    }
+  }
+
+  /**
+   * §40-5 crowding, after the layout: where two tags keep overlapping (≥ 0.4 s), the lower-priority one steps down —
+   * full → name only → hidden (its ring stays; hover brings it back). It steps back up once its bigger box has had room
+   * where it is now (hidden: at its first guess) for 2.5 s straight. One step per second at most, so nothing flickers.
+   */
+  private crowd(rects: TagRect[], parked: TagRect[]) {
+    const now = performance.now();
+    const live = rects.filter((r) => r.key);
+    const hit = (a: { x: number; y: number; w: number; h: number }, b: TagRect) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 1 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 1;
+    const down = new Set<TagRect>();
+    for (let i = 0; i < live.length; i++)
+      for (let j = i + 1; j < live.length; j++) {
+        const A = live[i]!;
+        const B = live[j]!;
+        if (!hit(A, B)) continue;
+        const lo = (A.pri ?? 0) < (B.pri ?? 0) ? A : (B.pri ?? 0) < (A.pri ?? 0) ? B : B;
+        // Master, waiting and failing tags never shrink (qa-25 N1)
+        if ((lo.pri ?? 0) < PROTECTED_PRI) down.add(lo);
+      }
+    const step = (tg: Tag, d: 1 | -1) => {
+      tg.level = (tg.level + d) as 0 | 1 | 2;
+      tg.levelT = now;
+      tg.hitT = 0;
+      tg.clearT = 0;
+    };
+    for (const r of live) {
+      const tg = this.tags.get(r.key!)!;
+      if (down.has(r)) {
+        tg.clearT = 0;
+        tg.hitT ||= now;
+        if (tg.level < 2 && now - tg.hitT > 400 && now - tg.levelT > 1000) step(tg, 1);
+        continue;
+      }
+      tg.hitT = 0;
+      if (tg.level !== 1) continue;
+      const box = { x: r.x, y: r.y, w: Math.max(r.w, tg.fw), h: Math.max(r.h, tg.fh) };
+      if (live.some((b) => b !== r && hit(box, b))) tg.clearT = 0;
+      else if (!tg.clearT) tg.clearT = now;
+      else if (now - tg.clearT > 2500 && now - tg.levelT > 1000) step(tg, -1);
+    }
+    for (const r of parked) {
+      const tg = this.tags.get(r.key!)!;
+      if (live.some((b) => hit(r, b))) tg.clearT = 0;
+      else if (!tg.clearT) tg.clearT = now;
+      else if (now - tg.clearT > 2500 && now - tg.levelT > 1000) step(tg, -1);
     }
   }
 

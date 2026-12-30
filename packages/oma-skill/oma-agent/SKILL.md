@@ -1,17 +1,17 @@
 ---
 name: oma-agent
-description: Create an Oh-my-Agents harness role (.oma/roles/<name>.md) from a short work description, confirm only kind and permissions, warn about overlaps, and optionally start its herdr pane. Use when the user runs /oma-agent <name> <work description>.
+description: Create a SaturnLoft harness role (.oma/roles/<name>.md) from a short work description, confirm only kind and permissions, warn about overlaps, and optionally start its herdr pane. Use when the user runs /oma-agent <name> <work description>.
 argument-hint: <name> <work description>
 ---
 
 # /oma-agent — add a harness role
 
-Source of truth: the Oh-my-Agents repo, `skill/oma-agent/SKILL.md`. The app's "역할 추가" form writes the same file format.
+Source of truth: the SaturnLoft repo, `packages/oma-skill/oma-agent/SKILL.md`. The app's "역할 추가" (Add role) form writes the same file format.
 Talk to the user in their language (the office's `lang.user` in `.oma/config.json`, Korean by default). Keep this file's steps in order.
 
 ## 0. Preconditions
 1. Find the repo root: `git rev-parse --show-toplevel`. Run everything from there.
-2. Read `.oma/config.json`. If it is missing, stop and tell the user to set up the harness first (Oh-my-Agents → office → 하네스 만들기). Note `prefix` and `lang.worker`.
+2. Read `.oma/config.json`. If it is missing, stop and tell the user to set up the harness first: in SaturnLoft open the project (Universe / 우주 → the project) → Tasks / 작업 → "Set up the harness" / "하네스 켜기" (or the project panel's Harness / 하네스 button). Note `prefix` and `lang.worker`.
 3. Parse the arguments: `<name>` is the first word, the rest is the work description. `name` must match `^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$`. If `.oma/roles/<name>.md` already exists, stop and offer to edit it instead (never overwrite silently).
 
 ## 1. Infer a draft (do not ask about these)

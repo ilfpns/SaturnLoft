@@ -1,5 +1,5 @@
 import { readdir } from 'node:fs/promises';
-import { HARNESS_DEFAULT_RESULT, HARNESS_LEGACY_DEFAULT_RESULT, resultFormatText, type AcceptanceCriterion, type RoleDef, type Task } from '@oma/shared';
+import { HARNESS_DEFAULT_RESULT, HARNESS_LEGACY_DEFAULT_RESULT, resultFormatText, type AcceptanceCriterion, type RoleDef, type SummaryLang, type Task } from '@oma/shared';
 import { OMA_DIR } from '@oma/harness-core';
 
 const INTEGRATION = 'oma/integration';
@@ -84,6 +84,8 @@ export interface InstructionInput {
    * 없으면 계약 파일을 먼저 쓰고 이어서 구현한다 (런타임이 아직 `contract` 끝 줄을 기다리지 않으므로)
    */
   contractStop?: boolean;
+  /** 사용자 앱 화면 언어 — 요약 파일 값을 이 언어로 (없으면 en, dev-70) */
+  summaryLang?: SummaryLang;
 }
 
 const bullets = (items: readonly string[]) => fenced(items.map((x) => `- ${x}`).join('\n'));
@@ -140,9 +142,9 @@ export const RESULT_MARK = '=== RESULT ===';
 /** Codex 역할이 결과 파일을 못 쓸 수 있나: 읽기 전용 샌드박스, 또는 작업 경로(worktree)가 저장소 최상위가 아님 */
 export const codexScreenResult = (role: Pick<RoleDef, 'kind' | 'permissions'>, outsideWorkdir: boolean) => role.kind === 'codex' && (!role.permissions.write || outsideWorkdir);
 
-/** 지시 파일 본문. 언어는 역할 lang (en이 아니면 그 언어로 쓰라고 덧붙인다) */
+/** 지시 파일 본문. 요약 값은 summaryLang, 자세히 파일은 역할 lang (en이 아니면 그 언어로 쓰라고 덧붙인다) */
 export function renderInstruction(input: InstructionInput): string {
-  const { task, role, agentName, workdir, resultPath, previousFailure, root, reviewRange } = input;
+  const { task, role, agentName, workdir, resultPath, previousFailure, root, reviewRange, summaryLang } = input;
   const inWorktree = !!root && root !== workdir;
   const roleFile = inWorktree || reviewRange ? `${root ?? ''}/${OMA_DIR}/roles/${role.name}.md` : `${OMA_DIR}/roles/${role.name}.md`;
   const absResult = inWorktree || reviewRange ? `${root ?? ''}/${resultPath}` : resultPath;
@@ -186,7 +188,7 @@ export function renderInstruction(input: InstructionInput): string {
   lines.push(
     '',
     '## Result',
-    resultFormatText(absResult, role.name),
+    resultFormatText(absResult, role.name, summaryLang),
   );
   if (planned) {
     if (task.outputFormat?.trim()) lines.push('', 'Also include:', fenced(task.outputFormat.trim()));
@@ -202,7 +204,7 @@ export function renderInstruction(input: InstructionInput): string {
   if (!(inWorktree || reviewRange)) lines.push('', 'Paths are relative to the repository root.');
   const extra = role.result?.trim();
   if (extra && extra !== HARNESS_DEFAULT_RESULT && extra !== HARNESS_LEGACY_DEFAULT_RESULT) lines.push('', 'Your role also asks the summary to cover:', extra);
-  if (role.lang && role.lang !== 'en') lines.push('', `Write the result file in language: ${role.lang}.`);
+  if (role.lang && role.lang !== 'en') lines.push('', `Write the detail file in language: ${role.lang}.`);
   lines.push('');
   return lines.join('\n');
 }

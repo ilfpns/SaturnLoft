@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
 import type { WebSocket } from 'ws';
 import { freemem, homedir, loadavg, totalmem } from 'node:os';
-import { SNAPSHOT_LOG_LIMIT, type AgentOffice, type AgentState, type HerdrCheck, type RepoState, type ServerInfo, type RoleDef, type ServerMessage, type SourceStatus, type SystemStatus } from '@oma/shared';
+import { isSummaryLang, msg, SNAPSHOT_LOG_LIMIT, type AgentOffice, type AgentState, type HarnessStatus, type HerdrCheck, type RepoState, type RoleDef, type ServerInfo, type ServerMessage, type SourceStatus, type SystemStatus } from '@oma/shared';
 import { Bus } from './bus.ts';
 import { registerWebhookRoutes } from './adapters/webhook.ts';
 import { ApiKeyAdapter, LlmClient } from './adapters/apiKey.ts';
@@ -11,10 +11,10 @@ import { noopHarness, type Harness, type HarnessContext } from './harness/index.
 import { registerTaskRoutes } from './routes/tasks.ts';
 import { registerConnectionRoutes } from './routes/connections.ts';
 import { registerRepoRoutes, type RepoSource } from './routes/repos.ts';
-import { allowedOrigins, registerActionRoutes, type ActionRouteOptions, type ActionSource } from './routes/actions.ts';
+import { allowedOrigins, registerActionRoutes, type ActionRouteOptions, type ActionSource, type CsrfGuard } from './routes/actions.ts';
 import { registerLocalGate } from './security.ts';
 import { registerHarnessRoutes, type HarnessSource } from './routes/harness.ts';
-import { isOmaError, OmaService } from './harness/oma/service.ts';
+import { errBody, isOmaError, omaError, OmaService, type OmaError } from './harness/oma/service.ts';
 import { GitRunner } from './git/exec.ts';
 import { HarnessRuntimes, type HarnessRuntimesOptions, type RuntimeInfoSource } from './harness/runtime/runtimes.ts';
 import { execHerdr, leadPlanner, type GitPort, type GuardPolicy, type HarnessRuntime, type HerdrExec } from '@oma/harness-runtime';
@@ -26,7 +26,7 @@ import { registerRuntimeRoutes } from './routes/harnessRuntime.ts';
 import { registerConflictRoutes } from './routes/conflicts.ts';
 import { registerAutoStartRoutes, registerRoleRoutes } from './routes/roles.ts';
 import { RoleService } from './harness/oma/roles.ts';
-import { PaneStarter } from './harness/oma/paneStart.ts';
+import { herdrNotRunning, noWorkspace, PaneStarter } from './harness/oma/paneStart.ts';
 import { AutoStarter, type AutoStarterOptions, type AutoStartRuntimeView } from './harness/oma/autoStart.ts';
 import { installSkill, skillStatus, type SkillOptions } from './harness/oma/skill.ts';
 import { ConflictScanner, type ConflictScannerOptions, type ScanPane } from '@oma/conflict-scanner';
@@ -167,7 +167,6 @@ export async function buildApp(
   app.get('/api/info', async () => info);
   // Live herdr check (re-runs detection, so "Check again" picks up a fresh install). connected = instructions can be sent
   const herdrInstalled = opts.herdrInstalled ?? (() => findHerdrBin() !== undefined);
-  app.get('/api/herdr', async (): Promise<HerdrCheck> => ({ installed: herdrInstalled() || !!opts.herdr, connected: !!opts.herdr }));
   app.get('/api/agents', async () => bus.snapshot());
   app.get<{ Params: { id: string }; Querystring: { since?: string } }>('/api/agents/:id/log', async (req, reply) => {
     const raw = req.query.since;
@@ -235,6 +234,28 @@ export async function buildApp(
   let conflicts: ConflictScanner | undefined;
   // 오피스 하네스 런타임 (`.oma/config.json`이 있는 오피스마다)
   const herdrExec = typeof opts.herdr === 'string' ? execHerdr(opts.herdr) : opts.herdr;
+  // Is the herdr server answering (qa-23 M2: installed but not running must not read "connected"). Cached for 2 s
+  let herdrProbe: { at: number; p: Promise<HerdrCheck['down'] | null> } | undefined;
+  const herdrDown = (): Promise<HerdrCheck['down'] | null> => {
+    if (!herdrExec) return Promise.resolve(null);
+    if (!herdrProbe || Date.now() - herdrProbe.at > 2000)
+      herdrProbe = {
+        at: Date.now(),
+        p: herdrExec(['agent', 'list'], 3000).then(
+          () =>
+            herdrExec(['workspace', 'list'], 3000).then(
+              (out) => (noWorkspace(out) ? 'no-workspace' : null),
+              () => null, // older herdr: no workspace list — not a reason to call it down
+            ),
+          (e: Error) => (herdrNotRunning(e) ? 'not-running' : 'error'),
+        ),
+      };
+    return herdrProbe.p;
+  };
+  app.get('/api/herdr', async (): Promise<HerdrCheck> => {
+    const down = await herdrDown();
+    return { installed: herdrInstalled() || !!opts.herdr, connected: !!opts.herdr && (down === null || down === 'no-workspace'), started: !!opts.herdr, ...(down ? { down } : {}) };
+  });
   // pane 띄우기 전 충돌 점검 (이름 공간·권한) — scanner는 아래에서 만든다
   const paneStarter = herdrExec ? new PaneStarter({ exec: herdrExec, scan: (id) => (conflicts ? conflicts.scan(id) : Promise.resolve([])), ...(roleGuard ? { guard: roleGuard } : {}) }) : undefined;
   const runtimeInfo: RuntimeInfoSource = (id: string) => (oma.runtimeInfo ? oma.runtimeInfo(id) : Promise.resolve({ error: 'harness runtime unavailable', status: 404 }));
@@ -242,11 +263,13 @@ export async function buildApp(
   const autoStarter: AutoStarter = new AutoStarter({
     exec: herdrExec,
     starter: paneStarter,
+    heldBy: (id) => runtimes.heldElsewhere(id),
     info: async (id) => {
       const i = await runtimeInfo(id);
       return isOmaError(i) ? i : { root: i.root, prefix: i.config.prefix, roles: await i.roles() };
     },
     settings: { get: (root) => store.autoStart(root), set: (root, on) => store.setAutoStart(root, on) },
+    summaryLang: () => store.uiLang(),
     runtime: (id): AutoStartRuntimeView | undefined => {
       const r: HarnessRuntime | undefined = runtimes.running(id);
       if (!r) return undefined;
@@ -263,6 +286,7 @@ export async function buildApp(
   const runtimes: HarnessRuntimes = new HarnessRuntimes({
     info: runtimeInfo,
     offices: () => offices().filter((o) => o.path),
+    ...(oma.committed ? { committed: (root: string) => oma.committed!(root) } : {}),
     // OMA_HARNESS가 없으면 오피스는 리더 계획 (plan-12 H7b): 리더 pane이 없으면 예전처럼 목표 = Task 1개 (나누지 않았다고 알림)
     planner: harness.id === 'noop' ? leadPlanner(harness) : harness,
     ctx,
@@ -287,6 +311,7 @@ export async function buildApp(
     },
     log: (msg, extra) => app.log.info(extra ?? {}, msg),
     holds: (officeId) => conflicts?.holds(officeId) ?? { agents: {} },
+    summaryLang: () => store.uiLang(),
     // 오피스 첫 활성화 → 충돌 점검
     onStarted: (officeId) => void conflicts?.scan(officeId),
     ...opts.runtimeOptions,
@@ -305,16 +330,26 @@ export async function buildApp(
     ...opts.conflictOptions,
   });
   const scanner = conflicts;
+  // M4: while another live SaturnLoft server holds this office's `.oma/lock`, this one doesn't start panes or change `.oma/`
+  const officeGuard: CsrfGuard = async (req, reply) => {
+    const r = await guard(req, reply);
+    if (reply.sent) return r;
+    const id = (req.params as { id?: unknown } | undefined)?.id;
+    if (typeof id !== 'string') return;
+    const held = await runtimes.heldElsewhere(id);
+    if (held) return reply.code(409).send(errBody(omaError(409, msg('lock.heldBy', { pid: held.pid, host: held.host }))));
+  };
+  const withRuntime = (id: string, s: HarnessStatus | OmaError): HarnessStatus | OmaError => {
+    if (isOmaError(s) || s.notRepo) return s;
+    const rt = runtimes.peek(id);
+    return rt ? { ...s, ...(rt.budget ? { budget: rt.budget } : {}), limits: rt.limits ?? [] } : s;
+  };
   registerHarnessRoutes(
     app,
     {
       // 런타임이 떠 있으면 오늘 예산·레이트리밋을 붙인다
-      status: async (id) => {
-        const s = await oma.status(id);
-        if (isOmaError(s)) return s;
-        const rt = runtimes.peek(id);
-        return rt ? { ...s, ...(rt.budget ? { budget: rt.budget } : {}), limits: rt.limits ?? [] } : s;
-      },
+      status: async (id) => withRuntime(id, await oma.status(id)),
+      view: async (id) => withRuntime(id, await (oma.view ? oma.view(id) : oma.status(id))),
       prefixCheck: (id, p) => oma.prefixCheck(id, p),
       // 초기화하면 바로 런타임을 띄운다
       init: async (id, body) => {
@@ -323,7 +358,7 @@ export async function buildApp(
         return r;
       },
     },
-    guard,
+    officeGuard,
   );
   registerRuntimeRoutes(app, runtimes, guard);
   registerHarnessSecurityRoutes(
@@ -340,7 +375,18 @@ export async function buildApp(
     roleTrust,
     guard,
   );
-  registerConflictRoutes(app, scanner, guard);
+  // sec-26 S26-1: conflict actions rewrite `.oma/roles/*.md` and `.oma/conflicts.json` — same M4 rule as the other `.oma/` writers.
+  // The route's :id is a conflict id, so look up its office first (unknown conflict → the route's own 404)
+  const conflictGuard: CsrfGuard = async (req, reply) => {
+    const r = await guard(req, reply);
+    if (reply.sent) return r;
+    const id = (req.params as { id?: unknown } | undefined)?.id;
+    const officeId = typeof id === 'string' ? scanner.officeOf(id) : undefined;
+    if (!officeId) return;
+    const held = await runtimes.heldElsewhere(officeId);
+    if (held) return reply.code(409).send(errBody(omaError(409, msg('lock.heldBy', { pid: held.pid, host: held.host }))));
+  };
+  registerConflictRoutes(app, scanner, guard, conflictGuard);
   const roleService = new RoleService({
     status: (id) => oma.status(id),
     ...(opts.herdrPanes ? { panes: opts.herdrPanes } : {}),
@@ -351,9 +397,18 @@ export async function buildApp(
     onStarted: (id, prefix, role, root, r) => autoStarter.adopt(id, prefix, role, root, r),
     ...(onRoleWritten ? { onRoleWritten } : {}),
   });
-  registerAutoStartRoutes(app, autoStarter, guard);
+  registerAutoStartRoutes(app, autoStarter, officeGuard);
   const skillOpts: SkillOptions = { home: opts.skillOptions?.home ?? home, ...(opts.skillOptions?.source ? { source: opts.skillOptions.source } : {}) };
-  registerRoleRoutes(app, roleService, { status: () => skillStatus(skillOpts), install: (body) => installSkill(skillOpts, body) }, guard);
+  registerRoleRoutes(app, roleService, { status: () => skillStatus(skillOpts), install: (body) => installSkill(skillOpts, body) }, officeGuard);
+
+  // The web app's language (dev-70): agents write result summary values in it. Local UI only (the phone listener is GET-only)
+  app.get('/api/ui-lang', async () => ({ lang: await store.uiLang() }));
+  app.put('/api/ui-lang', { preHandler: guard }, async (req, reply) => {
+    const lang = (req.body as { lang?: unknown } | undefined)?.lang;
+    if (!isSummaryLang(lang)) return reply.code(400).send({ error: 'lang must be en or ko' });
+    await store.setUiLang(lang);
+    return { lang };
+  });
 
   // "Copy diagnostics" (B38): plain text, same-origin only (local gate). Nothing is uploaded — the user copies it
   app.get('/api/diagnostics', async (_req, reply) => {

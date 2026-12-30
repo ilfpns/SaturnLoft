@@ -1,7 +1,7 @@
 import { access, mkdir, rename, writeFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { dayKey, DAILY_CAPS, DEFAULT_ORCHESTRATION, joinDot, koText, msg, orchestrationOf, textOf, type DailyCaps, type HarnessOrchestration, type AcceptanceList, type EscalationCode, type HarnessGoal, type Msg, type MsgParam, type SrvCode, type TaskGraph } from '@oma/shared';
-import type { Gate, GateDetail, GateKind, HarnessBudget, HarnessConfig, HarnessRuntimeState, OfficeTasks, RoleDef, RoleKind, Task, TaskAttention, TaskPatch } from '@oma/shared';
+import type { Gate, GateDetail, GateKind, HarnessBudget, HarnessConfig, HarnessRuntimeState, IntegrationCarried, IntegrationPreview, OfficeTasks, RoleDef, RoleKind, SummaryLang, Task, TaskAttention, TaskPatch } from '@oma/shared';
 import { assign, canRunAlongside, candidates, catalogRoles, clearDecision, contextRatio, isRoleAgent, foldedMatch, isBroadGlob, isGatedPath, isProtectedPath, issueCodes, issuesText, overlappingGlobs, planOffice, planTaskFields, route, type Candidate, type Harness, type HarnessContext, type HerdrPane, type PlanIssue } from '@oma/harness-core';
 import { budgetState, officeCostToday } from './budget.ts';
 import type { HerdrDispatcher } from './dispatcher.ts';
@@ -44,6 +44,8 @@ export interface HarnessRuntimeOptions {
   roleErrors?: () => Promise<string[]>;
   /** 지금의 `.oma/config.json` (예산·멈춤 기준, tick마다 다시 읽는다). 없으면 예산 없음·기본 멈춤 기준 */
   config?: () => Promise<HarnessConfig | null>;
+  /** 사용자 앱 화면 언어 (지시 파일을 쓸 때마다 읽는다 — 요약 값의 언어, dev-70). 없으면 en */
+  summaryLang?: () => Promise<SummaryLang>;
   /** herdr가 없으면 undefined → Task는 대기열에 남는다. runners.herdr가 있으면 그것을 쓴다 */
   dispatcher: HerdrDispatcher | undefined;
   /** 러너 (D50). herdr가 없으면 dispatcher·autoStart로 HerdrRunner를 만든다. headless·mcp는 아직 "쓸 수 없음" 자리 */
@@ -333,6 +335,7 @@ export class HarnessRuntime {
       if (await wt.usable()) this.wt = wt;
     }
     this.gateList = await loadGates(this.root);
+    await this.noticeCarried();
     await this.refresh();
     this.watcher.start();
     // 꺼져 있는 동안 결과가 왔을 수 있다
@@ -941,9 +944,10 @@ export class HarnessRuntime {
       }
     }
     await mkdir(tasksDir, { recursive: true });
+    const summaryLang = (await this.opts.summaryLang?.().catch(() => undefined)) ?? 'en';
     const body = task.kind
-      ? await this.plannerInstruction(task, role, name, resultPath)
-      : renderInstruction({ ...(await this.plannedExtras(task)), role, agentName: name, workdir, resultPath, previousFailure: task.lastFailure, root: this.root, ...(reviewRange ? { reviewRange } : {}) });
+      ? await this.plannerInstruction(task, role, name, resultPath, summaryLang)
+      : renderInstruction({ ...(await this.plannedExtras(task)), role, agentName: name, workdir, resultPath, previousFailure: task.lastFailure, root: this.root, summaryLang, ...(reviewRange ? { reviewRange } : {}) });
     await writeFile(join(this.root, instructionPath), body, { flag: 'wx' });
     const sent = await d.start({ task, role, agent: name, workdir, instructionPath, resultPath });
     if (!sent.ok) {
@@ -1188,7 +1192,7 @@ export class HarnessRuntime {
   }
 
   /** 계획·재계획 Task의 지시 파일 */
-  private async plannerInstruction(task: Task, role: RoleDef, agentName: string, resultPath: string): Promise<string> {
+  private async plannerInstruction(task: Task, role: RoleDef, agentName: string, resultPath: string, summaryLang: SummaryLang): Promise<string> {
     const roles = await this.opts.roles();
     const lang = this.config?.lang.worker ?? 'en';
     return renderPlannerInstruction({
@@ -1202,6 +1206,7 @@ export class HarnessRuntime {
       repoMap: await repoMap(this.root, this.config?.testCommand ?? ''),
       previousFailure: task.lastFailure,
       replan: task.kind === 'replan' ? await this.replanInput(task) : undefined,
+      summaryLang,
     });
   }
 
@@ -2085,6 +2090,92 @@ export class HarnessRuntime {
     this.opts.log?.('harness merge conflict', { office: this.officeId, task: task.id, files });
   }
 
+  /**
+   * qa-23 M5: 시작할 때 `oma/integration`에 이미 커밋이 있는데 기다리는 merge-main 게이트가 없다 → 승인받지 않은 작업
+   * (지난 하네스가 남긴 것, 또는 거절된 게이트의 작업). 다음 게이트에 "함께 들어가요"로 알리고 "통합 비우기"를 권한다
+   */
+  private async noticeCarried(): Promise<void> {
+    const wt = this.wt;
+    if (!wt || this.state.carried || this.gateList.some((g) => g.kind === 'merge-main' && g.status === 'pending')) return;
+    try {
+      if (!(await wt.branchExists(INTEGRATION_BRANCH))) return;
+      const n = await wt.ahead(await wt.defaultBranch(), INTEGRATION_BRANCH);
+      if (n === 0) return;
+      const gates = this.rejectedSinceApproval();
+      this.state.carried = { commits: n, gates, leftover: gates.length === 0 };
+      this.opts.log?.('harness integration carries unapproved work', { office: this.officeId, ...this.state.carried });
+      await this.persist();
+    } catch (e) {
+      this.opts.log?.('harness integration check failed', { office: this.officeId, err: gitErrorText(e) });
+    }
+  }
+
+  /** 마지막 승인 뒤로 거절된 merge-main 게이트 */
+  private rejectedSinceApproval(): string[] {
+    const merges = this.gateList.filter((g) => g.kind === 'merge-main');
+    const lastOk = merges.reduce((at, g) => (g.status === 'approved' ? Math.max(at, g.decidedAt ?? g.createdAt) : at), 0);
+    return merges.filter((g) => g.status === 'rejected' && (g.decidedAt ?? g.createdAt) >= lastOk).map((g) => g.id);
+  }
+
+  /** "통합 비우기" 미리보기: 무엇이 parked 브랜치로 옮겨지나 (지우지 않는다) */
+  async integrationPreview(): Promise<IntegrationPreview | RuntimeError> {
+    const wt = this.wt;
+    if (!wt) return omaErr(409, msg('gate.noWorktree'));
+    try {
+      const to = await wt.defaultBranch();
+      const has = await wt.branchExists(INTEGRATION_BRANCH);
+      const busy = this.state.tasks.filter((t) => t.status === 'running' && t.branch).length;
+      return {
+        from: INTEGRATION_BRANCH,
+        to,
+        commits: has ? await wt.commits(to, INTEGRATION_BRANCH) : [],
+        files: has ? await wt.files(to, INTEGRATION_BRANCH) : [],
+        parkAs: this.parkName(),
+        ...(this.state.carried ? { carried: { ...this.state.carried } } : {}),
+        busy,
+      };
+    } catch (e) {
+      return { error: gitErrorText(e), status: 500 };
+    }
+  }
+
+  private parkName(): string {
+    const d = new Date(this.now());
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `oma/parked-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+  }
+
+  /**
+   * "통합 비우기" (사용자가 미리보기를 보고 확인 — body.confirm === true): 통합 내용을 `oma/parked-…`로 남기고 통합을 기본 브랜치로.
+   * 쓰기 Task가 도는 중이면 거절 (그 브랜치들이 지금 통합에서 갈라졌다). 대기 중인 merge-main 게이트는 거절로 닫는다
+   */
+  async discardIntegration(body: unknown): Promise<IntegrationPreview | RuntimeError> {
+    if (!this.wt) return omaErr(409, msg('gate.noWorktree'));
+    if ((body as { confirm?: unknown } | undefined)?.confirm !== true) return omaErr(400, msg('integ.confirmRequired'));
+    const busy = this.state.tasks.filter((t) => t.status === 'running' && t.branch).length;
+    if (busy) return omaErr(409, msg('integ.busy', { n: busy }));
+    const parked = this.parkName();
+    const r = await this.wt.resetIntegration(parked);
+    if (!r.ok) return { error: r.reason, ...(r.reasonMsg ? { errorMsg: r.reasonMsg } : {}), status: 409 };
+    const closed = new Set<string>();
+    for (const g of this.gateList) {
+      if (g.kind !== 'merge-main' || g.status !== 'pending') continue;
+      g.status = 'rejected';
+      g.decidedAt = this.now();
+      Object.assign(g, reasonOf(msg('integ.gateClosed', { branch: r.parked ?? '-' })));
+      closed.add(g.id);
+    }
+    // 승인받지 못한 채 통합에 있던 Task: "done"이지만 main에는 없다 → 어디에 남았는지 적는다
+    const ids = new Set([...(this.state.carried?.gates ?? []), ...closed].flatMap((id) => this.gateList.find((g) => g.id === id)?.taskIds ?? []));
+    if (r.parked) for (const t of this.state.tasks) if (ids.has(t.id) && t.mergedAs) this.update(t, reasonOf(msg('task.mergeParked', { branch: r.parked })));
+    delete this.state.carried;
+    this.opts.log?.('harness integration discarded', { office: this.officeId, parked: r.parked, to: r.to, gates: [...closed] });
+    await this.saveGateList();
+    await this.persist();
+    const after = await this.integrationPreview();
+    return 'error' in after ? after : { ...after, parkAs: r.parked ?? after.parkAs };
+  }
+
   /** 통합 브랜치에 새 머지가 있으면 merge-main 게이트를 만들거나 (대기 중이면) 갱신 */
   private async refreshMainGate(taskId?: string): Promise<void> {
     const wt = this.wt;
@@ -2093,7 +2184,7 @@ export class HarnessRuntime {
     try {
       const to = await wt.defaultBranch();
       if ((await wt.ahead(to, INTEGRATION_BRANCH)) === 0) return;
-      detail = { from: INTEGRATION_BRANCH, to, commits: await wt.commits(to, INTEGRATION_BRANCH), files: await wt.files(to, INTEGRATION_BRANCH), tests: [], reviews: [] };
+      detail = { from: INTEGRATION_BRANCH, to, commits: await wt.commits(to, INTEGRATION_BRANCH), files: await wt.files(to, INTEGRATION_BRANCH), tests: [], reviews: [], ...(this.state.carried ? { carried: { ...this.state.carried } } : {}) };
     } catch (e) {
       this.opts.log?.('harness gate summary failed', { office: this.officeId, err: gitErrorText(e) });
       return;
@@ -2179,6 +2270,10 @@ export class HarnessRuntime {
         return { error: r.reason, ...(r.reasonMsg ? { errorMsg: r.reasonMsg } : {}), status: 409 };
       }
       this.opts.log?.('harness merged integration to main', { office: this.officeId, gate: id, branch: r.branch, commit: r.commit });
+      if (this.state.carried) {
+        delete this.state.carried;
+        await this.persist();
+      }
     }
     const note = typeof (body as { note?: unknown } | undefined)?.note === 'string' ? (body as { note: string }).note.trim().slice(0, 500) : '';
     gate.status = 'approved';
@@ -2200,6 +2295,17 @@ export class HarnessRuntime {
     gate.decidedAt = this.now();
     gate.reason = reason;
     delete gate.reasonMsg;
+    if (gate.kind === 'merge-main' && this.wt) {
+      // the rejected work stays in oma/integration until "Discard integration" — the next gate must say so (qa-23 M5)
+      const n = await this.wt.ahead(await this.wt.defaultBranch(), INTEGRATION_BRANCH).catch(() => 0);
+      const prev: IntegrationCarried | undefined = this.state.carried;
+      if (n > 0) this.state.carried = { commits: n, gates: [...new Set([...(prev?.gates ?? []), gate.id])], leftover: prev?.leftover ?? false };
+      for (const tid of gate.taskIds) {
+        const t = this.state.tasks.find((x) => x.id === tid);
+        if (t?.mergedAs) this.update(t, reasonOf(msg('task.mergeRejected', { gate: gate.id })));
+      }
+      await this.persist();
+    }
     await this.saveGateList();
     return { ...gate };
   }

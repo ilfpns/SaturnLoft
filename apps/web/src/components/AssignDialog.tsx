@@ -100,7 +100,8 @@ function AssignBox({ officeId, onClose, onSetup }: { officeId: string; onClose: 
     setError(undefined);
     try {
       const r = await postOfficeGoal(officeId, text);
-      useStore.getState().notify(t('as.sent', { n: r.tasks.length }));
+      // the default planner doesn't split anything: don't say the Master did (qa-23 N4)
+      useStore.getState().notify(t(r.planner === 'noop' ? 'as.sentDirect' : 'as.sent', { n: r.tasks.length }));
       onClose();
     } catch (e) {
       setError(e instanceof ApiError ? t('tg.sendFailed', { error: e.message }) : t('keys.noServer'));
@@ -148,12 +149,19 @@ function AssignBox({ officeId, onClose, onSetup }: { officeId: string; onClose: 
           <span className="assign-next-tile" aria-hidden>
             …
           </span>
-          <span>
-            {t('as.nextA')}
-            <b>{t('as.nextLead')}</b>
-            {t('as.nextB')}
-            <b>{t('as.nextAsk')}</b>
-          </span>
+          {runtime.planner === 'noop' ? (
+            <span>
+              {t('as.nextDirect')}
+              <b>{t('as.nextAsk')}</b>
+            </span>
+          ) : (
+            <span>
+              {t('as.nextA')}
+              <b>{t('as.nextLead')}</b>
+              {t('as.nextB')}
+              <b>{t('as.nextAsk')}</b>
+            </span>
+          )}
         </p>
         <button type="button" className="assign-sum" aria-expanded={open} aria-controls="assign-adv" onClick={() => setOpen((o) => !o)}>
           <span className="assign-sum-label">{t('as.settings')}</span>

@@ -206,8 +206,11 @@ export interface TaskTestResult {
 /** 오피스 하네스 런타임 상태 */
 export interface HarnessRuntimeState {
   officeId: string;
-  /** locked: 다른 SaturnLoft 서버가 `.oma/lock`을 잡고 있어 이 서버는 이 오피스를 돌리지 않는다 (lockedBy) */
-  state: 'running' | 'paused' | 'locked';
+  /**
+   * locked: 다른 SaturnLoft 서버가 `.oma/lock`을 잡고 있어 이 서버는 이 오피스를 돌리지 않는다 (lockedBy).
+   * stopped: 이 서버가 런타임을 내렸다 (예: 도는 중에 `.oma/`가 커밋됨 — qa-23 M8). 웹은 이 오피스의 런타임을 지운다
+   */
+  state: 'running' | 'paused' | 'locked' | 'stopped';
   prefix: string;
   /** Harness.plan()을 하는 하네스 id (noop 또는 OMA_HARNESS) */
   planner: string;
@@ -258,6 +261,34 @@ export interface GateDetail {
   files: { path: string; added: number; deleted: number }[];
   tests: { taskId: string; ok: boolean; command: string; tail: string }[];
   reviews: { taskId: string; blocking: number | null }[];
+  /**
+   * qa-23 M5: the integration branch also carries work that wasn't approved — commits left from an earlier harness
+   * (leftover) and/or work from rejected merge-main gates. Approving would merge it too → the UI offers "Discard integration"
+   */
+  carried?: IntegrationCarried;
+}
+
+/** work sitting in `oma/integration` that no one approved (qa-23 M5) */
+export interface IntegrationCarried {
+  /** commits ahead of the default branch when it was noticed */
+  commits: number;
+  /** rejected merge-main gates whose work is still in integration */
+  gates: string[];
+  /** integration already had commits when this runtime started (earlier harness / earlier session) */
+  leftover: boolean;
+}
+
+/** GET /api/offices/:id/integration — what "Discard integration" would park (nothing is deleted) */
+export interface IntegrationPreview {
+  from: string;
+  to: string;
+  commits: { short: string; subject: string }[];
+  files: { path: string; added: number; deleted: number }[];
+  /** the branch the current integration content is kept in (`oma/parked-…`) */
+  parkAs: string;
+  carried?: IntegrationCarried;
+  /** running write tasks block a discard (their branches start from the current integration) */
+  busy: number;
 }
 
 /**
@@ -308,4 +339,6 @@ export interface TaskPatch {
 export interface TaskFiles {
   instruction?: { path: string; text: string };
   result?: { path: string; text: string };
+  /** `…-detail.md` next to the result (2-layer result, D45) — only when it exists */
+  detail?: { path: string; text: string };
 }

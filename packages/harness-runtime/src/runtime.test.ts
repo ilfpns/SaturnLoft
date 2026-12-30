@@ -185,7 +185,7 @@ describe('instruction files', () => {
     expect(text).toContain('Also include:');
     expect(text).toContain('`c#: claimed-pass` or `c#: not-done`');
     expect(text).toContain('language: ko');
-    expect(text.trimEnd().split('\n').at(-1)).toBe('Write the result file in language: ko.');
+    expect(text.trimEnd().split('\n').at(-1)).toBe('Write the detail file in language: ko.');
     // 읽기 전용 (owns 없음, covers만)
     const ro = renderInstruction({ ...base, task: { id: 'rv', title: 'Review', deps: [], status: 'queued', covers: ['c2'], goal: 'Review it.' } });
     expect(ro).toContain('You may change: nothing (read-only role).');
@@ -201,6 +201,21 @@ describe('instruction files', () => {
     expect(text).toContain('## Scope');
     expect(text).toContain('## Done criteria');
     for (const h of ['## Objective', '## Boundaries', 'claimed-pass', 'ledger']) expect(text).not.toContain(h);
+  });
+
+  it('asks for summary values in the user app language, keys stay English (dev-70)', () => {
+    const base = { task: { id: 't', title: 'T', deps: [], status: 'queued' as const }, role: role('w'), agentName: 'a-w', workdir: '/r', resultPath: '.oma/tasks/a-w--3-result.md' };
+    const en = renderInstruction(base);
+    expect(en).toContain(resultFormatText('.oma/tasks/a-w--3-result.md', 'w', 'en'));
+    expect(en).toContain('Write the summary values in English');
+    const ko = renderInstruction({ ...base, summaryLang: 'ko' });
+    expect(ko).toContain(resultFormatText('.oma/tasks/a-w--3-result.md', 'w', 'ko'));
+    expect(ko).toContain('Write the summary values in Korean');
+    expect(ko).toContain('keep the field keys exactly as written above, in English');
+    for (const f of RESULT_SUMMARY_FIELDS) expect(ko).toContain(`${f}:`);
+    expect(ko).toContain('exactly "w done" or "w failed"');
+    // 역할 lang은 자세히 파일에만
+    expect(renderInstruction({ ...base, role: role('w', { lang: 'ja' }), summaryLang: 'ko' })).toContain('Write the detail file in language: ja.');
   });
 
   it('finds the highest N per agent', async () => {
@@ -346,6 +361,7 @@ describe('HarnessRuntime', () => {
       resultPath: '.oma/tasks/hdemo-worker--1-result.md',
     });
     expect(await readFile(join(root, running.instructionPath!), 'utf8')).toContain('Create hello.txt');
+    expect(await readFile(join(root, running.instructionPath!), 'utf8')).toContain('Write the summary values in English');
     expect(h.calls).toContainEqual(['agent', 'prompt', 'hdemo-worker', 'Read and do .oma/tasks/hdemo-worker--1.md']);
     expect(assigns).toEqual([['cc:s1', { officeId: 'o-demo', taskId: t!.id, title: 'Create hello.txt' }]]);
 
@@ -355,6 +371,17 @@ describe('HarnessRuntime', () => {
     expect(rt.tasks()[0]).toMatchObject({ status: 'done', summary: '# Summary\nCreated.', endedAt: 1_000 });
     expect(assigns.at(-1)).toEqual(['cc:s1', null]);
     await rt.stop();
+  });
+
+  it('writes the instruction with the app language read at dispatch time (dev-70)', async () => {
+    const h = fakeHerdr();
+    h.agents.set('hdemo-worker', { status: 'idle', session: 's1' });
+    const { rt } = make(h, { summaryLang: async () => 'ko' });
+    await rt.start();
+    await rt.plan('A');
+    await rt.tick();
+    const t = rt.tasks()[0]!;
+    expect(await readFile(join(root, t.instructionPath!), 'utf8')).toContain('Write the summary values in Korean');
   });
 
   it('serial queue respects deps and order; marks missing/busy/blocked agents', async () => {

@@ -1,5 +1,5 @@
-import type { AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff, Msg, HerdrCheck } from '@oma/shared';
-import { msgText } from './i18n/index.ts';
+import type { AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff, Msg, HerdrCheck, IntegrationPreview } from '@oma/shared';
+import { getLang, msgText, subscribeLang } from './i18n/index.ts';
 
 /** 오류 본문 → 지금 언어 문구 (서버가 코드를 보냈으면 번역) */
 function errorText(body: { error?: string; errorMsg?: Msg }, status: number): string {
@@ -105,6 +105,20 @@ async function postJson<T>(url: string, body: unknown, retry = true, method: 'PO
   return json;
 }
 
+/** PUT /api/ui-lang — tells the server the app language so agents write result summaries in it (dev-70). Best effort */
+export function putUiLang(lang = getLang()): Promise<void> {
+  return guardedFetch('/api/ui-lang', { method: 'PUT', body: { lang } }).then(
+    () => undefined,
+    () => undefined,
+  );
+}
+
+/** Send the language now and on every switch (laptop only — the phone listener is read-only). Returns unsubscribe */
+export function watchUiLang(): () => void {
+  void putUiLang();
+  return subscribeLang(() => void putUiLang());
+}
+
 const repoUrl = (officeId: string, rest: string) => `/api/repos/${encodeURIComponent(officeId)}/actions${rest}`;
 
 export function fetchActionInfo(officeId: string): Promise<GitActionsInfo> {
@@ -197,6 +211,16 @@ export function fetchGates(officeId: string): Promise<{ gates: Gate[] }> {
   return getJson(officeUrl(officeId, '/gates'));
 }
 
+/** "Discard integration" preview (qa-23 M5): what would be parked — nothing runs */
+export function fetchIntegration(officeId: string): Promise<IntegrationPreview> {
+  return getJson(officeUrl(officeId, '/integration'));
+}
+
+/** park the integration content in `oma/parked-…` and reset integration to the default branch (after the preview) */
+export function discardIntegration(officeId: string): Promise<IntegrationPreview> {
+  return postJson(officeUrl(officeId, '/integration/discard'), { confirm: true });
+}
+
 export function createGate(officeId: string, kind: Exclude<GateKind, 'merge-main'>): Promise<Gate> {
   return postJson(officeUrl(officeId, '/gates'), { kind });
 }
@@ -263,8 +287,14 @@ export function planAutoStart(officeId: string): Promise<AutoStartPlan> {
 }
 
 /** 확인 창 동의 → 띄우기 (always = 이 오피스는 다음부터 묻지 않음) */
-export function runAutoStart(officeId: string, always: boolean): Promise<AutoStartStatus> {
-  return postJson(officeUrl(officeId, '/autostart'), { always });
+/** roles: only these roles (a failed row's "Retry") */
+export function runAutoStart(officeId: string, always: boolean, roles?: string[]): Promise<AutoStartStatus> {
+  return postJson(officeUrl(officeId, '/autostart'), { always, ...(roles?.length ? { roles } : {}) });
+}
+
+/** stop starting agents (a hung `herdr agent start`, qa-23 N3) */
+export function cancelAutoStart(officeId: string): Promise<AutoStartStatus> {
+  return postJson(officeUrl(officeId, '/autostart/cancel'), {});
 }
 
 export function setAutoStart(officeId: string, enabled: boolean): Promise<AutoStartStatus> {
