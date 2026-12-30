@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { TeamChange } from '@oma/shared';
 import { ApiError, approveTeam, cancelAutoStart, fetchAutoStart } from '../api.ts';
 import { useStore } from '../store.ts';
+import { RoleChangeReview } from './ChangeReview.tsx';
 import { t, type Key } from '../i18n/index.ts';
 
 /**
@@ -21,6 +22,9 @@ export function showTeamChange(officeId: string): void {
   // the board (and its card) may mount after this click → tell it on the next frames
   setTimeout(() => window.dispatchEvent(new CustomEvent(TEAM_CHANGE_EVENT, { detail: officeId })), 0);
 }
+
+/** dev3-55: the D78 card keeps only changes no role-trust card covers (a prefix / repo change has no role and always stays) */
+export const uncoveredChanges = (changes: readonly TeamChange[], covered: readonly string[]): TeamChange[] => changes.filter((c) => !c.role || !covered.includes(c.role));
 
 /** how recent a reconnect must be to still be news when the page opens */
 const FRESH_MS = 2 * 60_000;
@@ -93,6 +97,9 @@ export const teamWeakerList = (changes: readonly TeamChange[]) =>
 
 export function TeamChangeCard({ officeId, onToast }: { officeId: string; onToast: (text: string, kind: 'ok' | 'warn' | 'err') => void }) {
   const [changes, setChanges] = useState<TeamChange[] | null>(null);
+  // dev3-55: roles whose file changed outside the app — their role-trust card carries their part of the change
+  const [covered, setCovered] = useState<string[]>([]);
+  const [reload, setReload] = useState(0);
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -129,7 +136,11 @@ export function TeamChangeCard({ officeId, onToast }: { officeId: string; onToas
     setDismissed(false);
     const load = () =>
       fetchAutoStart(officeId).then(
-        (s) => alive && setChanges(s.team?.state === 'changed' ? s.team.changes : null),
+        (s) => {
+          if (!alive) return;
+          setChanges(s.team?.state === 'changed' ? s.team.changes : null);
+          setCovered(s.team?.state === 'changed' ? (s.roleTrust ?? []) : []);
+        },
         () => undefined,
       );
     void load();
@@ -138,9 +149,13 @@ export function TeamChangeCard({ officeId, onToast }: { officeId: string; onToas
       alive = false;
       clearInterval(id);
     };
-  }, [officeId]);
-  if (!changes || dismissed) return null;
-  const weaker = teamWeakerList(changes);
+  }, [officeId, reload]);
+  if (!changes) return null;
+  // one card per change (dev3-55): what a role-trust card covers is shown and decided there; the rest stays on this card
+  const roleCards = covered.map((role) => <RoleChangeReview key={role} officeId={officeId} role={role} onToast={onToast} onDone={() => setReload((n) => n + 1)} />);
+  const rest = uncoveredChanges(changes, covered);
+  if (dismissed || !rest.some((c) => c.weaker)) return roleCards.length ? <>{roleCards}</> : null;
+  const weaker = teamWeakerList(rest);
   const approve = async () => {
     setBusy(true);
     try {
@@ -161,7 +176,7 @@ export function TeamChangeCard({ officeId, onToast }: { officeId: string; onToas
       </p>
       {open && (
         <ul className="cr-list">
-          {changes.map((c, i) => (
+          {rest.map((c, i) => (
             <li key={i} className={c.weaker ? 'weaker' : ''}>
               {teamChangeText(c)}
             </li>

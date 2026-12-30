@@ -5,6 +5,7 @@ import { Modal } from '../components/RepoActions.tsx';
 import { More, Notice } from '../components/ui.tsx';
 import { labels, msgText, t } from '../i18n/index.ts';
 import { barAgents, inProgress, shouldOffer } from './autoStartModel.ts';
+import { teamChangeText, teamWeakerList } from './TeamReconnect.tsx';
 
 /**
  * 빠진 역할 자동 시작 (dev2-20, D49): 상태 읽기, 팀 에이전트 띠, 확인 창.
@@ -90,6 +91,8 @@ export function AutoStartBar({ officeId, status, now, onOffer, onToast, onChange
   const offer = shouldOffer(status);
   if (!list.length && !offer) return null;
   const changed = () => onChanged?.();
+  // dev3-54 (qa-33 B1): with a team change pending, say what is newly allowed before offering to start
+  const offerSub = offer ? [status!.needed.join(', '), status!.team?.state === 'changed' ? t('rc.changedWeaker', { list: teamWeakerList(status!.team.changes) }) : ''].filter(Boolean).join(' · ') : '';
   return (
     <div className="autostart-bar" role="status" aria-label={t('auto.barTitle')}>
       {status?.starting && (
@@ -117,7 +120,7 @@ export function AutoStartBar({ officeId, status, now, onOffer, onToast, onChange
         <Notice
           tone="wait"
           title={t('auto.offer', { n: status!.needed.length })}
-          sub={status!.needed.join(', ')}
+          sub={offerSub}
           action={
             <button className="btn sm primary" type="button" onClick={onOffer}>
               {status!.needed.length === 1 ? t('auto.startRole', { role: status!.needed[0]! }) : t('auto.startTeam')}
@@ -203,7 +206,8 @@ export function AutoStartDialog({ officeId, onClose, onStarted, onToast }: { off
     if (!plan) return;
     setBusy(true);
     try {
-      const s = await runAutoStart(officeId, always);
+      // dev3-54 (qa-33 B1): a role with new permissions starts only together with approving that change (shown above)
+      const s = await runAutoStart(officeId, always, undefined, !!plan.teamPending);
       onToast(t('auto.started', { n: plan.items.length }), 'ok');
       onStarted(s);
       onClose();
@@ -226,6 +230,23 @@ export function AutoStartDialog({ officeId, onClose, onStarted, onToast }: { off
             <>
               {/* onb-3 U8: plain words first — how many windows, and the one thing to press there */}
               <p className="modal-summary">{t('auto.startLead', { n: plan.items.length })}</p>
+              {/* dev3-54 (qa-33 B1): what the approved team didn't allow yet — opening these approves that change (D78) */}
+              {plan.teamPending?.team.state === 'changed' && (
+                <div className="rt-warn cr-card autostart-team">
+                  <p className="cr-line">
+                    <b>{t('auto.teamPendingTitle')}</b> — <span className="cr-weaker">{t('rc.changedWeaker', { list: teamWeakerList(plan.teamPending.team.changes) })}</span>
+                  </p>
+                  <ul className="cr-list">
+                    {plan.teamPending.team.changes
+                      .filter((c) => c.weaker)
+                      .map((c, i) => (
+                        <li key={i} className="weaker">
+                          {teamChangeText(c)}
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              )}
               <ul className="ez-stack autostart-plan">
                 {plan.items.map((i) => (
                   <li key={i.agent} className="ez-card">
@@ -303,7 +324,7 @@ export function AutoStartDialog({ officeId, onClose, onStarted, onToast }: { off
           {t('auto.later')}
         </button>
         <button type="button" className="btn primary" onClick={() => void start()} disabled={busy || blocked}>
-          {busy ? t('roles.starting') : t('auto.start')}
+          {busy ? t('roles.starting') : plan?.teamPending ? t('auto.approveStart') : t('auto.start')}
         </button>
       </footer>
     </Modal>

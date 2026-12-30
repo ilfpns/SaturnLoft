@@ -26,6 +26,10 @@ export interface RoleServiceOptions {
    * (D78) follows, like a chat-accepted role. Roles that appear on disk any other way still ask
    */
   onTeamEdited?: (officeId: string, change: { added: string[]; removed: string[] }) => Promise<void>;
+  /** dev3-54 (qa-33 B1): this role got more power since the team was approved (D78) → its pane waits for that approval */
+  teamHolds?: (officeId: string, role: string) => Promise<boolean>;
+  /** dev3-54 (qa-33 N2): live panes of deleted roles, listed so they can be closed once idle */
+  retired?: (officeId: string) => Promise<NonNullable<OfficeRoles['retired']>>;
 }
 
 type Ready = { status: HarnessStatus & { config: NonNullable<HarnessStatus['config']> } };
@@ -56,7 +60,8 @@ export class RoleService {
     const { status } = r;
     const names = status.roles.flatMap((f) => (f.role ? [f.role.name] : []));
     const roles: RoleRow[] = status.roles.map((f) => ({ ...f, panes: f.role ? this.panesFor(status.config.prefix, f.role.name, names) : [] }));
-    return { prefix: status.config.prefix, roles, officeIssues: status.officeIssues, herdr: !!this.opts.starter };
+    const retired = (await this.opts.retired?.(officeId).catch(() => [])) ?? [];
+    return { prefix: status.config.prefix, roles, officeIssues: status.officeIssues, herdr: !!this.opts.starter, ...(retired.length ? { retired } : {}) };
   }
 
   async preview(officeId: string, body: unknown, editing?: string): Promise<RolePreview | OmaError> {
@@ -154,6 +159,7 @@ export class RoleService {
   async start(officeId: string, name: string): Promise<PaneStartResult | OmaError> {
     const t = await this.target(officeId, name);
     if (isOmaError(t)) return t;
+    if (await this.opts.teamHolds?.(officeId, t.role.name).catch(() => false)) return omaError(409, msg('auto.teamPending', { roles: t.role.name }));
     try {
       const r = await this.opts.starter!.start(t);
       if (!isOmaError(r)) this.opts.onStarted?.(officeId, t.prefix, t.role, t.root, r);

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { HarnessOrchestration, HarnessUserSettings } from '@oma/shared';
+import type { HarnessOrchestration, HarnessUserSettings, TeamChange } from '@oma/shared';
 import { orchestrationError } from '@oma/harness-core';
 import type { ConnectionStore } from '../connections.ts';
 import { isOmaError, type OmaError } from '../harness/oma/service.ts';
@@ -13,8 +13,10 @@ export interface SecuritySource {
   guardedAgents?(root: string): string[];
   /** 설정이 바뀌면 런타임 tick */
   changed?(officeId: string): void;
-  /** a role-file change was accepted (D78: an existing team approval follows it) */
-  roleAccepted?(officeId: string): Promise<void>;
+  /** a role-file change was accepted on its card — dev3-55: that role's team change (D78) is approved with it, nothing else */
+  roleAccepted?(officeId: string, role: string): Promise<void>;
+  /** dev3-55: the pending team change (D78), so each role-trust card lists its own part of it */
+  teamChanges?(officeId: string): Promise<TeamChange[]>;
 }
 
 /**
@@ -78,7 +80,14 @@ export function registerHarnessSecurityRoutes(app: FastifyInstance, src: Securit
   app.get<P>('/api/offices/:id/role-changes', async (req, reply): Promise<RoleChange[] | undefined> => {
     const o = await office(req.params.id);
     if (isOmaError(o)) return reply.code(o.status).send({ error: o.error });
-    return trust ? trust.changes(o.root) : [];
+    if (!trust) return [];
+    const list = await trust.changes(o.root);
+    // dev3-55: one card per change — each role-trust card also carries that role's team change (new role / newly allowed)
+    const team = list.length ? await src.teamChanges?.(req.params.id).catch(() => []) : [];
+    return list.map((c) => {
+      const mine = (team ?? []).filter((x) => x.role === c.role);
+      return mine.length ? { ...c, team: mine } : c;
+    });
   });
 
   for (const action of ['accept', 'restore'] as const)
@@ -88,7 +97,7 @@ export function registerHarnessSecurityRoutes(app: FastifyInstance, src: Securit
       if (isOmaError(o)) return reply.code(o.status).send({ error: o.error });
       const ok = action === 'accept' ? await trust.accept(o.root, req.params.role) : await trust.restore(o.root, req.params.role);
       if (!ok) return reply.code(404).send({ error: 'unknown role' });
-      if (action === 'accept') await src.roleAccepted?.(req.params.id).catch(() => undefined);
+      if (action === 'accept') await src.roleAccepted?.(req.params.id, req.params.role).catch(() => undefined);
       src.changed?.(req.params.id);
       return { role: req.params.role, action };
     });

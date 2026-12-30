@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { msg, type Msg } from '@oma/shared';
+import { msg, type Msg, type TeamChange } from '@oma/shared';
 import { OMA_DIR, ROLE_NAME_RE } from '@oma/harness-core';
 import { OMA_TEXT_MAX, readRegularText } from '@oma/harness-runtime';
 import { officeKey } from './guard.ts';
@@ -15,6 +15,8 @@ import { officeKey } from './guard.ts';
 
 export interface RoleChange {
   role: string;
+  /** dev3-55: this role's part of the pending team change (D78) — accepting the card approves it too */
+  team?: TeamChange[];
   file: string;
   /** 승인한 글 (없으면 앱이 모르는 새 역할 파일) */
   approved?: string;
@@ -125,8 +127,14 @@ export class RoleTrust {
   async restore(root: string, role: string): Promise<boolean> {
     if (!ROLE_NAME_RE.test(role)) return false;
     const approved = await this.read(this.snapPath(root, role));
-    if (approved === undefined) return false;
     const path = this.roleFile(root, role);
+    if (approved === undefined) {
+      // dev3-55: a role file the app never approved (dropped on disk) — "keep the original" = no such role. Set it aside
+      // (`<role>.md.rejected`, not read as a role) instead of deleting what someone wrote
+      if ((await this.read(path)) === undefined) return false;
+      await rename(path, `${path}.rejected`);
+      return true;
+    }
     await mkdir(dirname(path), { recursive: true });
     const tmp = `${path}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
     await writeFile(tmp, approved, { flag: 'wx' });

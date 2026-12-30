@@ -63,6 +63,8 @@ export interface AutoStartSource {
   /** dev2-46 "한 명 더": one more pane of an approved write role / close an idle extra one */
   scale?(officeId: string, role: string): Promise<PaneStartResult | OmaError>;
   scaleDown?(officeId: string, role: string): Promise<RoleScaleDown | OmaError>;
+  /** dev3-54: close an idle pane of a deleted role */
+  closeRetired?(officeId: string, agent: string): Promise<RoleScaleDown | OmaError>;
 }
 
 /**
@@ -76,6 +78,7 @@ export interface AutoStartSource {
  * POST /api/offices/:id/autostart/approve-team    → D78: 바뀐 팀을 지금 모습으로 승인하고 다시 연결 (dev-79)
  * POST   /api/offices/:id/roles/:name/scale       → "한 명 더": 승인된 쓰기 역할의 pane `<prefix>-<role>-N` (dev2-46)
  * DELETE /api/offices/:id/roles/:name/scale       → 쉬는 추가 pane 하나 닫기 (기본·일하는 pane은 아님)
+ * DELETE /api/offices/:id/autostart/retired/:agent → 지운 역할의 쉬는 pane 닫기 (dev3-54, 일하는 중이면 409)
  * 쓰는 요청은 모두 CSRF 검사. 로컬 서버에만 있다 (원격 리스너는 바꾸는 요청을 받지 않는다).
  */
 export function registerAutoStartRoutes(app: FastifyInstance, auto: AutoStartSource, guard: CsrfGuard): void {
@@ -94,4 +97,7 @@ export function registerAutoStartRoutes(app: FastifyInstance, auto: AutoStartSou
   const scaleDown = auto.scaleDown?.bind(auto);
   if (scale) app.post<PN>('/api/offices/:id/roles/:name/scale', { preHandler: guard }, async (req, reply) => send(reply, await scale(req.params.id, req.params.name)));
   if (scaleDown) app.delete<PN>('/api/offices/:id/roles/:name/scale', { preHandler: guard }, async (req, reply) => send(reply, await scaleDown(req.params.id, req.params.name)));
+  const closeRetired = auto.closeRetired?.bind(auto);
+  if (closeRetired)
+    app.delete<{ Params: { id: string; agent: string } }>('/api/offices/:id/autostart/retired/:agent', { preHandler: guard }, async (req, reply) => send(reply, await closeRetired(req.params.id, req.params.agent)));
 }

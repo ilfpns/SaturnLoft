@@ -430,3 +430,78 @@ describe('"한 명 더" — one more pane of an approved write role (dev2-46)', 
     expect(starts()).toEqual([]);
   });
 });
+
+describe('dev3-54 (qa-33): a pending team change holds every start path; a deleted role\'s panes', () => {
+  const code = (r: { json: () => unknown }) => (r.json() as { errorMsg?: { code: string } }).errorMsg?.code;
+  const startsOf = () => calls.filter((c) => c[0] === 'agent' && c[1] === 'start').map((c) => c[2]);
+  const commit = () => sh(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-q', '-m', 'init');
+  const widenDev = async () => {
+    const roles = (await app!.inject(`/api/offices/${OFFICE}/roles`)).json<OfficeRoles>();
+    const dev = roles.roles.find((r) => r.role?.name === 'dev')!.role!;
+    const put = await app!.inject({ method: 'PUT', url: `/api/offices/${OFFICE}/roles/dev`, headers: H, payload: { ...dev, permissions: { ...dev.permissions, git: 'write' } } });
+    expect(put.statusCode).toBe(200);
+    expect((await app!.inject(`/api/offices/${OFFICE}/autostart`)).json<AutoStartStatus>()).toMatchObject({ team: { state: 'changed', changes: [{ role: 'dev', field: 'git', weaker: true }] } });
+  };
+
+  it('B1: the dialog plan lists what is newly allowed; start / always / roles/:name/start / turning it on are refused until approveTeam', async () => {
+    await init();
+    await widenDev();
+    const plan = (await app!.inject(`/api/offices/${OFFICE}/autostart/plan`)).json<AutoStartPlan>();
+    expect(plan.items.map((i) => i.role)).toContain('dev');
+    expect(plan.teamPending).toMatchObject({ roles: ['dev'], team: { state: 'changed', changes: [{ role: 'dev', field: 'git', from: 'none', to: 'write', weaker: true }] } });
+    // the dialog's [Open the agent windows] without approving → 409, nothing starts, nothing approved
+    const r1 = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/autostart`, headers: H, payload: { always: false } });
+    expect([r1.statusCode, code(r1)]).toEqual([409, 'auto.teamPending']);
+    // "always" would approve the team silently → refused too, even for a role that didn't change
+    const r2 = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/autostart`, headers: H, payload: { always: true, roles: ['master'] } });
+    expect([r2.statusCode, code(r2)]).toEqual([409, 'auto.teamPending']);
+    // Team roles "Start" and turning auto-start on
+    const r3 = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/roles/dev/start`, headers: H });
+    expect([r3.statusCode, code(r3)]).toEqual([409, 'auto.teamPending']);
+    const r4 = await app!.inject({ method: 'PUT', url: `/api/offices/${OFFICE}/autostart`, headers: H, payload: { enabled: true } });
+    expect([r4.statusCode, code(r4)]).toEqual([409, 'auto.teamPending']);
+    expect(startsOf()).toEqual([]);
+    expect((await app!.inject(`/api/offices/${OFFICE}/autostart`)).json<AutoStartStatus>()).toMatchObject({ team: { state: 'changed' } });
+    // a role that didn't change may still start once (no approval implied)
+    const r5 = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/autostart`, headers: H, payload: { roles: ['master'] } });
+    expect(r5.statusCode).toBe(200);
+    for (let i = 0; i < 200 && !startsOf().includes('rdemo-master'); i++) await new Promise((r) => setTimeout(r, 10));
+    expect(startsOf()).toEqual(['rdemo-master']);
+    expect((await app!.inject(`/api/offices/${OFFICE}/autostart`)).json<AutoStartStatus>()).toMatchObject({ team: { state: 'changed' } });
+  });
+
+  it('B1: approving in the dialog (approveTeam) records the change, then the widened role starts', async () => {
+    await init();
+    await widenDev();
+    const r = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/autostart`, headers: H, payload: { always: false, roles: ['dev'], approveTeam: true } });
+    expect(r.statusCode).toBe(200);
+    expect((await app!.inject(`/api/offices/${OFFICE}/autostart`)).json<AutoStartStatus>()).toMatchObject({ team: { state: 'ok' } });
+    for (let i = 0; i < 200 && !startsOf().includes('rdemo-dev'); i++) await new Promise((res) => setTimeout(res, 10));
+    expect(startsOf()).toContain('rdemo-dev');
+    expect(((await app!.inject(`/api/offices/${OFFICE}/autostart/plan`)).json<AutoStartPlan>()).teamPending).toBeUndefined();
+  });
+
+  it('N2: deleting a role closes its idle panes, keeps a busy one listed ("role deleted"), closable once idle; current roles are not "retired"', async () => {
+    commit();
+    await init();
+    liveAgents.set('rdemo-master', 'idle').set('rdemo-dev', 'idle').set('rdemo-git', 'idle');
+    const writer: RoleDraft = { ...reviewer, name: 'writer', permissions: { write: true, git: 'none', paths: ['docs/**'] }, body: '# 책임\n문서를 쓴다.\n' };
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/roles`, headers: H, payload: writer })).statusCode).toBe(200);
+    liveAgents.set('rdemo-writer', 'idle').set('rdemo-writer-2', 'working');
+    calls.length = 0;
+    expect((await app!.inject({ method: 'DELETE', url: `/api/offices/${OFFICE}/roles/writer`, headers: H })).statusCode).toBe(200);
+    expect(calls.filter((c) => c[0] === 'pane' && c[1] === 'close')).toEqual([['pane', 'close', 'p-rdemo-writer']]);
+    const list = (await app!.inject(`/api/offices/${OFFICE}/roles`)).json<OfficeRoles>();
+    expect(list.retired).toEqual([{ role: 'writer', pane: { name: 'rdemo-writer-2', status: 'working', paneId: 'p-rdemo-writer-2' } }]);
+    const close = (agent: string, headers: Record<string, string> | null = H) => app!.inject({ method: 'DELETE', url: `/api/offices/${OFFICE}/autostart/retired/${agent}`, ...(headers ? { headers } : {}) });
+    expect((await close('rdemo-writer-2', null)).statusCode).toBe(403);
+    const busy = await close('rdemo-writer-2');
+    expect([busy.statusCode, code(busy)]).toEqual([409, 'auto.retiredBusy']);
+    const notMine = await close('rdemo-dev');
+    expect([notMine.statusCode, code(notMine)]).toEqual([404, 'auto.notRetired']);
+    liveAgents.set('rdemo-writer-2', 'idle');
+    expect((await close('rdemo-writer-2')).json()).toEqual({ stopped: 'rdemo-writer-2' });
+    expect([...liveAgents.keys()].sort()).toEqual(['rdemo-dev', 'rdemo-git', 'rdemo-master']);
+    expect((await app!.inject(`/api/offices/${OFFICE}/roles`)).json<OfficeRoles>().retired).toBeUndefined();
+  });
+});

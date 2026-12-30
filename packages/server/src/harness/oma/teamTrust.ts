@@ -74,6 +74,19 @@ export function teamChanges(rec: Pick<TeamRecord, 'prefix' | 'roles'>, prefix: s
   return out;
 }
 
+/**
+ * dev3-54 (qa-33 B1): which of these roles may not start until the user approves the team change — the roles that got more
+ * power (or were added outside the app). Another repo, or a widened prefix, holds every role
+ */
+export function pendingRoles(view: TeamCheckView, names: readonly string[]): string[] {
+  if (view.state === 'repo-changed') return [...names];
+  if (view.state !== 'changed') return [];
+  const weaker = view.changes.filter((c) => c.weaker);
+  if (weaker.some((c) => c.kind === 'prefix')) return [...names];
+  const roles = new Set(weaker.map((c) => c.role));
+  return names.filter((n) => roles.has(n));
+}
+
 const sameRepo = (a: RepoIdentity, b: RepoIdentity) =>
   // a field that was unknown when approving (no commit yet, no origin) doesn't block; a known one must match
   (!a.rootCommit || a.rootCommit === b.rootCommit) && (!a.commonDir || a.commonDir === b.commonDir) && (!a.origin || a.origin === b.origin);
@@ -123,9 +136,17 @@ export class TeamTrust {
     return { state: 'changed', changes };
   }
 
-  /** the user approved this team (wizard done · start with "don't ask again" · [Reconnect as it is] · role change accepted) */
-  async approve(info: TeamInfo): Promise<TeamRecord> {
-    const rec = this.record(info, await this.current(info));
+  /**
+   * the user approved this team (wizard done · start with "don't ask again" · [Reconnect as it is] · role change accepted).
+   * keep (dev3-55): roles whose file waits on its own role-trust card — their approved entry stays as it was (a new one stays
+   * out), so this approval can't decide that card's change
+   */
+  async approve(info: TeamInfo, keep: readonly string[] = []): Promise<TeamRecord> {
+    const cur = await this.current(info);
+    const have = keep.length ? await this.opts.store.get(info.root).catch(() => undefined) : undefined;
+    const old = have && have !== true ? have.roles : [];
+    const roles = keep.length ? [...cur.roles.filter((r) => !keep.includes(r.name)), ...old.filter((r) => keep.includes(r.name))] : cur.roles;
+    const rec = this.record(info, { ...cur, roles, fingerprint: rolesFingerprint(roles) });
     await this.opts.store.set(info.root, rec);
     return rec;
   }
@@ -168,6 +189,24 @@ export class TeamTrust {
     const cur = await this.current(info);
     if (!sameRepo(have.repo, cur.repo)) return false;
     return rolesFingerprint([rec]) === rolesFingerprint([roleSummary(role)]);
+  }
+
+  /**
+   * dev3-55: the user accepted a role file that changed (or appeared) outside the app on its role-trust card, which listed
+   * this role's team change too — record exactly these roles as they are now (added, changed or gone); nothing else moves.
+   * No record (or another repo) → nothing (as addRoles)
+   */
+  async acceptRoles(info: TeamInfo, names: readonly string[]): Promise<boolean> {
+    const have = await this.opts.store.get(info.root).catch(() => undefined);
+    if (!have || have === true) return false;
+    const cur = await this.current(info);
+    if (!sameRepo(have.repo, cur.repo)) return false;
+    const pick = new Set(names);
+    const now = new Map(cur.roles.filter((r) => pick.has(r.name)).map((r) => [r.name, r]));
+    const roles = [...have.roles.filter((r) => !pick.has(r.name)), ...have.roles.filter((r) => pick.has(r.name) && now.has(r.name)).map((r) => now.get(r.name)!), ...[...now.values()].filter((r) => !have.roles.some((x) => x.name === r.name))];
+    if (rolesFingerprint(roles) === have.fingerprint) return false;
+    await this.opts.store.set(info.root, { ...have, approvedAt: (this.opts.now?.() ?? new Date()).toISOString(), roles, fingerprint: rolesFingerprint(roles) });
+    return true;
   }
 
   /**
