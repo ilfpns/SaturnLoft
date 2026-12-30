@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import type { AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RolePreview, SkillStatus } from '@oma/shared';
+import type { AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RolePreview, RoleScaleDown, SkillStatus } from '@oma/shared';
 import { errBody, isOmaError, type OmaError } from '../harness/oma/service.ts';
 import type { CsrfGuard } from './actions.ts';
 
@@ -60,6 +60,9 @@ export interface AutoStartSource {
   cancel(officeId: string): Promise<AutoStartStatus | OmaError>;
   /** D78: approve the team as it is now (after it changed) and reconnect */
   approveTeam?(officeId: string): Promise<AutoStartStatus | OmaError>;
+  /** dev2-46 "한 명 더": one more pane of an approved write role / close an idle extra one */
+  scale?(officeId: string, role: string): Promise<PaneStartResult | OmaError>;
+  scaleDown?(officeId: string, role: string): Promise<RoleScaleDown | OmaError>;
 }
 
 /**
@@ -71,7 +74,9 @@ export interface AutoStartSource {
  * POST /api/offices/:id/autostart/ready { agent } → "에이전트 준비됨" (codex confirm 대기) → 핸드셰이크
  * POST /api/offices/:id/autostart/cancel          → 띄우기 취소 (멈춘 herdr agent start를 끊는다, N3)
  * POST /api/offices/:id/autostart/approve-team    → D78: 바뀐 팀을 지금 모습으로 승인하고 다시 연결 (dev-79)
- * 쓰는 요청은 모두 CSRF 검사.
+ * POST   /api/offices/:id/roles/:name/scale       → "한 명 더": 승인된 쓰기 역할의 pane `<prefix>-<role>-N` (dev2-46)
+ * DELETE /api/offices/:id/roles/:name/scale       → 쉬는 추가 pane 하나 닫기 (기본·일하는 pane은 아님)
+ * 쓰는 요청은 모두 CSRF 검사. 로컬 서버에만 있다 (원격 리스너는 바꾸는 요청을 받지 않는다).
  */
 export function registerAutoStartRoutes(app: FastifyInstance, auto: AutoStartSource, guard: CsrfGuard): void {
   type P = { Params: { id: string } };
@@ -84,4 +89,9 @@ export function registerAutoStartRoutes(app: FastifyInstance, auto: AutoStartSou
   app.post<P>('/api/offices/:id/autostart/cancel', { preHandler: guard }, async (req, reply) => send(reply, await auto.cancel(req.params.id)));
   const approve = auto.approveTeam?.bind(auto);
   if (approve) app.post<P>('/api/offices/:id/autostart/approve-team', { preHandler: guard }, async (req, reply) => send(reply, await approve(req.params.id)));
+  type PN = { Params: { id: string; name: string } };
+  const scale = auto.scale?.bind(auto);
+  const scaleDown = auto.scaleDown?.bind(auto);
+  if (scale) app.post<PN>('/api/offices/:id/roles/:name/scale', { preHandler: guard }, async (req, reply) => send(reply, await scale(req.params.id, req.params.name)));
+  if (scaleDown) app.delete<PN>('/api/offices/:id/roles/:name/scale', { preHandler: guard }, async (req, reply) => send(reply, await scaleDown(req.params.id, req.params.name)));
 }

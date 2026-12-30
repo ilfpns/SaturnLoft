@@ -94,6 +94,18 @@ export interface PaneStartResult {
 /** 한 번에 새로 띄우는 pane 최대 수 */
 export const AUTO_START_MAX_PANES = 4;
 
+/** "한 명 더" (dev2-46): 쓰기 역할 하나가 가질 수 있는 pane 수 (기본 `<prefix>-<role>` + `-2`, `-3`) */
+export const ROLE_MAX_PANES = 3;
+
+/**
+ * POST   /api/offices/:id/roles/:name/scale → 같은 역할 pane 하나 더 (`<prefix>-<role>-N`, 결과는 PaneStartResult)
+ * DELETE /api/offices/:id/roles/:name/scale → 쉬고 있는 추가 pane 하나 닫기 (기본 pane·일하는 pane은 닫지 않음)
+ */
+export interface RoleScaleDown {
+  /** 닫은 herdr 이름 */
+  stopped: string;
+}
+
 /**
  * 자동 시작한 담당의 상태
  * - starting: pane을 만들고 `herdr agent start` 중

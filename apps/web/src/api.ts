@@ -1,4 +1,4 @@
-import type { ChatEntry, ChatView, AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff, Msg, HerdrCheck, IntegrationPreview, HarnessTakeoverStatus, HarnessUserSettings, HarnessOrchestration, OfficeInbox, GitInitPreview, GitInitResult } from '@oma/shared';
+import type { ChatEntry, ChatView, AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RoleScaleDown, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff, Msg, HerdrCheck, IntegrationPreview, HarnessTakeoverStatus, HarnessUserSettings, HarnessOrchestration, OfficeInbox, GitInitPreview, GitInitResult } from '@oma/shared';
 import { getLang, msgText, subscribeLang } from './i18n/index.ts';
 
 /** 오류 본문 → 지금 언어 문구 (서버가 코드를 보냈으면 번역) */
@@ -370,6 +370,16 @@ export function planPaneStart(officeId: string, name: string): Promise<PaneStart
 
 export function startPane(officeId: string, name: string): Promise<PaneStartResult> {
   return postJson(officeUrl(officeId, `/roles/${encodeURIComponent(name)}/start`), {});
+}
+
+/** "한 명 더" (dev2-46): one more pane of an approved write role → `<prefix>-<role>-N` */
+export function scaleRole(officeId: string, name: string): Promise<PaneStartResult> {
+  return postJson(officeUrl(officeId, `/roles/${encodeURIComponent(name)}/scale`), {});
+}
+
+/** close one idle extra pane of the role (never the main one, never a busy one) */
+export function scaleRoleDown(officeId: string, name: string): Promise<RoleScaleDown> {
+  return postJson(officeUrl(officeId, `/roles/${encodeURIComponent(name)}/scale`), undefined, true, 'DELETE');
 }
 
 // ─── 빠진 역할 자동 시작 (D49) ──────

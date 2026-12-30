@@ -45,9 +45,9 @@ export function agentArgs(role: RoleDef, settingsPath?: string): string[] {
   return args;
 }
 
-/** `herdr agent start …` argv (herdr 다음부터) */
-export function agentStartArgv(prefix: string, role: RoleDef, paneId: string, settingsPath?: string): string[] {
-  return ['agent', 'start', `${prefix}-${role.name}`, '--kind', role.kind, '--pane', paneId, '--timeout', String(AGENT_START_TIMEOUT_MS), '--', ...agentArgs(role, settingsPath)];
+/** `herdr agent start …` argv (herdr 다음부터). agent = 같은 역할의 추가 담당 이름 (`<prefix>-<role>-N`, dev2-46) */
+export function agentStartArgv(prefix: string, role: RoleDef, paneId: string, settingsPath?: string, agent = `${prefix}-${role.name}`): string[] {
+  return ['agent', 'start', agent, '--kind', role.kind, '--pane', paneId, '--timeout', String(AGENT_START_TIMEOUT_MS), '--', ...agentArgs(role, settingsPath)];
 }
 
 export const showCommand = (argv: readonly string[]) => ['herdr', ...argv].map((a) => (a === PLACEHOLDER ? a : shellQuote(a))).join(' ');
@@ -163,7 +163,12 @@ export interface StartTarget {
   root: string;
   prefix: string;
   role: RoleDef;
+  /** 띄울 herdr 이름 (없으면 `<prefix>-<role>`). "한 명 더"는 `<prefix>-<role>-N` (dev2-46) */
+  agent?: string;
 }
+
+/** 시작할 herdr 이름 */
+export const targetAgent = (t: Pick<StartTarget, 'prefix' | 'role' | 'agent'>): string => t.agent ?? `${t.prefix}-${t.role.name}`;
 
 type Layout = { kind: 'create'; argv: string[] } | { kind: 'split'; argv: string[]; tab: Tab };
 
@@ -203,7 +208,7 @@ export class PaneStarter {
     if (!this.opts.scan) return [];
     const r = await this.opts.scan(t.officeId);
     if (!Array.isArray(r)) return [];
-    const agent = `${t.prefix}-${t.role.name}`;
+    const agent = targetAgent(t);
     return r
       .filter(isOpenConflict)
       .filter(
@@ -230,8 +235,8 @@ export class PaneStarter {
   }
 
   /** 이 역할 pane의 `--settings` 경로 (Claude + 훅이 있을 때) */
-  settingsPath(t: Pick<StartTarget, 'root' | 'prefix' | 'role'>): string | undefined {
-    return this.opts.guard && t.role.kind === 'claude' ? this.opts.guard.settingsPath(t.root, `${t.prefix}-${t.role.name}`) : undefined;
+  settingsPath(t: Pick<StartTarget, 'root' | 'prefix' | 'role' | 'agent'>): string | undefined {
+    return this.opts.guard && t.role.kind === 'claude' ? this.opts.guard.settingsPath(t.root, targetAgent(t)) : undefined;
   }
 
   async live(agent: string): Promise<boolean> {
@@ -247,8 +252,8 @@ export class PaneStarter {
   /** 확인 창에 보여 줄 정확한 명령 (실행하지 않음; 충돌 점검은 한다) */
   async plan(t: StartTarget): Promise<PaneStartPlan> {
     const layout = await this.layout(t);
-    const agent = `${t.prefix}-${t.role.name}`;
-    const commands = [showCommand(layout.argv), showCommand(agentStartArgv(t.prefix, t.role, PLACEHOLDER, this.settingsPath(t)))];
+    const agent = targetAgent(t);
+    const commands = [showCommand(layout.argv), showCommand(agentStartArgv(t.prefix, t.role, PLACEHOLDER, this.settingsPath(t), agent))];
     const blockersMsg = await this.blockers(t);
     if (await this.live(agent)) blockersMsg.unshift(msg('pane.alreadyRunning', { agent }));
     const plan: PaneStartPlan = {
@@ -283,7 +288,7 @@ export class PaneStarter {
 
   /** 실제로 띄운다. 막는 충돌이 있거나 이미 떠 있으면 409. signal = 사용자가 취소 (N3) */
   async start(t: StartTarget, signal?: AbortSignal): Promise<PaneStartResult | OmaError> {
-    const agent = `${t.prefix}-${t.role.name}`;
+    const agent = targetAgent(t);
     try {
       if (await this.live(agent)) return omaError(409, msg('pane.alreadyRunning', { agent }));
     } catch (e) {
@@ -295,7 +300,7 @@ export class PaneStarter {
     let settings: string | undefined;
     if (this.opts.guard && t.role.kind === 'claude') {
       try {
-        settings = await this.opts.guard.prepare(t.root, t.prefix, t.role);
+        settings = await this.opts.guard.prepare(t.root, t.prefix, t.role, agent);
       } catch (e) {
         return omaError(500, msg('pane.guardFailed', { error: (e as Error).message.slice(0, 200) }));
       }
@@ -321,7 +326,7 @@ export class PaneStarter {
         this.guarded.set(t.root, set);
       };
       try {
-        await this.opts.exec(agentStartArgv(t.prefix, t.role, paneId, settings), AGENT_START_TIMEOUT_MS + 10_000, signal);
+        await this.opts.exec(agentStartArgv(t.prefix, t.role, paneId, settings, agent), AGENT_START_TIMEOUT_MS + 10_000, signal);
       } finally {
         mark(); // 승인 화면에서 멈춰도 그 pane은 훅을 단 채로 떠 있다
       }
