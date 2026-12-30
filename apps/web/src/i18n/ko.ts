@@ -1799,6 +1799,8 @@ export const ko: Record<keyof typeof en, string> = {
   'gs.s2': "하네스 켜기",
   'gs.s2sub': "리더가 일을 나눠 맡겨요 · 1분",
   'gs.s2do': "켜기",
+  'gs.s2notRepo': "git 저장소가 아니라 켤 수 없어요",
+  'gs.s2subfolder': "저장소 맨 위 폴더가 아니라 켤 수 없어요",
   'gs.s2done': "하네스가 켜져 있어요",
   'gs.s3': "첫 일 맡기기",
   'gs.s3do': "무엇을 맡길까요?",

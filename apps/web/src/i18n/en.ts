@@ -1799,6 +1799,8 @@ export const en = {
   'gs.s2': "Turn on the harness",
   'gs.s2sub': "The lead splits the work and hands it off · 1 min",
   'gs.s2do': "Turn on",
+  'gs.s2notRepo': "Not a git repository — can't turn it on",
+  'gs.s2subfolder': "Not the repository's top folder — can't turn it on",
   'gs.s2done': "The harness is on",
   'gs.s3': "Hand off your first job",
   'gs.s3do': "What should the team do?",

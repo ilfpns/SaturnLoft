@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { useStore } from '../store.ts';
 import { t } from '../i18n/index.ts';
 import { HarnessDialog } from '../components/HarnessDialog.tsx';
+import { useNotRepo, type NotRepoInfo } from '../components/NotRepo.tsx';
+import { tRich } from '../i18n/rich.tsx';
 import { reconnectNow } from '../ws.ts';
 import { REMOTE } from '../remote/mode.ts';
 
@@ -22,6 +24,8 @@ export function GettingStarted() {
   const handedOff = useStore((s) => s.tasks.some((x) => !!x.office));
   const [dialog, setDialog] = useState<'team' | null>(null);
   const steps = gettingStartedSteps({ agents, teamMode, handedOff });
+  // step 2 for a folder that can't hold a harness: the reason instead of a "Turn on" that dead-ends (dev3-45)
+  const notRepo = useNotRepo(officeId, !REMOTE && !hidden && !steps[1]);
   if (REMOTE || (hidden && !dialog)) return null;
   const allDone = steps.every(Boolean);
   // done: the card goes away (the dialog it opened can still finish)
@@ -58,14 +62,7 @@ export function GettingStarted() {
                 </button>
               </>
             ))}
-            {row(1, t('gs.s2'), t('gs.s2done'), (
-              <>
-                {t('gs.s2sub')}{' '}
-                <button type="button" className="btn sm" disabled={!officeId} onClick={() => setDialog('team')}>
-                  {t('gs.s2do')}
-                </button>
-              </>
-            ))}
+            {row(1, t('gs.s2'), t('gs.s2done'), <Step2Todo info={notRepo.info} checking={notRepo.checking} onRecheck={notRepo.recheck} disabled={!officeId || notRepo.loading} onTurnOn={() => setDialog('team')} />)}
             {row(2, t('gs.s3'), t('gs.s3done'), (
               <button type="button" className="btn sm" disabled={!officeId || !teamMode} onClick={() => officeId && useStore.getState().openAssign(officeId)}>
                 {t('gs.s3do')}
@@ -75,6 +72,31 @@ export function GettingStarted() {
         </section>
       )}
       {dialog === 'team' && officeId && <HarnessDialog officeId={officeId} onClose={() => setDialog(null)} />}
+    </>
+  );
+}
+
+/** step 2's line: "Turn on", or for a folder that can't hold a harness the short reason + what to do + Check again (dev3-45) */
+export function Step2Todo({ info, checking, onRecheck, disabled, onTurnOn }: { info: NotRepoInfo | undefined; checking: boolean; onRecheck: () => void; disabled: boolean; onTurnOn: () => void }) {
+  if (!info)
+    return (
+      <>
+        {t('gs.s2sub')}{' '}
+        <button type="button" className="btn sm" disabled={disabled} onClick={onTurnOn}>
+          {t('gs.s2do')}
+        </button>
+      </>
+    );
+  const sub = info.notRepo === 'subfolder' && info.repoTop;
+  return (
+    <>
+      <span className="gs-notrepo">{t(info.notRepo === 'subfolder' ? 'gs.s2subfolder' : 'gs.s2notRepo')}</span>
+      <span className="gs-hint">
+        {sub ? tRich('tg.subfolderHint', { top: info.repoTop ?? '' }) : tRich('tg.notRepoHint')}{' '}
+        <button type="button" className="link-btn" disabled={checking} onClick={onRecheck}>
+          {checking ? t('hd.checking') : t('hd.recheck')}
+        </button>
+      </span>
     </>
   );
 }

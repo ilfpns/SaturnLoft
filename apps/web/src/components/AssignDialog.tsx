@@ -6,6 +6,7 @@ import { ApiError, postOfficeGoal } from '../api.ts';
 import { t } from '../i18n/index.ts';
 import { Modal } from './RepoActions.tsx';
 import { HarnessDialog } from './HarnessDialog.tsx';
+import { NotRepoText, useNotRepo } from './NotRepo.tsx';
 
 /** 입력칸 예시 문장이 바뀌는 간격 (brief-27 §3-1) */
 export const EXAMPLE_ROTATE_MS = 3000;
@@ -62,6 +63,8 @@ function AssignBox({ officeId, onClose, onSetup }: { officeId: string; onClose: 
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
   const input = useRef<HTMLTextAreaElement>(null);
+  // no harness yet: a folder that can't hold one gets the reason, not a "Set up" button that dead-ends (dev3-45)
+  const notRepo = useNotRepo(officeId, !runtime);
 
   // 예시 문장은 3초마다 바뀐다. 쓰기 시작하면 멈춘다
   useEffect(() => {
@@ -70,6 +73,22 @@ function AssignBox({ officeId, onClose, onSetup }: { officeId: string; onClose: 
     return () => clearInterval(id);
   }, [goal]);
 
+  if (!runtime && notRepo.info)
+    return (
+      <Modal title={t('tg.notRepoTitle')} onClose={onClose} className="assign-dlg">
+        <div className="not-repo">
+          <NotRepoText info={notRepo.info} />
+        </div>
+        <footer className="modal-foot">
+          <button type="button" className="btn quiet" onClick={onClose}>
+            {t('common.close')}
+          </button>
+          <button type="button" className="btn primary" disabled={notRepo.checking} onClick={notRepo.recheck}>
+            {notRepo.checking ? t('hd.checking') : t('hd.recheck')}
+          </button>
+        </footer>
+      </Modal>
+    );
   if (!runtime)
     return (
       <Modal title={t('as.noneTitle')} onClose={onClose} className="assign-dlg">
@@ -78,7 +97,7 @@ function AssignBox({ officeId, onClose, onSetup }: { officeId: string; onClose: 
           <button type="button" className="btn quiet" onClick={onClose}>
             {t('as.later')}
           </button>
-          <button type="button" className="btn primary" onClick={onSetup}>
+          <button type="button" className="btn primary" disabled={notRepo.loading} onClick={onSetup}>
             {t('as.setup')}
           </button>
         </footer>
