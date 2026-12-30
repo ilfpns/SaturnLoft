@@ -1,7 +1,7 @@
-import { useMemo, type CSSProperties } from 'react';
-import type { AgentState, HarnessBudget } from '@oma/shared';
+import { useMemo, useState, type CSSProperties } from 'react';
+import type { AgentState, HarnessBudget, Task } from '@oma/shared';
 import { useStore } from '../store.ts';
-import { waitingTotal } from '../offices.ts';
+import { needsHuman, waitingTotal } from '../offices.ts';
 import { attentionItems, type AttentionItem } from '../views/dashModel.ts';
 import { WORKING_KINDS } from '../views/dashboardModel.ts';
 import { moneyUsage, officeHasApi, paysPerToken } from '../control.ts';
@@ -12,7 +12,7 @@ import { STATUS_LABELS } from '../office/palette.ts';
 import { useDisconnected, useNow } from '../hooks.ts';
 import { detailText, officeLabel, t } from '../i18n/index.ts';
 import { ago } from './PhoneAccess.tsx';
-import { AV_CROP, AV_CROP_SM, UnreachableCard } from './RemoteChrome.tsx';
+import { AddHomeHint, AddHomeNote, AV_CROP, AV_CROP_SM, UnreachableCard, useAddHomeOnce } from './RemoteChrome.tsx';
 import { breakable } from '../components/breakable.tsx';
 
 /**
@@ -85,8 +85,13 @@ export function RemoteHome() {
   const runtimes = useStore((s) => s.runtimes);
   const now = useNow(10_000);
   const stale = useDisconnected();
-  const m = useMemo(() => homeModel(agents, runtimes), [agents, runtimes]);
-  const needs = m.waiting.length + m.approvals.length + m.errors.length;
+  const tasks = useStore((s) => s.tasks);
+  // qa-27 U12: once after pairing, a note at the end of the list — not a sheet over the agents
+  const [addHomeNote, setAddHomeNote] = useAddHomeOnce();
+  const [sheet, setSheet] = useState(false);
+  const m = useMemo(() => homeModel(agents, runtimes, tasks), [agents, runtimes, tasks]);
+  const needs = m.waiting.length + m.approvals.length + m.humans.length + m.errors.length;
+  const projectName = (officeId: string) => Object.values(agents).find((a) => a.office?.id === officeId)?.office?.name ?? officeId;
   const ratio = m.budget ? m.budget.todayUsd / m.budget.limitUsd : undefined;
   const meta = (it: AttentionItem) => [it.since !== undefined ? ago(now - it.since) : undefined, officeLabel(it.office)].filter(Boolean).join(' · ');
 
@@ -143,6 +148,23 @@ export function RemoteHome() {
             </span>
           </button>
         ))}
+        {/* qa-27 B1: a harness task that stopped for a person (view-only here: it opens the project) */}
+        {m.humans.map((x) => (
+          <button key={`${x.office}:${x.id}`} type="button" className="rm-card rm-err rm-human" onClick={() => x.office && useStore.getState().enterOffice(x.office)}>
+            <span className="rm-card-head">
+              <span className="rm-av err">
+                <Icon name="graph" size={22} />
+              </span>
+              <span className="rm-grow">
+                <span className="rm-name rm-ell">{x.title}</span>
+                <span className="rm-meta rm-ell">{[x.endedAt !== undefined ? ago(now - x.endedAt) : undefined, officeLabel({ id: x.office!, name: projectName(x.office!) })].filter(Boolean).join(' · ')}</span>
+              </span>
+              <Tag tone="err" glyph="!">
+                {t('ta.needsHuman')}
+              </Tag>
+            </span>
+          </button>
+        ))}
         {m.errors.map((it) => (
           <button key={it.agent.id} type="button" className="rm-card rm-err" onClick={() => open(it.agent)}>
             <span className="rm-card-head">
@@ -162,6 +184,8 @@ export function RemoteHome() {
         ))}
       </div>
       <div className="rm-col rm-col-rest">
+        {addHomeNote && !sheet && <AddHomeNote onShow={() => setSheet(true)} onClose={() => setAddHomeNote(false)} />}
+        {sheet && <AddHomeHint onClose={() => (setSheet(false), setAddHomeNote(false))} />}
         <Label>{t('rm.working', { n: m.working.length })}</Label>
         {m.working.length === 0 ? (
           <p className="rm-meta rm-empty">{t('rm.noneWorking')}</p>

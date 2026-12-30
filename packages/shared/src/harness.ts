@@ -163,6 +163,8 @@ export interface HarnessLock {
   /** dev-73 (plan-11 §5.1): random id of the holding server process; `handing-over` while it hands the office to another */
   instanceId?: string;
   state?: 'handing-over';
+  /** the holder's local web port (qa-27 U4: "another SaturnLoft (this Mac · port 4427)") */
+  port?: number;
 }
 
 /**
@@ -192,7 +194,7 @@ export interface HarnessTakeoverView {
 /** GET /api/offices/:id/harness/takeover */
 export interface HarnessTakeoverStatus {
   /** the live holder (another server). Missing = nobody else holds it */
-  heldBy?: { host: string; pid: number; sameMachine: boolean; lastBeatMs?: number; stale: boolean; oldVersion?: boolean };
+  heldBy?: { host: string; pid: number; sameMachine: boolean; lastBeatMs?: number; stale: boolean; oldVersion?: boolean; port?: number };
   /** this server runs the office */
   mine: boolean;
   takeover?: HarnessTakeoverView;

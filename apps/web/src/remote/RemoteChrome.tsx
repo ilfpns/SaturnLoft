@@ -328,6 +328,8 @@ export function AddHomeHint({ onClose }: { onClose: () => void }) {
     <div className="rm-sheet-back" onClick={onClose}>
       <div className="rm-sheet glass-rim" role="dialog" aria-modal="true" aria-label={t('rm.addHomeTitle')} onClick={(e) => e.stopPropagation()}>
         <h2 className="rm-sheet-title">{t('rm.addHomeTitle')}</h2>
+        {/* qa-27 U12: iPhone's home-screen app keeps its own login — say so before the user follows the steps */}
+        {ios && <p className="rm-meta rm-sheet-warn">{t('rm.addHomeRepair')}</p>}
         {canInstall && !ios ? (
           <button
             type="button"
@@ -353,6 +355,27 @@ export function AddHomeHint({ onClose }: { onClose: () => void }) {
           </ol>
         )}
         <button type="button" className="btn rm-wide" onClick={onClose}>
+          {t('rm.later')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * qa-27 U12: after pairing the hint is a small note at the end of the home list (never a sheet over a waiting or failing
+ * agent); "Show how" opens the steps
+ */
+export function AddHomeNote({ onShow, onClose }: { onShow: () => void; onClose: () => void }) {
+  return (
+    <div className="card rm-addhome-note" role="note">
+      <p className="rm-meta">{t('rm.addHomeTitle')}</p>
+      {isIos(navigator.userAgent) && <p className="rm-meta rm-sheet-warn">{t('rm.addHomeRepair')}</p>}
+      <div className="rm-row-line">
+        <button type="button" className="btn sm" onClick={onShow}>
+          {t('rm.addHomeHow')}
+        </button>
+        <button type="button" className="btn sm ghost" onClick={onClose}>
           {t('rm.later')}
         </button>
       </div>

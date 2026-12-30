@@ -1,0 +1,365 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import type { ChatEntry, ChatView } from '@oma/shared';
+import { ChatPostError, fetchChat, postChat } from '../api.ts';
+import { useStore } from '../store.ts';
+import { msgText, t } from '../i18n/index.ts';
+import { HarnessDialog } from '../components/HarnessDialog.tsx';
+import { NotRepoText, useNotRepo } from '../components/NotRepo.tsx';
+import { relTime } from '../time.ts';
+import { LucideIcon } from './icons.tsx';
+import { askRework, fetchFeed, type ProgressEvent } from './masterFlow.ts';
+import { cardKind, ChatActionsContext, dotOf, EventCard, eventText, openLink, type ChatDot } from './MasterCards.tsx';
+
+/** how often the panel re-reads the chat: quickly while a message waits or a reply is due, slowly otherwise */
+export const CHAT_POLL_FAST_MS = 2500;
+export const CHAT_POLL_SLOW_MS = 10_000;
+const REPLY_DUE_MS = 30 * 60_000;
+
+/** a sent chat message still waiting for Master's reply (poll fast until it comes) */
+export function chatPending(v: ChatView | undefined, now = Date.now()): boolean {
+  if (!v) return false;
+  if (v.queued > 0) return true;
+  const replied = new Set(v.entries.filter((e) => e.from === 'master' && e.replyTo).map((e) => e.replyTo));
+  return v.entries.some((e) => e.from === 'user' && e.mode === 'chat' && e.state === 'sent' && !replied.has(e.id) && now - (e.sentAt ?? e.at) < REPLY_DUE_MS);
+}
+
+/** the next step when chat can't reach Master (dev3-46): set up the harness · start Master · team roles */
+export type ChatNext = 'setup' | 'start' | 'roles' | undefined;
+export function chatNext(v: ChatView | undefined): ChatNext {
+  const code = v?.reason?.code;
+  if (code === 'chat.noHarness') return 'setup';
+  if (code === 'chat.noPane') return 'start';
+  if (code === 'chat.noLead') return 'roles';
+  return undefined;
+}
+
+
+/**
+ * Cards inside the chat (brief-34 §3-2/§3-3) from NS1a progress events: goal proposal · main merge · its result ·
+ * one-time permission. NS1b cards (add role, failure with cause buttons, hold) go here later as more `type`s.
+ */
+export type ChatCard = { type: NonNullable<ReturnType<typeof cardKind>>; event: ProgressEvent };
+
+/** one thing in the chat list (progress dot: done = green fill · now = green ring + soft pulse · wait = yellow · next = empty ring · fail) */
+export type ChatItem =
+  | { kind: 'mine'; key: string; e: ChatEntry }
+  | { kind: 'reply'; key: string; e: ChatEntry }
+  | { kind: 'progress'; key: string; dot: ChatDot; text: string; at: number; taskIds?: string[]; event?: ProgressEvent }
+  | { kind: 'card'; key: string; card: ChatCard };
+
+/** chat entries and NS1a progress events in one list, by time (events by firstAt; a line updates in place) */
+export function timeline(entries: readonly ChatEntry[], events: readonly ProgressEvent[], now = Date.now()): ChatItem[] {
+  const timed: { at: number; i: number; item: ChatItem }[] = [];
+  let i = 0;
+  const base = chatItems(entries, now);
+  for (const item of base) timed.push({ at: item.kind === 'card' ? item.card.event.firstAt : item.kind === 'progress' ? item.at : item.e.at, i: i++, item });
+  for (const e of events) {
+    const kind = cardKind(e);
+    const item: ChatItem = kind ? { kind: 'card', key: `ev:${e.id}`, card: { type: kind, event: e } } : { kind: 'progress', key: `ev:${e.id}`, dot: dotOf(e), text: eventText(e), at: e.at, event: e };
+    timed.push({ at: e.firstAt, i: i++, item });
+  }
+  return timed.sort((a, b) => a.at - b.at || a.i - b.i).map((x) => x.item);
+}
+
+/** entries → what the chat shows: my bubble, Master's plain reply, and progress lines for delivery / goal steps */
+export function chatItems(entries: readonly ChatEntry[], now = Date.now()): ChatItem[] {
+  const replied = new Set(entries.filter((e) => e.from === 'master' && e.replyTo).map((e) => e.replyTo));
+  const out: ChatItem[] = [];
+  for (const e of entries) {
+    if (e.from === 'master') {
+      out.push({ kind: 'reply', key: e.id, e });
+      continue;
+    }
+    out.push({ kind: 'mine', key: e.id, e });
+    const p = (dot: ChatDot, text: string, extra: { taskIds?: string[] } = {}) => out.push({ kind: 'progress', key: `${e.id}:p`, dot, text, at: e.sentAt ?? e.at, ...extra });
+    if (e.mode === 'goal') p('done', t('mc.pGoal'), e.taskIds?.length ? { taskIds: e.taskIds } : {});
+    else if (e.state === 'queued') p('wait', t('mc.pQueued'));
+    else if (e.state === 'held') p('wait', t('mc.pHeld', { reason: e.reasonMsg ? msgText(e.reasonMsg, '') : '' }));
+    else if (e.state === 'expired' || e.state === 'failed') p('fail', e.reasonMsg ? msgText(e.reasonMsg, '') : t('mc.stFailed'));
+    else if (e.check === 'mixed') p('wait', t('mc.mixed'));
+    else if (e.state === 'sent' && !replied.has(e.id) && now - (e.sentAt ?? e.at) < REPLY_DUE_MS) p('now', t('mc.pReplying'));
+  }
+  return out;
+}
+
+/**
+ * Master chat (plan-11 D79, in the Master side panel — brief-34 §3-1): messages, then a fixed input at the bottom.
+ * [chat] goes to the lead's terminal (idle → now, working → waits, asking you → not sent); [send as goal] is the goal
+ * input and sits under "···" (advanced) by default. Master's replies are agent output: plain text only.
+ */
+export function MasterChatBox({ officeId, goalActive = false, goals = 0 }: { officeId: string; goalActive?: boolean; goals?: number }) {
+  const [view, setView] = useState<ChatView>();
+  const [mode, setMode] = useState<'chat' | 'goal'>('chat');
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const [confirm, setConfirm] = useState<number[] | null>(null);
+  const [setup, setSetup] = useState(false);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const list = useRef<HTMLOListElement>(null);
+  const chatFocus = useStore((s) => s.chatFocus);
+  const [reload, setReload] = useState(0);
+  const noHarness = view?.reason?.code === 'chat.noHarness';
+  // NS1a: progress lines + cards (feed once per open, then ws `progress` updates the store)
+  const events = useStore((s) => s.progress[officeId]) ?? NO_EVENTS;
+  useEffect(() => {
+    let alive = true;
+    fetchFeed(officeId).then(
+      (ev) => alive && useStore.getState().setProgress(officeId, ev),
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [officeId, reload]);
+  // merge card "ask for changes": the next send goes to this Task as a rework
+  const [rework, setRework] = useState<{ taskIds: string[]; taskId: string } | null>(null);
+  const notRepo = useNotRepo(officeId, noHarness);
+
+  // poll while the panel is open (no request per frame): fast while something is pending
+  useEffect(() => {
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const loop = async () => {
+      const v = await fetchChat(officeId).catch(() => undefined);
+      if (!alive) return;
+      if (v) setView(v);
+      timer = setTimeout(() => void loop(), chatPending(v) ? CHAT_POLL_FAST_MS : CHAT_POLL_SLOW_MS);
+    };
+    void loop();
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [officeId, reload]);
+
+  // "Talk to Master" / "Hand off work": focus the input when the jump just happened
+  useEffect(() => {
+    if (!chatFocus || Date.now() - chatFocus > 3000) return;
+    // after the panel's own open focus (ResizablePanel focuses itself once mounted)
+    const id = setTimeout(() => input.current?.focus({ preventScroll: true }), 80);
+    return () => clearTimeout(id);
+  }, [chatFocus, view === undefined]);
+
+  // newest at the bottom, kept in view
+  const count = view?.entries.length ?? 0;
+  useEffect(() => {
+    const el = list.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [count]);
+
+  const chatOff = !!view && !view.available;
+  const effective = chatOff ? 'goal' : mode;
+  const goalOff = view?.goalBlocked;
+  const blocked = rework ? false : effective === 'goal' ? !!goalOff : chatOff;
+
+  const send = async (confirmCommand = false) => {
+    const body = text.trim();
+    if (!body) return input.current?.focus();
+    if (busy || blocked) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      if (rework) {
+        await askRework(officeId, rework.taskId, body);
+        setRework(null);
+      } else await postChat(officeId, { text: body, mode: effective, ...(confirmCommand ? { confirmCommand: true } : {}) });
+      setText('');
+      setConfirm(null);
+      setReload((n) => n + 1);
+    } catch (e) {
+      if (e instanceof ChatPostError && e.code === 'chat.confirmCommand' && e.lines?.length) setConfirm(e.lines);
+      else setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  // brief-34 §3-1: Enter sends, Shift+Enter is a new line (not while an IME is composing)
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    void send();
+  };
+
+  const next = chatNext(view);
+  const status = !view
+    ? undefined
+    : chatOff
+      ? msgText(view.reason, '')
+      : view.leadState === 'waiting'
+        ? msgText({ code: 'chat.leadWaiting' })
+        : view.queued > 0
+          ? t('mc.queued', { n: view.queued })
+          : view.leadState === 'working'
+            ? t('mc.working')
+            : undefined;
+  const now = Date.now();
+  const items = view ? timeline(view.entries.slice(-60), events, now) : [];
+  const actions = {
+    rework: (taskIds: string[]) => {
+      if (!taskIds.length) return;
+      setRework({ taskIds, taskId: taskIds[0]! });
+      setText(t('mc.reworkPrefix'));
+      setTimeout(() => input.current?.focus(), 0);
+    },
+  };
+
+  return (
+    <ChatActionsContext.Provider value={actions}>
+    <section className="mc" aria-label={t('mc.title')}>
+      {status && (
+        <p className={`mc-status ${chatOff || view?.leadState === 'waiting' ? 'warn' : ''}`} role="status">
+          {status}
+        </p>
+      )}
+      {chatOff && noHarness && notRepo.info ? (
+        <div className="mc-next not-repo">
+          <NotRepoText info={notRepo.info} />
+        </div>
+      ) : (
+        next && (
+          <div className="mc-next">
+            {next === 'setup' && (
+              <button type="button" className="btn sm" disabled={notRepo.loading} onClick={() => setSetup(true)}>
+                {t('as.setup')}
+              </button>
+            )}
+            {(next === 'start' || next === 'roles') && (
+              <button type="button" className="btn sm" onClick={() => useStore.getState().openTask(officeId, undefined, 'roles')}>
+                {t(next === 'start' ? 'mc.startLead' : 'mc.roles')}
+              </button>
+            )}
+          </div>
+        )
+      )}
+      <ol ref={list} className="mc-list" aria-live="polite">
+        {view && items.length === 0 && <li className="mc-empty ez-dim">{t('mc.empty')}</li>}
+        {items.map((it) => (
+          <ChatItemView key={it.key} item={it} now={now} officeId={officeId} />
+        ))}
+      </ol>
+      <div className="mc-foot">
+        {confirm ? (
+          <div className="mc-confirm" role="alertdialog" aria-label={msgText({ code: 'chat.confirmCommand' })}>
+            <p>
+              <b>{msgText({ code: 'chat.confirmCommand' })}</b> <span className="ez-dim">{t('mc.confirmLines', { lines: confirm.join(', ') })}</span>
+            </p>
+            <div className="mc-btns">
+              <button type="button" className="btn sm quiet" onClick={() => setConfirm(null)}>
+                {t('common.cancel')}
+              </button>
+              <button type="button" className="btn sm primary" disabled={busy} onClick={() => void send(true)}>
+                {t('mc.confirmSend')}
+              </button>
+            </div>
+          </div>
+        ) : null}
+        {effective === 'goal' && (goalOff ? <p className="mc-status warn">{msgText(goalOff, '')}</p> : <p className="mc-mode-note">{chatOff ? t('mc.goalOnly') : t('mc.goalMode')}</p>)}
+        {rework && (
+          <div className="mc-rework">
+            <span>{t('mc.reworkTo')}</span>
+            {rework.taskIds.length > 1 ? (
+              <select className="select mc-rework-pick" value={rework.taskId} aria-label={t('mc.reworkTo')} onChange={(e) => setRework({ ...rework, taskId: e.target.value })}>
+                {rework.taskIds.map((id) => (
+                  <option key={id} value={id}>
+                    {id}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <b className="mono-sm">{rework.taskId}</b>
+            )}
+            <button type="button" className="link-btn" onClick={() => (setRework(null), setText(''))}>
+              {t('common.cancel')}
+            </button>
+          </div>
+        )}
+        <div className="mc-inrow">
+          <textarea
+            ref={input}
+            className="input mc-input"
+            value={text}
+            rows={2}
+            maxLength={4096}
+            disabled={blocked}
+            placeholder={t(effective === 'goal' ? 'mc.phGoal' : goalActive ? 'mc.phMore' : 'mc.ph')}
+            aria-label={t('mc.title')}
+            onChange={(e) => {
+              setText(e.target.value);
+              setConfirm(null);
+            }}
+            onKeyDown={onKey}
+          />
+          <button type="button" className="mc-send" disabled={busy || blocked || !text.trim()} onClick={() => void send()} aria-label={effective === 'chat' ? t('mc.send') : t('mc.modeGoal')} title={effective === 'chat' ? t('mc.send') : t('mc.modeGoal')}>
+            <LucideIcon name="arrow-up" size={16} />
+          </button>
+        </div>
+        {error && (
+          <p className="mc-err err-text" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="mc-hint">
+          <span>{t('mc.hint')}</span>
+          <span className="mc-hint-r">{t('mc.counts', { goals, n: view?.queued ?? 0 })}</span>
+          {/* plan-16 Q5: the chat / send-as-goal toggle stays an advanced item under "···" */}
+          {!chatOff && (
+            <details className="mc-more">
+              <summary aria-label={t('mc.more')} title={t('mc.more')}>
+                ···
+              </summary>
+              <label className="mc-more-item">
+                <input type="checkbox" checked={mode === 'goal'} onChange={(e) => setMode(e.target.checked ? 'goal' : 'chat')} />
+                {t('mc.modeGoal')}
+              </label>
+            </details>
+          )}
+        </div>
+      </div>
+      {setup && <HarnessDialog officeId={officeId} onClose={() => (setSetup(false), setReload((n) => n + 1))} />}
+    </section>
+    </ChatActionsContext.Provider>
+  );
+}
+
+/** one item: my bubble · Master's reply (agent output — plain text only) · a progress line · (later) a card */
+export function ChatItemView({ item, now, officeId }: { item: ChatItem; now: number; officeId: string }) {
+  if (item.kind === 'card') return <EventCard kind={item.card.type} officeId={officeId} e={item.card.event} now={now} />;
+  if (item.kind === 'reply')
+    return (
+      <li className="mc-reply">
+        <div className="mc-meta">
+          <span className="mc-who">Master</span>
+          <span className="mc-tag">{t('mc.agentOutput')}</span>
+          <span className="mc-time">{relTime(item.e.at, now)}</span>
+        </div>
+        {/* untrusted agent output: React text only, never HTML / markdown */}
+        <pre className="mc-text mc-out">{item.e.text}</pre>
+      </li>
+    );
+  if (item.kind === 'mine')
+    return (
+      <li className="mc-mine">
+        <p className="mc-bubble">{item.e.text}</p>
+      </li>
+    );
+  return (
+    <li className={`mc-prog ${item.dot}`}>
+      <span className={`mc-dot ${item.dot}`} aria-hidden />
+      <span className="mc-prog-text">{item.text}</span>
+      {item.event && openLink(officeId, item.event) && (
+        <button type="button" className="link-btn mc-prog-link" onClick={openLink(officeId, item.event)}>
+          {t(`mc.link.${item.event.link!.kind}` as 'mc.link.task')}
+        </button>
+      )}
+      {item.taskIds?.map((id) => (
+        <button key={id} type="button" className="link-btn mc-prog-link" onClick={() => useStore.getState().openTask(officeId, id)}>
+          {t('mc.task', { id })}
+        </button>
+      ))}
+      <span className="mc-time">{relTime(item.at, now)}</span>
+    </li>
+  );
+}
+
+const NO_EVENTS: ProgressEvent[] = [];

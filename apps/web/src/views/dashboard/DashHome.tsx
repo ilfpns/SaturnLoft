@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useStore } from '../../store.ts';
-import { buildOffices, officeOf, waitingTotal } from '../../offices.ts';
+import { buildOffices, needsHuman, officeOf, waitingTotal } from '../../offices.ts';
+import { HumanItem } from '../../universe/WaitingPop.tsx';
+import { ProjectHeldBanner } from '../Takeover.tsx';
 import { useNow } from '../../hooks.ts';
 import { formatUsd } from '../../control.ts';
 import { compact } from '../dashboardModel.ts';
@@ -168,7 +170,9 @@ export function DashHome() {
   const countsReady = REMOTE || !commitOffices || commitOffices.split('\n').every((id) => counts[id] !== undefined);
   // harness projects: the gate list (pending details + decided today), reloaded when a pending count changes and each minute
   const [gates, setGates] = useState<Record<string, readonly Gate[]>>({});
+  // projects another SaturnLoft runs have no gates here (their GET is a 409 — qa-27 B3: an expected state, not an error)
   const gateKey = Object.values(runtimes)
+    .filter((r) => r.state !== 'locked')
     .map((r) => `${r.officeId}:${r.gatesPending ?? 0}`)
     .join('\n');
   useEffect(() => {
@@ -267,6 +271,8 @@ export function DashHome() {
               )}
             </div>
           ))),
+    // dev-78: needs-a-human tasks join the same capped list (§45)
+    ...needsHuman(tasks).map((x) => <HumanItem key={`${x.office}:${x.id}`} task={x} now={now} />),
   ];
   const waitSlice = expandSlice(waitItems, DASH_N.waiting, waitOpen);
   const sleepCount = m.now.rows.filter((r) => chipOf(agents[r.id]!.status, { lead: r.lead }) === 'sleeping').length;
@@ -276,6 +282,11 @@ export function DashHome() {
   const doneSlice = expandSlice(m.done.recent, DASH_N.activity, doneOpen);
   return (
     <div className="dh" ref={root}>
+      {/* qa-27 U4: projects another SaturnLoft runs (their tasks and approvals aren't here) */}
+      {!REMOTE &&
+        Object.values(runtimes)
+          .filter((r) => r.state === 'locked')
+          .map((r) => <ProjectHeldBanner key={r.officeId} officeId={r.officeId} project={offices.find((o) => o.id === r.officeId)?.name} className="dh-held" />)}
       <div className="dh-grid">
         {/* brief-30 §20-2: rows of cards; neighbours trade width through the gutters (≥ 1100 px) */}
         <ResizeRow storageKey="dash.top" minKey="dash.min.top" mins={[440, 300]} defaults={[2, 1]} className="dh-rrow-top">

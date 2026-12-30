@@ -111,6 +111,16 @@ describe('presets', () => {
     for (const r of roles) expect(parseRole(serializeRole(r), { file: `${r.name}.md` })).toEqual({ role: r, issues: [] });
     expect(checkOfficeRoles(roles.map((role) => ({ file: `${role.name}.md`, role, issues: [] })))).toEqual([]);
   });
+
+  it('NS1a: the master preset asks for the chat proposal file and new roles for goals ≥ M (ko/en); solo developer = master + dev', () => {
+    const [ko] = presetRoles({ user: 'ko', worker: 'en' });
+    const [en] = presetRoles({ user: 'en', worker: 'en' });
+    expect(ko!.body).toContain('제안 파일');
+    expect(ko!.body).toContain('M 이상');
+    expect(en!.body).toContain('write the proposal file named at the end of the message');
+    expect(en!.body).toContain('size M or larger');
+    expect(presetRoles({ user: 'ko', worker: 'en' }, 'small').map((r) => r.name)).toEqual(['master', 'dev']);
+  });
 });
 
 describe('prefix', () => {

@@ -178,6 +178,9 @@ export function renderInstruction(input: InstructionInput): string {
       `Work only inside the working directory above (a git worktree already on \`${task.branch}\`). Do not switch branches, merge, rebase, or push.`,
       'Commit your work on this branch if your role allows git; otherwise leave it uncommitted — the harness commits leftover changes, runs the office tests, and merges into `oma/integration`.',
     );
+  // plan-16 §0.5: 테스트는 서버가 돌린다 → 작업자가 직접 돌리면 Bash 권한 질문만 늘어난다
+  if (inWorktree && task.branch && !reviewRange && role.permissions.write)
+    lines.push('', "Don't run the project's test command yourself: the harness runs it right after you finish and sends you the output if it fails.");
   if (reviewRange)
     lines.push(
       '',

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { interpolate } from '@oma/shared';
-import { WIZARD_STEPS, parseBudget, permSummary, presetPreview } from './harness.ts';
+import { DEFAULT_ROLE_SET, TEAM_PRESETS, WIZARD_STEPS, parseBudget, permSummary, presetPreview } from './harness.ts';
 import { harnessChip, HerdrBannerView, herdrAttentionKey, HerdrRequirement, herdrState, HERDR_URL } from './components/HerdrStatus.tsx';
 import { EmptyCard, HARNESS_README_URL } from './components/EmptyState.tsx';
 import { en, enSrv } from './i18n/en.ts';
@@ -21,6 +21,12 @@ describe('harness onboarding helpers', () => {
 
   it('presetPreview uses user language for master, worker language for the rest', () => {
     expect(presetPreview({ user: 'ko', worker: 'en' }).map((r) => `${r.name}:${r.lang}`)).toEqual(['master:ko', 'dev:en', 'git:en']);
+  });
+
+  it('plan-16 Q1: the recommended (first, default) team is the solo developer (master + dev)', () => {
+    expect(DEFAULT_ROLE_SET).toBe('small');
+    expect(TEAM_PRESETS.map((p) => p.id)).toEqual(['small', 'preset', 'empty']);
+    expect(presetPreview({ user: 'ko', worker: 'en' }, DEFAULT_ROLE_SET).map((r) => r.name)).toEqual(['master', 'dev']);
   });
 
   it('permSummary', () => {

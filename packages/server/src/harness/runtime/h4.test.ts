@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { access, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -227,8 +227,11 @@ describe('HarnessRuntime H4 (worktrees, gates)', () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     let testsRun = 0;
+    let started!: () => void;
+    const testStarted = new Promise<void>((r) => (started = r));
     const slowTest = async (cmd: string, cwd: string) => {
       testsRun++;
+      started();
       await gate;
       return runTest(cmd, cwd);
     };
@@ -241,7 +244,7 @@ describe('HarnessRuntime H4 (worktrees, gates)', () => {
     h.status.set(a.assigneeName!, 'idle');
     await writeFile(join(root, a.resultPath!), '# Summary\n\nworker done\n');
     await rt.checkResult(a.resultPath!);
-    for (let i = 0; i < 50 && testsRun === 0; i++) await new Promise((r) => setTimeout(r, 10));
+    await testStarted; // 시간이 아니라 테스트 명령이 실제로 시작된 때까지 (부하에서도 결정적)
     expect(testsRun).toBe(1); // the test command is running on the old side
     await rt.handOver(20); // drain window ends while the test still runs
     release();
@@ -519,6 +522,54 @@ describe('HarnessRuntime H4 (worktrees, gates)', () => {
     await finishWork(rt, h, 'a', { 'a.txt': 'A' });
     expect(policies.at(-1)).toMatchObject({ readOnly: true, owns: [], outputs: [], paths: [], taskId: '' });
     expect(policies).toHaveLength(2);
+    await rt.stop();
+  });
+
+  it('sec-28 S28-5: after a restart the task-end narrowing reads the policy owner from disk (only when it is still that task)', async () => {
+    const h = fakeHerdr(['h4-worker']);
+    const disk = new Map<string, GuardPolicy>();
+    const writes: GuardPolicy[] = [];
+    const guard = { write: async (n: string, p: GuardPolicy) => void (disk.set(n, p), writes.push(p)), read: async (n: string) => disk.get(n) };
+    const rt = make(h, [t('a')], { guard });
+    await rt.start();
+    await rt.plan('g');
+    await rt.tick();
+    expect(disk.get('h4-worker')).toMatchObject({ taskId: 'a', readOnly: false });
+    await rt.stop();
+    // 다시 시작한 런타임 (메모리의 주인 기록 없음) → 끝날 때 디스크 정책의 taskId가 a라서 좁힌다
+    const rt2 = make(h, [], { guard });
+    await rt2.start();
+    await finishWork(rt2, h, 'a', { 'a.txt': 'A' });
+    expect(disk.get('h4-worker')).toMatchObject({ readOnly: true, owns: [], outputs: [], taskId: '' });
+    // 디스크 정책이 다른 Task 것이면 건드리지 않는다
+    disk.set('h4-worker', { role: 'worker', readOnly: false, workdir: root, root, paths: [], owns: ['x/**'], taskId: 'other', outputs: [] });
+    const n = writes.length;
+    await (rt2 as unknown as { narrowGuard(name: string, task: Task): Promise<void> }).narrowGuard('h4-worker', get(rt2, 'a'));
+    expect(writes).toHaveLength(n);
+    expect(disk.get('h4-worker')!.taskId).toBe('other');
+    await rt2.stop();
+  });
+
+  it('sec-28 S28-6: a leftover unregistered _fix-* folder does not block revert/restart (removed; temp names are unique)', async () => {
+    const h = fakeHerdr(['h4-worker', 'h4-worker-2']);
+    const rt = make(h, [t('a'), t('b')]);
+    await rt.start();
+    await rt.plan('g');
+    await rt.tick();
+    const a = get(rt, 'a');
+    await writeFile(join(a.worktree!, 'a.txt'), 'A');
+    await git(a.worktree!, 'add', '.');
+    await git(a.worktree!, 'commit', '-q', '-m', 'a');
+    // oma/a를 쥔 worktree에서 떼어 내기 (다른 브랜치로) → 되돌리기는 임시 worktree를 쓴다
+    await git(a.worktree!, 'switch', '-q', '--detach');
+    const leftover = join(base, 'repo.oma-wt', '_fix-a');
+    await mkdir(join(leftover, 'junk'), { recursive: true });
+    await writeFile(join(leftover, 'junk', 'x'), 'x');
+    const wt = new Worktrees(root, new GitRunner());
+    expect(await wt.restartBranch('oma/a')).toMatchObject({ ok: true });
+    expect(await exists(leftover)).toBe(false);
+    expect((await readdir(join(base, 'repo.oma-wt'))).filter((n) => n.startsWith('_fix-'))).toEqual([]);
+    expect((await git(root, 'rev-parse', 'oma/a')).trim()).toBe((await git(root, 'rev-parse', 'oma/integration')).trim());
     await rt.stop();
   });
 

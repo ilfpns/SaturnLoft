@@ -37,6 +37,60 @@ export function useTakeoverStatus(officeId: string | undefined, on: boolean): [H
   return [status, useCallback(() => setSeq((n) => n + 1), [])];
 }
 
+/** where the holder runs: "this Mac · port 4427" on the same machine (qa-27 U4), else its host name */
+export function holderWhere(held: HarnessTakeoverStatus['heldBy'] | undefined, lockedBy: HarnessRuntimeState['lockedBy']): string {
+  const port = held?.port ?? lockedBy?.port;
+  if (held?.sameMachine && port) return t(/Mac/i.test(globalThis.navigator?.userAgent ?? '') ? 'tk.thisMac' : 'tk.thisComputer', { port });
+  return held?.host ?? lockedBy?.host ?? '?';
+}
+
+/**
+ * qa-27 U4/B3: on Universe and Dashboard a project another SaturnLoft holds says so (it used to look empty and "all clear"),
+ * with [Take over here] (dev-73) and, on this machine, a link to that server's screen
+ */
+export function ProjectHeldBanner({ officeId, project, className = '' }: { officeId: string; project?: string | undefined; className?: string }) {
+  const runtime = useStore((s) => s.runtimes[officeId]);
+  const locked = runtime?.state === 'locked';
+  const [status, reload] = useTakeoverStatus(officeId, locked);
+  const [busy, setBusy] = useState(false);
+  if (!locked || !runtime) return null;
+  const out = runtime.takeover?.outgoing;
+  const where = holderWhere(status?.heldBy, runtime.lockedBy);
+  const port = status?.heldBy?.sameMachine ? (status.heldBy.port ?? runtime.lockedBy?.port) : undefined;
+  const waiting = out && (out.phase === 'waiting' || out.phase === 'handing-over');
+  return (
+    <div className={`rt-warn held-banner ${className}`.trim()} role="status" title={runtime.lockedBy ? t('tk.detail', { pid: runtime.lockedBy.pid, host: runtime.lockedBy.host }) : undefined}>
+      <p className="tk-text">
+        <b>{project ? t('tk.projectHeldIn', { where, project }) : t('tk.projectHeld', { where })}</b> <span className="tk-sub">{waiting ? t('tk.waiting') : t('tk.projectHeldSub')}</span>
+      </p>
+      <div className="tk-actions">
+        {port && (
+          <a className="btn sm ghost" href={`http://127.0.0.1:${port}/`} target="_blank" rel="noopener noreferrer">
+            {t('tk.openThere')} ↗
+          </a>
+        )}
+        {!waiting && (
+          <button
+            type="button"
+            className="btn sm primary"
+            disabled={busy || !!status?.heldBy?.oldVersion}
+            title={t('tk.takeTip')}
+            onClick={() => {
+              setBusy(true);
+              void takeOver(officeId).finally(() => {
+                setBusy(false);
+                reload();
+              });
+            }}
+          >
+            {t('tk.take')}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** [Take over here] (also the lock chip): errors go to the app toast */
 export async function takeOver(officeId: string, force = false): Promise<boolean> {
   try {
@@ -57,7 +111,7 @@ export function TakeoverBanner({ officeId, runtime }: { officeId: string; runtim
   const [confirmForce, setConfirmForce] = useState(false);
   const state = bannerState(runtime, status);
   const held = status?.heldBy;
-  const host = held?.host ?? runtime.lockedBy?.host ?? runtime.takeover?.moved?.host ?? '?';
+  const host = state === 'moved' ? (runtime.takeover?.moved?.host ?? '?') : holderWhere(held, runtime.lockedBy);
   const pid = held?.pid ?? runtime.lockedBy?.pid;
   const out = runtime.takeover?.outgoing ?? status?.takeover?.outgoing;
   const act = async (fn: () => Promise<unknown>) => {
