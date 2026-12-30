@@ -237,7 +237,7 @@ export function homeModel(input: {
   const projects = input.offices.map((o) => {
     const mine = input.tasks.filter((x) => x.office === o.id);
     const goal = blockGoal(mine);
-    const panel = goalPanel(mine);
+    const panel = goalPanel(mine, { gates: input.gates?.[o.id], gatesPending: input.runtimes[o.id]?.gatesPending });
     return { id: o.id, name: o.name, total: o.total, ...(goal ? { goal: goal.title } : {}), ...(panel ? { progress: panel.progress } : {}) };
   });
 

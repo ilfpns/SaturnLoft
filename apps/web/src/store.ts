@@ -3,6 +3,8 @@ import { allowedView, REMOTE } from './remote/mode.ts';
 import { agentsInOffice, masterSelection } from './offices.ts';
 import { pickMainAgent } from './control.ts';
 import { isProgressMessage, upsertEvent, type ProgressEvent } from './universe/masterFlow.ts';
+import { localizeTask } from './views/taskTitle.ts';
+import { subscribeLang } from './i18n/index.ts';
 import type { AgentEvent, AgentState, Conflict, Gate, HarnessRuntimeState, RepoState, ServerMessage, Task } from '@oma/shared';
 
 /** home = phone home (remote mode only, "needs you" first) · phone = Settings > Phone access (laptop only) */
@@ -123,7 +125,7 @@ export function reduceMessage(d: Data, msg: ServerMessage): Partial<Data> {
       const kept = d.firstSeen.filter((id) => id in agents);
       const known = new Set(kept);
       const fresh = msg.agents.map((a) => a.id).filter((id) => !known.has(id));
-      const next: Partial<Data> = { agents, tasks: msg.tasks, firstSeen: [...kept, ...fresh] };
+      const next: Partial<Data> = { agents, tasks: msg.tasks.map(localizeTask), firstSeen: [...kept, ...fresh] };
       if (msg.repos) next.repos = Object.fromEntries(msg.repos.map((r) => [r.officeId, r]));
       next.runtimes = Object.fromEntries((msg.runtimes ?? []).map((r) => [r.officeId, r]));
       if (msg.conflicts) next.conflicts = msg.conflicts;
@@ -143,7 +145,7 @@ export function reduceMessage(d: Data, msg: ServerMessage): Partial<Data> {
       // 외부 하네스 목록만 바뀐다 (오피스 하네스 Task는 'task'로 따로 온다)
       return { tasks: [...msg.tasks, ...d.tasks.filter((t) => t.office)] };
     case 'task':
-      return { tasks: upsertTask(d.tasks, msg.officeId, msg.task) };
+      return { tasks: upsertTask(d.tasks, msg.officeId, localizeTask(msg.task)) };
     case 'harness-runtime': {
       // the server stopped this office's runtime (e.g. `.oma/` got committed, qa-23 M8): forget it
       if (msg.runtime.state === 'stopped') {
@@ -428,3 +430,10 @@ export const useStore = create<Store>((set) => ({
   drawerOpen: false,
   setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
 }));
+
+// qa-26 N4: system title prefixes (plan · replan · review) follow the app language — re-map the tasks we have when it changes
+subscribeLang(() => {
+  const { tasks } = useStore.getState();
+  const next = tasks.map(localizeTask);
+  if (next.some((x, i) => x !== tasks[i])) useStore.setState({ tasks: next });
+});

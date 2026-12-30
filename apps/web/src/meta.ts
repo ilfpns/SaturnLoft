@@ -14,3 +14,10 @@ export function harnessTaskTitle(t: unknown): string | undefined {
   const { title } = t as { title?: unknown };
   return typeof title === 'string' && title ? title : undefined;
 }
+
+/** meta.harnessTask → where it lives (qa-27 U6: the agent panel's task line opens Tasks). Missing pieces → undefined */
+export function harnessTaskRef(t: unknown): { officeId: string; taskId: string } | undefined {
+  if (typeof t !== 'object' || t === null) return undefined;
+  const { officeId, taskId } = t as { officeId?: unknown; taskId?: unknown };
+  return typeof officeId === 'string' && officeId && typeof taskId === 'string' && taskId ? { officeId, taskId } : undefined;
+}

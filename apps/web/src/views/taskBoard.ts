@@ -56,15 +56,23 @@ export interface TimelineStep {
   state: StepState;
   /** 아는 시각만 (epoch ms) */
   ts?: number;
+  /** failed because the user said no (P2 reject) — "rejected by you", not a failed check (qa-26 N2) */
+  byUser?: true;
 }
+
+/** the user rejected this task's change (P2 protected file): not a test / gate failure (qa-26 N2) */
+export const USER_REJECT_CODES: ReadonlySet<string> = new Set(['task.protectedRejected', 'task.protectedReverted', 'task.protectedRevertFailed']);
+export const rejectedByUser = (task: Pick<Task, 'status' | 'reasonMsg'>) => task.status === 'failed' && !!task.reasonMsg && USER_REJECT_CODES.has(task.reasonMsg.code);
 
 const WRITE_STEPS: readonly StepId[] = ['assigned', 'work', 'test', 'review', 'merge'];
 const PLAIN_STEPS: readonly StepId[] = ['assigned', 'work'];
 
 /** 실패한 단계: 병합 충돌 → 합치기, 테스트 게이트 → 검사, 리뷰 차단 → 리뷰, 그 밖 → 작업 */
 function failedStep(task: Task): StepId {
-  if (task.attention === 'merge-conflict') return 'merge';
-  if (task.attention === 'gate-failed' || task.test?.ok === false) return 'test';
+  if (task.attention === 'merge-conflict' || rejectedByUser(task)) return 'merge';
+  if (task.test?.ok === false) return 'test';
+  // gate-failed after passing tests (owns / protected-file stop) stopped the merge, not the check (qa-26 N2)
+  if (task.attention === 'gate-failed') return task.test?.ok ? 'merge' : 'test';
   if (task.review && task.review.blocking !== null && task.review.blocking > 0) return 'review';
   return 'work';
 }
@@ -79,7 +87,9 @@ export function taskTimeline(task: Task): TimelineStep[] {
   const ids = task.branch ? WRITE_STEPS.filter((id) => !ended || (id !== 'test' && id !== 'review') || (id === 'test' ? !!task.test : !!task.review || !!task.reviewTask)) : PLAIN_STEPS;
   let at: number; // 지금 단계 위치 (ids.length = 모두 끝남)
   let failed = false;
-  if (task.status === 'pending' || task.status === 'queued') at = 0;
+  // a held task (pending at a later phase, e.g. a protected-file review before merge) is at that step, not "handed off" (qa-26 N1)
+  if (task.status === 'pending' && task.phase && ids.includes(task.phase)) at = ids.indexOf(task.phase);
+  else if (task.status === 'pending' || task.status === 'queued') at = 0;
   else if (task.status === 'done' || task.status === 'skipped') at = ids.length;
   else if (task.status === 'failed') {
     at = Math.max(1, ids.indexOf(failedStep(task)));
@@ -98,6 +108,7 @@ export function taskTimeline(task: Task): TimelineStep[] {
     const state: StepState = i < at ? 'done' : i === at ? (failed ? 'failed' : doneAll ? 'todo' : 'current') : 'todo';
     // 시각: 맡김 = 보낸(없으면 만든) 시각, 실패한 단계·마지막으로 끝난 단계 = 끝난 시각
     const ts = id === 'assigned' ? (task.startedAt ?? task.createdAt) : state === 'failed' || (state === 'done' && i === at - 1 && doneAll) ? task.endedAt : undefined;
-    return ts !== undefined && state !== 'todo' && state !== 'current' ? { id, state, ts } : { id, state };
+    const byUser = state === 'failed' && rejectedByUser(task) ? { byUser: true as const } : {};
+    return ts !== undefined && state !== 'todo' && state !== 'current' ? { id, state, ts, ...byUser } : { id, state, ...byUser };
   });
 }

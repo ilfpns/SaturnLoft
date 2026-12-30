@@ -45,7 +45,8 @@ export function parseHarnessUserSettings(raw: unknown): HarnessUserSettings {
   if (cap(caps.specialists)) dailyCaps.specialists = cap(caps.specialists)!;
   if (cap(caps.replans)) dailyCaps.replans = cap(caps.replans)!;
   const c = typeof r.consent === 'object' && r.consent !== null ? (r.consent as Record<string, unknown>) : {};
-  return { orchestration, dailyCaps, consent: { alwaysAllowSpecialists: c.alwaysAllowSpecialists === true, crossModelReview: c.crossModelReview === true, mcpRoles: c.mcpRoles === true } };
+  const declined = typeof r.declinedLocal === 'object' && r.declinedLocal !== null && !orchestrationError(r.declinedLocal) ? { declinedLocal: { ...(r.declinedLocal as Partial<HarnessOrchestration>) } } : {};
+  return { orchestration, dailyCaps, consent: { alwaysAllowSpecialists: c.alwaysAllowSpecialists === true, crossModelReview: c.crossModelReview === true, mcpRoles: c.mcpRoles === true }, ...declined };
 }
 
 /** `ee` in config.json */

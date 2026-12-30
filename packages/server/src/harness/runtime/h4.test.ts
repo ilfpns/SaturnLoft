@@ -684,6 +684,30 @@ describe('HarnessRuntime H4 (worktrees, gates)', () => {
     await rt.stop();
   });
 
+  it('qa-26 N3: a user rejection is not a worker failure — no failed goal event, and the retry attempt does not count toward "failed 3 times"', async () => {
+    const h = fakeHerdr(['h4-worker']);
+    const pkg = '{\n  "name": "x",\n  "version": "1.0.0"\n}\n';
+    await writeFile(join(root, 'package.json'), pkg);
+    await git(root, 'add', '.');
+    await git(root, 'commit', '-q', '-m', 'pkg');
+    const rt = make(h, [t('bump', { covers: ['c1'], owns: ['package.json', 'notes.txt', 'n2.txt'], planGoalId: 'g-n3x001' })]);
+    await rt.start();
+    await rt.plan('g');
+    await rt.tick();
+    const events = (rt as unknown as { goalEvents: { ok: boolean; attempts: number }[] }).goalEvents;
+    await finishWork(rt, h, 'bump', { 'package.json': pkg.replace('1.0.0', '2.0.0'), 'notes.txt': 'n' });
+    expect(get(rt, 'bump')).toMatchObject({ status: 'pending', attention: 'protected-review' });
+    expect(await rt.protectedDecision('bump', { approve: false })).toMatchObject({ status: 'failed', userRejects: 1, reasonMsg: { code: 'task.protectedReverted' } });
+    expect(events.filter((e) => !e.ok)).toEqual([]); // the user's "no" feeds neither replan nor escalation
+    await rt.patch('bump', { status: 'queued' });
+    await rt.tick();
+    expect(get(rt, 'bump').attempts).toBe(2);
+    await finishWork(rt, h, 'bump', { 'n2.txt': 'n2' });
+    expect(get(rt, 'bump')).toMatchObject({ status: 'done' });
+    expect(events.at(-1)).toMatchObject({ ok: true, attempts: 1 }); // 2 dispatches − 1 user rejection
+    await rt.stop();
+  });
+
   it('D106 (real git): a new package.json is deleted on reject; a failed revert offers "discard branch and start over"', async () => {
     const h = fakeHerdr(['h4-worker', 'h4-worker-2']);
     const rt = make(h, [t('np', { covers: ['c1'], owns: ['sub/package.json', 'n.txt'], planGoalId: 'g-p2x002' }), t('dirty')]);

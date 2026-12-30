@@ -34,9 +34,9 @@ const NAV: { view: View; icon: IconName; label: () => string }[] = [
 
 /** Phone (view only, slice 1): home first; no task graph (goal box, harness controls) and no connections (settings) */
 const REMOTE_NAV: typeof NAV = [{ view: 'home', icon: 'home', label: () => t('rm.home') }, ...NAV.filter((n) => n.view === 'lobby' || n.view === 'office' || n.view === 'dashboard')];
-/** brief-27 §3-4: one "Universe" item (lobby + office are its levels) · Dashboard · Tasks · Connections */
-// brief-27 §3-8: no "Tasks" item — Tasks opens from a dashboard project row or "···" › Tasks
-const UNIVERSE_NAV: typeof NAV = [{ view: 'office', icon: 'office', label: () => t('u.tab') }, ...NAV.filter((n) => n.view !== 'lobby' && n.view !== 'office' && n.view !== 'graph')];
+/** brief-27 §3-4: one "Universe" item (lobby + office are its levels) · Dashboard · Tasks · Connections · Mobile */
+// qa-27 U6: Tasks (results and approvals) is a menu item again — it was only under "···" and the dashboard project rows
+const UNIVERSE_NAV: typeof NAV = [{ view: 'office', icon: 'office', label: () => t('u.tab') }, ...NAV.filter((n) => n.view !== 'lobby' && n.view !== 'office')];
 const navItems = (universe = false) => (REMOTE ? REMOTE_NAV : universe ? UNIVERSE_NAV : NAV);
 /** 위쪽 경로에서 로고 글씨로 쓰는 화면 이름 (brief-30 §12) */
 const WORDMARK: Partial<Record<View, 'wm.space' | 'wm.dashboard' | 'wm.connections' | 'wm.mobile'>> = { lobby: 'wm.space', dashboard: 'wm.dashboard', connections: 'wm.connections', phone: 'wm.mobile' };
@@ -96,7 +96,7 @@ export function Rail() {
   /** 개수 배지: 0이면 숨김. Tasks = 내 승인 필요 */
   // qa-21 M1: one "waiting for you" number everywhere — agents waiting for a reply + pending merge approvals (failing
   // agents are not waiting for you). Space / Universe = across projects (qa-19 B2), classic Project = this project
-  const waitingAll = useStore((s) => waitingTotal(s.agents, s.runtimes));
+  const waitingAll = useStore((s) => waitingTotal(s.agents, s.runtimes, s.tasks));
   const phoneMark = usePhoneStatus((p): PhoneMark => (REMOTE ? 'off' : p.status?.running ? 'on' : pauseNeedsHint(p.status) ? 'paused' : 'off'));
   const markLabel = (label: string) => `${label} · ${t(phoneMark === 'on' ? 'ph.markOn' : phoneMark === 'paused' ? 'ph.markPaused' : 'ph.markOff')}`;
   const waitingHere = current ? current.waiting + gatesPending : 0;

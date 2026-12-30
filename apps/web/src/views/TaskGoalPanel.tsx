@@ -18,7 +18,9 @@ export function TaskGoalPanel({ goal, lead, budget, direct = false }: { goal: Go
         <div className="ez-grow">
           <div className="tgp-k">{t('tgp.current')}</div>
           <h2 className="tgp-title">{goal.title}</h2>
-          <div className="tgp-sub">{direct ? t('tgp.direct', { n: goal.total }) : t('tgp.split', { lead: lead ?? t('u.lead'), n: goal.total })}</div>
+          <div className="tgp-sub">
+            {goal.planning ? t('tgp.planning', { lead: lead ?? t('u.lead') }) : direct || !goal.split ? t('tgp.direct', { n: goal.total }) : t('tgp.split', { lead: lead ?? t('u.lead'), n: goal.total })}
+          </div>
         </div>
         {budget && budget.limitUsd !== null && <div className="tgp-cost">{t('tgp.cost', { usd: formatUsd(budget.todayUsd), max: formatUsd(budget.limitUsd) })}</div>}
       </header>
@@ -26,6 +28,8 @@ export function TaskGoalPanel({ goal, lead, budget, direct = false }: { goal: Go
         <span className="tgp-pct">{pct}%</span>
         <span className="tgp-count">{t('tgp.count', { done: goal.done, n: goal.total, running: goal.running })}</span>
       </div>
+      {/* brief-34 §3-7: done work that still waits for the user's merge into main stays below 100% */}
+      {goal.next === 'merge-approval' && <p className="tgp-next">{t('tgp.nextMerge')}</p>}
       <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={t('tgp.label')}>
         <Ticks n={80} ratio={goal.progress} height={34} />
       </div>

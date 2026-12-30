@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AgentSource, HerdrCheck, Task, TaskAttention, TaskFiles, TaskPatch, TaskPhase, TaskStatus } from '@oma/shared';
-import { decideProtected, fetchHarness, fetchProtectedDiff, fetchTaskFiles, patchOfficeTask, restartTaskBranch, roleChangeAction } from '../api.ts';
+import { decideProtected, fetchHarness, fetchProtectedDiff, fetchTaskFiles, patchOfficeTask, restartTaskBranch } from '../api.ts';
 import { useStore } from '../store.ts';
 import { useEscLayer } from '../escape.ts';
 import { labels, msgText, t } from '../i18n/index.ts';
@@ -14,6 +14,7 @@ import { relTime } from '../time.ts';
 import { taskTimeline, type StepId, type StepState } from './taskBoard.ts';
 import { focusTarget } from './autoStartModel.ts';
 import { openPane } from './AutoStart.tsx';
+import { RoleChangeReview } from './ChangeReview.tsx';
 import { ResultSummary } from './ResultSummary.tsx';
 
 export const STATUS_LABEL: Record<TaskStatus, string> = labels({
@@ -85,7 +86,7 @@ export function TaskTimeline({ task }: { task: Task }) {
         <li key={st.id} className={`tl-step ${st.state}`} aria-current={st.state === 'current' ? 'step' : undefined}>
           <StatusDot tone={STEP_TONE[st.state]} glyph={STEP_GLYPH[st.state]} />
           <span className="tl-step-name">
-            {st.state === 'failed' ? STEP_FAILED[st.id] : st.state === 'skipped' ? t('tb.stMergeNone') : st.state === 'current' && st.id === 'work' ? t('tb.stWorking') : STEP_LABEL[st.id]}
+            {st.state === 'failed' ? (st.byUser ? t('tb.stRejectedByMe') : STEP_FAILED[st.id]) : st.state === 'skipped' ? t('tb.stMergeNone') : st.state === 'current' && st.id === 'work' ? t('tb.stWorking') : STEP_LABEL[st.id]}
             {st.id === 'review' && reviewerRole && <span className="role-of"> · {reviewerRole}</span>}
             <span className="sr-only"> — {STEP_STATE[st.state]}</span>
           </span>
@@ -153,19 +154,8 @@ function HoldActions({ officeId, task, onToast }: { officeId: string; task: Task
       setBusy(false);
     }
   };
-  if (task.attention === 'role-changed' && task.role) {
-    const role = task.role;
-    return (
-      <div className="ts-btns">
-        <button className="btn primary ez-grow" type="button" disabled={busy} title={t('ts.roleAcceptTip')} onClick={() => void run(() => roleChangeAction(officeId, role, 'accept').then(() => undefined), t('ts.roleAccepted', { role }))}>
-          {t('ts.roleAccept')}
-        </button>
-        <button className="btn" type="button" disabled={busy} title={t('ts.roleRestoreTip')} onClick={() => void run(() => roleChangeAction(officeId, role, 'restore').then(() => undefined), t('ts.roleRestored', { role }))}>
-          {t('ts.roleRestore')}
-        </button>
-      </div>
-    );
-  }
+  // qa-26 M2/N6: the role file's diff first; restoring is the recommended choice, using the change asks once more
+  if (task.attention === 'role-changed' && task.role) return <RoleChangeReview officeId={officeId} role={task.role} onToast={onToast} />;
   // D106: 보호 파일 되돌리기 실패 → 브랜치를 integration에서 새로 + 대기열
   if (task.revertFailed)
     return (
@@ -303,7 +293,7 @@ export function TaskSide({
   const failed = task.status === 'failed';
   // 검사·리뷰·합치기에서 실패했으면 그 단계 이름 (알림 이름보다 쉽다)
   const failedStep = failed ? taskTimeline(task).find((st) => st.state === 'failed') : undefined;
-  const failedStepLabel = failedStep && failedStep.id !== 'work' && failedStep.id !== 'assigned' ? STEP_FAILED[failedStep.id] : undefined;
+  const failedStepLabel = failedStep?.byUser ? t('tb.stRejectedByMe') : failedStep && failedStep.id !== 'work' && failedStep.id !== 'assigned' ? STEP_FAILED[failedStep.id] : undefined;
   const when = task.endedAt ?? task.startedAt;
   const noticeSub = [task.test && !task.test.ok && task.test.command ? task.test.command : undefined, when !== undefined ? relTime(when, Date.now()) : undefined].filter(Boolean).join(' · ');
 

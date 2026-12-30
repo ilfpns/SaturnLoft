@@ -1,0 +1,35 @@
+import type { Task } from '@oma/shared';
+import { blockGoal, currentBatch } from './blockModel.ts';
+
+/**
+ * qa-27 U5: "<goal> — done [See the result]". A project's current goal is done when every counted task finished
+ * (lead-planned: the goalBatch work; otherwise the goal's tasks). Key = which goal, so each one is announced once.
+ */
+export interface GoalDone {
+  officeId: string;
+  key: string;
+  goal: string;
+  /** the task whose result to open (the last one that ended) */
+  taskId: string;
+}
+
+const finished = (x: Task) => x.status === 'done' || x.status === 'skipped';
+
+export function doneGoals(tasks: readonly Task[]): GoalDone[] {
+  const byOffice = new Map<string, Task[]>();
+  for (const x of tasks) if (x.office) byOffice.set(x.office, [...(byOffice.get(x.office) ?? []), x]);
+  const out: GoalDone[] = [];
+  for (const [officeId, mine] of byOffice) {
+    const main = mine.filter((x) => !x.reviewOf);
+    const batch = currentBatch(main);
+    const work = batch ? batch.work : (() => {
+      const g = blockGoal(main);
+      return g ? main.filter((x) => (x.goal ?? x.title) === g.title) : [];
+    })();
+    if (!work.length || !work.every(finished)) continue;
+    const goal = batch?.goal ?? blockGoal(main)?.title ?? work[0]!.title;
+    const last = work.reduce((a, b) => ((b.endedAt ?? 0) >= (a.endedAt ?? 0) ? b : a));
+    out.push({ officeId, key: `${officeId}:${batch?.id ?? goal}:${work.length}`, goal, taskId: last.id });
+  }
+  return out;
+}

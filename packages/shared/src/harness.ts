@@ -132,6 +132,11 @@ export interface HarnessUserSettings {
   dailyCaps: { specialists?: number; replans?: number };
   /** 동의 (모두 기본 꺼짐) — 강제(D90)가 들어간 뒤에 쓰는 자리 (S25-7/S25-9 스텁) */
   consent: { alwaysAllowSpecialists: boolean; crossModelReview: boolean; mcpRoles: boolean };
+  /**
+   * qa-26 M2 / brief-34 §3-6 [Keep previous settings]: the `.oma/config.json` orchestration the user looked at and declined.
+   * While the file still says exactly this, it isn't offered again; any other edit is
+   */
+  declinedLocal?: Partial<HarnessOrchestration>;
 }
 export const DEFAULT_HARNESS_USER_SETTINGS: HarnessUserSettings = { orchestration: {}, dailyCaps: {}, consent: { alwaysAllowSpecialists: false, crossModelReview: false, mcpRoles: false } };
 
@@ -158,6 +163,8 @@ export interface HarnessLock {
   /** dev-73 (plan-11 §5.1): random id of the holding server process; `handing-over` while it hands the office to another */
   instanceId?: string;
   state?: 'handing-over';
+  /** the holder's local web port (qa-27 U4: "another SaturnLoft (this Mac · port 4427)") */
+  port?: number;
 }
 
 /**
@@ -187,7 +194,7 @@ export interface HarnessTakeoverView {
 /** GET /api/offices/:id/harness/takeover */
 export interface HarnessTakeoverStatus {
   /** the live holder (another server). Missing = nobody else holds it */
-  heldBy?: { host: string; pid: number; sameMachine: boolean; lastBeatMs?: number; stale: boolean; oldVersion?: boolean };
+  heldBy?: { host: string; pid: number; sameMachine: boolean; lastBeatMs?: number; stale: boolean; oldVersion?: boolean; port?: number };
   /** this server runs the office */
   mine: boolean;
   takeover?: HarnessTakeoverView;

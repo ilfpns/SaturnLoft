@@ -177,9 +177,27 @@ export const BLOCK_STAR_EYES: readonly (readonly [number, number])[] = [
 const finished = (task: Task) => task.status === 'done' || task.status === 'skipped';
 
 /** 목표 칩: 가장 최근 작업의 목표(없으면 제목) · 끝난 수 / 전체. 리뷰 작업은 세지 않는다 */
+/**
+ * qa-26 M1: the lead's plan gives every task its own `goal` (the task objective); the user's goal is `goalBatch` (id = the plan
+ * task). The current goal = the batch of the newest task that has one; its work = that batch minus plan/replan and review tasks
+ */
+export function currentBatch(tasks: readonly Task[]): { id: string; goal: string; all: Task[]; work: Task[] } | undefined {
+  const withBatch = tasks.filter((x) => x.goalBatch);
+  if (!withBatch.length) return undefined;
+  const newest = withBatch.reduce((a, b) => ((b.createdAt ?? 0) >= (a.createdAt ?? 0) ? b : a));
+  const batch = newest.goalBatch!;
+  const all = tasks.filter((x) => x.goalBatch?.id === batch.id || x.id === batch.id);
+  return { id: batch.id, goal: batch.goal, all, work: all.filter((x) => !x.reviewOf && !x.kind) };
+}
+
 export function blockGoal(tasks: readonly Task[]): BlockGoal | undefined {
   const main = tasks.filter((x) => !x.reviewOf);
   if (main.length === 0) return undefined;
+  const batch = currentBatch(main);
+  if (batch) {
+    const mine = batch.work.length ? batch.work : batch.all;
+    return { title: batch.goal, done: mine.filter(finished).length, total: mine.length };
+  }
   const newest = (list: readonly Task[]) => list.reduce((a, b) => ((b.createdAt ?? 0) >= (a.createdAt ?? 0) ? b : a));
   // 목표 문장이 있는 가장 최근 작업 (나눠진 작업들은 같은 목표를 단다), 없으면 가장 최근 작업 제목
   const withGoal = main.filter((x) => x.goal);

@@ -3,6 +3,7 @@ import { MasterPanel } from './universe/MasterPanel.tsx';
 import { WaitingPop } from './universe/WaitingPop.tsx';
 import { HandoffOffer } from './views/HandoffOffer.tsx';
 import { TakeoverNotice } from './views/Takeover.tsx';
+import { GoalDoneNotice } from './views/GoalDone.tsx';
 import { shownMode, useStore, type View } from './store.ts';
 import { Head, Rail } from './components/shell/Shell.tsx';
 import { Starfield } from './components/shell/Starfield.tsx';
@@ -26,7 +27,7 @@ import { useDisconnected, useStationEmpty } from './hooks.ts';
 import { reconnectNow } from './ws.ts';
 import { retryableLazy, RouteBoundary } from './routes.tsx';
 import { allowedView, REMOTE } from './remote/mode.ts';
-import { AddHomeHint, RemoteGate, RemoteTabs, RemoteUnreachable, useAddHomeOnce } from './remote/RemoteChrome.tsx';
+import { AddHomeHint, RemoteGate, RemoteTabs, RemoteUnreachable } from './remote/RemoteChrome.tsx';
 import { watchPhoneStatus } from './remote/status.ts';
 import { watchUiLang } from './api.ts';
 // 오피스 외 뷰는 열 때 불러온다 (작업 그래프의 xyflow 등으로 첫 화면이 무거워지지 않게).
@@ -142,7 +143,8 @@ function AppMain() {
 
   // laptop: keep the "Phone access on" chip honest (sec-15 S1)
   useEffect(() => (REMOTE ? undefined : watchPhoneStatus()), []);
-  const [addHome, setAddHome] = useAddHomeOnce();
+  // the steps sheet opens only on request (menu › Add to Home Screen, or the note on the phone home — qa-27 U12)
+  const [addHome, setAddHome] = useState(false);
   // app language → server (result summaries are written in it, dev-70); again after a reconnect
   useEffect(() => (REMOTE || !connected ? undefined : watchUiLang()), [connected]);
 
@@ -337,6 +339,7 @@ function AppMain() {
       {!REMOTE && <AssignDialog />}
       {!REMOTE && <HandoffOffer />}
       {!REMOTE && <TakeoverNotice />}
+      {!REMOTE && <GoalDoneNotice />}
       <VersionBanner />
       {!classic && !REMOTE && <WaitingPop />}
       <Notice />

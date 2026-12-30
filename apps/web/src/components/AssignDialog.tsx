@@ -113,7 +113,10 @@ function AssignBox({ officeId, onClose, onSetup }: { officeId: string; onClose: 
     try {
       const r = await postOfficeGoal(officeId, text);
       // the default planner doesn't split anything: don't say the Master did (qa-23 N4)
-      useStore.getState().notify(t(r.planner === 'noop' ? 'as.sentDirect' : 'as.sent', { n: r.tasks.length }));
+      // qa-27 B2: only say the Master splits it when a plan task went to the Master; otherwise it went as it is
+      const planning = r.tasks.some((x) => x.kind === 'plan');
+      const split = !planning && r.planner !== 'noop' && r.tasks.length > 1;
+      useStore.getState().notify(planning ? t('as.sent', { n: 0 }) : split ? t('as.sent', { n: r.tasks.length }) : t('as.sentDirect', { n: r.tasks.length }));
       onClose();
     } catch (e) {
       setError(e instanceof ApiError ? t('tg.sendFailed', { error: e.message }) : t('keys.noServer'));

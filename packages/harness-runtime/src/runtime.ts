@@ -66,6 +66,8 @@ export interface HarnessRuntimeOptions {
   runTest?: TestRunner;
   /** sec-29 S29-3: is `.oma/lock` still this server's? Checked right before a merge into the integration branch (default: yes) */
   stillMine?: () => Promise<boolean>;
+  /** the `.oma` orchestration the user declined ([이전 설정 유지], qa-26 M2) */
+  orchestrationDeclined?: () => Promise<Partial<HarnessOrchestration> | undefined>;
   /** 게이트 목록이 바뀜 */
   onGates?: (gates: Gate[]) => void;
   /** 충돌 점검(ConflictScanner)이 정한 보류: 배정에서 뺄 담당, 쓰기 Task 보류 사유 */
@@ -148,6 +150,15 @@ async function writeAtomic(path: string, text: string): Promise<void> {
   await writeFile(tmp, text);
   await rename(tmp, path);
 }
+
+const sameOrchestration = (a: Partial<HarnessOrchestration>, b: Partial<HarnessOrchestration>) => {
+  const ka = Object.keys(a).sort();
+  const kb = Object.keys(b).sort();
+  return ka.length === kb.length && ka.every((k, i) => k === kb[i] && a[k as keyof HarnessOrchestration] === b[k as keyof HarnessOrchestration]);
+};
+
+/** the user rejected the task's protected change (P2): a decision, not a failure (qa-26 N3) */
+const USER_REJECT_CODES: ReadonlySet<string> = new Set(['task.protectedRejected', 'task.protectedReverted', 'task.protectedRevertFailed']);
 
 /** 목표 이벤트: 계획에서 온 Task 하나가 끝남(성공·실패·재시도) */
 interface GoalEvent {
@@ -481,7 +492,7 @@ export class HarnessRuntime {
     const now = this.now();
     const task: Task = {
       id,
-      title: `계획: ${goal.replace(/\s+/g, ' ').trim()}`.slice(0, 120),
+      title: `Plan: ${goal.replace(/\s+/g, ' ').trim()}`.slice(0, 120),
       deps: [],
       office: this.officeId,
       status: 'queued',
@@ -694,7 +705,10 @@ export class HarnessRuntime {
         this.orchestration = { ...DEFAULT_ORCHESTRATION, ...home };
         const local = this.config?.orchestration ?? {};
         const diff = Object.fromEntries(Object.entries(local).filter(([k, v]) => this.orchestration[k as keyof HarnessOrchestration] !== v)) as Partial<HarnessOrchestration>;
-        this.orchestrationPending = Object.keys(diff).length ? diff : undefined;
+        // [이전 설정 유지] (qa-26 M2): the user declined exactly this local orchestration — don't offer it again until it changes
+        const declined = await this.opts.orchestrationDeclined?.().catch(() => undefined);
+        const same = !!declined && sameOrchestration(declined, local);
+        this.orchestrationPending = Object.keys(diff).length && !same ? diff : undefined;
       } catch {
         // 읽지 못하면 지난 값 유지
       }
@@ -760,6 +774,8 @@ export class HarnessRuntime {
     const failed = task.status === 'failed' || (prev === 'running' && task.status === 'queued');
     if (task.status !== 'done' && !failed) return;
     const code = task.reasonMsg?.code;
+    // qa-26 N3 (master decision): the user saying no isn't a worker failure — it never counts toward replan or escalation
+    if (failed && code && USER_REJECT_CODES.has(code)) return;
     const kind = !failed
       ? undefined
       : task.attention === 'merge-conflict'
@@ -771,7 +787,9 @@ export class HarnessRuntime {
             : code === 'task.reviewBlocking'
               ? 'review'
               : 'other';
-    this.goalEvents.push({ goalId: task.planGoalId, ok: !failed, merged: !!patch.mergedAs, covers: [...(task.covers ?? [])], attempts: task.attempts ?? 0, ...(kind ? { kind } : {}) });
+    // attempts after a user rejection (retry) don't count toward "failed 3 times" either
+    const attempts = Math.max(0, (task.attempts ?? 0) - (task.userRejects ?? 0));
+    this.goalEvents.push({ goalId: task.planGoalId, ok: !failed, merged: !!patch.mergedAs, covers: [...(task.covers ?? [])], attempts, ...(kind ? { kind } : {}) });
   }
 
   /** 바뀐 Task 알리기 (판 번호를 올린다 — 웹은 더 낮은 판의 응답을 버린다) */
@@ -1637,7 +1655,7 @@ export class HarnessRuntime {
     for (let n = 2; ids.has(id); n++) id = `contract-${task.id}-${n}`;
     const review: Task = {
       id,
-      title: `계약 리뷰: ${task.title}`,
+      title: `Contract review: ${task.title}`,
       deps: [],
       office: this.officeId,
       status: 'queued',
@@ -1828,7 +1846,7 @@ export class HarnessRuntime {
     for (let n = 2; ids.has(id); n++) id = `replan-${goal.goalId}-${goal.replans + 1}-${n}`;
     const task: Task = {
       id,
-      title: `다시 계획: ${goal.goal.replace(/\s+/g, ' ').trim()}`.slice(0, 120),
+      title: `Replan: ${goal.goal.replace(/\s+/g, ' ').trim()}`.slice(0, 120),
       deps: [],
       office: this.officeId,
       status: 'queued',
@@ -2073,11 +2091,11 @@ export class HarnessRuntime {
       const rev = task.branch && this.wt ? await this.wt.revertFiles(task.branch, files) : { ok: false as const, ...reasonOf(msg('task.noWorktree')) };
       const note = `The user rejected the change to ${files.join(', ')}; the harness reverted it on your branch. Don't change ${files.length > 1 ? 'those files' : 'that file'} again unless the task asks for it.`;
       if (rev.ok)
-        this.update(task, { status: 'failed', attention: 'gate-failed', ...reasonOf(msg('task.protectedReverted', { files: list })), endedAt: this.now(), lastFailure: note }, ['phase', 'gatedFiles', 'gatedHead', 'testedHead', 'revertFailed']);
+        this.update(task, { status: 'failed', attention: 'gate-failed', userRejects: (task.userRejects ?? 0) + 1, ...reasonOf(msg('task.protectedReverted', { files: list })), endedAt: this.now(), lastFailure: note }, ['phase', 'gatedFiles', 'gatedHead', 'testedHead', 'revertFailed']);
       else
         this.update(
           task,
-          { status: 'failed', attention: 'gate-failed', revertFailed: true, ...reasonOf(msg('task.protectedRevertFailed', { files: list, error: textOf(rev.reasonMsg ?? rev.reason ?? '?') })), endedAt: this.now(), lastFailure: note },
+          { status: 'failed', attention: 'gate-failed', revertFailed: true, userRejects: (task.userRejects ?? 0) + 1, ...reasonOf(msg('task.protectedRevertFailed', { files: list, error: textOf(rev.reasonMsg ?? rev.reason ?? '?') })), endedAt: this.now(), lastFailure: note },
           ['phase'],
         );
       this.opts.log?.('harness protected revert', { office: this.officeId, task: task.id, ok: rev.ok });
@@ -2137,7 +2155,7 @@ export class HarnessRuntime {
     for (let n = 2; ids.has(id); n++) id = `review-${task.id}-${n}`;
     const review: Task = {
       id,
-      title: `리뷰: ${task.title}`,
+      title: `Review: ${task.title}`,
       deps: [task.id],
       office: this.officeId,
       status: 'queued',

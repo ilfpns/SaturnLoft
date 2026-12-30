@@ -154,3 +154,28 @@ describe('sec-25 harness security (role trust, user-owned settings)', () => {
     expect(Object.keys(home.harness)).toEqual([root]);
   });
 });
+
+describe('qa-26 M2: [Keep previous settings]', () => {
+  it('keep-local declines exactly that .oma change: not pending, not applied; a different edit is pending again', async () => {
+    await initEmpty();
+    const cfgPath = join(root, '.oma', 'config.json');
+    const cfg = JSON.parse(await readFile(cfgPath, 'utf8')) as Record<string, unknown>;
+    await writeFile(cfgPath, JSON.stringify({ ...cfg, orchestration: { review: false, contracts: false } }));
+    const rt = (await runtimes.get(OFFICE)) as unknown as { tick(): Promise<void>; runtimeState(): { orchestrationPending?: unknown } };
+    await rt.tick();
+    expect(rt.runtimeState().orchestrationPending).toEqual({ review: false, contracts: false });
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/harness/settings/keep-local` })).statusCode).toBe(403);
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/harness/settings/keep-local`, headers: H })).statusCode).toBe(200);
+    await rt.tick();
+    expect(rt.runtimeState().orchestrationPending).toBeUndefined();
+    // nothing was applied: the approved settings still have review on (default)
+    const s = (await app!.inject(`/api/offices/${OFFICE}/harness/settings`)).json() as { settings: { orchestration: object; declinedLocal?: object } };
+    expect(s.settings.orchestration).toEqual({});
+    expect(s.settings.declinedLocal).toEqual({ review: false, contracts: false });
+    // the agent edits it again → asked again
+    await writeFile(cfgPath, JSON.stringify({ ...cfg, orchestration: { review: false, contracts: false, acceptanceList: false } }));
+    await rt.tick();
+    expect(rt.runtimeState().orchestrationPending).toEqual({ review: false, contracts: false, acceptanceList: false });
+  });
+});
+

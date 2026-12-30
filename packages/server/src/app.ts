@@ -311,6 +311,8 @@ export async function buildApp(
   });
   const runtimes: HarnessRuntimes = new HarnessRuntimes({
     info: runtimeInfo,
+    // the lock says which port this server answers on (qa-27 U4: "another SaturnLoft — this Mac · port 4427"); tests override lockEnv
+    lockEnv: { port: info.port },
     offices: () => offices().filter((o) => o.path),
     ...(oma.committed ? { committed: (root: string) => oma.committed!(root) } : {}),
     // OMA_HARNESS가 없으면 오피스는 리더 계획 (plan-12 H7b): 리더 pane이 없으면 예전처럼 목표 = Task 1개 (나누지 않았다고 알림)
@@ -336,6 +338,7 @@ export async function buildApp(
     // sec-25: 사용자 설정(홈)의 orchestration·하루 상한, 역할 지문 보류, role-guard 정책, 비밀 가리기
     extras: (_officeId, root) => ({
       orchestration: async () => (await store.harnessSettings(root)).orchestration,
+      orchestrationDeclined: async () => (await store.harnessSettings(root)).declinedLocal,
       dailyCaps: async () => (await store.harnessSettings(root)).dailyCaps,
       redact: redactSecrets,
       ...(roleTrust ? { roleHold: (role: RoleDef) => roleTrust.hold(root, role.name) } : {}),
