@@ -356,6 +356,13 @@ export class HarnessRuntimes {
     return this.opts.runtime?.now?.() ?? Date.now();
   }
 
+  /** 이어받기·넘겨주기가 진행 중 (NS1b: 그동안 새 역할을 만들지 않는다) */
+  takeoverBusy(officeId: string): boolean {
+    if (this.handing.has(officeId) || this.incoming.get(officeId)?.handingOver) return true;
+    const o = this.outgoing.get(officeId);
+    return !!o && (o.phase === 'waiting' || o.phase === 'handing-over');
+  }
+
   /** 화면에 보일 이어받기 상태 (없으면 undefined) */
   private view(officeId: string): HarnessTakeoverView | undefined {
     const v: HarnessTakeoverView = {};

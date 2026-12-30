@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { HarnessConfig, MergeCard, MergeDoneData, PermissionWait, ProgressEvent, ProposalCard, RoleDef, Task } from '@oma/shared';
-import { proposalRel } from '@oma/harness-core';
+import { parseRole, proposalRel } from '@oma/harness-core';
 import { HarnessRuntime, HerdrCallError, HerdrDispatcher, PROGRESS_FILE, type GuardPolicy, type HerdrExec } from '@oma/harness-runtime';
 import { Bus } from '../../bus.ts';
 import type { LlmClient } from '../../adapters/apiKey.ts';
@@ -351,5 +351,143 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
     await noLead.onTask('o', { id: 'z', title: 'Z', deps: [], status: 'done', summary: 'needs-decision: Which heading level?\ndev done', attempts: 1 }, rt);
     expect(events.filter((e) => e.id === 'question:z:1:0').at(-1)).toMatchObject({ data: { to: 'user', topic: 'master-unavailable', state: 'open' } });
     await rt.stop();
+  });
+
+  describe('NS1b: new roles from the proposal (D116)', () => {
+    /** 오피스 역할 (만든 역할이 바로 보이게 바뀌는 목록) + 역할 파일 쓰기·pane 띄우기 */
+    function setupRoles(opts: { budgetStop?: boolean; takeover?: boolean } = {}) {
+      const h = fakeHerdr(['ns-master', 'ns-dev']);
+      const events: ProgressEvent[] = [];
+      const office: RoleDef[] = [...ROLES];
+      const made: { name: string; text: string }[] = [];
+      let flow!: MasterFlow;
+      const rt: HarnessRuntime = new HarnessRuntime({
+        officeId: 'o',
+        root,
+        prefix: 'ns',
+        roles: async () => office,
+        config: async () => config,
+        dispatcher: new HerdrDispatcher({ prefix: 'ns', exec: h.exec }),
+        planner: { id: 'fake', plan: async (goal) => [{ id: 'onb', title: 'Onboarding page', goal, deps: [], status: 'queued', role: 'dev' } as Task] },
+        ctx: ctx(),
+        git: new GitRunner(),
+        runTest: async () => ({ ok: true, command: 'npm test', code: 0, tail: 'ok', ms: 1 }),
+        tickMs: 0,
+        watch: false,
+        onTask: (t) => void flow.onTask('o', t, rt),
+        onGates: (g) => void flow.onGates('o', g, rt),
+      });
+      if (opts.budgetStop) (rt as unknown as { runtimeState(): unknown }).runtimeState = () => ({ officeId: 'o', state: 'running', prefix: 'ns', planner: 'fake', budget: { todayUsd: 5, limitUsd: 5, state: 'stop' } });
+      flow = new MasterFlow({
+        office: async () => ({ root, prefix: 'ns', roles: async () => office, lang: 'en' }),
+        runtime: async () => rt,
+        herdr: h.exec,
+        broadcast: (_o, e) => events.push(e),
+        takeoverBusy: () => !!opts.takeover,
+        roles: {
+          create: async (_o, name, text) => {
+            if (office.some((r) => r.name === name)) return { error: 'exists', status: 409 };
+            await mkdir(join(root, '.oma', 'roles'), { recursive: true });
+            await writeFile(join(root, '.oma', 'roles', `${name}.md`), text, { flag: 'wx' });
+            const { role } = parseRole(text, { file: `${name}.md` });
+            office.push(role!);
+            made.push({ name, text });
+            return { file: `.oma/roles/${name}.md` };
+          },
+          start: async (_o, name) => {
+            h.status.set(`ns-${name}`, 'idle');
+            return { agent: `ns-${name}`, paneId: `p-ns-${name}`, state: 'ready', message: 'started' };
+          },
+        },
+      });
+      return { h, rt, flow, events, office, made };
+    }
+    const propose = async (flow: MasterFlow, newRoles: unknown[]) => {
+      const turn = await flow.chatTurn('o', 'ns-master');
+      if (isOmaError(turn)) throw new Error('turn');
+      await writeFile(join(root, proposalRel('ns-master', turn.n)), JSON.stringify({ goal: '온보딩 페이지 만들기', criteria: ['첫 화면에 온보딩 3단계가 보인다'], newRoles }));
+      return { n: turn.n, card: await flow.afterChatTurn('o', 'ns-master', turn.n) };
+    };
+    const onboarding = { name: 'onboarding', base: 'frontend', description: '온보딩 화면을 만들어요', paths: ['apps/web/src/onboarding/**'] };
+
+    it('"온보딩 에이전트 추가해서 온보딩 페이지 제작해줘" → card with a role block → accept → role file (trusted) + pane + events → task dispatched to it', async () => {
+      const { h, rt, flow, events, made } = setupRoles();
+      await rt.start();
+      const { n, card } = await propose(flow, [onboarding]);
+      expect(card).toMatchObject({
+        kind: 'chat.proposal',
+        data: { state: 'open', newRoles: [{ name: 'onboarding', agent: 'ns-onboarding', base: 'frontend', description: '온보딩 화면을 만들어요', paths: ['apps/web/src/onboarding/**'], kind: 'claude', write: true, git: 'none' }] },
+      });
+      const acc = await flow.accept('o', `ns-master:${n}`, {});
+      expect(acc).toMatchObject({ data: { state: 'accepted', taskIds: ['onb'], newRoles: [{ name: 'onboarding' }] } });
+      // 역할 파일: 카탈로그 frontend 기반, 고칠 곳만 좁힘
+      expect(made.map((m) => m.name)).toEqual(['onboarding']);
+      const file = await readFile(join(root, '.oma', 'roles', 'onboarding.md'), 'utf8');
+      expect(file).toContain('base: frontend');
+      expect(file).toContain('apps/web/src/onboarding/**');
+      // 줄: 에이전트 만듦(새 행성 데이터) → 터미널 창 → 목표
+      const order = events.map((e) => `${e.id}=${e.kind}`);
+      expect(order.indexOf('agent:ns-onboarding=agent.created')).toBeLessThan(order.indexOf('pane:ns-onboarding=pane.started'));
+      expect(order.indexOf('pane:ns-onboarding=pane.started')).toBeLessThan(order.indexOf('goal:onb=goal.created'));
+      const agentLine = events.find((e) => e.id === 'agent:ns-onboarding')!;
+      expect(agentLine.data).toMatchObject({ agent: 'ns-onboarding', role: 'onboarding', base: 'frontend', kind: 'claude', new: true, colorSeed: expect.any(Number) });
+      expect((agentLine.data!.colorSeed as number) >= 0 && (agentLine.data!.colorSeed as number) < 360).toBe(true);
+      expect(events.find((e) => e.id === 'pane:ns-onboarding')!.data).toMatchObject({ state: 'ready', paneId: 'p-ns-onboarding' });
+      // 리더 계획 없음 → Task 하나를 새 쓰기 역할에
+      await rt.tick();
+      await drain(rt);
+      const t = rt.tasks().find((x) => x.id === 'onb')!;
+      expect(t).toMatchObject({ role: 'onboarding', status: 'running', assigneeName: 'ns-onboarding' });
+      // 첫 Task가 끝나면 새 표시(초록 테두리)를 끈다
+      await mkdir(join(t.worktree!, 'apps', 'web', 'src', 'onboarding'), { recursive: true });
+      await writeFile(join(t.worktree!, 'apps', 'web', 'src', 'onboarding', 'Step.tsx'), 'export const Step = 1;\n');
+      h.status.set('ns-onboarding', 'idle');
+      await writeFile(join(root, t.resultPath!), 'status: done\nchanged: Step.tsx\nonboarding done\n');
+      await rt.checkResult(t.resultPath!);
+      await drain(rt);
+      await rt.tick();
+      await drain(rt);
+      expect(events.filter((e) => e.id === 'agent:ns-onboarding').at(-1)!.data).toMatchObject({ new: false });
+      await rt.stop();
+    });
+
+    it('"고칠 곳 바꾸기" edits are re-validated; [지금 팀에게 맡기기] (newRoles: []) makes no role', async () => {
+      const { rt, flow, made } = setupRoles();
+      await rt.start();
+      const a = await propose(flow, [onboarding]);
+      expect(await flow.accept('o', `ns-master:${a.n}`, { newRoles: [{ ...onboarding, paths: ['packages/api/**'] }] })).toMatchObject({ status: 400 });
+      expect(await flow.accept('o', `ns-master:${a.n}`, { newRoles: [{ ...onboarding, name: 'dev' }] })).toMatchObject({ status: 400 });
+      expect(await flow.accept('o', `ns-master:${a.n}`, { newRoles: [{ ...onboarding, base: 'planner', runner: 'codex', paths: [] }] })).toMatchObject({ status: 400 });
+      expect(made).toEqual([]);
+      const ok = await flow.accept('o', `ns-master:${a.n}`, { newRoles: [{ ...onboarding, name: 'welcome', description: '환영 화면', paths: ['apps/web/src/welcome/**'], runner: 'codex' }] });
+      expect(ok).toMatchObject({ data: { state: 'accepted', newRoles: [{ name: 'welcome', agent: 'ns-welcome', kind: 'codex', paths: ['apps/web/src/welcome/**'] }] } });
+      expect(made.map((m) => m.name)).toEqual(['welcome']);
+      const b = await propose(flow, [{ ...onboarding, name: 'tour' }]);
+      expect(await flow.accept('o', `ns-master:${b.n}`, { newRoles: [] })).toMatchObject({ data: { state: 'accepted' } });
+      expect(made.map((m) => m.name)).toEqual(['welcome']);
+      await rt.stop();
+    });
+
+    it('refuses new roles while a takeover is in progress, write roles when the budget is used up, more than 2 roles, and existing names', async () => {
+      const busy = setupRoles({ takeover: true });
+      await busy.rt.start();
+      const a = await propose(busy.flow, [onboarding]);
+      expect(await busy.flow.accept('o', `ns-master:${a.n}`, {})).toMatchObject({ status: 409, errorMsg: { code: 'master.takeoverBusy' } });
+      expect(busy.made).toEqual([]);
+      await busy.rt.stop();
+      const broke = setupRoles({ budgetStop: true });
+      await broke.rt.start();
+      const b = await propose(broke.flow, [onboarding]);
+      expect(await broke.flow.accept('o', `ns-master:${b.n}`, {})).toMatchObject({ status: 409, errorMsg: { code: 'master.budgetStop' } });
+      // 읽기 전용 역할은 예산과 상관없다
+      expect(await broke.flow.accept('o', `ns-master:${b.n}`, { newRoles: [{ name: 'sec2', base: 'security', description: '인증 점검' }] })).toMatchObject({ data: { state: 'accepted' } });
+      expect(broke.made.map((m) => m.name)).toEqual(['sec2']);
+      // 카드 단계에서: 3개, 이미 있는 이름 → 카드 없이 이유
+      const c = await propose(broke.flow, [onboarding, { ...onboarding, name: 'b' }, { ...onboarding, name: 'c' }]);
+      expect(c.card).toMatchObject({ kind: 'chat.proposal.invalid' });
+      const d = await propose(broke.flow, [{ ...onboarding, name: 'sec2' }]);
+      expect(d.card).toMatchObject({ kind: 'chat.proposal.invalid', data: { reason: 'role sec2 already exists' } });
+      await broke.rt.stop();
+    });
   });
 });

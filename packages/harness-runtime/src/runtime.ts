@@ -97,7 +97,7 @@ export interface HarnessRuntimeOptions {
   /** 하루 상한 (사용자가 올린 값, 없으면 DAILY_CAPS) */
   dailyCaps?: () => Promise<Partial<DailyCaps> | undefined>;
   /** 쓰기 경로 정책을 role-guard 훅에 알림 (dispatch마다, sec-25 S25-1/S25-6) */
-  guard?: { write(agentName: string, policy: GuardPolicy): Promise<void> };
+  guard?: { write(agentName: string, policy: GuardPolicy): Promise<void>; read?(agentName: string): Promise<GuardPolicy | undefined> };
   /** 에이전트 글을 다음 지시에 넣기 전 비밀 가리기 (서버 redactSecrets) */
   redact?: (text: string) => string;
 }
@@ -1130,7 +1130,11 @@ export class HarnessRuntime {
    * 정책이 아직 이 Task의 것일 때만 (그 사이 다음 Task를 받았으면 그대로). 실패해도 Task 진행은 막지 않는다
    */
   private async narrowGuard(name: string, task: Task): Promise<void> {
-    if (!this.opts.guard || this.policyTask.get(name) !== task.id) return;
+    if (!this.opts.guard) return;
+    const mine = this.policyTask.get(name);
+    if (mine !== undefined && mine !== task.id) return;
+    // S28-5: 재시작 뒤에는 메모리에 주인이 없다 → 디스크 정책의 taskId로 본다
+    if (mine === undefined && (await this.opts.guard.read?.(name).catch(() => undefined))?.taskId !== task.id) return;
     this.policyTask.delete(name);
     try {
       await this.opts.guard.write(name, { role: task.role ?? '', readOnly: true, workdir: this.root, root: this.root, paths: [], owns: [], taskId: '', outputs: [] });

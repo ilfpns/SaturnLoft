@@ -72,8 +72,10 @@ export interface ProposalCard {
   /** 오피스에 이미 있는 역할 중 제안이 고른 것 (NS1a: 새 역할 없음) */
   roles: string[];
   tierHint?: EffortTier;
-  /** 제안이 새 역할을 원했지만 NS1a에서는 만들지 않음 (NS1b) */
+  /** 제안이 새 역할을 원했지만 만들지 않음 (카탈로그 없이 검사했을 때) */
   deferredRoles?: string[];
+  /** 새 역할 블록 0..2 (D116, 서버가 검사해 다시 쓴 값) */
+  newRoles?: NewRoleCard[];
   state: 'open' | 'accepted' | 'dismissed';
   /** 수락해서 생긴 목표 (리더 계획이 없으면 Task id) */
   goalId?: string;
@@ -138,4 +140,31 @@ export interface QuestionData {
   state: 'queued' | 'asked' | 'open' | 'answered';
   answer?: string;
   by?: 'master' | 'user';
+}
+
+/** 제안 카드의 새 역할 블록 (brief-34 M1): 편집 가능 = name·description·base·paths(좁히기만)·kind */
+export interface NewRoleCard {
+  name: string;
+  /** herdr 이름 (`<prefix>-<name>`) */
+  agent: string;
+  base: string;
+  description: string;
+  /** 고칠 수 있는 곳 (비면 읽기 전용) */
+  paths: string[];
+  kind: 'claude' | 'codex';
+  /** base에서 온 권한 (보여 주기만) */
+  write: boolean;
+  git: 'none' | 'read' | 'write';
+}
+
+/** agent.created data — 새 행성 도착 연출 (brief-30 §44) */
+export interface AgentCreatedData {
+  agent: string;
+  role: string;
+  base: string;
+  kind: 'claude' | 'codex';
+  /** 행성 색 씨앗 (0–359, 이름 해시) */
+  colorSeed: number;
+  /** 첫 Task가 끝날 때까지 true (초록 테두리, 사용자 결정) */
+  new: boolean;
 }

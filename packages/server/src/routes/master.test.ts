@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -46,6 +46,8 @@ beforeEach(async () => {
     herdr,
     runtimeOptions: { scanMs: 0, runtime: { tickMs: 0, watch: false } },
     conflictOptions: { home: join(dir, 'home'), intervalMs: 0 },
+    // 역할 지문·role-guard는 임시 홈에 (사용자 홈 아님)
+    harnessHome: join(dir, 'oma-home'),
     actionRoutes: { sessionToken: TOKEN, origins: new Set([ORIGIN]) },
   });
   app = built.app;
@@ -105,5 +107,28 @@ describe('Master NS1a API', () => {
     expect(ans.statusCode).toBe(409);
     expect(ans.json()).toMatchObject({ errorMsg: { code: 'perm.gone' } });
     expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/master/questions/t:1:0/answer`, headers: H, payload: { text: 'x' } })).statusCode).toBe(404);
+  });
+
+  it('NS1b: a proposal with a new role → card role block → accept writes the role file (trusted, not held as changed outside) and creates the task', async () => {
+    await init();
+    const turn = (await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/master/turns`, headers: H, payload: { lead: 'hdemo-master' } })).json() as { n: number };
+    await writeFile(join(root, proposalRel('hdemo-master', turn.n)), JSON.stringify({ goal: '온보딩 페이지 만들기', newRoles: [{ name: 'onboarding', base: 'frontend', description: '온보딩 화면', paths: ['apps/web/src/onboarding/**'] }] }));
+    const card = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/master/turns/${turn.n}/done`, headers: H, payload: { lead: 'hdemo-master' } });
+    expect(card.json()).toMatchObject({ kind: 'chat.proposal', data: { newRoles: [{ name: 'onboarding', agent: 'hdemo-onboarding', base: 'frontend', write: true }] } });
+    // 편집이 base 범위를 넘으면 400
+    const bad = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/master/proposals/hdemo-master:${turn.n}/accept`, headers: H, payload: { newRoles: [{ name: 'onboarding', base: 'frontend', description: 'x', paths: ['.github/**'] }] } });
+    expect(bad.statusCode).toBe(400);
+    const acc = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/master/proposals/hdemo-master:${turn.n}/accept`, headers: H, payload: {} });
+    expect(acc.statusCode).toBe(200);
+    expect(await readFile(join(root, '.oma', 'roles', 'onboarding.md'), 'utf8')).toContain('base: frontend');
+    const roles = (await app!.inject(`/api/offices/${OFFICE}/roles`)).json() as { roles: { role?: { name: string } }[] };
+    expect(roles.roles.map((r) => r.role?.name)).toContain('onboarding');
+    // 앱이 쓴 역할 → 역할 지문에 기록 (밖에서 바뀐 것 목록에 없음)
+    const changes = (await app!.inject(`/api/offices/${OFFICE}/role-changes`)).json() as { role: string }[];
+    expect(changes.map((c) => c.role)).not.toContain('onboarding');
+    const feed = (await app!.inject(`/api/offices/${OFFICE}/master/feed`)).json() as { events: ProgressEvent[] };
+    expect(feed.events.map((e) => `${e.id}=${e.kind}`)).toEqual(expect.arrayContaining(['agent:hdemo-onboarding=agent.created', 'pane:hdemo-onboarding=pane.started']));
+    const tasks = (await app!.inject(`/api/offices/${OFFICE}/tasks`)).json() as { tasks: { role?: string; goal?: string }[] };
+    expect(tasks.tasks.find((t) => t.goal?.startsWith('온보딩 페이지 만들기'))?.role).toBe('onboarding');
   });
 });

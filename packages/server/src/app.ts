@@ -289,9 +289,12 @@ export async function buildApp(
   const master: MasterFlow = new MasterFlow({
     office: async (id) => {
       const i = await runtimeInfo(id);
-      return isOmaError(i) ? i : { root: i.root, prefix: i.config.prefix, roles: i.roles };
+      return isOmaError(i) ? i : { root: i.root, prefix: i.config.prefix, roles: i.roles, lang: i.config.lang.worker };
     },
     runtime: (id) => runtimes.get(id),
+    // NS1b: 제안의 새 역할 = 앱이 쓰는 역할 파일 (역할 지문 기록) + 보호 설정으로 띄우는 pane. roleService는 아래에서 만든다
+    roles: { create: (id, name, text) => roleService.createFromText(id, name, text), start: (id, name) => roleService.start(id, name) },
+    takeoverBusy: (id) => runtimes.takeoverBusy(id),
     ...(opts.runtimeGit === false ? {} : { git: opts.runtimeGit ?? new GitRunner() }),
     herdr: herdrExec,
     ...(roleGuard ? { guard: { write: (root: string, name: string, policy: GuardPolicy) => roleGuard.writePolicy(root, name, policy) } } : {}),
@@ -328,7 +331,7 @@ export async function buildApp(
       dailyCaps: async () => (await store.harnessSettings(root)).dailyCaps,
       redact: redactSecrets,
       ...(roleTrust ? { roleHold: (role: RoleDef) => roleTrust.hold(root, role.name) } : {}),
-      ...(roleGuard ? { guard: { write: (name: string, policy: GuardPolicy) => roleGuard.writePolicy(root, name, policy) } } : {}),
+      ...(roleGuard ? { guard: { write: (name: string, policy: GuardPolicy) => roleGuard.writePolicy(root, name, policy), read: (name: string) => roleGuard.readPolicy(root, name) } } : {}),
     }),
     onAssign: (agentId, a) => {
       const agent = bus.snapshot().agents.find((x) => x.id === agentId);
