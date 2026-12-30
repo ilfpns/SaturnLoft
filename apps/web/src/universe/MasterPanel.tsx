@@ -17,6 +17,7 @@ import { LucideIcon, StatusTile } from './icons.tsx';
 import { chipOf, chipWord, type ChipKey } from './chips.ts';
 import { tokensToday, TONE_HEX } from './model.ts';
 import { newAgents } from './masterFlow.ts';
+import { RoleScale } from './RoleScale.tsx';
 
 /**
  * Main goal panel (brief-30 §25-4 / §28-3): what opens when you click the sun (Master) in the Project view.
@@ -161,6 +162,7 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
               ))}
             </ul>
           )}
+          {!REMOTE && <RoleScale officeId={officeId} />}
         </div>
       )}
       {tab === 'goal' && (

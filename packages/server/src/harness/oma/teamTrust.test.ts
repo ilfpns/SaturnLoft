@@ -141,4 +141,19 @@ describe('D78 team check', () => {
     git.id.root = 'beef';
     expect(await t2.addRoles(info([...roles(), guide, other]), ['other'])).toBe(false);
   });
+  it('dev2-46 roleApproved: only a role in the record as it is now (same repo, prefix); a pending change elsewhere does not block it', async () => {
+    const { t, store, git } = trust();
+    expect(await t.roleApproved(info(), 'dev')).toBe(false); // no approval
+    await t.approve(info());
+    expect(await t.roleApproved(info(), 'dev')).toBe(true);
+    const before = { ...(store.get(ROOT) as TeamRecord) };
+    const extra: RoleDef = { ...roles().find((r) => r.name === 'dev')!, name: 'writer' };
+    expect(await t.roleApproved(info([...roles(), extra]), 'writer')).toBe(false); // added in the editor, not approved
+    expect(await t.roleApproved(info([...roles(), extra]), 'dev')).toBe(true); // dev itself is unchanged
+    expect(await t.roleApproved(info(edit(roles(), 'dev', (r) => ({ ...r, permissions: { ...r.permissions, git: 'write' } }))), 'dev')).toBe(false); // more power since
+    expect(await t.roleApproved(info(roles(), 'other'), 'dev')).toBe(false); // prefix changed
+    expect(store.get(ROOT)).toEqual(before); // asking never changes the record
+    git.id.root = 'beef';
+    expect(await t.roleApproved(info(), 'dev')).toBe(false); // another repo
+  });
 });

@@ -9,7 +9,7 @@ import { Bus } from '../../bus.ts';
 import type { LlmClient } from '../../adapters/apiKey.ts';
 import { checkGitWriteArgs, GitRunner, isOmaBranch, isOmaWorktreePath } from '../../git/exec.ts';
 import type { Harness, HarnessContext } from '../index.ts';
-import { agentWorktree, HarnessRuntime, HerdrCallError, HerdrDispatcher, integrationWorktree, loadGates, taskOutputs, Worktrees, type GuardPolicy, type HarnessRuntimeOptions, type HerdrExec } from '@oma/harness-runtime';
+import { agentWorktree, HarnessRuntime, HerdrCallError, HerdrDispatcher, integrationWorktree, loadGates, taskOutputs, Worktrees, writeParallel, type GuardPolicy, type HarnessRuntimeOptions, type HerdrExec } from '@oma/harness-runtime';
 
 // 순수 도우미(브랜치 이름·porcelain 파싱, 게이트)는 packages/harness-runtime/src/h4.test.ts로 옮겼다.
 // 여기에는 서버의 GitRunner(쓰기 화이트리스트)로 진짜 git을 돌리는 테스트만 남는다.
@@ -850,19 +850,58 @@ describe('HarnessRuntime H4 (worktrees, gates)', () => {
       expect(checkGitWriteArgs(args, cwd), `${args.join(' ')} @ ${cwd}`).toBeTypeOf('string');
   });
 
-  it('plan-12 parallel writes: at most 2 planned write tasks at once, overlapping owns wait', async () => {
-    const h = fakeHerdr(['h4-worker', 'h4-worker-2', 'h4-worker-3']);
+  it('plan-12 parallel writes: 2 write panes → at most 2 planned write tasks at once, the 3rd waits', async () => {
+    const h = fakeHerdr(['h4-worker', 'h4-worker-2']);
     const p = (id: string, owns: string[]) => t(id, { covers: ['c1'], owns, planGoalId: 'g-test01' });
     const rt = make(h, [p('a', ['a.txt']), p('b', ['b.txt']), p('c', ['c.txt'])]);
     await rt.start();
     await rt.plan('g');
     await rt.tick();
     expect(rt.tasks().filter((x) => x.status === 'running').map((x) => x.id)).toEqual(['a', 'b']);
-    expect(get(rt, 'c')).toMatchObject({ status: 'queued', reasonMsg: { code: 'task.writeCap' } });
+    expect(get(rt, 'c')).toMatchObject({ status: 'queued', reasonMsg: { code: 'task.writeCap', params: { n: 2 } } });
     await finishWork(rt, h, 'a', { 'a.txt': 'A' });
     await rt.tick();
     await rt.settle();
     expect(get(rt, 'c').status).toBe('running');
+    await rt.stop();
+  });
+
+  it('dev2-46 "한 명 더": 3 panes of one role run 3 write tasks at once; the cap stops at 4', async () => {
+    expect([0, 1, 2, 3, 4, 5, 9].map(writeParallel)).toEqual([2, 2, 2, 3, 4, 4, 4]);
+    const h = fakeHerdr(['h4-worker', 'h4-worker-2', 'h4-worker-3']);
+    const p = (id: string, owns: string[]) => t(id, { covers: ['c1'], owns, planGoalId: 'g-test01' });
+    const rt = make(h, [p('a', ['a.txt']), p('b', ['b.txt']), p('c', ['c.txt']), p('d', ['d.txt'])]);
+    await rt.start();
+    await rt.plan('g');
+    await rt.tick();
+    expect(rt.tasks().filter((x) => x.status === 'running').map((x) => [x.id, x.assigneeName])).toEqual([
+      ['a', 'h4-worker'],
+      ['b', 'h4-worker-2'],
+      ['c', 'h4-worker-3'],
+    ]);
+    expect(get(rt, 'd')).toMatchObject({ status: 'queued', reasonMsg: { code: 'task.writeCap', params: { n: 3 } } });
+    await rt.stop();
+    // 5 panes → still 4 at once
+    const h5 = fakeHerdr(['h4-worker', 'h4-worker-2', 'h4-worker-3', 'h4-worker-4', 'h4-worker-5']);
+    const rt5 = make(h5, ['a', 'b', 'c', 'd', 'e'].map((id) => p(id, [`${id}.txt`])));
+    await rt5.start();
+    await rt5.plan('g');
+    await rt5.tick();
+    expect(rt5.tasks().filter((x) => x.status === 'running')).toHaveLength(4);
+    expect(get(rt5, 'e')).toMatchObject({ status: 'queued', reasonMsg: { code: 'task.writeCap', params: { n: 4 } } });
+    await rt5.stop();
+  });
+
+  it('dev2-46: with 3 panes a broad-glob task still runs alone (S25-6 cap 1)', async () => {
+    const h = fakeHerdr(['h4-worker', 'h4-worker-2', 'h4-worker-3']);
+    const p = (id: string, owns: string[]) => t(id, { covers: ['c1'], owns, planGoalId: 'g-test01' });
+    const rt = make(h, [p('all', ['**']), p('b', ['b.txt']), p('c', ['c.txt'])]);
+    await rt.start();
+    await rt.plan('g');
+    await rt.tick();
+    expect(rt.tasks().filter((x) => x.status === 'running').map((x) => x.id)).toEqual(['all']);
+    expect(get(rt, 'b')).toMatchObject({ status: 'queued' });
+    expect(get(rt, 'b').reasonMsg?.code).toMatch(/^task\.(writeCap|ownsBusy)$/);
     await rt.stop();
   });
 
@@ -1046,13 +1085,16 @@ describe('HarnessRuntime H4 (worktrees, gates)', () => {
     const plain = await mkdtemp(join(tmpdir(), 'oma-h4-plain-'));
     try {
       await mkdir(join(plain, '.oma', 'tasks'), { recursive: true });
-      const h = fakeHerdr(['h4-worker', 'h4-worker-2']);
-      const rt = make(h, [t('a'), t('b')], { root: plain });
+      // dev2-46: extra panes of the role ("한 명 더") don't lift the serial rule
+      const h = fakeHerdr(['h4-worker', 'h4-worker-2', 'h4-worker-3']);
+      const rt = make(h, [t('a'), t('b'), t('c', { owns: ['c.txt'], planGoalId: 'g-test01' })], { root: plain });
       await rt.start();
       expect(rt.runtimeState().worktrees).toBeUndefined();
       await rt.plan('g');
       await rt.tick();
       expect(rt.tasks().filter((x) => x.status === 'running')).toHaveLength(1);
+      expect(get(rt, 'b')).toMatchObject({ status: 'queued', reasonMsg: { code: 'task.serial' } });
+      expect(get(rt, 'c')).toMatchObject({ status: 'queued', reasonMsg: { code: 'task.serial' } });
       expect(get(rt, 'a').worktree).toBeUndefined();
       await rt.stop();
     } finally {

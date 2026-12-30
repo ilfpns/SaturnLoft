@@ -617,6 +617,8 @@ describe('remote allowlist (M6)', () => {
       ['POST', '/api/remote/pairing'],
       ['POST', '/api/offices/x/goals'],
       ['PATCH', '/api/offices/x/tasks/t'],
+      ['POST', '/api/offices/x/roles/dev/scale'], // dev2-46: local only
+      ['DELETE', '/api/offices/x/roles/dev/scale'],
       ['HEAD', '/api/agents'],
     ] as const) {
       expect((await rq(l, url, { method, token, payload: method === 'HEAD' ? undefined : {} })).statusCode, `${method} ${url}`).toBe(405);

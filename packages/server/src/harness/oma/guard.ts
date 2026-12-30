@@ -239,9 +239,8 @@ export class GuardFiles {
   }
 
   /** pane 시작 전: 스크립트 + 역할 기본 정책 + `--settings` 파일. 경로를 돌려준다 (실패하면 던진다 → 시작하지 않음) */
-  async prepare(root: string, prefix: string, role: RoleDef): Promise<string> {
+  async prepare(root: string, prefix: string, role: RoleDef, agent = `${prefix}-${role.name}`): Promise<string> {
     await this.ensureScript();
-    const agent = `${prefix}-${role.name}`;
     const policy = this.policyPath(root, agent);
     await this.writePolicy(root, agent, { role: role.name, readOnly: !role.permissions.write, workdir: root, root, paths: [...role.permissions.paths], owns: [], taskId: '' });
     // sec-27 S27-1: a repo's `.claude/settings{,.local}.json` with `disableAllHooks: true` turns every non-managed hook off,

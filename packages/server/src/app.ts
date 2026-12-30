@@ -305,7 +305,7 @@ export async function buildApp(
     },
     settings: { get: (root) => store.autoStart(root), set: (root, on) => store.setAutoStart(root, on) },
     // D78 (dev-79): the consent is the approved team record (same autoStart store) — matching team = no question
-    team: { check: (i) => teamTrust.check(i), approve: (i) => teamTrust.approve(i), forget: (root) => teamTrust.forget(root) },
+    team: { check: (i) => teamTrust.check(i), approve: (i) => teamTrust.approve(i), forget: (root) => teamTrust.forget(root), roleApproved: (i, role) => teamTrust.roleApproved(i, role) },
     onReconnect: (id) => runtimes.noteReconnected(id),
     ...(roleTrust ? { roleHeld: async (root: string, role: string) => !!(await roleTrust.hold(root, role)) } : {}),
     summaryLang: () => store.uiLang(),
@@ -316,9 +316,13 @@ export async function buildApp(
         needed: [...new Set(r.tasks().flatMap((t) => (t.status === 'queued' && t.role ? [t.role] : [])))],
         budgetStop: r.runtimeState().budget?.state === 'stop',
         limitedKinds: new Set(runtimes.limits.active().map((l) => l.kind as string)),
+        parallel: !!r.runtimeState().worktrees,
+        busyAgents: new Set(r.tasks().flatMap((t) => (t.status === 'running' && t.assigneeName ? [t.assigneeName] : []))),
       };
     },
     onChange: (id) => void runtimes.running(id)?.tick(),
+    // dev2-46: `master` is defined below; this runs only after a request
+    onScaled: (id, agent, role) => void master.noteAgentAdded(id, agent, role).catch(() => undefined),
     log: (msg, extra) => app.log.info(extra ?? {}, msg),
     ...opts.autoStartOptions,
   });

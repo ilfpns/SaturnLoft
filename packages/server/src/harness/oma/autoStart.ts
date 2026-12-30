@@ -1,4 +1,4 @@
-import { AUTO_START_MAX_PANES, koText, resultFormatText, msg, type AutoStartAgent, type AutoStartPlace, type AutoStartPlan, type AutoStartPlanItem, type AutoStartStatus, type Msg, type PaneStartResult, type RoleDef, type SummaryLang, type TeamCheckView } from '@oma/shared';
+import { AUTO_START_MAX_PANES, ROLE_MAX_PANES, koText, resultFormatText, msg, type AutoStartAgent, type AutoStartPlace, type AutoStartPlan, type AutoStartPlanItem, type AutoStartStatus, type Msg, type PaneStartResult, type RoleDef, type RoleScaleDown, type SummaryLang, type TeamCheckView } from '@oma/shared';
 import { isRoleAgent, OMA_DIR, type HerdrPane } from '@oma/harness-core';
 import { HerdrDispatcher, judgeScreen, SCREEN_LINES, TASKS_DIR, type AutoStartNote, type AutoStartPort, type HerdrExec, type ScreenVerdict } from '@oma/harness-runtime';
 import { agentStartArgv, commandMsg, herdrErrorMsg, herdrNotRunning, showCommand, type PaneStarter } from './paneStart.ts';
@@ -34,6 +34,10 @@ export interface AutoStartRuntimeView {
   budgetStop: boolean;
   /** 레이트리밋 쿨다운 중인 종류 */
   limitedKinds: ReadonlySet<string>;
+  /** false = 작업용 사본(worktree)이 없어 쓰기 Task가 하나씩 (pane을 늘려도 소용없다, dev2-46) */
+  parallel?: boolean;
+  /** 지금 Task를 맡은 herdr 이름 (닫지 않는다) */
+  busyAgents?: ReadonlySet<string>;
 }
 
 export interface AutoStartSettings {
@@ -46,6 +50,8 @@ export interface AutoStartTeam {
   check(info: AutoStartInfo): Promise<TeamCheckView>;
   approve(info: AutoStartInfo): Promise<unknown>;
   forget(root: string): Promise<void>;
+  /** dev2-46: this role is in the approved team as it is now (TeamTrust.roleApproved) */
+  roleApproved?(info: AutoStartInfo, role: string): Promise<boolean>;
 }
 
 export interface AutoStarterOptions {
@@ -68,6 +74,8 @@ export interface AutoStarterOptions {
   /** 사용자 앱 화면 언어 (핸드셰이크의 요약 언어, dev-70). 없으면 en */
   summaryLang?: () => Promise<SummaryLang>;
   runtime: (officeId: string) => AutoStartRuntimeView | undefined;
+  /** "한 명 더"로 같은 역할 pane을 하나 더 띄웠다 (→ Master 대화의 "에이전트 추가" 줄·초록 테두리, dev2-46) */
+  onScaled?: (officeId: string, agent: string, role: RoleDef) => void;
   /** 상태가 바뀜 (→ 런타임 tick: Task 알림 갱신, 연결되면 배정) */
   onChange?: (officeId: string) => void;
   maxPanes?: number;
@@ -148,6 +156,8 @@ export class AutoStarter {
   private readonly claimed = new Set<string>();
   /** "에이전트 준비됨"을 처리 중인 담당 (두 번 눌러도 핸드셰이크는 한 번) */
   private readonly readying = new Set<string>();
+  /** "한 명 더"를 처리 중인 오피스 (두 번 눌러도 하나만) */
+  private readonly scaling = new Set<string>();
   /** 띄우는 중인 오피스의 취소 (N3: herdr agent start가 멈춰도 사용자가 끊을 수 있게) */
   private readonly aborts = new Map<string, AbortController>();
   private readonly maxPanes: number;
@@ -477,6 +487,105 @@ export class AutoStarter {
       this.set(officeId, o, { ...base, state: 'trust-pending', messageMsg: msg('auto.trustWait', { agent: r.agent }), message: koText(msg('auto.trustWait', { agent: r.agent })) });
       this.ensureTimer();
     } else void this.handshake(officeId, o, base, role, root);
+  }
+
+  // ─── "한 명 더" (dev2-46) ─────────────────────────
+
+  /** 이 역할의 담당 이름 → 살아 있음·띄우는 중 (실패한 줄은 빈 자리) */
+  private roleAgents(o: OfficeState, info: AutoStartInfo, role: RoleDef, live: readonly HerdrPane[]): Set<string> {
+    const names = info.roles.map((r) => r.name);
+    const out = new Set(live.flatMap((p) => (p.name && isRoleAgent(p.name, info.prefix, role.name, names) ? [p.name] : [])));
+    for (const a of o.agents.values()) if (a.role === role.name && a.state !== 'failed') out.add(a.agent);
+    return out;
+  }
+
+  /**
+   * 승인된 쓰기 역할에 pane 하나 더: `<prefix>-<role>-N` (N = 2..ROLE_MAX_PANES 중 빈 번호). 역할 탭 "띄우기"와 같은 길
+   * (PaneStarter: 일반 승인 모드, role-guard 훅, 충돌 점검) + 같은 핸드셰이크. 팀 기록은 바꾸지 않는다 (역할이 늘지 않음)
+   */
+  async scale(officeId: string, name: string): Promise<PaneStartResult | OmaError> {
+    if (!this.herdr) return omaError(503, msg('role.noHerdr'));
+    const locked = await this.lockedOut(officeId);
+    if (locked) return locked;
+    const info = await this.opts.info(officeId);
+    if (isOmaError(info)) return info;
+    const role = info.roles.find((r) => r.name === name);
+    if (!role) return omaError(404, msg('role.missingOrBroken', { name: name.slice(0, 80) }));
+    if (role.orchestrator || !role.permissions.write) return omaError(400, msg('scale.notWrite'));
+    if (this.opts.runtime(officeId)?.parallel === false) return omaError(409, msg('scale.serial'));
+    const approved = this.opts.team
+      ? !!this.opts.team.roleApproved && (await this.opts.team.roleApproved(info, role.name).catch(() => false))
+      : await this.opts.settings.get(info.root).catch(() => false);
+    const held = this.opts.roleHeld ? await this.opts.roleHeld(info.root, role.name).catch(() => true) : false;
+    if (!approved || held) return omaError(403, msg('scale.notApproved', { role: role.name }));
+    if (this.scaling.has(officeId) || this.claimed.has(officeId)) return omaError(409, msg('auto.busy'));
+    this.scaling.add(officeId);
+    try {
+      let live: HerdrPane[];
+      try {
+        live = await this.liveAgents(info.prefix);
+      } catch (e) {
+        return omaError(herdrNotRunning(e) ? 503 : 502, msg('role.herdrReadFailed', { error: herdrErrorMsg(e) }));
+      }
+      const o = this.office(officeId, info.prefix);
+      const mine = this.roleAgents(o, info, role, live);
+      const base = `${info.prefix}-${role.name}`;
+      if (!mine.has(base)) return omaError(409, msg('scale.baseFirst', { agent: base }));
+      const d = this.dispatcher(info.prefix);
+      const office = new Set(live.flatMap((p) => (p.name && d.owns(p.name) ? [p.name] : [])));
+      for (const a of o.agents.values()) if (a.state !== 'failed') office.add(a.agent);
+      if (office.size >= this.maxPanes) return omaError(409, msg('scale.officeFull', { max: this.maxPanes }));
+      let agent: string | undefined;
+      for (let n = 2; n <= ROLE_MAX_PANES && !agent; n++) if (!mine.has(`${base}-${n}`) && !office.has(`${base}-${n}`)) agent = `${base}-${n}`;
+      if (!agent || mine.size >= ROLE_MAX_PANES) return omaError(409, msg('scale.roleMax', { role: role.name, max: ROLE_MAX_PANES }));
+      o.agents.delete(agent);
+      const r = await this.opts.starter!.start({ officeId, root: info.root, prefix: info.prefix, role, agent }).catch((e: Error) => omaError(502, msg('role.herdrCallFailed', { error: herdrErrorMsg(e) })));
+      if (isOmaError(r)) return r;
+      this.opts.log?.('harness role scaled up', { office: officeId, agent, pane: r.paneId, state: r.state });
+      this.adopt(officeId, info.prefix, role, info.root, r);
+      this.opts.onScaled?.(officeId, agent, role);
+      return r;
+    } finally {
+      this.scaling.delete(officeId);
+    }
+  }
+
+  /** 쉬고 있는 추가 pane 하나 닫기 (번호가 큰 것부터). 기본 pane·Task를 맡은 pane·일하는 pane은 닫지 않는다 */
+  async scaleDown(officeId: string, name: string): Promise<RoleScaleDown | OmaError> {
+    if (!this.herdr) return omaError(503, msg('role.noHerdr'));
+    const locked = await this.lockedOut(officeId);
+    if (locked) return locked;
+    const info = await this.opts.info(officeId);
+    if (isOmaError(info)) return info;
+    const role = info.roles.find((r) => r.name === name);
+    if (!role) return omaError(404, msg('role.missingOrBroken', { name: name.slice(0, 80) }));
+    if (role.orchestrator || !role.permissions.write) return omaError(400, msg('scale.notWrite'));
+    let live: HerdrPane[];
+    try {
+      live = await this.liveAgents(info.prefix);
+    } catch (e) {
+      return omaError(herdrNotRunning(e) ? 503 : 502, msg('role.herdrReadFailed', { error: herdrErrorMsg(e) }));
+    }
+    const base = `${info.prefix}-${role.name}`;
+    const names = info.roles.map((r) => r.name);
+    const busy = this.opts.runtime(officeId)?.busyAgents ?? new Set<string>();
+    const n = (p: HerdrPane) => Number(/-(\d+)$/.exec(p.name!)?.[1] ?? 0);
+    const idle = live
+      .filter((p) => p.name && p.name !== base && isRoleAgent(p.name, info.prefix, role.name, names) && (p.status === 'idle' || p.status === 'done') && !busy.has(p.name))
+      .sort((a, b) => n(b) - n(a))[0];
+    if (!idle?.name || !idle.paneId) return omaError(409, msg('scale.noneIdle'));
+    try {
+      await this.opts.exec!(['pane', 'close', idle.paneId], 10_000);
+    } catch (e) {
+      return omaError(502, msg('scale.stopFailed', { agent: idle.name, error: herdrErrorMsg(e) }));
+    }
+    const o = this.office(officeId, info.prefix);
+    o.agents.delete(idle.name);
+    o.sentAt.delete(idle.name);
+    o.sawWork.delete(idle.name);
+    this.opts.log?.('harness role scaled down', { office: officeId, agent: idle.name });
+    this.opts.onChange?.(officeId);
+    return { stopped: idle.name };
   }
 
   /** "에이전트 준비됨" (codex 등 confirm 대기): 사용자가 그 pane이 준비됐다고 확인 → 핸드셰이크를 보낸다 */
