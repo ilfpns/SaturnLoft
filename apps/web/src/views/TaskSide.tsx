@@ -11,7 +11,7 @@ import { usePresenceProps } from '../components/Presence.tsx';
 import { useEnterPhase, useExitGhost, useSwapMotion } from '../presence.ts';
 import { officeOf } from '../offices.ts';
 import { relTime } from '../time.ts';
-import { taskTimeline, type StepId, type StepState } from './taskBoard.ts';
+import { taskTimeline, type StepId, type StepState, type TimelineStep } from './taskBoard.ts';
 import { focusTarget } from './autoStartModel.ts';
 import { openPane } from './AutoStart.tsx';
 import { RoleChangeReview } from './ChangeReview.tsx';
@@ -67,6 +67,10 @@ export const PHASE_LABEL: Record<TaskPhase, string> = labels({ work: 'tp.work', 
 
 const STEP_LABEL: Record<StepId, string> = labels({ assigned: 'tb.stAssigned', work: 'tb.stWork', test: 'tb.stTest', review: 'tb.stReview', merge: 'tb.stMerge' });
 export const STEP_FAILED: Record<StepId, string> = labels({ assigned: 'tb.stAssignedFail', work: 'tb.stWorkFail', test: 'tb.stTestFail', review: 'tb.stReviewFail', merge: 'tb.stMergeFail' });
+/** a failed step's word: "Rejected by you" (P2), "Stopped: files outside its area" (owns, qa-28 N4), else "<step> failed" */
+export function failedStepWord(st: Pick<TimelineStep, 'id' | 'byUser' | 'outside'>): string {
+  return st.byUser ? t('tb.stRejectedByMe') : st.outside ? t('tb.stOutsideArea') : STEP_FAILED[st.id];
+}
 const STEP_STATE: Record<StepState, string> = labels({ done: 'tb.stateDone', failed: 'tb.stateFailed', current: 'tb.stateCurrent', todo: 'tb.stateTodo', skipped: 'tb.stateSkipped' });
 const STEP_TONE: Record<StepState, Tone> = { done: 'done', failed: 'err', current: 'work', todo: 'rest', skipped: 'rest' };
 const STEP_GLYPH: Record<StepState, GlyphName> = { done: 'done', failed: 'err', current: 'work', todo: 'dot', skipped: 'dot' };
@@ -86,7 +90,7 @@ export function TaskTimeline({ task }: { task: Task }) {
         <li key={st.id} className={`tl-step ${st.state}`} aria-current={st.state === 'current' ? 'step' : undefined}>
           <StatusDot tone={STEP_TONE[st.state]} glyph={STEP_GLYPH[st.state]} />
           <span className="tl-step-name">
-            {st.state === 'failed' ? (st.byUser ? t('tb.stRejectedByMe') : STEP_FAILED[st.id]) : st.state === 'skipped' ? t('tb.stMergeNone') : st.state === 'current' && st.id === 'work' ? t('tb.stWorking') : STEP_LABEL[st.id]}
+            {st.state === 'failed' ? failedStepWord(st) : st.state === 'skipped' ? t('tb.stMergeNone') : st.state === 'current' && st.id === 'work' ? t('tb.stWorking') : STEP_LABEL[st.id]}
             {st.id === 'review' && reviewerRole && <span className="role-of"> · {reviewerRole}</span>}
             <span className="sr-only"> — {STEP_STATE[st.state]}</span>
           </span>
@@ -293,7 +297,7 @@ export function TaskSide({
   const failed = task.status === 'failed';
   // 검사·리뷰·합치기에서 실패했으면 그 단계 이름 (알림 이름보다 쉽다)
   const failedStep = failed ? taskTimeline(task).find((st) => st.state === 'failed') : undefined;
-  const failedStepLabel = failedStep?.byUser ? t('tb.stRejectedByMe') : failedStep && failedStep.id !== 'work' && failedStep.id !== 'assigned' ? STEP_FAILED[failedStep.id] : undefined;
+  const failedStepLabel = failedStep && (failedStep.byUser || failedStep.outside || (failedStep.id !== 'work' && failedStep.id !== 'assigned')) ? failedStepWord(failedStep) : undefined;
   const when = task.endedAt ?? task.startedAt;
   const noticeSub = [task.test && !task.test.ok && task.test.command ? task.test.command : undefined, when !== undefined ? relTime(when, Date.now()) : undefined].filter(Boolean).join(' · ');
 

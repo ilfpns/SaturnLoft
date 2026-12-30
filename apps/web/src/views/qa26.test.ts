@@ -66,9 +66,10 @@ describe('qa-26 N1/N2: task timeline', () => {
     const failed = taskTimeline(rej).find((s) => s.state === 'failed')!;
     expect(failed).toMatchObject({ id: 'merge', byUser: true });
     expect(ko['tb.stRejectedByMe']).toBe('내가 거절했어요');
-    // an owns stop after passing tests stops the merge, it isn't a test failure either (and not "by you")
+    // an owns stop after passing tests stops the merge, it isn't a test failure either (and not "by you");
+    // qa-28 N4: it never reached the merge, so it has its own word ("outside its area"), not "merge failed"
     const owns: Task = { ...rej, reasonMsg: { code: 'task.ownsViolation', params: { files: 'x' } } as Task['reasonMsg'] };
-    expect(taskTimeline(owns).find((s) => s.state === 'failed')).toEqual({ id: 'merge', state: 'failed' });
+    expect(taskTimeline(owns).find((s) => s.state === 'failed')).toEqual({ id: 'merge', state: 'failed', outside: true });
     // a real test failure still points at the check
     expect(taskTimeline({ ...rej, test: { ok: false, command: 't', code: 1, tail: '', ms: 1 }, reasonMsg: { code: 'task.testFailed', params: {} } as Task['reasonMsg'] }).find((s) => s.state === 'failed')?.id).toBe('test');
   });

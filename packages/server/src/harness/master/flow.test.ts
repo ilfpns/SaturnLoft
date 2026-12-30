@@ -162,6 +162,9 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
     expect(acc).toMatchObject({ data: { state: 'accepted', taskIds: ['readme'] } });
     expect(await flow.accept('o', 'ns-master:1', {})).toMatchObject({ status: 409 });
     expect(rt.tasks()[0]!.goal).toContain('Acceptance criteria the user confirmed in chat:\n- README has a "Usage" line');
+    // qa-28 N1: the criteria stay in the instruction (goal) only — the title and the batch title are the first line
+    expect(rt.tasks()[0]!.title).not.toContain('Acceptance criteria');
+    expect(rt.tasks()[0]!.goalBatch).toMatchObject({ title: 'README에 사용법 한 줄 추가' });
     await rt.tick();
     await drain(rt);
     const line = () => events.filter((e) => e.id === 'task:readme').at(-1)!;
@@ -185,6 +188,9 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
     expect(ibPerm.items.map((i) => i.id)).toEqual(['perm:ns-dev']);
     expect(ibPerm.items[0]).toMatchObject({ kind: 'permission', feedId: 'perm:ns-dev', primary: { body: { action: 'allow', fingerprint: fp } } });
     expect(ibPerm.head).toMatchObject({ phase: 'waiting', chip: 'waiting', next: 'open-inbox' });
+    // qa-28 M2: the badge count names the asking pane, so the web doesn't count that agent again as "waiting"
+    const counter = keep(new MasterFlow({ office: async () => ({ root, prefix: 'ns', roles: async () => ROLES }), runtime: async () => rt, peekRuntime: () => rt, broadcast: () => undefined }));
+    expect(await counter.inboxCounts(['o'])).toEqual({ total: 1, offices: { o: 1 }, asking: { o: ['ns-dev'] } });
     expect(await flow.answer('o', 'ns-dev', { action: 'allow', fingerprint: fp })).toMatchObject({ answered: 'allowed' });
     expect(h.keys).toEqual([['ns-dev', '1']]);
     expect(events.filter((e) => e.id === 'perm:ns-dev').at(-1)!.data).toMatchObject({ state: 'allowed' });

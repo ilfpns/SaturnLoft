@@ -1,4 +1,4 @@
-import type { ChatEntry, ChatView, AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff, Msg, HerdrCheck, IntegrationPreview, HarnessTakeoverStatus, HarnessUserSettings, HarnessOrchestration } from '@oma/shared';
+import type { ChatEntry, ChatView, AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff, Msg, HerdrCheck, IntegrationPreview, HarnessTakeoverStatus, HarnessUserSettings, HarnessOrchestration, OfficeInbox } from '@oma/shared';
 import { getLang, msgText, subscribeLang } from './i18n/index.ts';
 
 /** 오류 본문 → 지금 언어 문구 (서버가 코드를 보냈으면 번역) */
@@ -255,6 +255,16 @@ export function fetchCommitCounts(officeId: string, day0: number): Promise<{ tod
 
 export function fetchGates(officeId: string): Promise<{ gates: Gate[] }> {
   return getJson(officeUrl(officeId, '/gates'));
+}
+
+/** GET /api/inbox/count — "waiting for you" per project (plan-16 S2; the phone may read it too) */
+export function fetchInboxCount(): Promise<{ total: number; offices: Record<string, number>; asking?: Record<string, string[]> }> {
+  return getJson('/api/inbox/count');
+}
+
+/** GET /api/offices/:id/inbox — the items behind that count (laptop only) */
+export function fetchInbox(officeId: string): Promise<OfficeInbox> {
+  return getJson(officeUrl(officeId, '/inbox'));
 }
 
 /** "Discard integration" preview (qa-23 M5): what would be parked — nothing runs */

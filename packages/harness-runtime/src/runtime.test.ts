@@ -358,7 +358,7 @@ describe('HarnessRuntime', () => {
     const [t] = await rt.plan('Create hello.txt');
     expect(t).toMatchObject({ status: 'queued', role: 'worker', office: 'o-demo', goal: 'Create hello.txt', attempts: 0 });
     // one plan = one goal batch (the Tasks goal panel groups by it, qa-18 C3)
-    expect(t!.goalBatch).toEqual({ id: t!.id, goal: 'Create hello.txt' });
+    expect(t!.goalBatch).toEqual({ id: t!.id, goal: 'Create hello.txt', title: 'Create hello.txt' });
     await rt.tick();
     const running = rt.tasks()[0]!;
     expect(running).toMatchObject({

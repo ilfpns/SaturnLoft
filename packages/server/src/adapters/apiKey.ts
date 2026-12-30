@@ -1,4 +1,4 @@
-import { isLoopbackBaseUrl, koText, msg, type AgentEvent, type Msg } from '@oma/shared';
+import { ADAPTER_DETAIL, isLoopbackBaseUrl, koText, msg, type AgentEvent, type Msg } from '@oma/shared';
 import type { Adapter } from './types.ts';
 import type { Connection, ConnectionStore } from '../connections.ts';
 import { isRecord } from './summary.ts';
@@ -58,11 +58,11 @@ export async function ping(c: Connection, fetchFn: FetchFn = fetch): Promise<Pin
   try {
     // never follow redirects: a cross-origin 3xx would re-send x-api-key (undici strips only authorization/cookie) — sec-7 S7-4
     const res = await fetchFn(url, { headers, redirect: 'error', signal: AbortSignal.timeout(PING_TIMEOUT_MS) });
-    if (res.ok) return { ok: true, status: res.status, message: '연결됨' };
+    if (res.ok) return { ok: true, status: res.status, message: ADAPTER_DETAIL.connected };
     return { ok: false, status: res.status, message: `HTTP ${res.status}` };
   } catch {
     // 오류 원문에는 URL·호스트가 섞일 수 있어 쓰지 않는다
-    return { ok: false, message: '연결 실패' };
+    return { ok: false, message: ADAPTER_DETAIL.connectFailed };
   }
 }
 

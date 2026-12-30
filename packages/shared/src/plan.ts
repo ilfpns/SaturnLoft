@@ -132,7 +132,10 @@ export interface GoalProgress {
 /** 런타임이 기억하는 목표 하나 (`.oma/tasks/state.json`) — 기준·계획 본문은 `.oma/ledger/<goalId>.*` */
 export interface HarnessGoal {
   goalId: string;
+  /** the full goal text the planner gets (a chat goal carries "Acceptance criteria the user confirmed in chat: …" after a blank line) */
   goal: string;
+  /** display title = `goalTitle(goal)` (qa-28 N1); older state files don't have it */
+  title?: string;
   /** 처음 계획 Task id (목표 판의 goalBatch id) */
   planTaskId: string;
   tier?: EffortTier;
@@ -156,4 +159,16 @@ export interface HarnessGoal {
   reportPath?: string;
   createdAt: number;
   updatedAt?: number;
+}
+
+/**
+ * qa-28 N1: what a goal is called on screen — its first non-empty line, spaces collapsed. The rest (e.g. the acceptance criteria a
+ * chat goal carries) stays in the instruction only. Every view (task titles, goal card, Master tag, inbox) uses this one form
+ */
+export function goalTitle(goal: string): string {
+  for (const line of goal.split(/\r?\n/)) {
+    const s = line.replace(/\s+/g, ' ').trim();
+    if (s) return s;
+  }
+  return '';
 }

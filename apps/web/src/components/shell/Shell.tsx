@@ -5,7 +5,7 @@ import { openWaiting } from '../../universe/WaitingPop.tsx';
 import { FindButton, UniverseCrumb } from '../../universe/HeadExtras.tsx';
 import { LucideIcon } from '../../universe/icons.tsx';
 import { agentsInOffice } from '../../offices.ts';
-import { buildOffices, waitingTotal } from '../../offices.ts';
+import { buildOffices, waitingFor, waitingTotal } from '../../offices.ts';
 import { useMedia, useNow } from '../../hooks.ts';
 import { getLang, selfName, setLang, t, useLang, type Lang } from '../../i18n/index.ts';
 import { useEscLayer } from '../../escape.ts';
@@ -73,7 +73,8 @@ export function Rail() {
   const officeId = useStore((s) => s.officeId);
   const drawerOpen = useStore((s) => s.drawerOpen);
   const setDrawerOpen = useStore((s) => s.setDrawerOpen);
-  const gatesPending = useStore((s) => (s.officeId ? (s.runtimes[s.officeId]?.gatesPending ?? 0) : 0));
+  // Tasks badge: what this project's inbox holds (qa-28 M2), else its pending approvals
+  const gatesPending = useStore((s) => (s.officeId ? (s.inbox[s.officeId]?.n ?? s.runtimes[s.officeId]?.gatesPending ?? 0) : 0));
   const hasHarness = useStore(selectHasHarness);
   const offices = useOffices();
   const current = offices.find((o) => o.id === officeId);
@@ -96,14 +97,16 @@ export function Rail() {
   /** 개수 배지: 0이면 숨김. Tasks = 내 승인 필요 */
   // qa-21 M1: one "waiting for you" number everywhere — agents waiting for a reply + pending merge approvals (failing
   // agents are not waiting for you). Space / Universe = across projects (qa-19 B2), classic Project = this project
-  const waitingAll = useStore((s) => waitingTotal(s.agents, s.runtimes, s.tasks));
+  // qa-28 M2: the server inbox per project (failed work, escalated goals, permissions…), not only approvals and needs-a-human
+  const waitingAll = useStore((s) => waitingTotal(s.agents, s.runtimes, s.tasks, s.inbox));
+  const waitingOffice = useStore((s) => (s.officeId ? waitingFor(s.agents, s.runtimes, s.officeId, s.tasks, s.inbox).n : 0));
   const phoneMark = usePhoneStatus((p): PhoneMark => (REMOTE ? 'off' : p.status?.running ? 'on' : pauseNeedsHint(p.status) ? 'paused' : 'off'));
   const markLabel = (label: string) => `${label} · ${t(phoneMark === 'on' ? 'ph.markOn' : phoneMark === 'paused' ? 'ph.markPaused' : 'ph.markOff')}`;
-  const waitingHere = current ? current.waiting + gatesPending : 0;
+  const waitingHere = current ? waitingOffice : 0;
   const badge = (v: View): { n: number; label: string } | undefined => {
     const n = v === 'lobby' ? waitingAll : v === 'office' ? (universe ? waitingAll : waitingHere) : v === 'graph' ? gatesPending : 0;
     if (n <= 0) return undefined;
-    return { n, label: v === 'graph' ? t('shell.approvals', { n }) : v === 'office' && universe ? t('u.waitAria', { n }) : t('ez.attn', { n }) };
+    return { n, label: v === 'graph' ? t('ez.attn', { n }) : v === 'office' && universe ? t('u.waitAria', { n }) : t('ez.attn', { n }) };
   };
   const go = (v: View) => {
     // universe item while already in the universe: stay on the current level

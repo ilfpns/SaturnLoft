@@ -2,6 +2,7 @@ import type { AgentEvent, AgentState, Task } from '@oma/shared';
 import { contextRatio } from './control.ts';
 import { tokensToday } from './universe/model.ts';
 import { costToday } from '@oma/shared';
+import { detailText } from './i18n/index.ts';
 
 /**
  * The agent panel's compact facts (dev3-47): only rows that have data — no empty placeholders.
@@ -85,7 +86,7 @@ export function agentFacts(a: AgentState, ctx: { tasks: readonly Task[]; now: nu
   const res = lastResultLine(a, ctx.tasks);
   if (res) add({ key: 'result', value: res.text, taskId: res.taskId });
   if (a.status === 'waiting-user' || a.status === 'error') {
-    const d = str(a.detail);
+    const d = detailText(str(a.detail));
     if (d) add({ key: 'reason', ...shortLineFact(d) });
   }
   const u = a.usage;

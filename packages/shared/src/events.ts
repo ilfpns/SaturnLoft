@@ -164,6 +164,27 @@ export interface AgentEvent {
   usageDelta?: UsageDelta;
 }
 
+/**
+ * Fixed status words adapters put in `detail` (qa-28 N5). These are wire codes, not UI text: the web shows `ad.<key>` in the
+ * app language (`detailText`). The Korean value is what older builds sent, so stored logs keep matching — change it only here
+ */
+export const ADAPTER_DETAIL = {
+  apiError: 'API 오류',
+  interrupted: '사용자가 중단함',
+  handling: '사용자 요청 처리 중',
+  toolError: '도구 오류',
+  sessionEnded: '세션 종료',
+  herdrBlocked: 'herdr: 승인/질문 대기',
+  noModels: '로드된 모델 없음',
+  modelLoaded: '모델 로드됨',
+  modelUnloaded: '모델 내려감',
+  ollamaDown: 'Ollama 응답 없음',
+  connected: '연결됨',
+  connectFailed: '연결 실패',
+  callFailed: '호출 실패',
+} as const;
+export type AdapterDetailKey = keyof typeof ADAPTER_DETAIL;
+
 /** 버스가 이벤트를 모아 만든 에이전트 현재 상태. */
 export interface AgentState {
   id: string;
@@ -219,7 +240,8 @@ export type ServerMessage =
   /** Master 대화 진행 줄·카드 하나 (NS1a D118, 같은 id는 제자리 갱신) */
   | { type: 'progress'; officeId: string; event: ProgressEvent }
   /** "지금 확인할 것" 개수·Master 머리가 바뀜 (목록은 GET …/inbox) */
-  | { type: 'inbox'; officeId: string; count: number; head: MasterHead }
+  /** asking: herdr agents whose permission question is an inbox item — the web doesn't count them again as waiting agents (qa-28 M2) */
+  | { type: 'inbox'; officeId: string; count: number; head: MasterHead; asking?: string[] }
   /** 오피스 충돌 목록 (검사할 때마다 전체: 해결 필요 + 자동 처리 기록) */
   | { type: 'conflicts'; officeId: string; conflicts: Conflict[] }
   /** Phone access status changed (local /ws only — never sent to phones): header "Phone access ON" indicator */

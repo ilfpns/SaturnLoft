@@ -1,4 +1,4 @@
-import { HUMAN_ATTENTIONS, msg, type FailCause, type Gate, type HarnessGoal, type HarnessRuntimeState, type InboxAction, type InboxItem, type MasterHead, type PermissionWait, type ProgressEvent, type QuestionData, type RoleDef, type Task } from '@oma/shared';
+import { goalTitle, HUMAN_ATTENTIONS, msg, type FailCause, type Gate, type HarnessGoal, type HarnessRuntimeState, type InboxAction, type InboxItem, type MasterHead, type PermissionWait, type ProgressEvent, type QuestionData, type RoleDef, type Task } from '@oma/shared';
 import { failCause, failureInfo } from '@oma/harness-runtime';
 
 /**
@@ -138,7 +138,7 @@ export function buildInbox(i: InboxInput): InboxItem[] {
       kind: 'goal-escalated',
       risk: 'high',
       since: g.updatedAt ?? g.createdAt,
-      what: msg('inbox.escalated', { goal: g.goal.replace(/\s+/g, ' ').slice(0, 80) }),
+      what: msg('inbox.escalated', { goal: (g.title ?? goalTitle(g.goal)).slice(0, 80) }),
       why: g.escalation === 'replan-cap' ? msg('inbox.escReplanCap') : msg(`esc.${g.escalation}` as 'esc.criteria-conflict'),
       ifIgnored: msg('inbox.ignoreGoal'),
       link: { kind: 'goal', id: g.goalId },

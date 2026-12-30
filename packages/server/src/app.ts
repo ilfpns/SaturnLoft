@@ -319,7 +319,7 @@ export async function buildApp(
     peekRuntime: (id) => runtimes.running(id),
     takeoverPhase: (id) => runtimes.takeoverPhase(id),
     // 개수·머리만 (글 없음) → 폰 배지도 받는다
-    onInbox: (officeId, count, head) => broadcast({ type: 'inbox', officeId, count, head }),
+    onInbox: (officeId, count, head, asking) => broadcast({ type: 'inbox', officeId, count, head, ...(asking.length ? { asking } : {}) }),
     ...(opts.runtimeGit === false ? {} : { git: opts.runtimeGit ?? new GitRunner() }),
     herdr: herdrExec,
     ...(roleGuard ? { guard: { write: (root: string, name: string, policy: GuardPolicy) => roleGuard.writePolicy(root, name, policy) } } : {}),

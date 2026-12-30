@@ -100,6 +100,16 @@ export interface Data {
   gates: Record<string, Gate[]>;
   /** 오피스 id → 충돌 목록 (해결 필요 + 자동 처리 기록, 검사할 때마다 WS로) */
   conflicts: Record<string, Conflict[]>;
+  /**
+   * office id → the server inbox ("waiting for you", plan-16 S2): its count and the herdr agents whose permission question is
+   * one of its items. The one source for every waiting count (qa-28 M2) — `/api/inbox/count` on connect, then ws `inbox`
+   */
+  inbox: Record<string, InboxCount>;
+}
+
+export interface InboxCount {
+  n: number;
+  asking?: string[];
 }
 
 /**
@@ -150,7 +160,8 @@ export function reduceMessage(d: Data, msg: ServerMessage): Partial<Data> {
       // the server stopped this office's runtime (e.g. `.oma/` got committed, qa-23 M8): forget it
       if (msg.runtime.state === 'stopped') {
         const { [msg.officeId]: _gone, ...rest } = d.runtimes;
-        return { runtimes: rest };
+        const { [msg.officeId]: _none, ...inbox } = d.inbox ?? {};
+        return { runtimes: rest, inbox };
       }
       return { runtimes: { ...d.runtimes, [msg.officeId]: msg.runtime } };
     }
@@ -158,6 +169,8 @@ export function reduceMessage(d: Data, msg: ServerMessage): Partial<Data> {
       return { gates: { ...d.gates, [msg.officeId]: msg.gates } };
     case 'conflicts':
       return { conflicts: { ...d.conflicts, [msg.officeId]: msg.conflicts } };
+    case 'inbox':
+      return { inbox: { ...d.inbox, [msg.officeId]: { n: msg.count, ...(msg.asking?.length ? { asking: msg.asking } : {}) } } };
     case 'remote':
       // phone access status (local /ws only) lives in remote/status.ts — ws.ts hands it over
       return {};
@@ -296,6 +309,7 @@ export const useStore = create<Store>((set) => ({
   runtimes: {},
   gates: {},
   conflicts: {},
+  inbox: {},
   connected: false,
   serverVersion: null,
   newVersion: false,

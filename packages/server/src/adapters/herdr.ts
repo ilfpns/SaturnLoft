@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
-import type { AgentEvent } from '@oma/shared';
+import { ADAPTER_DETAIL, type AgentEvent } from '@oma/shared';
 import type { Adapter } from './types.ts';
 import { parseHerdrList, type HerdrPane, type HerdrStatus } from '@oma/harness-core';
 
@@ -31,7 +31,7 @@ function base(p: HerdrPane, ts: number): Pick<AgentEvent, 'agentId' | 'source' |
   return e;
 }
 
-export const BLOCKED_DETAIL = 'herdr: 승인/질문 대기';
+export const BLOCKED_DETAIL = ADAPTER_DETAIL.herdrBlocked;
 
 /**
  * 이전 폴링과 이번 폴링을 비교해 바뀐 pane만 이벤트로 (순수 함수).

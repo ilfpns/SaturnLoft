@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join, relative, sep } from 'node:path';
-import type { AgentEvent } from '@oma/shared';
+import { ADAPTER_DETAIL, type AgentEvent } from '@oma/shared';
 import { detectClaudeLimit } from '@oma/harness-runtime';
 import type { Adapter } from './types.ts';
 import { isRecord, oneLine, plainLine, toolDetail } from './summary.ts';
@@ -53,7 +53,7 @@ export function parseClaudeLine(obj: unknown, now: number = Date.now()): Parsed 
     // API 오류 줄 (레이트리밋·연결 끊김 등): 본문이 오류 문구다
     if (obj.isApiErrorMessage === true) {
       const text = blocksOfType(content, 'text').map((b) => (typeof b.text === 'string' ? b.text : '')).join(' ');
-      return { kind: 'error', ts, detail: plainLine(text || 'API 오류', DETAIL_MAX) };
+      return { kind: 'error', ts, detail: plainLine(text || ADAPTER_DETAIL.apiError, DETAIL_MAX) };
     }
     const msg = obj.message as Record<string, unknown>;
     const tokens = claudeUsage(msg);
@@ -80,14 +80,14 @@ export function parseClaudeLine(obj: unknown, now: number = Date.now()): Parsed 
   if (obj.type === 'user') {
     // Esc로 중단: 턴이 끝났다 (다음 사용자 입력까지 쉰다)
     if (INTERRUPTED_RE.test(typeof content === 'string' ? content : blocksOfType(content, 'text').map((b) => (typeof b.text === 'string' ? b.text : '')).join(' ')))
-      return { kind: 'idle', ts, detail: '사용자가 중단함' };
-    if (typeof content === 'string') return { kind: 'thinking', ts, detail: '사용자 요청 처리 중' };
+      return { kind: 'idle', ts, detail: ADAPTER_DETAIL.interrupted };
+    if (typeof content === 'string') return { kind: 'thinking', ts, detail: ADAPTER_DETAIL.handling };
     const results = blocksOfType(content, 'tool_result');
     if (results.length > 0) {
-      if (results.some((r) => r.is_error === true)) return { kind: 'error', ts, detail: '도구 오류' };
+      if (results.some((r) => r.is_error === true)) return { kind: 'error', ts, detail: ADAPTER_DETAIL.toolError };
       return { kind: 'thinking', ts };
     }
-    if (blocksOfType(content, 'text').length > 0) return { kind: 'thinking', ts, detail: '사용자 요청 처리 중' };
+    if (blocksOfType(content, 'text').length > 0) return { kind: 'thinking', ts, detail: ADAPTER_DETAIL.handling };
     return null;
   }
   return null;
@@ -401,7 +401,7 @@ export class ClaudeCodeAdapter implements Adapter {
       // 세션 종료: 재생이면 마지막 활동 직후 시각으로 (오래 전에 끝난 세션이 방금 나간 것처럼 보이지 않게), 실시간이면 지금
       const ts = replay ? last + 1 : Math.max(this.now(), last + 1);
       const tail = out[out.length - 1];
-      out.push({ agentId: info.agentId, source: 'claude-code', kind: 'offline', ts, detail: '세션 종료', ...(tail?.name ? { name: tail.name } : {}), ...(tail?.meta ? { meta: tail.meta } : {}) });
+      out.push({ agentId: info.agentId, source: 'claude-code', kind: 'offline', ts, detail: ADAPTER_DETAIL.sessionEnded, ...(tail?.name ? { name: tail.name } : {}), ...(tail?.meta ? { meta: tail.meta } : {}) });
     }
     if (out.length > 0) info.lastTs = Math.max(info.lastTs ?? 0, ...out.map((e) => e.ts));
     const fresh = emitFresh(out, replay && !this.forced.has(file), this.now() - this.maxAgeMs, emit);

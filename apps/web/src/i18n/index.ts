@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { formatMsg, interpolate, isMsg, SRV_KO, type Conflict, type ConflictAction, type Msg } from '@oma/shared';
+import { ADAPTER_DETAIL, formatMsg, interpolate, isMsg, SRV_KO, type AdapterDetailKey, type Conflict, type ConflictAction, type Msg } from '@oma/shared';
 import { en, enSrv } from './en.ts';
 import { ko, koSrv } from './ko.ts';
 
@@ -192,11 +192,17 @@ export function labelList(keys: readonly Key[]): readonly string[] {
   return out;
 }
 
-/** 어댑터가 보내는 고정 상태 문구 (서버는 한국어 문자열만 보낸다) → 지금 언어. ko 카탈로그의 `ad.*` 값과 정확히 같을 때만 */
+/**
+ * Fixed adapter status words → the app language (qa-28 N5). The server sends the wire codes of `ADAPTER_DETAIL` (shared), so a copy
+ * edit in the ko catalog can't break the match any more; the ko catalog's own `ad.*` text still maps too (older logs)
+ */
 const AD_KEYS = (Object.keys(ko) as Key[]).filter((k) => k.startsWith('ad.'));
-const AD_BY_KO = new Map(AD_KEYS.map((k) => [ko[k], k] as const));
+const AD_BY_WIRE = new Map<string, Key>([
+  ...AD_KEYS.map((k) => [ko[k], k] as const),
+  ...(Object.keys(ADAPTER_DETAIL) as AdapterDetailKey[]).map((k) => [ADAPTER_DETAIL[k], `ad.${k}` as Key] as const),
+]);
 export function detailText(s: string | undefined): string | undefined {
   if (s === undefined) return s;
-  const k = AD_BY_KO.get(s);
+  const k = AD_BY_WIRE.get(s);
   return k ? t(k) : s;
 }

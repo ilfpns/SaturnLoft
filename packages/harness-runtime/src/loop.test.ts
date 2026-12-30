@@ -226,6 +226,22 @@ describe('H7c goal loop', () => {
     await rt.stop();
   });
 
+  it('qa-28 N1: a chat goal with criteria → plan / replan titles, goal and batch titles are its first line; the criteria stay in the goal', async () => {
+    const chat = 'Fix it\n\nAcceptance criteria the user confirmed in chat:\n- npm test passes';
+    const h = fakeHerdr(['hdemo-master', 'hdemo-dev']);
+    const rt = make(h, [master, role('dev')]);
+    await rt.start();
+    const [p] = await rt.plan(chat);
+    expect(p).toMatchObject({ title: 'Plan: Fix it', goal: chat, goalBatch: { goal: chat, title: 'Fix it' } });
+    expect(rt.goals()[0]).toMatchObject({ goal: chat, title: 'Fix it' });
+    const goalId = p!.planGoalId!;
+    const answer = (t: Task): Answer => (t.kind === 'plan' ? { result: 'master done\n', ...tinyPlan(goalId, 'fix-a') } : t.kind === 'replan' ? { result: 'master done\n', ...tinyPlan(goalId, 'fix-b', 2) } : { result: 'dev failed\n' });
+    await drive(rt, h, answer, () => rt.goals()[0]?.state === 'escalated');
+    expect(rt.tasks().find((t) => t.kind === 'replan')).toMatchObject({ title: 'Replan: Fix it', goalBatch: { title: 'Fix it' } });
+    expect(get(rt, 'fix-a').goalBatch).toMatchObject({ goal: chat, title: 'Fix it' });
+    await rt.stop();
+  });
+
   it('eval e18: a contradictory goal → acceptance list only with needsUser: criteria-conflict → escalation, no tasks', async () => {
     const h = fakeHerdr(['hdemo-master', 'hdemo-dev']);
     const rt = make(h, [master, role('dev')]);

@@ -5,7 +5,7 @@ import { resolveRole, roleSuffix } from '../agentRole.ts';
 import { roleDefs, useOfficeRoles } from '../officeRoles.ts';
 import { pickMainAgent } from '../control.ts';
 import { useMedia, useNow } from '../hooks.ts';
-import { t, useLang } from '../i18n/index.ts';
+import { msgText, t, useLang } from '../i18n/index.ts';
 import { relTime } from '../time.ts';
 import { resumeCommand } from '../easy.ts';
 import { attentionItems } from '../views/dashModel.ts';
@@ -24,6 +24,9 @@ import { ProjectHeldBanner } from '../views/Takeover.tsx';
 import { useStationEmpty } from '../hooks.ts';
 import { openMerge } from './WaitingPop.tsx';
 import { breakable } from '../components/breakable.tsx';
+import { useInboxItems } from '../inbox.ts';
+import { inboxEntries, openInboxItem } from '../views/InboxRow.tsx';
+import type { InboxItem } from '@oma/shared';
 
 /**
  * Universe view (brief-25): replaces Lobby + Office + Block with one zoomable picture.
@@ -385,9 +388,22 @@ function NeedsSheet({ officeId }: { officeId: string | null }) {
   const runtimes = useStore((s) => s.runtimes);
   const [h, setH] = useState<SheetH>('min');
   // qa-24 N5: the same "waiting" as the rail count — questions + merge approvals; failing agents are not waiting
-  const list = useMemo(() => attentionItems(Object.values(agents)).filter((i) => i.kind === 'waiting' && (!officeId || i.office.id === officeId)), [agents, officeId]);
   const tasksAll = useStore((s) => s.tasks);
-  const { approvals, n } = useMemo(() => waitingFor(agents, runtimes, officeId, tasksAll), [agents, runtimes, officeId, tasksAll]);
+  const inbox = useStore((s) => s.inbox);
+  const inboxItems = useInboxItems();
+  // qa-28 M2: + each project's server inbox (failed work, escalated goals…); its permission questions aren't counted twice
+  const { approvals, humans, n, questions, inbox: inboxN } = useMemo(() => waitingFor(agents, runtimes, officeId, tasksAll, inbox), [agents, runtimes, officeId, tasksAll, inbox]);
+  const list = useMemo(() => {
+    const asked = new Set(questions.map((a) => a.id));
+    return attentionItems(Object.values(agents)).filter((i) => i.kind === 'waiting' && asked.has(i.agent.id));
+  }, [agents, questions]);
+  const entries = inboxEntries(inboxN, inboxItems);
+  const projectName = (id: string) => Object.values(agents).find((a) => a.office?.id === id)?.office?.name ?? id;
+  const openEntry = (officeId: string, item?: InboxItem) => {
+    if (REMOTE || !item) useStore.getState().enterOffice(officeId);
+    else openInboxItem(officeId, item);
+    setH('min');
+  };
   const now = useNow(15_000);
   const next: Record<SheetH, SheetH> = { min: 'half', half: 'full', full: 'min' };
   return (
@@ -440,6 +456,25 @@ function NeedsSheet({ officeId }: { officeId: string | null }) {
                 <span className="muted">{r.n > 1 ? t('dh.approvalN', { n: r.n }) : ''}</span>
               </span>
               <span className="u-card-q">{t('dh.kMerge')}</span>
+            </button>
+          ))}
+          {humans.map((x) => (
+            <button key={`human-${x.office}:${x.id}`} type="button" className="u-card err" onClick={() => x.office && openEntry(x.office)}>
+              <span className="u-card-h">
+                <StatusTile tone="err" className="" />
+                <b className="ez-ell">{x.title}</b>
+              </span>
+              <span className="u-card-q">{t('ta.needsHuman')}</span>
+            </button>
+          ))}
+          {entries.map((e) => (
+            <button key={e.key} type="button" className={`u-card ${'item' in e && (e.item.kind === 'task-failed' || e.item.kind === 'goal-escalated') ? 'err' : 'wait'}`} onClick={() => openEntry(e.officeId, 'item' in e ? e.item : undefined)}>
+              <span className="u-card-h">
+                <StatusTile tone={'item' in e && (e.item.kind === 'task-failed' || e.item.kind === 'goal-escalated') ? 'err' : 'wait'} className="" />
+                <b className="ez-ell">{'item' in e ? msgText(e.item.what) : t('rm.inboxName', { n: e.n })}</b>
+                {'item' in e && <span className="muted">{relTime(e.item.since, now)}</span>}
+              </span>
+              <span className="u-card-q">{projectName(e.officeId)}</span>
             </button>
           ))}
         </div>

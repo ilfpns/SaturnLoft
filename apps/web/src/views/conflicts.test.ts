@@ -42,7 +42,7 @@ describe('conflicts (web)', () => {
   });
 
   it('store: conflicts message and snapshot', () => {
-    const empty: Data = { agents: {}, tasks: [], events: [], firstSeen: [], repos: {}, runtimes: {}, gates: {}, conflicts: {} };
+    const empty: Data = { agents: {}, tasks: [], events: [], firstSeen: [], repos: {}, runtimes: {}, gates: {}, conflicts: {}, inbox: {} };
     expect(reduceMessage(empty, { type: 'conflicts', officeId: 'o1', conflicts: list })).toEqual({ conflicts: { o1: list } });
     expect(reduceMessage(empty, { type: 'snapshot', agents: [], tasks: [], conflicts: { o1: list } }).conflicts).toEqual({ o1: list });
   });

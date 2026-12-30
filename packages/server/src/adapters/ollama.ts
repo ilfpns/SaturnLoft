@@ -1,4 +1,4 @@
-import type { AgentEvent } from '@oma/shared';
+import { ADAPTER_DETAIL, type AgentEvent } from '@oma/shared';
 import type { Adapter } from './types.ts';
 import { isRecord } from './summary.ts';
 
@@ -96,10 +96,10 @@ export class OllamaAdapter implements Adapter {
     }
     for (const [id, name] of next) {
       if (this.live.has(id)) continue;
-      emit({ agentId: id, source: 'ollama', kind: 'idle', name, ts, detail: id === SERVER_AGENT ? '로드된 모델 없음' : '모델 로드됨', meta: { host: this.host } });
+      emit({ agentId: id, source: 'ollama', kind: 'idle', name, ts, detail: id === SERVER_AGENT ? ADAPTER_DETAIL.noModels : ADAPTER_DETAIL.modelLoaded, meta: { host: this.host } });
     }
     for (const id of this.live) {
-      if (!next.has(id)) emit({ agentId: id, source: 'ollama', kind: 'offline', ts, detail: models ? '모델 내려감' : 'Ollama 응답 없음' });
+      if (!next.has(id)) emit({ agentId: id, source: 'ollama', kind: 'offline', ts, detail: models ? ADAPTER_DETAIL.modelUnloaded : ADAPTER_DETAIL.ollamaDown });
     }
     this.live = new Set(next.keys());
   }
