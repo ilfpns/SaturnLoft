@@ -32,6 +32,7 @@ npm publish packages/cli/saturnloft-<version>.tgz --access public
 rm packages/cli/saturnloft-<version>.tgz
 ```
 `release:pack` rebuilds `dist/` (web app + bundled server + licenses) and packs a staging copy whose `package.json` has the monorepo-only parts removed (devDependencies such as `"@oma/web": "workspace:*"`, build/test scripts). Publishing the tarball runs no scripts and sends that clean manifest to the registry. **Don't** run `npm pack` / `npm publish` inside `packages/cli` — its `prepack` refuses, because that would ship the source `package.json`. Enter the 2FA code when asked.
+This flow is required from 0.7.1 on (before that, `npm publish` ran inside `packages/cli` and leaked the workspace devDependency into the published manifest).
 
 ## 5. Verify
 In a new terminal, outside the repo:
