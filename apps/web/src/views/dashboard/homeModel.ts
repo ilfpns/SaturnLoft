@@ -245,7 +245,7 @@ export function homeModel(input: {
     now: { working: rows.filter((r) => r.tone === 'work' || r.tone === 'think').length, total: live.length, waiting: questions.length, rows },
     waiting: { questions, approvals, gates, did: did.slice(0, 4) },
     cost,
-    done: { kind: doneKind, today: doneToday.length + commitToday, ...(doneYesterdayAll !== undefined ? { yesterday: doneYesterdayAll } : {}), recent: items.slice(0, 4), ...doneExtra },
+    done: { kind: doneKind, today: doneToday.length + commitToday, ...(doneYesterdayAll !== undefined ? { yesterday: doneYesterdayAll } : {}), recent: items.slice(0, 50), ...doneExtra },
     tokens: tokenCard(live, now, day0, perHour, max),
     projects,
   };

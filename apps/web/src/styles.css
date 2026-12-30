@@ -12534,21 +12534,61 @@ html.dh-minanim .dh-card {
   }
 }
 
-/* ── brief-30 §38: at ≥ 1100 each dashboard row has a FIXED height — a width change or a collapse can never change
-   it (no text-wrap growth pushing the rows below). Cards fill the row and scroll inside (no bar, bottom fade §21) ── */
+/* ── brief-30 §38 → §45 (dev-80): at ≥ 1100 each dashboard row keeps its base height (a width change or a collapse
+   doesn't move the rows below), but cards never scroll inside: lists show the first N + "+N more" and an expanded
+   list makes the row (and the page) taller — the wheel always scrolls the page ── */
 @media (min-width: 1100px) {
   .dh-rrow-top {
-    height: 528px;
+    min-height: 528px;
   }
   .dh-rrow-mid {
-    height: 480px;
+    min-height: 480px;
   }
-  .dh-rrow-top > .dh-card,
-  .dh-rrow-mid > .dh-card {
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
+}
+/* §45 ②: "+N개 더 보기" / "접기" — 36 px, centred, muted, chevron 14 */
+.dh-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.dh-more:hover {
+  color: var(--text);
+  background: rgb(255 255 255 / 4%);
+}
+.dh-more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.dh-fold b {
+  color: var(--muted);
+  font-weight: 500;
+}
+.dh-wait-list,
+.dh-done-list {
+  display: contents;
+}
+/* §45 ③: the scroll areas that stay (logs, terminal tails, code) chain to the page at their end (overscroll auto, the
+   default) and stay under half the screen; only modals and sheets hold the wheel (contain) */
+.act-out {
+  max-height: min(180px, 50vh);
+  overscroll-behavior: auto;
+}
+.modal,
+.modal-body,
+.rm-sheet,
+.help {
+  overscroll-behavior: contain;
 }
 
 /* qa-19 B1: head fit steps (Head.tsx adds them one by one while the crumb is squeezed, at any width / language / data):
