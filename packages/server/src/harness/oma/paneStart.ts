@@ -3,6 +3,7 @@ import { isRecord } from '../../adapters/summary.ts';
 import { OMA_DIR } from '@oma/harness-core';
 import { HerdrCallError, type HerdrExec } from '@oma/harness-runtime';
 import { omaError, type OmaError } from './service.ts';
+import type { GuardFiles } from './guard.ts';
 
 /**
  * 역할 pane 띄우기 (D6, D26, plan-2 §6): 오피스 herdr 탭(라벨 = 접두사, 없으면 만든다)에 pane을 나누고
@@ -20,21 +21,33 @@ export function shellQuote(s: string): string {
   return /^[\w@%+=:,./<>-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
 }
 
-/** 도구별 시작 인자 (`--` 뒤). codex 플래그는 D29에서 아직 실물 확인 전. claude는 일반 승인 모드 (D49) */
-export function agentArgs(role: RoleDef): string[] {
+/**
+ * 읽기 전용 Claude 역할에서 빼는 도구 (sec-25 S25-1, D90 → D104): role-guard 훅이 붙으면 Write는 켜 둔다
+ * (훅이 이 지시의 출력 파일 말고는 모두 거부). 훅이 없으면 Write도 뺀다 (실패 닫힘)
+ */
+export const READ_ONLY_DISALLOWED = 'Edit,NotebookEdit,MultiEdit';
+export const READ_ONLY_DISALLOWED_NO_HOOK = 'Edit,Write,NotebookEdit,MultiEdit';
+
+/**
+ * 도구별 시작 인자 (`--` 뒤). codex: sandbox (읽기 전용 역할은 read-only). claude는 일반 승인 모드 (D49) +
+ * 읽기 전용 역할은 쓰기 도구 빼기, settingsPath(role-guard 훅)가 있으면 `--settings` (D90)
+ */
+export function agentArgs(role: RoleDef, settingsPath?: string): string[] {
   if (role.kind === 'codex') {
     const args = ['--sandbox', role.permissions.write ? 'workspace-write' : 'read-only'];
     if (role.model) args.push('-m', role.model);
     return args;
   }
   const args = ['--append-system-prompt', `Follow ${OMA_DIR}/roles/${role.name}.md`, '--permission-mode', 'default'];
+  if (!role.permissions.write) args.push('--disallowedTools', settingsPath ? READ_ONLY_DISALLOWED : READ_ONLY_DISALLOWED_NO_HOOK);
+  if (settingsPath) args.push('--settings', settingsPath);
   if (role.model) args.push('--model', role.model);
   return args;
 }
 
 /** `herdr agent start …` argv (herdr 다음부터) */
-export function agentStartArgv(prefix: string, role: RoleDef, paneId: string): string[] {
-  return ['agent', 'start', `${prefix}-${role.name}`, '--kind', role.kind, '--pane', paneId, '--timeout', String(AGENT_START_TIMEOUT_MS), '--', ...agentArgs(role)];
+export function agentStartArgv(prefix: string, role: RoleDef, paneId: string, settingsPath?: string): string[] {
+  return ['agent', 'start', `${prefix}-${role.name}`, '--kind', role.kind, '--pane', paneId, '--timeout', String(AGENT_START_TIMEOUT_MS), '--', ...agentArgs(role, settingsPath)];
 }
 
 export const showCommand = (argv: readonly string[]) => ['herdr', ...argv].map((a) => (a === PLACEHOLDER ? a : shellQuote(a))).join(' ');
@@ -141,6 +154,8 @@ export interface PaneStarterOptions {
   /** 충돌 점검 (이름 공간·권한) — 시작 전에 한 번 */
   scan?: (officeId: string) => Promise<Conflict[] | OmaError>;
   timeoutMs?: number;
+  /** role-guard 훅 (D90). 있으면 Claude pane은 `--settings`로 띄우고, 준비하지 못하면 띄우지 않는다 */
+  guard?: GuardFiles;
 }
 
 export interface StartTarget {
@@ -154,6 +169,8 @@ type Layout = { kind: 'create'; argv: string[] } | { kind: 'split'; argv: string
 
 export class PaneStarter {
   private readonly timeoutMs: number;
+  /** 이 서버가 role-guard 훅을 붙여 띄운 담당 (저장소 최상위 → 이름). 나머지(직접 띄운 pane)는 "권한 강제 안 됨" (plan-13) */
+  private readonly guarded = new Map<string, Set<string>>();
   constructor(private readonly opts: PaneStarterOptions) {
     this.timeoutMs = opts.timeoutMs ?? 10_000;
   }
@@ -201,6 +218,16 @@ export class PaneStarter {
       });
   }
 
+  /** 훅을 붙여 띄운 담당 이름들 */
+  guardedAgents(root: string): string[] {
+    return [...(this.guarded.get(root) ?? [])].sort();
+  }
+
+  /** 이 역할 pane의 `--settings` 경로 (Claude + 훅이 있을 때) */
+  settingsPath(t: Pick<StartTarget, 'root' | 'prefix' | 'role'>): string | undefined {
+    return this.opts.guard && t.role.kind === 'claude' ? this.opts.guard.settingsPath(t.root, `${t.prefix}-${t.role.name}`) : undefined;
+  }
+
   async live(agent: string): Promise<boolean> {
     try {
       await this.opts.exec(['agent', 'get', agent], this.timeoutMs);
@@ -215,7 +242,7 @@ export class PaneStarter {
   async plan(t: StartTarget): Promise<PaneStartPlan> {
     const layout = await this.layout(t);
     const agent = `${t.prefix}-${t.role.name}`;
-    const commands = [showCommand(layout.argv), showCommand(agentStartArgv(t.prefix, t.role, PLACEHOLDER))];
+    const commands = [showCommand(layout.argv), showCommand(agentStartArgv(t.prefix, t.role, PLACEHOLDER, this.settingsPath(t)))];
     const blockersMsg = await this.blockers(t);
     if (await this.live(agent)) blockersMsg.unshift(msg('pane.alreadyRunning', { agent }));
     const plan: PaneStartPlan = {
@@ -258,6 +285,15 @@ export class PaneStarter {
     }
     const blockers = await this.blockers(t);
     if (blockers.length) return omaError(409, msg('pane.resolveFirst', { list: joinSlash(blockers) }));
+    // role-guard 훅 준비 (실패 닫힘: 못 하면 띄우지 않는다 — pane을 만들기 전에)
+    let settings: string | undefined;
+    if (this.opts.guard && t.role.kind === 'claude') {
+      try {
+        settings = await this.opts.guard.prepare(t.root, t.prefix, t.role);
+      } catch (e) {
+        return omaError(500, msg('pane.guardFailed', { error: (e as Error).message.slice(0, 200) }));
+      }
+    }
     let paneId: string | undefined;
     try {
       const layout = await this.layout(t);
@@ -272,7 +308,17 @@ export class PaneStarter {
     }
     if (!paneId) return omaError(502, msg('pane.noPaneId'));
     try {
-      await this.opts.exec(agentStartArgv(t.prefix, t.role, paneId), AGENT_START_TIMEOUT_MS + 10_000, signal);
+      const mark = () => {
+        if (!settings) return;
+        const set = this.guarded.get(t.root) ?? new Set<string>();
+        set.add(agent);
+        this.guarded.set(t.root, set);
+      };
+      try {
+        await this.opts.exec(agentStartArgv(t.prefix, t.role, paneId, settings), AGENT_START_TIMEOUT_MS + 10_000, signal);
+      } finally {
+        mark(); // 승인 화면에서 멈춰도 그 pane은 훅을 단 채로 떠 있다
+      }
       const started = msg('pane.started', { agent, pane: paneId });
       return { agent, paneId, state: 'ready', message: koText(started), messageMsg: started };
     } catch (e) {

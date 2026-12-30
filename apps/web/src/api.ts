@@ -177,6 +177,25 @@ export function fetchTaskFiles(officeId: string, taskId: string): Promise<TaskFi
   return getJson(officeUrl(officeId, `/tasks/${encodeURIComponent(taskId)}/files`));
 }
 
+/** P2 보호 파일 변경 (D101): 차이 보기 · 머지/거절 */
+export function fetchProtectedDiff(officeId: string, taskId: string): Promise<{ files: string[]; diff: string }> {
+  return getJson(officeUrl(officeId, `/tasks/${encodeURIComponent(taskId)}/protected`));
+}
+
+export function decideProtected(officeId: string, taskId: string, approve: boolean): Promise<Task> {
+  return postJson(officeUrl(officeId, `/tasks/${encodeURIComponent(taskId)}/protected`), { approve });
+}
+
+/** 앱 밖에서 바뀐 역할 파일 받아들이기·되돌리기 (sec-25 S25-2) */
+export function roleChangeAction(officeId: string, role: string, action: 'accept' | 'restore'): Promise<{ role: string; action: string }> {
+  return postJson(officeUrl(officeId, `/role-changes/${encodeURIComponent(role)}/${action}`), {});
+}
+
+/** `.oma/config.json`의 orchestration 변경을 적용 (sec-25 S25-4) */
+export function acceptLocalOrchestration(officeId: string): Promise<unknown> {
+  return postJson(officeUrl(officeId, '/harness/settings/accept-local'), {});
+}
+
 export function setHarnessPaused(officeId: string, paused: boolean): Promise<HarnessRuntimeState> {
   return postJson(officeUrl(officeId, `/harness/${paused ? 'pause' : 'resume'}`), {});
 }

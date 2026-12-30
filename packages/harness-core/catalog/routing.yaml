@@ -1,0 +1,30 @@
+# Routing rules v1 — plan-12 §4 (D86). Pure data for @oma/harness-core; first match wins within each stage.
+# Stage 1: task.role if set and present in the office. Stage 2: owns globs. Stage 3: keywords in title/objective. Stage 4: planner judgement. Fallback: dev.
+byPath:
+  - { glob: "**/migrations/**", role: db-migration }
+  - { glob: "prisma/**", role: db-migration }
+  - { glob: "apps/web/**", role: frontend }
+  - { glob: "**/*.{tsx,jsx,css,scss,vue,svelte}", role: frontend }
+  - { glob: "CHANGELOG.md", role: release }
+  - { glob: "docs/**", role: docs }
+  - { glob: "**/*.md", role: docs }
+  - { glob: "packages/**", role: backend }
+  - { glob: "{src/server,api,server}/**", role: backend }
+byKeyword:   # case-insensitive, whole word; ko/en
+  security: [auth, login, password, token, secret, csrf, xss, injection, permission, rbac, 인증, 비밀번호, 권한, 보안]
+  db-migration: [migration, schema, column, backfill, 마이그레이션, 스키마]
+  perf: [slow, latency, "p95", memory, bundle size, benchmark, 느림, 성능]
+  design: [redesign, ux, empty state, copy, layout, 디자인, 화면 구성]
+  qa: [regression, reproduce, flaky, e2e, 재현, 회귀]
+  docs: [document, readme, guide, 문서]
+  release: [release, changelog, version bump, 릴리스, 배포 준비]
+  pm: [schedule, milestone, deadline, 일정, 마일스톤]
+  biz: [pricing, market, competitor, 가격, 시장]
+specialistTriggers:   # adds the role to neededRoles even if tasks are routed elsewhere (D84)
+  security: { keywords: from-byKeyword, reviewFinding: "security" }
+  reviewer: { taskSizeAtLeast: M, orPaths: ["**/migrations/**", "**/auth/**", "**/payments/**"] }
+contextReuse:
+  preferSameAgentFor: [feature, ownsOverlap]
+  unlessFailedOnSameCriterion: 2
+reviewerModel:
+  crossFamilyWhenAvailable: true    # D89: claude author -> codex reviewer and vice versa

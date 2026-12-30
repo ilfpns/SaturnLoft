@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
 import type { WebSocket } from 'ws';
 import { freemem, homedir, loadavg, totalmem } from 'node:os';
-import { isSummaryLang, msg, SNAPSHOT_LOG_LIMIT, type AgentOffice, type AgentState, type HarnessStatus, type HerdrCheck, type RepoState, type ServerInfo, type ServerMessage, type SourceStatus, type SystemStatus } from '@oma/shared';
+import { isSummaryLang, msg, SNAPSHOT_LOG_LIMIT, type AgentOffice, type AgentState, type HarnessStatus, type HerdrCheck, type RepoState, type RoleDef, type ServerInfo, type ServerMessage, type SourceStatus, type SystemStatus } from '@oma/shared';
 import { Bus } from './bus.ts';
 import { registerWebhookRoutes } from './adapters/webhook.ts';
 import { ApiKeyAdapter, LlmClient } from './adapters/apiKey.ts';
@@ -17,7 +17,11 @@ import { registerHarnessRoutes, type HarnessSource } from './routes/harness.ts';
 import { errBody, isOmaError, omaError, OmaService, type OmaError } from './harness/oma/service.ts';
 import { GitRunner } from './git/exec.ts';
 import { HarnessRuntimes, type HarnessRuntimesOptions, type RuntimeInfoSource } from './harness/runtime/runtimes.ts';
-import { execHerdr, type GitPort, type HarnessRuntime, type HerdrExec } from '@oma/harness-runtime';
+import { execHerdr, leadPlanner, type GitPort, type GuardPolicy, type HarnessRuntime, type HerdrExec } from '@oma/harness-runtime';
+import { GuardFiles } from './harness/oma/guard.ts';
+import { RoleTrust } from './harness/oma/roleTrust.ts';
+import { redactSecrets } from './redact.ts';
+import { registerHarnessSecurityRoutes } from './routes/harnessSecurity.ts';
 import { registerRuntimeRoutes } from './routes/harnessRuntime.ts';
 import { registerConflictRoutes } from './routes/conflicts.ts';
 import { registerAutoStartRoutes, registerRoleRoutes } from './routes/roles.ts';
@@ -33,7 +37,7 @@ import type { LicenseService } from './license/service.ts';
 import { registerLicenseRoutes } from './routes/license.ts';
 import { findHerdrBin } from './adapters/herdr.ts';
 import { anonymize, buildDiagnostics, ErrorCodeLog, osFamily } from './diagnostics.ts';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { RemoteManager, type RemoteManagerOptions } from './remote/manager.ts';
 import type { EventStream } from './remote/listener.ts';
 import { registerRemoteRoutes } from './routes/remote.ts';
@@ -62,6 +66,11 @@ export interface AppOptions {
   actions?: ActionSource | ((llm: LlmClient, store: ConnectionStore) => ActionSource);
   /** 세션 토큰·허용 Origin (테스트용) */
   actionRoutes?: ActionRouteOptions;
+  /**
+   * 사용자 소유 하네스 폴더 (`~/.oh-my-agents`): role-guard 훅·역할 지문 (sec-25 S25-1/S25-2).
+   * 없으면 둘 다 꺼짐 (테스트가 사용자 홈을 건드리지 않게) — index.ts가 넘긴다
+   */
+  harnessHome?: string;
   /** 오피스 하네스 `.oma/` (기본: bus의 오피스 + 읽기 전용 GitRunner로 OmaService) */
   harnessOffices?: HarnessSource;
   /** herdr pane 목록 (접두사 중복 검사·충돌 점검). herdr가 없으면 undefined */
@@ -200,7 +209,12 @@ export async function buildApp(
     for (const a of bus.snapshot().agents) if (a.office) map.set(a.office.id, a.office);
     return [...map.values()];
   };
-  const oma = opts.harnessOffices ?? new OmaService({ offices, runner: new GitRunner(), ...(opts.herdrPanes ? { panes: opts.herdrPanes } : {}) });
+  // role-guard 훅 (D90) · 역할 지문 (S25-2) — 사용자 소유 폴더가 있을 때만
+  const roleGuard = opts.harnessHome ? new GuardFiles(join(opts.harnessHome, 'guard')) : undefined;
+  const roleTrust = opts.harnessHome ? new RoleTrust(join(opts.harnessHome, 'role-trust')) : undefined;
+  const onRoleWritten = roleTrust ? (root: string, role: string, text: string | null) => roleTrust.record(root, role, text) : undefined;
+  const oma =
+    opts.harnessOffices ?? new OmaService({ offices, runner: new GitRunner(), ...(opts.herdrPanes ? { panes: opts.herdrPanes } : {}), ...(onRoleWritten ? { onRoleWritten } : {}) });
 
   const clients = new Set<WebSocket>();
   const send = (ws: WebSocket, msg: ServerMessage) => {
@@ -243,7 +257,7 @@ export async function buildApp(
     return { installed: herdrInstalled() || !!opts.herdr, connected: !!opts.herdr && (down === null || down === 'no-workspace'), started: !!opts.herdr, ...(down ? { down } : {}) };
   });
   // pane 띄우기 전 충돌 점검 (이름 공간·권한) — scanner는 아래에서 만든다
-  const paneStarter = herdrExec ? new PaneStarter({ exec: herdrExec, scan: (id) => (conflicts ? conflicts.scan(id) : Promise.resolve([])) }) : undefined;
+  const paneStarter = herdrExec ? new PaneStarter({ exec: herdrExec, scan: (id) => (conflicts ? conflicts.scan(id) : Promise.resolve([])), ...(roleGuard ? { guard: roleGuard } : {}) }) : undefined;
   const runtimeInfo: RuntimeInfoSource = (id: string) => (oma.runtimeInfo ? oma.runtimeInfo(id) : Promise.resolve({ error: 'harness runtime unavailable', status: 404 }));
   // 빠진 역할 자동 시작 (D49). 동의는 ~/.oh-my-agents/config.json (저장소 최상위마다)
   const autoStarter: AutoStarter = new AutoStarter({
@@ -273,7 +287,8 @@ export async function buildApp(
     info: runtimeInfo,
     offices: () => offices().filter((o) => o.path),
     ...(oma.committed ? { committed: (root: string) => oma.committed!(root) } : {}),
-    planner: harness,
+    // OMA_HARNESS가 없으면 오피스는 리더 계획 (plan-12 H7b): 리더 pane이 없으면 예전처럼 목표 = Task 1개 (나누지 않았다고 알림)
+    planner: harness.id === 'noop' ? leadPlanner(harness) : harness,
     ctx,
     herdr: herdrExec,
     ...(herdrExec ? { autoStart: (officeId: string, prefix: string) => autoStarter.port(officeId, prefix) } : {}),
@@ -282,6 +297,14 @@ export async function buildApp(
     onGates: (officeId, gates) => broadcast({ type: 'gates', officeId, gates }),
     ...(opts.runtimeGit === false ? {} : { git: opts.runtimeGit ?? new GitRunner() }),
     // 오피스 캐릭터 "지금 하는 일": meta.harnessTask (null = 뗌)
+    // sec-25: 사용자 설정(홈)의 orchestration·하루 상한, 역할 지문 보류, role-guard 정책, 비밀 가리기
+    extras: (_officeId, root) => ({
+      orchestration: async () => (await store.harnessSettings(root)).orchestration,
+      dailyCaps: async () => (await store.harnessSettings(root)).dailyCaps,
+      redact: redactSecrets,
+      ...(roleTrust ? { roleHold: (role: RoleDef) => roleTrust.hold(root, role.name) } : {}),
+      ...(roleGuard ? { guard: { write: (name: string, policy: GuardPolicy) => roleGuard.writePolicy(root, name, policy) } } : {}),
+    }),
     onAssign: (agentId, a) => {
       const agent = bus.snapshot().agents.find((x) => x.id === agentId);
       bus.emit({ agentId, source: agent?.source ?? 'claude-code', kind: 'idle', mode: 'meta', ts: Date.now(), meta: { harnessTask: a } });
@@ -338,6 +361,20 @@ export async function buildApp(
     officeGuard,
   );
   registerRuntimeRoutes(app, runtimes, guard);
+  registerHarnessSecurityRoutes(
+    app,
+    {
+      office: async (id) => {
+        const i = await runtimeInfo(id);
+        return isOmaError(i) ? i : { root: i.root, localOrchestration: (i.readConfig ? await i.readConfig().catch(() => null) : i.config)?.orchestration };
+      },
+      changed: (id) => void runtimes.running(id)?.tick(),
+      ...(paneStarter ? { guardedAgents: (root: string) => paneStarter.guardedAgents(root) } : {}),
+    },
+    store,
+    roleTrust,
+    guard,
+  );
   // sec-26 S26-1: conflict actions rewrite `.oma/roles/*.md` and `.oma/conflicts.json` — same M4 rule as the other `.oma/` writers.
   // The route's :id is a conflict id, so look up its office first (unknown conflict → the route's own 404)
   const conflictGuard: CsrfGuard = async (req, reply) => {
@@ -358,6 +395,7 @@ export async function buildApp(
     onChange: (id) => void scanner.scan(id),
     // 손으로 띄운 담당도 핸드셰이크
     onStarted: (id, prefix, role, root, r) => autoStarter.adopt(id, prefix, role, root, r),
+    ...(onRoleWritten ? { onRoleWritten } : {}),
   });
   registerAutoStartRoutes(app, autoStarter, officeGuard);
   const skillOpts: SkillOptions = { home: opts.skillOptions?.home ?? home, ...(opts.skillOptions?.source ? { source: opts.skillOptions.source } : {}) };

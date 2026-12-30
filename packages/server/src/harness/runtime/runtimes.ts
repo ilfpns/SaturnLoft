@@ -1,6 +1,6 @@
 import { access } from 'node:fs/promises';
 import { isAbsolute, join, normalize, sep } from 'node:path';
-import { detailPathOf, type AgentOffice, type Gate, type HarnessConfig, type HarnessLock, type HarnessRuntimeState, type IntegrationPreview, type OfficeTasks, type RoleDef, type SummaryLang, type Task, type TaskFiles } from '@oma/shared';
+import { detailPathOf, type AcceptanceList, type AgentOffice, type Gate, type HarnessConfig, type HarnessGoal, type HarnessLock, type HarnessRuntimeState, type IntegrationPreview, type OfficeTasks, type RoleDef, type SummaryLang, type Task, type TaskFiles } from '@oma/shared';
 import type { Harness, HarnessContext } from '../types.ts';
 import { configPath, isOmaError, omaError, type OmaError } from '@oma/harness-core';
 import {
@@ -62,6 +62,8 @@ export interface HarnessRuntimesOptions {
   holds?: (officeId: string) => ConflictHolds;
   /** 빠진 역할 자동 시작 (AutoStarter.port, D49) */
   autoStart?: (officeId: string, prefix: string) => AutoStartPort;
+  /** 오피스마다 더할 런타임 옵션 (sec-25: 사용자 설정·역할 지문·role-guard·비밀 가리기) */
+  extras?: (officeId: string, root: string, prefix: string) => Partial<HarnessRuntimeOptions>;
   /** 사용자 앱 화면 언어 (지시 파일의 요약 언어, dev-70) */
   summaryLang?: () => Promise<SummaryLang>;
   /** `.oma/`가 커밋됐나 (M8: 도는 동안 커밋하면 곧 멈춘다). 없으면 시작할 때만 확인 */
@@ -190,6 +192,7 @@ export class HarnessRuntimes {
       ...(this.opts.holds ? { holds: () => this.opts.holds!(officeId) } : {}),
       ...(this.opts.summaryLang ? { summaryLang: this.opts.summaryLang } : {}),
       ...(this.opts.log ? { log: this.opts.log } : {}),
+      ...this.opts.extras?.(officeId, info.root, prefix),
       ...this.opts.runtime,
     });
     await rt.start();
@@ -317,6 +320,39 @@ export class HarnessRuntimes {
     if (isOmaError(r)) return r;
     const t = await r.patch(taskId, body);
     return isOmaError(t) ? t : redactDeep(t);
+  }
+
+  async approveGoal(officeId: string, goalId: string): Promise<HarnessGoal | OmaError> {
+    const r = await this.get(officeId);
+    if (isOmaError(r)) return r;
+    return r.approveGoal(goalId);
+  }
+
+  async setCriterion(officeId: string, goalId: string, criterionId: string, passes: unknown): Promise<AcceptanceList | OmaError> {
+    const r = await this.get(officeId);
+    if (isOmaError(r)) return r;
+    return r.setCriterion(goalId, criterionId, passes);
+  }
+
+  async contractDecision(officeId: string, taskId: string, body: unknown): Promise<Task | OmaError> {
+    const r = await this.get(officeId);
+    if (isOmaError(r)) return r;
+    const t = await r.contractDecision(taskId, body);
+    return isOmaError(t) ? t : redactDeep(t);
+  }
+
+  async protectedDecision(officeId: string, taskId: string, body: unknown): Promise<Task | OmaError> {
+    const r = await this.get(officeId);
+    if (isOmaError(r)) return r;
+    const t = await r.protectedDecision(taskId, body);
+    return isOmaError(t) ? t : redactDeep(t);
+  }
+
+  async protectedDiff(officeId: string, taskId: string): Promise<{ files: string[]; diff: string } | OmaError> {
+    const r = await this.get(officeId);
+    if (isOmaError(r)) return r;
+    const d = await r.protectedDiff(taskId);
+    return isOmaError(d) ? d : redactDeep(d);
   }
 
   async setPaused(officeId: string, paused: boolean): Promise<HarnessRuntimeState | OmaError> {

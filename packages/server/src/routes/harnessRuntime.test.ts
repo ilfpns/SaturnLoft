@@ -96,9 +96,22 @@ describe('office harness runtime API', () => {
     await initEmpty();
     expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/goals`, payload: { goal: 'x' } })).statusCode).toBe(403);
     expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/goals`, headers: H, payload: {} })).statusCode).toBe(400);
+    // 계획 미리보기 승인 (plan-12 D89): CSRF, 없는 목표 404
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/goals/g-nope00/approve` })).statusCode).toBe(403);
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/goals/g-nope00/approve`, headers: H })).statusCode).toBe(404);
+    expect((await app!.inject({ method: 'PATCH', url: `/api/offices/${OFFICE}/goals/g-nope00/criteria/c1`, payload: { passes: true } })).statusCode).toBe(403);
+    expect((await app!.inject({ method: 'PATCH', url: `/api/offices/${OFFICE}/goals/g-nope00/criteria/c1`, headers: H, payload: { passes: true } })).statusCode).toBe(404);
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/tasks/nope/contract`, payload: { approve: true } })).statusCode).toBe(403);
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/tasks/nope/contract`, headers: H, payload: { approve: true } })).statusCode).toBe(404);
+    // P2 보호 파일 확인 (D101): CSRF, 없는 Task 404
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/tasks/nope/protected`, payload: { approve: true } })).statusCode).toBe(403);
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/tasks/nope/protected`, headers: H, payload: { approve: true } })).statusCode).toBe(404);
+    expect((await app!.inject({ method: 'GET', url: `/api/offices/${OFFICE}/tasks/nope/protected` })).statusCode).toBe(404);
+    // 리더 pane이 없으면 나누지 않고 한 작업 (그렇다고 알림)
+    expect((await app!.inject({ method: 'GET', url: `/api/offices/${OFFICE}/tasks` })).json().goals).toEqual([]);
 
     // 일시정지 상태로 넣으면 queued에 머문다
-    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/harness/pause`, headers: H })).json()).toMatchObject({ state: 'paused', prefix: 'hdemo', planner: 'noop' });
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/harness/pause`, headers: H })).json()).toMatchObject({ state: 'paused', prefix: 'hdemo', planner: 'lead' });
     const posted = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/goals`, headers: H, payload: { goal: 'Create hello.txt' } });
     expect(posted.statusCode).toBe(200);
     const { tasks } = posted.json() as { planner: string; tasks: Task[] };
@@ -267,7 +280,7 @@ describe('qa-2 fixes', () => {
     await writeFile(lock, JSON.stringify({ harness: 'oh-my-agents', pid: process.ppid, startedAt: '', host: hostname() }));
     await initEmpty();
     expect((await app!.inject({ method: 'GET', url: `/api/offices/${OFFICE}/tasks` })).statusCode).toBe(409);
-    expect(runtimes.snapshot().runtimes).toEqual([{ officeId: OFFICE, state: 'locked', prefix: 'hdemo', planner: 'noop', lockedBy: { harness: 'oh-my-agents', pid: process.ppid, startedAt: '', host: hostname() } }]);
+    expect(runtimes.snapshot().runtimes).toEqual([{ officeId: OFFICE, state: 'locked', prefix: 'hdemo', planner: 'lead', lockedBy: { harness: 'oh-my-agents', pid: process.ppid, startedAt: '', host: hostname() } }]);
     expect(runtimes.peek(OFFICE)).toMatchObject({ state: 'locked' });
     // 목표를 보내도 이 서버는 받지 않는다 (상대 서버의 state.json을 덮지 않게)
     expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/goals`, headers: H, payload: { goal: 'x' } })).statusCode).toBe(409);

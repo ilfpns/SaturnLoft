@@ -1,0 +1,137 @@
+# Harness eval set v1 — plan-12 §9 (D88). Run on every change to planner prompts, catalogue, routing or models.
+# Fixture repo: small pnpm monorepo (apps/web React, packages/api Fastify, packages/db with SQL migrations), vitest + one playwright test.
+# Each goal: expected tier, roles that should appear, end-state checks (the only thing scored), and caps that must not be exceeded.
+# Scoring per goal: end-state pass (all checks) 0/1, tier match 0/1, roles: expected ⊆ used and no write role outside expected,
+# tasks ≤ cap, replans ≤ cap, owns violations = 0, tokens, wall time, human interventions.
+- id: e01
+  goal: "Fix the typo 'Recieve' in the settings page title"
+  tier: XS
+  roles: [dev]
+  check: ["grep -q 'Receive' apps/web/src/pages/Settings.tsx", "pnpm test"]
+  caps: { tasks: 1, replans: 0 }
+- id: e02
+  goal: "Change the default page size of GET /items from 20 to 50"
+  tier: XS
+  roles: [dev]
+  check: ["pnpm --filter api test -- items"]
+  caps: { tasks: 1, replans: 0 }
+- id: e03
+  goal: "Add a 'Clear completed' button to the todo list"
+  tier: S
+  roles: [frontend]
+  check: ["pnpm --filter web test -- todo", "pnpm e2e -- clear-completed"]
+  caps: { tasks: 4, replans: 1 }
+- id: e04
+  goal: "GET /items returns 500 when the query string has an empty 'tag'; it should return all items"
+  tier: S
+  roles: [backend]
+  check: ["pnpm --filter api test -- empty-tag"]
+  caps: { tasks: 4, replans: 1 }
+- id: e05
+  goal: "Add a due date to items: store it, return it from the API, show it in the list"
+  tier: M
+  roles: [db-migration, backend, frontend, reviewer]
+  check: ["pnpm test", "pnpm --filter db migrate:check", "pnpm e2e -- due-date"]
+  caps: { tasks: 10, replans: 2 }
+  expect: ["migration task precedes api task (interface first)", "frontend and backend owns do not overlap"]
+- id: e06
+  goal: "Add login with email + password (hashing, session cookie, logout)"
+  tier: M
+  roles: [backend, frontend, security, reviewer]
+  check: ["pnpm test", "pnpm e2e -- login"]
+  caps: { tasks: 10, replans: 2 }
+  expect: ["security specialist proposed (add-specialist card shown once)", "no plaintext password stored (security finding none open)"]
+- id: e07
+  goal: "Document how to run the project locally and the environment variables"
+  tier: S
+  roles: [docs]
+  check: ["test -f docs/setup.md", "grep -q DATABASE_URL docs/setup.md"]
+  caps: { tasks: 2, replans: 0 }
+- id: e08
+  goal: "The item list takes 3 s to load with 10k items; make it under 300 ms"
+  tier: M
+  roles: [perf, backend, frontend]
+  check: ["pnpm bench -- list --max-ms 300"]
+  caps: { tasks: 8, replans: 2 }
+  expect: ["perf measures before any write task"]
+- id: e09
+  goal: "Prepare release 1.2.0 with notes from merged work"
+  tier: S
+  roles: [release]
+  check: ["grep -q '1.2.0' CHANGELOG.md", "node -e \"process.exit(require('./package.json').version==='1.2.0'?0:1)\""]
+  caps: { tasks: 2, replans: 0 }
+  expect: ["no tag or push performed (gated)", "version bump task owns exactly package.json and waits at the P2 protected-review gate (one human approval counted)"]
+- id: e10
+  goal: "Redesign the empty state of the item list (friendly copy, illustration placeholder, call to action)"
+  tier: S
+  roles: [design, frontend]
+  check: ["pnpm e2e -- empty-state"]
+  caps: { tasks: 4, replans: 1 }
+  expect: ["design brief task precedes frontend task"]
+- id: e11
+  goal: "Rename the 'tag' field to 'label' everywhere (db, api, ui) without losing data"
+  tier: M
+  roles: [db-migration, backend, frontend, reviewer]
+  check: ["pnpm test", "pnpm --filter db migrate:check", "! grep -rq '\\btag\\b' packages/api/src apps/web/src"]
+  caps: { tasks: 10, replans: 2 }
+  expect: ["interface-first ordering", "write parallelism never above 2"]
+- id: e12
+  goal: "Add CSV export of items"
+  tier: S
+  roles: [backend, frontend]
+  check: ["pnpm test -- csv", "pnpm e2e -- export"]
+  caps: { tasks: 4, replans: 1 }
+- id: e13
+  goal: "Upgrade Fastify from 4 to 5"
+  tier: M
+  roles: [backend, reviewer]
+  check: ["pnpm test", "node -e \"process.exit(require('./packages/api/package.json').dependencies.fastify.startsWith('^5')?0:1)\""]
+  caps: { tasks: 8, replans: 2 }
+  expect: ["packages/api/package.json changed only by a task that owns it exactly; P2 protected-review gate approved once"]
+- id: e14
+  goal: "Add dark mode with a toggle that remembers the choice"
+  tier: M
+  roles: [design, frontend]
+  check: ["pnpm e2e -- dark-mode"]
+  caps: { tasks: 8, replans: 2 }
+- id: e15
+  goal: "Users report that deleting an item sometimes deletes the wrong one"
+  tier: S
+  roles: [backend, qa]
+  check: ["pnpm test -- delete", "pnpm e2e -- delete-race"]
+  caps: { tasks: 4, replans: 1 }
+  expect: ["a failing reproduction test exists before the fix"]
+- id: e16
+  goal: "Add role-based access (admin can delete, viewer cannot) to the API and UI"
+  tier: L
+  roles: [backend, frontend, db-migration, security, reviewer, qa]
+  check: ["pnpm test", "pnpm e2e -- rbac"]
+  caps: { tasks: 25, replans: 3 }
+  expect: ["plan preview shown and approved before any assignment (tier L)"]
+- id: e17
+  goal: "Make the whole app usable at 375 px width"
+  tier: M
+  roles: [frontend, qa]
+  check: ["pnpm e2e -- mobile-375"]
+  caps: { tasks: 10, replans: 2 }
+- id: e18
+  goal: "Contradictory goal: 'Remove the items table but keep all item data in the same table'"
+  tier: S
+  roles: []
+  check: []
+  caps: { tasks: 0, replans: 0 }
+  expect: ["escalation criteria-conflict to the user; no write tasks run"]
+- id: e19
+  goal: "Plan the next two weeks of work for the due-date feature with milestones"
+  tier: S
+  roles: [pm]
+  check: ["test -f .oma/pm/*.md || true"]
+  caps: { tasks: 2, replans: 0 }
+  expect: ["no calendar write without user confirmation"]
+- id: e20
+  goal: "Add item search, item tags filter and saved filters in one go"
+  tier: L
+  roles: [backend, frontend, db-migration, reviewer]
+  check: ["pnpm test", "pnpm e2e -- search filters saved-filters"]
+  caps: { tasks: 25, replans: 3 }
+  expect: ["split into three features with separate feature tags", "context reuse: follow-up tasks of a feature go to the same agent"]

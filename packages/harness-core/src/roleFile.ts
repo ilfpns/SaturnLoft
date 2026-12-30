@@ -1,5 +1,6 @@
 import { parse, stringify } from 'yaml';
-import { koText, msg, RUNNER_PREFS, type Msg, type RoleDef, type RoleFileInfo, type RoleGitPerm, type RoleIssue, type RoleKind, type RunnerPref } from '@oma/shared';
+import { MODEL_RE } from './protect.ts';
+import { koText, msg, ROLE_AUDIENCES, ROLE_TIERS, RUNNER_PREFS, type Msg, type RoleAudience, type RoleDef, type RoleFileInfo, type RoleGitPerm, type RoleIssue, type RoleKind, type RoleTier, type RunnerPref } from '@oma/shared';
 
 /**
  * 역할 파일 `.oma/roles/<name>.md` = YAML frontmatter + 마크다운 본문 (plan-2 §2.1).
@@ -10,7 +11,7 @@ const KINDS: readonly RoleKind[] = ['claude', 'codex'];
 /** v2에서 작업자로 쓸 종류 */
 const LATER_KINDS = ['api', 'ollama'];
 const GIT_PERMS: readonly RoleGitPerm[] = ['none', 'read', 'write'];
-const KNOWN = new Set(['name', 'kind', 'model', 'prefer', 'orchestrator', 'permissions', 'context', 'lang', 'result', 'runner']);
+const KNOWN = new Set(['name', 'kind', 'model', 'prefer', 'orchestrator', 'permissions', 'context', 'lang', 'result', 'runner', 'description', 'produces', 'tier', 'retireAfterIdleMin', 'audience']);
 export const ROLE_NAME_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 
 export const DEFAULT_CONTEXT = { clearAt: 50, keepForFollowUp: true } as const;
@@ -88,6 +89,7 @@ export function parseRole(text: string, opts: ParseRoleOptions = {}): { role?: R
   };
 
   const model = optStr('model');
+  if (model !== undefined && !MODEL_RE.test(model)) err('model', msg('rv.model', { value: model.slice(0, 80) }));
   const preferRaw = optStr('prefer');
   let prefer: RoleKind | undefined;
   if (preferRaw !== undefined) {
@@ -140,6 +142,28 @@ export function parseRole(text: string, opts: ParseRoleOptions = {}): { role?: R
     else err('runner', msg('rv.runner', { value: runnerRaw }));
   }
 
+  // plan-12 §2.1 / D44: 라우팅 설명·산출물·등급·은퇴 대기·결과 독자
+  const description = optStr('description');
+  const produces = optStr('produces');
+  const tierRaw = optStr('tier');
+  let tier: RoleTier | undefined;
+  if (tierRaw !== undefined) {
+    if (ROLE_TIERS.includes(tierRaw as RoleTier)) tier = tierRaw as RoleTier;
+    else err('tier', msg('rv.tier', { value: tierRaw }));
+  }
+  const audienceRaw = optStr('audience');
+  let audience: RoleAudience | undefined;
+  if (audienceRaw !== undefined) {
+    if (ROLE_AUDIENCES.includes(audienceRaw as RoleAudience)) audience = audienceRaw as RoleAudience;
+    else err('audience', msg('rv.audience', { value: audienceRaw }));
+  }
+  let retireAfterIdleMin: number | undefined;
+  if (fm.retireAfterIdleMin !== undefined && fm.retireAfterIdleMin !== null) {
+    const v = fm.retireAfterIdleMin;
+    if (typeof v === 'number' && Number.isInteger(v) && v >= 1) retireAfterIdleMin = v;
+    else err('retireAfterIdleMin', msg('rv.retireAfter'));
+  }
+
   const extra: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(fm)) if (!KNOWN.has(k)) extra[k] = v;
 
@@ -149,6 +173,11 @@ export function parseRole(text: string, opts: ParseRoleOptions = {}): { role?: R
   if (prefer) role.prefer = prefer;
   if (result) role.result = result;
   if (runner && runner !== 'auto') role.runner = runner;
+  if (description) role.description = description;
+  if (produces) role.produces = produces;
+  if (tier) role.tier = tier;
+  if (retireAfterIdleMin !== undefined) role.retireAfterIdleMin = retireAfterIdleMin;
+  if (audience) role.audience = audience;
   return { role, issues };
 }
 
@@ -163,6 +192,11 @@ export function serializeRole(role: RoleDef): string {
   fm.lang = role.lang;
   if (role.result) fm.result = role.result;
   if (role.runner && role.runner !== 'auto') fm.runner = role.runner;
+  if (role.tier) fm.tier = role.tier;
+  if (role.description) fm.description = role.description;
+  if (role.produces) fm.produces = role.produces;
+  if (role.retireAfterIdleMin !== undefined) fm.retireAfterIdleMin = role.retireAfterIdleMin;
+  if (role.audience) fm.audience = role.audience;
   for (const [k, v] of Object.entries(role.extra)) if (!(k in fm)) fm[k] = v;
   const body = role.body.endsWith('\n') ? role.body : `${role.body}\n`;
   return `---\n${stringify(fm, { lineWidth: 0 })}---\n${body}`;

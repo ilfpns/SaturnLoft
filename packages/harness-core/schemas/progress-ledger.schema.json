@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oma/progress-ledger/v1",
+  "title": "Progress ledger, server-written each tick (plan-12 §3.5, D85). .oma/ledger/<goalId>.progress.json",
+  "type": "object",
+  "required": ["goalId", "planRev", "criteriaPassed", "criteriaTotal", "rounds", "stallRounds", "replans", "state"],
+  "properties": {
+    "goalId": { "type": "string" },
+    "planRev": { "type": "integer" },
+    "criteriaPassed": { "type": "integer" },
+    "criteriaTotal": { "type": "integer" },
+    "merged": { "type": "integer" },
+    "rounds": { "type": "integer", "description": "Task completions + failures since goal start" },
+    "stallRounds": { "type": "integer", "description": "Rounds since criteriaPassed or merged last increased" },
+    "replans": { "type": "integer" },
+    "replanCap": { "type": "integer" },
+    "failuresByCriterion": { "type": "object", "additionalProperties": { "type": "integer" } },
+    "state": { "enum": ["planning", "preview", "running", "stalled", "replanning", "escalated", "verifying", "done"] },
+    "next": { "type": "array", "items": { "type": "object", "properties": { "taskId": { "type": "string" }, "assignee": { "type": "string" } } } },
+    "escalation": { "type": "string", "description": "Fixed reason code: replan-cap|criteria-conflict|permission-widen|task-3-fails|budget-80" }
+  }
+}

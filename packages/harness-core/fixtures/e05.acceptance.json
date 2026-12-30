@@ -1,0 +1,10 @@
+{ "goalId": "g-e05due", "goal": "Add a due date to items: store it, return it from the API, show it in the list", "tier": "M",
+  "tierReason": "Touches db, api and ui with one shared field; 3 areas, one feature.",
+  "outOfScope": ["reminders or notifications", "sorting by due date", "time zones beyond storing UTC"],
+  "criteria": [
+    { "id": "c1", "text": "Items have an optional due date stored in UTC; existing items keep working with no due date", "verify": "test", "verifyHint": "packages/db migrate:check + api items.test", "passes": false },
+    { "id": "c2", "text": "POST/PATCH /items accept dueDate (ISO 8601) and reject invalid dates with 400", "verify": "test", "verifyHint": "api items.dueDate.test", "passes": false },
+    { "id": "c3", "text": "GET /items returns dueDate (null when unset)", "verify": "test", "passes": false },
+    { "id": "c4", "text": "The list shows the due date next to each item; overdue items are visibly marked", "verify": "e2e", "verifyHint": "pnpm e2e -- due-date", "passes": false },
+    { "id": "c5", "text": "Migration has a rollback and does not lock the items table for long on large tables", "verify": "review", "passes": false }
+  ] }

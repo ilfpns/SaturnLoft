@@ -19,8 +19,11 @@ describe('pane start command', () => {
       'agent', 'start', 'app-dev', '--kind', 'claude', '--pane', 'w1:p3', '--timeout', '60000', '--',
       '--append-system-prompt', 'Follow .oma/roles/dev.md', '--permission-mode', 'default',
     ]);
-    expect(agentStartArgv('app', git, 'p').slice(-1)).toEqual(['default']); // git: write
-    expect(agentStartArgv('app', master, 'p').slice(-1)).toEqual(['default']);
+    // 읽기 전용 역할(git: 파일 쓰기 없음, master)은 쓰기 도구를 뺀다 (sec-25 S25-1, D90)
+    expect(agentStartArgv('app', git, 'p').slice(-2)).toEqual(['--disallowedTools', 'Edit,Write,NotebookEdit,MultiEdit']);
+    expect(agentStartArgv('app', master, 'p').slice(-4)).toEqual(['--permission-mode', 'default', '--disallowedTools', 'Edit,Write,NotebookEdit,MultiEdit']);
+    // role-guard 훅 설정이 있으면 --settings
+    expect(agentStartArgv('app', dev, 'p', '/h/guard/x/app-dev.settings.json').slice(-2)).toEqual(['--settings', '/h/guard/x/app-dev.settings.json']);
     for (const r of [master, dev, git]) expect(agentStartArgv('app', r, 'p').join(' ')).not.toMatch(/auto|bypass|dangerously|acceptEdits/);
     expect(showCommand(agentStartArgv('app', dev, '<새 터미널 창>'))).toBe(
       "herdr agent start app-dev --kind claude --pane <새 터미널 창> --timeout 60000 -- --append-system-prompt 'Follow .oma/roles/dev.md' --permission-mode default",
