@@ -160,6 +160,15 @@ describe('HarnessRuntime runners', () => {
     expect(out[1]).toEqual(out[0]);
   });
 
+  it('qa-28 N1: the noop planner titles its one task with the goal\'s first line; the full text stays in goal', async () => {
+    const rt = make();
+    await rt.start();
+    const chat = 'Add a greet() helper\n\nAcceptance criteria the user confirmed in chat:\n- npm test passes';
+    await rt.plan(chat);
+    expect(rt.tasks()[0]).toMatchObject({ title: 'Add a greet() helper', goal: chat, goalBatch: { goal: chat, title: 'Add a greet() helper' } });
+    await rt.stop();
+  });
+
   it('HerdrRunner keeps D49: missing role → auto-start note, pending agent → not dispatched', async () => {
     const h = fakeHerdr();
     const missing: string[] = [];

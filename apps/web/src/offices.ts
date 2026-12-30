@@ -132,8 +132,13 @@ export function attentionSummary(offices: readonly OfficeSummary[]): { total: nu
 }
 
 /**
- * The one "waiting for you" definition (qa-24 N5): agents waiting for a reply (status waiting-user — never failing ones)
- * + pending merge approvals + harness tasks that need a human (qa-27 B1: failed → "Needs a human", only Tasks showed them).
+ * The one "waiting for you" definition (qa-24 N5, qa-28 M2):
+ * - agents waiting for a reply (status waiting-user — never failing ones), from any tool;
+ * - per project with a harness, the server inbox count (`/api/inbox/count` + ws `inbox`, plan-16 S2): merge approvals, failed
+ *   and needs-a-human tasks (grouped by cause), escalated goals, permission questions, previews, contracts, team settings.
+ *   A harness pane stopped at a permission prompt is an inbox item (the server names it in `asking`), so it isn't counted
+ *   again as a waiting agent;
+ * - a project whose inbox count isn't known yet falls back to the client tally: pending approvals + needs-a-human tasks.
  * `officeId` limits it to one project (phone sheet at project level); none = all projects.
  */
 export function waitingFor(
@@ -141,15 +146,28 @@ export function waitingFor(
   runtimes: Record<string, Pick<HarnessRuntimeState, 'gatesPending'>>,
   officeId?: string | null,
   tasks: readonly Task[] = [],
-): { questions: AgentState[]; approvals: { officeId: string; n: number }[]; humans: Task[]; n: number } {
+  inbox: Readonly<Record<string, InboxCountLike>> = {},
+): { questions: AgentState[]; approvals: { officeId: string; n: number }[]; humans: Task[]; inbox: { officeId: string; n: number }[]; n: number } {
+  const here = (id: string | undefined) => !officeId || id === officeId;
+  const known = (id: string | undefined) => !!id && id in inbox;
   const questions = Object.values(agents)
-    .filter((a) => a.status === 'waiting-user' && (!officeId || officeOf(a).id === officeId))
+    .filter((a) => a.status === 'waiting-user' && here(officeOf(a).id) && !inbox[officeOf(a).id]?.asking?.includes(a.name))
     .sort((a, b) => (a.statusSince ?? a.lastTs) - (b.statusSince ?? b.lastTs));
   const approvals = Object.entries(runtimes)
     .map(([id, r]) => ({ officeId: id, n: Math.max(0, r.gatesPending ?? 0) }))
-    .filter((r) => r.n > 0 && (!officeId || r.officeId === officeId));
-  const humans = needsHuman(tasks).filter((x) => !officeId || x.office === officeId);
-  return { questions, approvals, humans, n: questions.length + approvals.reduce((n, r) => n + r.n, 0) + humans.length };
+    .filter((r) => r.n > 0 && here(r.officeId) && !known(r.officeId));
+  const humans = needsHuman(tasks).filter((x) => here(x.office) && !known(x.office));
+  const fromInbox = Object.entries(inbox)
+    .map(([id, c]) => ({ officeId: id, n: Math.max(0, c.n) }))
+    .filter((r) => r.n > 0 && here(r.officeId));
+  const sum = (l: { n: number }[]) => l.reduce((n, r) => n + r.n, 0);
+  return { questions, approvals, humans, inbox: fromInbox, n: questions.length + sum(approvals) + humans.length + sum(fromInbox) };
+}
+
+/** a project's server inbox count (store `inbox`): n items, and the herdr agents whose permission question is one of them */
+export interface InboxCountLike {
+  n: number;
+  asking?: readonly string[];
 }
 
 /** harness tasks stopped for a person (qa-27 B1): failed with "needs a human", oldest first */
@@ -161,8 +179,13 @@ export function needsHuman(tasks: readonly Task[]): Task[] {
  * Universe waiting count (qa-19 B2): `waitingFor` across all projects. One number for the rail count, the Waiting
  * popover, the dashboard "Waiting for you" card and the phone list.
  */
-export function waitingTotal(agents: Record<string, AgentState>, runtimes: Record<string, Pick<HarnessRuntimeState, 'gatesPending'>>, tasks: readonly Task[] = []): number {
-  return waitingFor(agents, runtimes, undefined, tasks).n;
+export function waitingTotal(
+  agents: Record<string, AgentState>,
+  runtimes: Record<string, Pick<HarnessRuntimeState, 'gatesPending'>>,
+  tasks: readonly Task[] = [],
+  inbox: Readonly<Record<string, InboxCountLike>> = {},
+): number {
+  return waitingFor(agents, runtimes, undefined, tasks, inbox).n;
 }
 
 export function otherOfficeAlerts(offices: readonly OfficeSummary[], current: string | null): OfficeSummary[] {

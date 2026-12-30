@@ -7,7 +7,9 @@ import { useNow } from '../hooks.ts';
 import { t } from '../i18n/index.ts';
 import { detailText } from '../i18n/index.ts';
 import { relTime } from '../time.ts';
-import { needsHuman, officeOf, waitingTotal } from '../offices.ts';
+import { officeOf, waitingFor, type InboxCountLike } from '../offices.ts';
+import { useInboxItems } from '../inbox.ts';
+import { InboxCountRow, InboxRow, inboxEntries } from '../views/InboxRow.tsx';
 import { resumeCommand } from '../easy.ts';
 import { REMOTE } from '../remote/mode.ts';
 import { CopyButton } from '../components/CopyButton.tsx';
@@ -23,19 +25,20 @@ import { fetchGates } from '../api.ts';
  */
 
 /** the project whose waiting item is oldest (questions by time; approvals have no time and come after) */
-export function oldestWaitingOffice(agents: Record<string, AgentState>, runtimes: Record<string, HarnessRuntimeState>): string | undefined {
+export function oldestWaitingOffice(agents: Record<string, AgentState>, runtimes: Record<string, HarnessRuntimeState>, inbox: Readonly<Record<string, InboxCountLike>> = {}): string | undefined {
   const asking = Object.values(agents)
     .filter((a) => a.status === 'waiting-user')
     .sort((a, b) => (a.statusSince ?? a.lastTs) - (b.statusSince ?? b.lastTs))[0];
   if (asking) return officeOf(asking).id;
-  return Object.values(runtimes).find((r) => (r.gatesPending ?? 0) > 0)?.officeId;
+  // qa-28 M2: then a project whose inbox has something (failed work, escalated goal…), then pending approvals
+  return Object.entries(inbox).find(([, c]) => c.n > 0)?.[0] ?? Object.values(runtimes).find((r) => (r.gatesPending ?? 0) > 0)?.officeId;
 }
 
 /** rail waiting count: at Space zoom into the oldest waiting project first, elsewhere toggle in place */
 export function openWaiting(): void {
   const s = useStore.getState();
   if (s.view === 'lobby' && !s.classicView) {
-    const id = oldestWaitingOffice(s.agents, s.runtimes);
+    const id = oldestWaitingOffice(s.agents, s.runtimes, s.inbox);
     if (!id) return;
     s.enterOffice(id);
     s.setWaitingOpen(false, true);
@@ -49,6 +52,8 @@ export function WaitingPop() {
   const agents = useStore((s) => s.agents);
   const runtimes = useStore((s) => s.runtimes);
   const tasks = useStore((s) => s.tasks);
+  const inbox = useStore((s) => s.inbox);
+  const inboxItems = useInboxItems();
   const now = useNow(15_000);
   const pop = usePresence(open);
   const box = useRef<HTMLDivElement>(null);
@@ -64,12 +69,13 @@ export function WaitingPop() {
     return () => window.removeEventListener('mousedown', out);
   }, [open]);
   if (!pop.mounted) return null;
-  const questions = Object.values(agents)
-    .filter((a) => a.status === 'waiting-user')
-    .sort((a, b) => (a.statusSince ?? a.lastTs) - (b.statusSince ?? b.lastTs));
-  const approvals = Object.values(runtimes).filter((r) => (r.gatesPending ?? 0) > 0);
-  const humans = needsHuman(tasks);
-  const n = waitingTotal(agents, runtimes, tasks);
+  // qa-28 M2: the same list the count is made of — waiting agents, then each project's server inbox (fallback: approvals,
+  // needs-a-human tasks for a project whose inbox isn't known)
+  const w = waitingFor(agents, runtimes, undefined, tasks, inbox);
+  const { questions, humans, n } = w;
+  const approvals = w.approvals.map((a) => runtimes[a.officeId]!).filter(Boolean);
+  const entries = inboxEntries(w.inbox, inboxItems);
+  const projectName = (id: string) => Object.values(agents).find((a) => a.office?.id === id)?.office?.name;
   const s = useStore.getState;
   return (
     <div ref={box} className="wpop" role="dialog" aria-label={t('u.waitAria', { n })} data-state={pop.state} onAnimationEnd={pop.onAnimationEnd} inert={!open}>
@@ -131,6 +137,14 @@ export function WaitingPop() {
       {humans.map((x, i) => (
         <HumanItem key={`${x.office}:${x.id}`} task={x} now={now} index={questions.length + approvals.length + i} />
       ))}
+      {entries.map((e, i) => {
+        const index = questions.length + approvals.length + humans.length + i;
+        return 'item' in e ? (
+          <InboxRow key={e.key} item={e.item} officeId={e.officeId} project={projectName(e.officeId)} now={now} index={index} />
+        ) : (
+          <InboxCountRow key={e.key} officeId={e.officeId} n={e.n} project={projectName(e.officeId)} index={index} />
+        );
+      })}
     </div>
   );
 }

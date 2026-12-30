@@ -141,7 +141,7 @@ describe('lead planner (H7b)', () => {
     expect(done.reason).toContain('3개 작업으로 나눴어요');
     const tasks = rt.tasks().filter((t) => t.planGoalId === goalId && !t.kind);
     expect(tasks.map((t) => t.id)).toEqual(['due-migration', 'due-api', 'due-ui']);
-    for (const t of tasks) expect(t.goalBatch).toEqual({ id: p!.id, goal: 'Add a due date to items' });
+    for (const t of tasks) expect(t.goalBatch).toEqual({ id: p!.id, goal: 'Add a due date to items', title: 'Add a due date to items' });
     // 결과 뒤 tick이 바로 배정한다 (migration → dev, 나머지는 deps 대기)
     expect(get(rt, 'due-api')).toMatchObject({ role: 'backend', status: 'queued', covers: ['c2', 'c3'], owns: ['packages/api/src/items/**', 'packages/api/test/items*'], size: 'M', contract: true, deps: ['due-migration'], planRev: 1 });
     expect(get(rt, 'due-ui')).toMatchObject({ role: 'frontend', deps: ['due-api'] });

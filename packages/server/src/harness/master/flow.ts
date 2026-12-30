@@ -1,6 +1,6 @@
 import { readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { msg, type Gate, type MergeCard, type MergeDoneData, type Msg, type NewRoleCard, type AgentCreatedData, type MasterHead, type OfficeInbox, type PaneStartResult, type PermissionWait, type ProgressEvent, type ProposalCard, type QuestionData, type RoleDef, type Task, type HarnessGoal } from '@oma/shared';
+import { msg, type Gate, type MergeCard, type MergeDoneData, type Msg, type NewRoleCard, type AgentCreatedData, type MasterHead, type InboxItem, type OfficeInbox, type PaneStartResult, type PermissionWait, type ProgressEvent, type ProposalCard, type QuestionData, type RoleDef, type Task, type HarnessGoal } from '@oma/shared';
 import { catalogRoles, isRoleAgent, masterQuestionText, roleFromProposal, type ChatProposal, parseMasterAnswer, proposalGoalText, proposalRel, routeQuestion, validateChatProposal, chatTurnNote, PROPOSAL_FILE_MAX } from '@oma/harness-core';
 import {
   INTEGRATION_BRANCH,
@@ -63,7 +63,7 @@ export interface MasterFlowOptions {
   /** 함·머리 (S2): 띄우지 않고 지금 도는 런타임만 · 넘겨주기 상태 · 개수가 바뀌면 알림 */
   peekRuntime?: (officeId: string) => HarnessRuntime | undefined;
   takeoverPhase?: (officeId: string) => 'handing-over' | 'moved' | undefined;
-  onInbox?: (officeId: string, count: number, head: MasterHead) => void;
+  onInbox?: (officeId: string, count: number, head: MasterHead, asking: string[]) => void;
   now?: () => number;
   log?: (msg: string, extra?: Record<string, unknown>) => void;
 }
@@ -590,13 +590,16 @@ export class MasterFlow {
   }
 
   /** 레일·대시보드·폰 배지: 오피스마다 개수 (런타임을 새로 띄우지 않는다) */
-  async inboxCounts(officeIds: readonly string[]): Promise<{ total: number; offices: Record<string, number> }> {
+  async inboxCounts(officeIds: readonly string[]): Promise<{ total: number; offices: Record<string, number>; asking?: Record<string, string[]> }> {
     const offices: Record<string, number> = {};
+    const asking: Record<string, string[]> = {};
     for (const id of officeIds) {
       const r = await this.inbox(id, { start: false }).catch(() => undefined);
       offices[id] = r && !isOmaError(r) ? r.count : 0;
+      const names = r && !isOmaError(r) ? askingAgents(r.items) : [];
+      if (names.length) asking[id] = names;
     }
-    return { total: Object.values(offices).reduce((a, b) => a + b, 0), offices };
+    return { total: Object.values(offices).reduce((a, b) => a + b, 0), offices, ...(Object.keys(asking).length ? { asking } : {}) };
   }
 
   private readonly lastInbox = new Map<string, string>();
@@ -605,10 +608,11 @@ export class MasterFlow {
     if (!this.opts.onInbox) return;
     const r = await this.inbox(officeId, { start: false }).catch(() => undefined);
     if (!r || isOmaError(r)) return;
-    const key = JSON.stringify([r.count, r.head]);
+    const asking = askingAgents(r.items);
+    const key = JSON.stringify([r.count, r.head, asking]);
     if (this.lastInbox.get(officeId) === key) return;
     this.lastInbox.set(officeId, key);
-    this.opts.onInbox(officeId, r.count, r.head);
+    this.opts.onInbox(officeId, r.count, r.head, asking);
   }
 
   // ─── main 합치기 카드 (D108: 항상 묻는다) ──────────────────
@@ -743,4 +747,9 @@ export class MasterFlow {
     if (!isOmaError(s)) await this.clearPermission(officeId, s, agent, answered);
     return { ...w, answered };
   }
+}
+
+/** herdr agents whose permission question is an inbox item (the web counts them once — qa-28 M2) */
+function askingAgents(items: readonly InboxItem[]): string[] {
+  return items.flatMap((x) => (x.kind === 'permission' && x.link?.kind === 'agent' ? [x.link.id] : []));
 }

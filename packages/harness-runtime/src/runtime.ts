@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { access, mkdir, rename, writeFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
-import { dayKey, DAILY_CAPS, DEFAULT_ORCHESTRATION, joinDot, koText, msg, orchestrationOf, textOf, type DailyCaps, type HarnessOrchestration, type AcceptanceList, type EscalationCode, type HarnessGoal, type Msg, type MsgParam, type SrvCode, type TaskGraph } from '@oma/shared';
+import { dayKey, DAILY_CAPS, DEFAULT_ORCHESTRATION, goalTitle, joinDot, koText, msg, orchestrationOf, textOf, type DailyCaps, type HarnessOrchestration, type AcceptanceList, type EscalationCode, type HarnessGoal, type Msg, type MsgParam, type SrvCode, type TaskGraph } from '@oma/shared';
 import type { Gate, GateDetail, GateKind, HarnessBudget, HarnessConfig, HarnessRuntimeState, IntegrationCarried, IntegrationPreview, OfficeTasks, RoleDef, RoleKind, SummaryLang, Task, TaskAttention, TaskPatch } from '@oma/shared';
 import { assign, canRunAlongside, candidates, catalogRoles, clearDecision, contextRatio, isRoleAgent, foldedMatch, isBroadGlob, isGatedPath, isProtectedPath, issueCodes, issuesText, overlappingGlobs, planOffice, planTaskFields, route, type Candidate, type Harness, type HarnessContext, type HerdrPane, type PlanIssue } from '@oma/harness-core';
 import { budgetState, officeCostToday } from './budget.ts';
@@ -496,7 +496,7 @@ export class HarnessRuntime {
     const now = this.now();
     const task: Task = {
       id,
-      title: `Plan: ${goal.replace(/\s+/g, ' ').trim()}`.slice(0, 120),
+      title: `Plan: ${goalTitle(goal)}`.slice(0, 120),
       deps: [],
       office: this.officeId,
       status: 'queued',
@@ -506,9 +506,9 @@ export class HarnessRuntime {
       kind: 'plan',
       planGoalId: goalId,
       goal,
-      goalBatch: { id, goal },
+      goalBatch: { id, goal, title: goalTitle(goal) },
     };
-    this.state.goals.push({ goalId, goal, planTaskId: id, planningTaskId: id, state: 'planning', rev: 0, replans: 0, createdAt: now });
+    this.state.goals.push({ goalId, goal, title: goalTitle(goal), planTaskId: id, planningTaskId: id, state: 'planning', rev: 0, replans: 0, createdAt: now });
     this.state.tasks.push(task);
     this.emit(task);
     await this.persist();
@@ -543,7 +543,7 @@ export class HarnessRuntime {
       rename.set(t.id, id);
     }
     const now = this.now();
-    const goalBatch = planned[0] ? { id: rename.get(planned[0].id)!, goal } : undefined;
+    const goalBatch = planned[0] ? { id: rename.get(planned[0].id)!, goal, title: goalTitle(goal) } : undefined;
     const added: Task[] = planned.map((t) => {
       const role = t.role && names.has(t.role) ? t.role : fallback;
       const task: Task = {
@@ -558,6 +558,8 @@ export class HarnessRuntime {
       if (role) task.role = role;
       else delete task.role;
       if (!task.goal && planned.length === 1) task.goal = goal;
+      // the noop planner titles its one task with the whole goal text: show its first line, the full text stays in `goal` (qa-28 N1)
+      if (task.title === goal && goal.includes('\n')) task.title = goalTitle(goal).slice(0, 120);
       if (goalBatch) task.goalBatch = { ...goalBatch };
       if (note) Object.assign(task, reasonOf(note));
       return task;
@@ -1381,7 +1383,7 @@ export class HarnessRuntime {
     const dropped = this.droppedReviews(graph, names);
     const keep = (t: Task) => t.status === 'done' || t.status === 'running' || t.status === 'skipped' || t.pinnedByUser || t.attention === 'contract-review' || t.attention === 'protected-review';
     const now = this.now();
-    const batch = { id: goal.planTaskId, goal: goal.goal };
+    const batch = { id: goal.planTaskId, goal: goal.goal, title: goalTitle(goal.goal) };
     const ids = new Set(this.state.tasks.map((t) => t.id));
     let n = 0;
     for (const pt of graph.tasks) {
@@ -1465,7 +1467,7 @@ export class HarnessRuntime {
       rename.set(t.id, id);
     }
     const now = this.now();
-    const batch = task.goalBatch ?? { id: goal.planTaskId, goal: goal.goal };
+    const batch = task.goalBatch ?? { id: goal.planTaskId, goal: goal.goal, title: goalTitle(goal.goal) };
     const dropped = this.droppedReviews(graph, names);
     const added = graph.tasks
       .filter((pt) => !dropped.has(pt.id))
@@ -1851,7 +1853,7 @@ export class HarnessRuntime {
     for (let n = 2; ids.has(id); n++) id = `replan-${goal.goalId}-${goal.replans + 1}-${n}`;
     const task: Task = {
       id,
-      title: `Replan: ${goal.goal.replace(/\s+/g, ' ').trim()}`.slice(0, 120),
+      title: `Replan: ${goalTitle(goal.goal)}`.slice(0, 120),
       deps: [],
       office: this.officeId,
       status: 'queued',
@@ -1861,7 +1863,7 @@ export class HarnessRuntime {
       kind: 'replan',
       planGoalId: goal.goalId,
       goal: goal.goal,
-      goalBatch: { id: goal.planTaskId, goal: goal.goal },
+      goalBatch: { id: goal.planTaskId, goal: goal.goal, title: goalTitle(goal.goal) },
       detail: why,
     };
     this.state.tasks.push(task);

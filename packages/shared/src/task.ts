@@ -91,7 +91,7 @@ export interface Task {
   /** 어디서 온 목표인지 (chat = Master 대화의 [목표로 보내기], plan-11 §3) */
   origin?: 'chat';
   /** 이 Task를 만든 목표 하나 (runtime.plan 한 번 = 한 묶음; id = 그 묶음의 첫 Task id). 작업 화면 목표 판이 이걸로 묶는다 */
-  goalBatch?: { id: string; goal: string };
+  goalBatch?: { id: string; goal: string; /** display title (qa-28 N1, `goalTitle(goal)`) */ title?: string };
   /** 건드릴 영역 / 건드리지 않을 영역 */
   scope?: string;
   /** 검증 가능한 완료 기준 */

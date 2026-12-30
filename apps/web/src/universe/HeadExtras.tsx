@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import type { AgentState } from '@oma/shared';
 import { useStore, type StatusGroup } from '../store.ts';
-import { agentsInOffice, buildOffices, officeOf, type OfficeSummary } from '../offices.ts';
+import { agentsInOffice, buildOffices, officeOf, waitingFor, type OfficeSummary } from '../offices.ts';
+import { openWaiting } from './WaitingPop.tsx';
 import { pickMainAgent } from '../control.ts';
 import { useNow } from '../hooks.ts';
 import { useEscLayer } from '../escape.ts';
@@ -260,6 +261,13 @@ export function StatusChips() {
   // qa-27 U14: a finished agent counts as done (its own chip), not as sleeping
   const by = (k: StatusGroup) => list.filter((a) => groupOf(toneOf(a.status)) === k && !(k === 'rest' && a.status === 'done'));
   const doneN = list.filter((a) => a.status === 'done').length;
+  // qa-28 M2: what the project's inbox holds beyond waiting agents (failed work, escalated goals, approvals…) — its own chip,
+  // since the chips above count agents (and filter the universe by them). Opens the Waiting popover
+  const forYou = useStore((s) => {
+    if (!officeId) return 0;
+    const w = waitingFor(s.agents, s.runtimes, officeId, s.tasks, s.inbox);
+    return w.n - w.questions.length;
+  });
   return (
     <div className="hx-chips" role="group" aria-label={t('hx.chips')} data-tour="status-chips">
       {GROUPS.map((g) => {
@@ -290,6 +298,13 @@ export function StatusChips() {
           <span className="hx-chip-w">{chipWord('done')}</span>
           {doneN}
         </span>
+      )}
+      {forYou > 0 && (
+        <button type="button" className="hx-chip hx-chip-you" aria-label={t('ez.attn', { n: forYou })} title={t('ez.attn', { n: forYou })} onClick={openWaiting}>
+          <Tile tone="wait" />
+          <span className="hx-chip-w">{t('chip.forYou')}</span>
+          {forYou}
+        </button>
       )}
       {hover && (
         <Pop onClose={() => setHover(null)} label={hover.key} anchor={hover.el} className="hx-hover">

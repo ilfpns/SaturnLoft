@@ -1,7 +1,7 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import type { AgentState, HarnessBudget, Task } from '@oma/shared';
 import { useStore } from '../store.ts';
-import { needsHuman, waitingTotal } from '../offices.ts';
+import { needsHuman, waitingFor, type InboxCountLike } from '../offices.ts';
 import { attentionItems, type AttentionItem } from '../views/dashModel.ts';
 import { WORKING_KINDS } from '../views/dashboardModel.ts';
 import { moneyUsage, officeHasApi, paysPerToken } from '../control.ts';
@@ -32,29 +32,50 @@ export interface HomeModel {
   humans: Task[];
   /** office id → approvals waiting; name = the project name (from its agents), never the raw office id (qa-19 C7) */
   approvals: { officeId: string; name: string; n: number }[];
+  /** qa-28 M2: what a project's inbox holds beyond the approvals and needs-a-human rows (failed work, escalated goals…) — one row each */
+  more: { officeId: string; name: string; n: number }[];
   costUsd: number;
   /** any API-key agent — the only dollars (dev3-39); none = no Cost card */
   api: boolean;
   budget?: { todayUsd: number; limitUsd: number };
 }
 
-export function homeModel(agents: Record<string, AgentState>, runtimes: Record<string, { gatesPending?: number; budget?: HarnessBudget }>, tasks: readonly Task[] = []): HomeModel {
+export function homeModel(
+  agents: Record<string, AgentState>,
+  runtimes: Record<string, { gatesPending?: number; budget?: HarnessBudget }>,
+  tasks: readonly Task[] = [],
+  inbox: Readonly<Record<string, InboxCountLike>> = {},
+): HomeModel {
   const list = Object.values(agents);
   const items = attentionItems(list);
+  const w = waitingFor(agents, runtimes, undefined, tasks, inbox);
+  const asked = new Set(w.questions.map((a) => a.id));
+  const name = (officeId: string) => list.find((a) => a.office?.id === officeId)?.office?.name ?? officeId;
+  const humans = needsHuman(tasks);
+  const approvals = Object.entries(runtimes)
+    .filter(([, r]) => (r.gatesPending ?? 0) > 0)
+    .map(([officeId, r]) => ({ officeId, name: name(officeId), n: r.gatesPending! }));
   // budgets of projects with an API-key agent only (the budget counts API-key spend only, dev3-39)
   const budgets = Object.entries(runtimes)
     .filter(([officeId]) => officeHasApi(agents, officeId))
     .map(([, r]) => r.budget)
     .filter((b): b is HarnessBudget & { limitUsd: number } => !!b && b.limitUsd !== null);
   return {
-    waiting: items.filter((i) => i.kind === 'waiting'),
-    waitingN: waitingTotal(agents, runtimes, tasks),
-    humans: needsHuman(tasks),
+    // a harness pane at a permission prompt is counted in its project's inbox, not as a waiting agent (same as the laptop)
+    waiting: items.filter((i) => i.kind === 'waiting' && asked.has(i.agent.id)),
+    waitingN: w.n,
+    humans,
     errors: items.filter((i) => i.kind === 'error'),
     working: list.filter((a) => WORKING_KINDS.has(a.status)).sort((a, b) => a.name.localeCompare(b.name)),
-    approvals: Object.entries(runtimes)
-      .filter(([, r]) => (r.gatesPending ?? 0) > 0)
-      .map(([officeId, r]) => ({ officeId, name: list.find((a) => a.office?.id === officeId)?.office?.name ?? officeId, n: r.gatesPending! })),
+    approvals,
+    // the phone gets the inbox count, not its list: the part the approval / needs-a-human rows don't already show
+    more: w.inbox
+      .map(({ officeId, n }) => ({
+        officeId,
+        name: name(officeId),
+        n: n - (approvals.find((a) => a.officeId === officeId)?.n ?? 0) - humans.filter((x) => x.office === officeId).length,
+      }))
+      .filter((x) => x.n > 0),
     // dollars only from API-key agents (qa-19 B8)
     costUsd: list.reduce((n, a) => n + (moneyUsage(a)?.costUsd ?? 0), 0),
     api: list.some(paysPerToken),
@@ -89,8 +110,9 @@ export function RemoteHome() {
   // qa-27 U12: once after pairing, a note at the end of the list — not a sheet over the agents
   const [addHomeNote, setAddHomeNote] = useAddHomeOnce();
   const [sheet, setSheet] = useState(false);
-  const m = useMemo(() => homeModel(agents, runtimes, tasks), [agents, runtimes, tasks]);
-  const needs = m.waiting.length + m.approvals.length + m.humans.length + m.errors.length;
+  const inbox = useStore((s) => s.inbox);
+  const m = useMemo(() => homeModel(agents, runtimes, tasks, inbox), [agents, runtimes, tasks, inbox]);
+  const needs = m.waiting.length + m.approvals.length + m.humans.length + m.more.length + m.errors.length;
   const projectName = (officeId: string) => Object.values(agents).find((a) => a.office?.id === officeId)?.office?.name ?? officeId;
   const ratio = m.budget ? m.budget.todayUsd / m.budget.limitUsd : undefined;
   const meta = (it: AttentionItem) => [it.since !== undefined ? ago(now - it.since) : undefined, officeLabel(it.office)].filter(Boolean).join(' · ');
@@ -161,6 +183,23 @@ export function RemoteHome() {
               </span>
               <Tag tone="err" glyph="!">
                 {t('ta.needsHuman')}
+              </Tag>
+            </span>
+          </button>
+        ))}
+        {/* qa-28 M2: the rest of a project's inbox (failed work, escalated goals…) — the phone has the count only */}
+        {m.more.map((x) => (
+          <button key={`more:${x.officeId}`} type="button" className="rm-card rm-err rm-more" onClick={() => useStore.getState().enterOffice(x.officeId)}>
+            <span className="rm-card-head">
+              <span className="rm-av err">
+                <Icon name="graph" size={22} />
+              </span>
+              <span className="rm-grow">
+                <span className="rm-name rm-ell">{t(m.approvals.some((a) => a.officeId === x.officeId) || m.humans.some((h) => h.office === x.officeId) ? 'rm.inboxMore' : 'rm.inboxName', { n: x.n })}</span>
+                <span className="rm-meta rm-ell">{officeLabel({ id: x.officeId, name: x.name })}</span>
+              </span>
+              <Tag tone="err" glyph="!">
+                {t('rm.checkTag')}
               </Tag>
             </span>
           </button>

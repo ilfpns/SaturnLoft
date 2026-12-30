@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMedia } from '../../hooks.ts';
 import { agentRank, harnessRank, leftKo, shortReason, type AttentionItem, type HarnessAttentionItem } from '../dashModel.ts';
 import { GATE_QUESTION } from '../GatesPanel.tsx';
-import { STEP_FAILED } from '../TaskSide.tsx';
+import { failedStepWord } from '../TaskSide.tsx';
 import { durationKo } from '../../time.ts';
 import { officeLabel, t } from '../../i18n/index.ts';
 import { Label, Notice, type Tone } from '../../components/ui.tsx';
@@ -63,7 +63,7 @@ function harnessCopy(it: HarnessAttentionItem, now: number): { title: string; su
   }
   if (it.kind === 'gate-failed') {
     const reason = shortReason(it.text);
-    return { title: it.title, sub: `${it.step ? STEP_FAILED[it.step] : t('ta.gateFailed')}${reason ? ` · ${reason}` : ''}${ago}` };
+    return { title: it.title, sub: `${it.step ? failedStepWord({ id: it.step, ...(it.outside ? { outside: true as const } : {}) }) : t('ta.gateFailed')}${reason ? ` · ${reason}` : ''}${ago}` };
   }
   const left = it.until !== undefined ? ` · ${t('att.left', { d: leftKo(it.until - now) })}` : '';
   return { title: `${it.title} · ${it.officeName}`, sub: `${harnessKindLabel(it.kind)} — ${it.text}${ago}${left}` };

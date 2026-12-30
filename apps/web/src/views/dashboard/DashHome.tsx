@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useStore } from '../../store.ts';
-import { buildOffices, needsHuman, officeOf, waitingTotal } from '../../offices.ts';
+import { buildOffices, officeOf, waitingFor } from '../../offices.ts';
+import { useInboxItems } from '../../inbox.ts';
+import { InboxCountRow, InboxRow, inboxEntries } from '../InboxRow.tsx';
 import { HumanItem } from '../../universe/WaitingPop.tsx';
 import { ProjectHeldBanner } from '../Takeover.tsx';
 import { useNow } from '../../hooks.ts';
@@ -140,6 +142,8 @@ export function DashHome() {
   const agents = useStore((s) => s.agents);
   const tasks = useStore((s) => s.tasks);
   const runtimes = useStore((s) => s.runtimes);
+  const inbox = useStore((s) => s.inbox);
+  const inboxItems = useInboxItems();
   const pinned = useStore((s) => s.mainPinned);
   const now = useNow(15_000);
   const offices = useMemo(() => buildOffices(agents, now, pinned), [agents, now, pinned]);
@@ -202,12 +206,58 @@ export function DashHome() {
   const m = useMemo(() => homeModel({ agents, tasks, runtimes, offices, now, repos, commitCounts: counts, gates }), [agents, tasks, runtimes, offices, now, repos, counts, gates]);
   const s = useStore.getState;
   const tokPct = m.tokens.yesterday ? Math.round(((m.tokens.today - m.tokens.yesterday) / m.tokens.yesterday) * 100) : undefined;
-  // same number as the rail count and the Waiting popover (qa-19 B2)
-  const waitingN = waitingTotal(agents, runtimes, tasks);
+  // same number as the rail count and the Waiting popover (qa-19 B2); qa-28 M2: each project's server inbox
+  const w = waitingFor(agents, runtimes, undefined, tasks, inbox);
+  const waitingN = w.n;
+  const asked = new Set(w.questions.map((a) => a.id));
+  const fallback = new Set(w.approvals.map((a) => a.officeId));
+  const gateRow = ({ officeId, name, gate }: (typeof m.waiting.gates)[number]) => (
+    <div key={gate.id} className="dh-item" title={name}>
+      <div className="dh-item-h">
+        <Tile tone="wait" />
+        <b className="ez-ell">{gate.kind === 'merge-main' ? 'merge' : gate.kind === 'pr' ? 'PR' : 'push'}</b>
+        <span className="dh-warn">{gate.kind === 'merge-main' ? t('dh.kMerge') : t('dh.kGate', { kind: gate.kind === 'pr' ? 'PR' : 'push' })}</span>
+        <span className="dh-time">{relTime(gate.createdAt, now)}</span>
+      </div>
+      <GateList gate={gate} />
+      {!REMOTE && (
+        <div className="dh-btns">
+          <button type="button" className="btn" onClick={() => s().openTask(officeId, undefined, 'gates')}>
+            {t('dh.changes')}
+          </button>
+          <button type="button" className="btn primary" onClick={() => s().openTask(officeId, undefined, 'gates')}>
+            {t('att.viewGates')}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+  const approvalRow = (ap: (typeof m.waiting.approvals)[number]) => (
+    <div key={ap.officeId} className="dh-item">
+      <div className="dh-item-h">
+        <Tile tone="wait" />
+        <b className="ez-ell">merge</b>
+        <span className="dh-warn">{t('dh.kMerge')}</span>
+        {ap.n > 1 && <span className="dh-time">{t('dh.approvalN', { n: ap.n })}</span>}
+      </div>
+      <div className="mono dh-cmd breakable">{breakable(ap.name)}</div>
+      {!REMOTE && (
+        <div className="dh-btns">
+          <button type="button" className="btn" onClick={() => s().openTask(ap.officeId, undefined, 'gates')}>
+            {t('dh.changes')}
+          </button>
+          <button type="button" className="btn primary" onClick={() => s().openTask(ap.officeId, undefined, 'gates')}>
+            {t('att.viewGates')}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+  const projectName = (id: string) => offices.find((o) => o.id === id)?.name;
 
-  // §45 ②: questions, then merges/approvals — one list, first DASH_N.waiting shown
+  // §45 ②: questions, then merges/approvals, then the rest of each project's inbox — one list, first DASH_N.waiting shown
   const waitItems: ReactNode[] = [
-    ...m.waiting.questions.map((q) => {
+    ...m.waiting.questions.filter((q) => asked.has(q.agent.id)).map((q) => {
             const cmd = !REMOTE ? resumeCommand(q.agent) : undefined;
             return (
               <div key={q.agent.id} className="dh-item">
@@ -228,51 +278,16 @@ export function DashHome() {
               </div>
             );
           }),
-    ...(m.waiting.gates.length > 0
-            ? m.waiting.gates.map(({ officeId, name, gate }) => (
-                <div key={gate.id} className="dh-item" title={name}>
-                  <div className="dh-item-h">
-                    <Tile tone="wait" />
-                    <b className="ez-ell">{gate.kind === 'merge-main' ? 'merge' : gate.kind === 'pr' ? 'PR' : 'push'}</b>
-                    <span className="dh-warn">{gate.kind === 'merge-main' ? t('dh.kMerge') : t('dh.kGate', { kind: gate.kind === 'pr' ? 'PR' : 'push' })}</span>
-                    <span className="dh-time">{relTime(gate.createdAt, now)}</span>
-                  </div>
-                  <GateList gate={gate} />
-                  {!REMOTE && (
-                    <div className="dh-btns">
-                      <button type="button" className="btn" onClick={() => s().openTask(officeId, undefined, 'gates')}>
-                        {t('dh.changes')}
-                      </button>
-                      <button type="button" className="btn primary" onClick={() => s().openTask(officeId, undefined, 'gates')}>
-                        {t('att.viewGates')}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))
-            : m.waiting.approvals.map((ap) => (
-            <div key={ap.officeId} className="dh-item">
-              <div className="dh-item-h">
-                <Tile tone="wait" />
-                <b className="ez-ell">merge</b>
-                <span className="dh-warn">{t('dh.kMerge')}</span>
-                {ap.n > 1 && <span className="dh-time">{t('dh.approvalN', { n: ap.n })}</span>}
-              </div>
-              <div className="mono dh-cmd breakable">{breakable(ap.name)}</div>
-              {!REMOTE && (
-                <div className="dh-btns">
-                  <button type="button" className="btn" onClick={() => s().openTask(ap.officeId, undefined, 'gates')}>
-                    {t('dh.changes')}
-                  </button>
-                  <button type="button" className="btn primary" onClick={() => s().openTask(ap.officeId, undefined, 'gates')}>
-                    {t('att.viewGates')}
-                  </button>
-                </div>
-              )}
-            </div>
-          ))),
-    // dev-78: needs-a-human tasks join the same capped list (§45)
-    ...needsHuman(tasks).map((x) => <HumanItem key={`${x.office}:${x.id}`} task={x} now={now} />),
+    // projects whose inbox isn't known yet: the client tally (approvals with their gate details, needs-a-human tasks)
+    ...m.waiting.gates.filter((g) => fallback.has(g.officeId)).map(gateRow),
+    ...m.waiting.approvals.filter((ap) => fallback.has(ap.officeId) && !m.waiting.gates.some((g) => g.officeId === ap.officeId)).map(approvalRow),
+    ...w.humans.map((x) => <HumanItem key={`${x.office}:${x.id}`} task={x} now={now} />),
+    // the server inbox: a merge approval keeps its gate details (files, tests); everything else is an inbox row
+    ...inboxEntries(w.inbox, inboxItems).map((e) => {
+      if (!('item' in e)) return <InboxCountRow key={e.key} officeId={e.officeId} n={e.n} project={projectName(e.officeId)} />;
+      const gate = e.item.link?.kind === 'gate' ? m.waiting.gates.find((g) => g.officeId === e.officeId && g.gate.id === e.item.link!.id) : undefined;
+      return gate ? gateRow(gate) : <InboxRow key={e.key} item={e.item} officeId={e.officeId} project={projectName(e.officeId)} now={now} />;
+    }),
   ];
   const waitSlice = expandSlice(waitItems, DASH_N.waiting, waitOpen);
   const sleepCount = m.now.rows.filter((r) => chipOf(agents[r.id]!.status, { lead: r.lead }) === 'sleeping').length;

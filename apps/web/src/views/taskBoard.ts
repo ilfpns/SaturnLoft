@@ -58,11 +58,15 @@ export interface TimelineStep {
   ts?: number;
   /** failed because the user said no (P2 reject) — "rejected by you", not a failed check (qa-26 N2) */
   byUser?: true;
+  /** stopped before merging because it changed files outside its area (owns) — its own status, not "merge failed" (qa-28 N4) */
+  outside?: true;
 }
 
 /** the user rejected this task's change (P2 protected file): not a test / gate failure (qa-26 N2) */
 export const USER_REJECT_CODES: ReadonlySet<string> = new Set(['task.protectedRejected', 'task.protectedReverted', 'task.protectedRevertFailed']);
 export const rejectedByUser = (task: Pick<Task, 'status' | 'reasonMsg'>) => task.status === 'failed' && !!task.reasonMsg && USER_REJECT_CODES.has(task.reasonMsg.code);
+/** the runtime didn't merge it: it changed files outside the role's `owns` area (qa-28 N4) */
+export const outsideArea = (task: Pick<Task, 'status' | 'reasonMsg'>) => task.status === 'failed' && task.reasonMsg?.code === 'task.ownsViolation';
 
 const WRITE_STEPS: readonly StepId[] = ['assigned', 'work', 'test', 'review', 'merge'];
 const PLAIN_STEPS: readonly StepId[] = ['assigned', 'work'];
@@ -108,7 +112,7 @@ export function taskTimeline(task: Task): TimelineStep[] {
     const state: StepState = i < at ? 'done' : i === at ? (failed ? 'failed' : doneAll ? 'todo' : 'current') : 'todo';
     // 시각: 맡김 = 보낸(없으면 만든) 시각, 실패한 단계·마지막으로 끝난 단계 = 끝난 시각
     const ts = id === 'assigned' ? (task.startedAt ?? task.createdAt) : state === 'failed' || (state === 'done' && i === at - 1 && doneAll) ? task.endedAt : undefined;
-    const byUser = state === 'failed' && rejectedByUser(task) ? { byUser: true as const } : {};
+    const byUser = state === 'failed' && rejectedByUser(task) ? { byUser: true as const } : state === 'failed' && outsideArea(task) ? { outside: true as const } : {};
     return ts !== undefined && state !== 'todo' && state !== 'current' ? { id, state, ts, ...byUser } : { id, state, ...byUser };
   });
 }

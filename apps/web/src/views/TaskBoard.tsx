@@ -5,7 +5,7 @@ import { StarIcon } from '../components/StarIcon.tsx';
 import { StatusDot, type GlyphName, type Tone } from '../components/ui.tsx';
 import { useLastHerdrCheck } from '../components/HerdrStatus.tsx';
 import { BOARD_COLUMNS, buildBoard, columnCount, taskTimeline, type BoardColumn } from './taskBoard.ts';
-import { attentionLabel, PHASE_LABEL, STEP_FAILED } from './TaskSide.tsx';
+import { attentionLabel, failedStepWord, PHASE_LABEL } from './TaskSide.tsx';
 import { GATE_QUESTION } from './GatesPanel.tsx';
 import { labels, msgText, t } from '../i18n/index.ts';
 import { useStore } from '../store.ts';
@@ -31,8 +31,7 @@ function gateLine(g: Gate): string | undefined {
 /** 실패 줄: 검사·리뷰·합치기에서 실패했으면 그 단계 이름, 아니면 알림 이름 */
 function failedLine(task: Task, herdr: ReturnType<typeof useLastHerdrCheck>): string {
   const step = taskTimeline(task).find((s) => s.state === 'failed');
-  if (step?.byUser) return t('tb.stRejectedByMe');
-  if (step && step.id !== 'work' && step.id !== 'assigned') return STEP_FAILED[step.id];
+  if (step && (step.byUser || step.outside || (step.id !== 'work' && step.id !== 'assigned'))) return failedStepWord(step);
   return task.attention ? attentionLabel(task.attention, herdr, task.reasonMsg?.code) : t('tb.failed');
 }
 

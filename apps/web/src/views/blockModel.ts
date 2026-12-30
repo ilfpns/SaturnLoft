@@ -1,4 +1,4 @@
-import type { AgentKind, AgentState, Task } from '@oma/shared';
+import { goalTitle, type AgentKind, type AgentState, type Task } from '@oma/shared';
 import { toneOf, type Tone } from '../components/ui.tsx';
 import { STATUS_LABELS } from '../office/palette.ts';
 import { harnessTaskTitle } from '../meta.ts';
@@ -187,7 +187,8 @@ export function currentBatch(tasks: readonly Task[]): { id: string; goal: string
   const newest = withBatch.reduce((a, b) => ((b.createdAt ?? 0) >= (a.createdAt ?? 0) ? b : a));
   const batch = newest.goalBatch!;
   const all = tasks.filter((x) => x.goalBatch?.id === batch.id || x.id === batch.id);
-  return { id: batch.id, goal: batch.goal, all, work: all.filter((x) => !x.reviewOf && !x.kind) };
+  // display title (qa-28 N1): the server's, or the first line for older tasks — never the criteria a chat goal carries
+  return { id: batch.id, goal: batch.title ?? goalTitle(batch.goal), all, work: all.filter((x) => !x.reviewOf && !x.kind) };
 }
 
 export function blockGoal(tasks: readonly Task[]): BlockGoal | undefined {

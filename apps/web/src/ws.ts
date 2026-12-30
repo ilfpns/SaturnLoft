@@ -2,6 +2,7 @@ import type { ServerMessage } from '@oma/shared';
 import { useStore } from './store.ts';
 import { getToken, phaseForClose, REMOTE, REMOTE_WS_OFF, revoked, useRemoteSession } from './remote/mode.ts';
 import { usePhoneStatus } from './remote/status.ts';
+import { loadInboxCounts } from './inbox.ts';
 
 const MAX_DELAY = 10_000;
 
@@ -47,7 +48,11 @@ export function connectWs(url: string = defaultUrl()): () => void {
       try {
         const msg = JSON.parse(String(m.data)) as ServerMessage;
         if (msg.type === 'remote') usePhoneStatus.getState().set(msg.status);
-        else apply(msg);
+        else {
+          apply(msg);
+          // qa-28 M2: the inbox counts aren't in the snapshot — read them on every (re)connect, ws `inbox` keeps them current
+          if (msg.type === 'snapshot') void loadInboxCounts();
+        }
       } catch {
         // 깨진 메시지는 무시
       }

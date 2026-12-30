@@ -1,4 +1,4 @@
-import type { Task, TaskPhase } from '@oma/shared';
+import { goalTitle, type Task, type TaskPhase } from '@oma/shared';
 
 /** 같은 목표에서 나온 작업으로 묶는 간격: 마지막 작업이 생긴 때부터 이 안에 생긴 작업 */
 export const GOAL_BATCH_MS = 60_000;
@@ -54,10 +54,10 @@ export function goalSummary(tasks: readonly Task[], cells = GOAL_CELLS): GoalSum
     const g = t.goalBatch;
     if (!g || g.id === key || !ACTIVE.has(t.status)) continue;
     const at = Math.min(seen.get(g.id)?.at ?? Infinity, t.createdAt ?? 0);
-    seen.set(g.id, { goal: g.goal, at });
+    seen.set(g.id, { goal: g.title ?? goalTitle(g.goal), at });
   }
   return {
-    title: first.goalBatch?.goal ?? first.goal ?? first.title,
+    title: first.goalBatch ? (first.goalBatch.title ?? goalTitle(first.goalBatch.goal)) : first.goal ? goalTitle(first.goal) : first.title,
     total: batch.length,
     done,
     running,

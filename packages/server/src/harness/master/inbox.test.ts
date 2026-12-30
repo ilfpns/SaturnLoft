@@ -77,6 +77,14 @@ describe('inbox (D109)', () => {
     expect(p).toMatchObject({ risk: 'medium', why: { code: 'perm.readOnlyBash' }, secondary: { id: 'deny' } });
     expect(buildInbox(base)).toEqual([]);
   });
+
+  it('qa-28 N1: an escalated chat goal is named by its first line, never the acceptance criteria', () => {
+    const chat = 'Add a greet() helper\n\nAcceptance criteria the user confirmed in chat:\n- npm test passes';
+    const [old] = buildInbox({ ...base, goals: [goal({ state: 'escalated', escalation: 'replan-cap', goal: chat })] });
+    expect(old!.what).toEqual({ code: 'inbox.escalated', params: { goal: 'Add a greet() helper' } });
+    const [titled] = buildInbox({ ...base, goals: [goal({ state: 'escalated', escalation: 'replan-cap', goal: chat, title: 'Greet helper' })] });
+    expect(titled!.what.params).toEqual({ goal: 'Greet helper' });
+  });
 });
 
 describe('Master head (D115 → chip + next action)', () => {

@@ -1,4 +1,4 @@
-import type { Task } from '@oma/shared';
+import { goalTitle, type Task } from '@oma/shared';
 import { blockGoal, currentBatch } from './blockModel.ts';
 
 /**
@@ -27,7 +27,8 @@ export function doneGoals(tasks: readonly Task[]): GoalDone[] {
       return g ? main.filter((x) => (x.goal ?? x.title) === g.title) : [];
     })();
     if (!work.length || !work.every(finished)) continue;
-    const goal = batch?.goal ?? blockGoal(main)?.title ?? work[0]!.title;
+    // display title only (qa-28 N1): a chat goal's criteria never reach the card
+    const goal = goalTitle(batch?.goal ?? blockGoal(main)?.title ?? work[0]!.title);
     const last = work.reduce((a, b) => ((b.endedAt ?? 0) >= (a.endedAt ?? 0) ? b : a));
     out.push({ officeId, key: `${officeId}:${batch?.id ?? goal}:${work.length}`, goal, taskId: last.id });
   }
