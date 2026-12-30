@@ -158,6 +158,8 @@ export interface Task {
   kind?: 'plan' | 'replan';
   /** 계획 Task: 검사 실패 뒤 고쳐 달라고 다시 보낸 횟수 (최대 1) */
   planRepairs?: number;
+  /** how many times the user rejected this task's change (P2) — subtracted from attempts for replan/escalation (qa-26 N3) */
+  userRejects?: number;
   /** 계획이 고른 역할이 오피스에 없어 다른 역할로 보냈을 때 원래 역할 */
   plannedRole?: string;
   /** 사용자가 고친 계획 Task — 재계획이 바꾸지 않는다 */

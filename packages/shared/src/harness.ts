@@ -132,6 +132,11 @@ export interface HarnessUserSettings {
   dailyCaps: { specialists?: number; replans?: number };
   /** 동의 (모두 기본 꺼짐) — 강제(D90)가 들어간 뒤에 쓰는 자리 (S25-7/S25-9 스텁) */
   consent: { alwaysAllowSpecialists: boolean; crossModelReview: boolean; mcpRoles: boolean };
+  /**
+   * qa-26 M2 / brief-34 §3-6 [Keep previous settings]: the `.oma/config.json` orchestration the user looked at and declined.
+   * While the file still says exactly this, it isn't offered again; any other edit is
+   */
+  declinedLocal?: Partial<HarnessOrchestration>;
 }
 export const DEFAULT_HARNESS_USER_SETTINGS: HarnessUserSettings = { orchestration: {}, dailyCaps: {}, consent: { alwaysAllowSpecialists: false, crossModelReview: false, mcpRoles: false } };
 

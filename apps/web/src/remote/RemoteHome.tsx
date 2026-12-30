@@ -28,6 +28,8 @@ export interface HomeModel {
   waitingN: number;
   errors: AttentionItem[];
   working: AgentState[];
+  /** harness tasks that need a person (qa-27 B1) */
+  humans: Task[];
   /** office id → approvals waiting; name = the project name (from its agents), never the raw office id (qa-19 C7) */
   approvals: { officeId: string; name: string; n: number }[];
   costUsd: number;
@@ -36,7 +38,7 @@ export interface HomeModel {
   budget?: { todayUsd: number; limitUsd: number };
 }
 
-export function homeModel(agents: Record<string, AgentState>, runtimes: Record<string, { gatesPending?: number; budget?: HarnessBudget }>): HomeModel {
+export function homeModel(agents: Record<string, AgentState>, runtimes: Record<string, { gatesPending?: number; budget?: HarnessBudget }>, tasks: readonly Task[] = []): HomeModel {
   const list = Object.values(agents);
   const items = attentionItems(list);
   // budgets of projects with an API-key agent only (the budget counts API-key spend only, dev3-39)
@@ -46,7 +48,8 @@ export function homeModel(agents: Record<string, AgentState>, runtimes: Record<s
     .filter((b): b is HarnessBudget & { limitUsd: number } => !!b && b.limitUsd !== null);
   return {
     waiting: items.filter((i) => i.kind === 'waiting'),
-    waitingN: waitingTotal(agents, runtimes),
+    waitingN: waitingTotal(agents, runtimes, tasks),
+    humans: needsHuman(tasks),
     errors: items.filter((i) => i.kind === 'error'),
     working: list.filter((a) => WORKING_KINDS.has(a.status)).sort((a, b) => a.name.localeCompare(b.name)),
     approvals: Object.entries(runtimes)

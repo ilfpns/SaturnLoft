@@ -10327,6 +10327,13 @@ kbd,
   color: var(--muted);
   font-size: 13.5px;
 }
+/* qa-26 M1: "Next: merge — your approval" under the count (brief-34 §3-7) */
+.tgp-next {
+  margin: 4px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--wait, #f2c14e);
+}
 .tgp-cost {
   flex: none;
   color: #c9cede;
@@ -13007,4 +13014,73 @@ button.cx2-row-btn {
   color: #ff9a8a;
   border-color: #6b2a20;
   box-shadow: inset 0 0 0 1px #6b2a20;
+}
+/* qa-26 M2 / brief-34 §3-6: agent-writable change review (team settings banner, role-file hold) */
+.cr-card {
+  display: grid;
+  gap: 8px;
+  border-radius: 10px;
+}
+.cr-role {
+  padding: 10px 12px;
+  border: 1px solid #8a6d24;
+}
+.cr-line {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.cr-weaker {
+  color: var(--accent, #f2c14e);
+  font-weight: 600;
+}
+.cr-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.cr-list li.weaker {
+  color: var(--accent, #f2c14e);
+}
+.cr-val {
+  font-family: var(--mono, ui-monospace, monospace);
+}
+.cr-btns {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.cr-confirm {
+  display: grid;
+  gap: 6px;
+}
+.cr-confirm p {
+  margin: 0;
+  color: var(--text);
+}
+.cr-diff {
+  margin: 0;
+  max-height: 260px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #080a10;
+  font: 12px/1.5 var(--mono, ui-monospace, monospace);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cr-diff .add {
+  color: #8fe08a;
+}
+.cr-diff .del {
+  color: #ff9a8a;
+}
+.cr-diff .gap {
+  color: var(--muted);
+}
+.cr-none {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
 }

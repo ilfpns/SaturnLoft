@@ -30,6 +30,7 @@ function gateLine(g: Gate): string | undefined {
 /** 실패 줄: 검사·리뷰·합치기에서 실패했으면 그 단계 이름, 아니면 알림 이름 */
 function failedLine(task: Task, herdr: ReturnType<typeof useLastHerdrCheck>): string {
   const step = taskTimeline(task).find((s) => s.state === 'failed');
+  if (step?.byUser) return t('tb.stRejectedByMe');
   if (step && step.id !== 'work' && step.id !== 'assigned') return STEP_FAILED[step.id];
   return task.attention ? attentionLabel(task.attention, herdr, task.reasonMsg?.code) : t('tb.failed');
 }

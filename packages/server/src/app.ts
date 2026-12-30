@@ -304,6 +304,7 @@ export async function buildApp(
     // sec-25: 사용자 설정(홈)의 orchestration·하루 상한, 역할 지문 보류, role-guard 정책, 비밀 가리기
     extras: (_officeId, root) => ({
       orchestration: async () => (await store.harnessSettings(root)).orchestration,
+      orchestrationDeclined: async () => (await store.harnessSettings(root)).declinedLocal,
       dailyCaps: async () => (await store.harnessSettings(root)).dailyCaps,
       redact: redactSecrets,
       ...(roleTrust ? { roleHold: (role: RoleDef) => roleTrust.hold(root, role.name) } : {}),

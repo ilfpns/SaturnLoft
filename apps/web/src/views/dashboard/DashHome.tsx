@@ -192,7 +192,7 @@ export function DashHome() {
   const s = useStore.getState;
   const tokPct = m.tokens.yesterday ? Math.round(((m.tokens.today - m.tokens.yesterday) / m.tokens.yesterday) * 100) : undefined;
   // same number as the rail count and the Waiting popover (qa-19 B2)
-  const waitingN = waitingTotal(agents, runtimes);
+  const waitingN = waitingTotal(agents, runtimes, tasks);
 
   return (
     <div className="dh" ref={root}>

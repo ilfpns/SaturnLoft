@@ -4,7 +4,7 @@ import { t } from '../i18n/index.ts';
 import { formatUsd, officeHasApi } from '../control.ts';
 import { compact } from '../views/dashboardModel.ts';
 import { goalPanel } from '../views/taskGoal.ts';
-import { blockGoal } from '../views/blockModel.ts';
+import { blockGoal, currentBatch } from '../views/blockModel.ts';
 import { ResizablePanel } from '../components/ResizablePanel.tsx';
 import { REMOTE } from '../remote/mode.ts';
 import { Ticks } from '../views/dashboard/Ticks.tsx';
@@ -24,14 +24,17 @@ export function MasterPanel({ agentId }: { agentId: string }) {
   const agents = useStore((s) => s.agents);
   const tasks = useStore((s) => s.tasks);
   const runtimes = useStore((s) => s.runtimes);
+  const gatesAll = useStore((s) => s.gates);
   const select = useStore((s) => s.select);
   const master = agents[agentId];
   const officeId = master ? officeOf(master).id : undefined;
   const mine = useMemo(() => tasks.filter((x) => x.office === officeId), [tasks, officeId]);
   if (!master || !officeId) return null;
-  const goal = goalPanel(mine);
+  const goal = goalPanel(mine, { gates: gatesAll[officeId], gatesPending: runtimes[officeId]?.gatesPending });
   const title = blockGoal(mine)?.title;
-  const onGoal = mine.filter((x) => !x.reviewOf && (!title || (x.goal ?? x.title) === title));
+  // qa-26 M1: a lead-planned goal is its goalBatch (each task's own goal is its objective)
+  const batch = currentBatch(mine.filter((x) => !x.reviewOf));
+  const onGoal = batch ? batch.work : mine.filter((x) => !x.reviewOf && (!title || (x.goal ?? x.title) === title));
   const workers = [...new Set(onGoal.map((x) => x.assignee).filter((id): id is string => !!id && id !== agentId && !!agents[id]))];
   const now = Date.now();
   const tokens = workers.reduce((n, id) => n + tokensToday(agents[id]!, now), tokensToday(master, now));

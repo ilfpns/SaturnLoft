@@ -356,7 +356,8 @@ function NeedsSheet({ officeId }: { officeId: string | null }) {
   const [h, setH] = useState<SheetH>('min');
   // qa-24 N5: the same "waiting" as the rail count — questions + merge approvals; failing agents are not waiting
   const list = useMemo(() => attentionItems(Object.values(agents)).filter((i) => i.kind === 'waiting' && (!officeId || i.office.id === officeId)), [agents, officeId]);
-  const { approvals, n } = useMemo(() => waitingFor(agents, runtimes, officeId), [agents, runtimes, officeId]);
+  const tasksAll = useStore((s) => s.tasks);
+  const { approvals, n } = useMemo(() => waitingFor(agents, runtimes, officeId, tasksAll), [agents, runtimes, officeId, tasksAll]);
   const now = useNow(15_000);
   const next: Record<SheetH, SheetH> = { min: 'half', half: 'full', full: 'min' };
   return (

@@ -96,7 +96,7 @@ export function Rail() {
   /** 개수 배지: 0이면 숨김. Tasks = 내 승인 필요 */
   // qa-21 M1: one "waiting for you" number everywhere — agents waiting for a reply + pending merge approvals (failing
   // agents are not waiting for you). Space / Universe = across projects (qa-19 B2), classic Project = this project
-  const waitingAll = useStore((s) => waitingTotal(s.agents, s.runtimes));
+  const waitingAll = useStore((s) => waitingTotal(s.agents, s.runtimes, s.tasks));
   const phoneMark = usePhoneStatus((p): PhoneMark => (REMOTE ? 'off' : p.status?.running ? 'on' : pauseNeedsHint(p.status) ? 'paused' : 'off'));
   const markLabel = (label: string) => `${label} · ${t(phoneMark === 'on' ? 'ph.markOn' : phoneMark === 'paused' ? 'ph.markPaused' : 'ph.markOff')}`;
   const waitingHere = current ? current.waiting + gatesPending : 0;

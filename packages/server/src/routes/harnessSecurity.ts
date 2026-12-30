@@ -21,6 +21,7 @@ export interface SecuritySource {
  *                                                          guardedAgents = 권한이 강제되는 담당 — 목록에 없는 pane은 "권한 강제 안 됨")
  * PUT  /api/offices/:id/harness/settings { orchestration?, dailyCaps?, consent? } → 저장 (`~/.oh-my-agents/config.json`)
  * POST /api/offices/:id/harness/settings/accept-local    → `.oma/config.json`의 orchestration을 승인 (홈으로 복사)
+ * POST /api/offices/:id/harness/settings/keep-local      → [이전 설정 유지]: 그 변경을 쓰지 않고 다시 묻지 않는다 (파일이 또 바뀌면 다시, qa-26 M2)
  * GET  /api/offices/:id/role-changes                     → 앱 밖에서 바뀐 역할 파일 [{ role, file, approved?, current? }]
  * POST /api/offices/:id/role-changes/:role/accept|restore → 지금 내용을 받아들이기 / 승인한 내용으로 되돌리기
  */
@@ -59,6 +60,15 @@ export function registerHarnessSecurityRoutes(app: FastifyInstance, src: Securit
     if (isOmaError(o)) return reply.code(o.status).send({ error: o.error });
     const prev = await store.harnessSettings(o.root);
     const saved = await store.setHarnessSettings(o.root, { ...prev, orchestration: { ...prev.orchestration, ...(o.localOrchestration ?? {}) } });
+    src.changed?.(req.params.id);
+    return { settings: saved };
+  });
+
+  app.post<P>('/api/offices/:id/harness/settings/keep-local', { preHandler: guard }, async (req, reply) => {
+    const o = await office(req.params.id);
+    if (isOmaError(o)) return reply.code(o.status).send({ error: o.error });
+    const prev = await store.harnessSettings(o.root);
+    const saved = await store.setHarnessSettings(o.root, { ...prev, declinedLocal: { ...(o.localOrchestration ?? {}) } });
     src.changed?.(req.params.id);
     return { settings: saved };
   });

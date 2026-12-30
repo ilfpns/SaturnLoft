@@ -1,4 +1,4 @@
-import { LOUNGE_OFFICE, type AgentOffice, type AgentState, type HarnessRuntimeState } from '@oma/shared';
+import { LOUNGE_OFFICE, type AgentOffice, type AgentState, type HarnessRuntimeState, type Task } from '@oma/shared';
 import { visibleInOffice } from './office/layout.ts';
 import { pickMainAgent } from './control.ts';
 import { WORKING_KINDS } from './views/dashboardModel.ts';
@@ -122,28 +122,36 @@ export function attentionSummary(offices: readonly OfficeSummary[]): { total: nu
 
 /**
  * The one "waiting for you" definition (qa-24 N5): agents waiting for a reply (status waiting-user — never failing ones)
- * + pending merge approvals. `officeId` limits it to one project (phone sheet at project level); none = all projects.
+ * + pending merge approvals + harness tasks that need a human (qa-27 B1: failed → "Needs a human", only Tasks showed them).
+ * `officeId` limits it to one project (phone sheet at project level); none = all projects.
  */
 export function waitingFor(
   agents: Record<string, AgentState>,
   runtimes: Record<string, Pick<HarnessRuntimeState, 'gatesPending'>>,
   officeId?: string | null,
-): { questions: AgentState[]; approvals: { officeId: string; n: number }[]; n: number } {
+  tasks: readonly Task[] = [],
+): { questions: AgentState[]; approvals: { officeId: string; n: number }[]; humans: Task[]; n: number } {
   const questions = Object.values(agents)
     .filter((a) => a.status === 'waiting-user' && (!officeId || officeOf(a).id === officeId))
     .sort((a, b) => (a.statusSince ?? a.lastTs) - (b.statusSince ?? b.lastTs));
   const approvals = Object.entries(runtimes)
     .map(([id, r]) => ({ officeId: id, n: Math.max(0, r.gatesPending ?? 0) }))
     .filter((r) => r.n > 0 && (!officeId || r.officeId === officeId));
-  return { questions, approvals, n: questions.length + approvals.reduce((n, r) => n + r.n, 0) };
+  const humans = needsHuman(tasks).filter((x) => !officeId || x.office === officeId);
+  return { questions, approvals, humans, n: questions.length + approvals.reduce((n, r) => n + r.n, 0) + humans.length };
+}
+
+/** harness tasks stopped for a person (qa-27 B1): failed with "needs a human", oldest first */
+export function needsHuman(tasks: readonly Task[]): Task[] {
+  return tasks.filter((x) => !!x.office && x.status === 'failed' && x.attention === 'needs-human').sort((a, b) => (a.endedAt ?? a.createdAt ?? 0) - (b.endedAt ?? b.createdAt ?? 0));
 }
 
 /**
  * Universe waiting count (qa-19 B2): `waitingFor` across all projects. One number for the rail count, the Waiting
- * popover and the dashboard "Waiting for you" card.
+ * popover, the dashboard "Waiting for you" card and the phone list.
  */
-export function waitingTotal(agents: Record<string, AgentState>, runtimes: Record<string, Pick<HarnessRuntimeState, 'gatesPending'>>): number {
-  return waitingFor(agents, runtimes).n;
+export function waitingTotal(agents: Record<string, AgentState>, runtimes: Record<string, Pick<HarnessRuntimeState, 'gatesPending'>>, tasks: readonly Task[] = []): number {
+  return waitingFor(agents, runtimes, undefined, tasks).n;
 }
 
 export function otherOfficeAlerts(offices: readonly OfficeSummary[], current: string | null): OfficeSummary[] {

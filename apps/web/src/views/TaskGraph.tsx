@@ -37,6 +37,7 @@ import { termTip } from '../components/Term.tsx';
 import { breakable } from '../components/breakable.tsx';
 import { noteHarnessStatus, NotRepoCard, type NotRepoInfo } from '../components/NotRepo.tsx';
 import { takeOver, TakeoverBanner } from './Takeover.tsx';
+import { OmaSettingsChange } from './ChangeReview.tsx';
 
 export const TASK_COLORS: Record<TaskStatus, number> = {
   pending: 0x8d8a83,
@@ -378,7 +379,7 @@ export function TaskGraph() {
   const chip = harnessChip(paused, runtime?.herdrMissing, herdrCheck);
   // brief-27 §3-6 goal panel (universe mode; classic keeps the old page)
   const classic = useStore((s) => s.classicView);
-  const goalView = useMemo(() => (mode === 'harness' ? goalPanel(tasks) : undefined), [mode, tasks]);
+  const goalView = useMemo(() => (mode === 'harness' ? goalPanel(tasks, { gates: gates ?? undefined, gatesPending: runtime?.gatesPending }) : undefined), [mode, tasks, gates, runtime?.gatesPending]);
   const officeName = useStore((s) => (s.officeId ? Object.values(s.agents).find((a) => a.office?.id === s.officeId)?.office?.name : undefined));
   const leadName = useStore((s) => {
     if (!officeId) return undefined;
@@ -488,22 +489,9 @@ export function TaskGraph() {
           {t('tg.roleErrors', { n: runtime.roleErrors.length, list: runtime.roleErrors.join(' · ') })}
         </div>
       ) : null}
+      {/* qa-26 M2 / brief-34 §3-6: show the change and what gets weaker; keeping the previous settings is the recommended choice */}
       {mode === 'harness' && officeId && runtime?.orchestrationPending ? (
-        <div className="rt-warn" role="status">
-          {t('hx.orchPending')}{' '}
-          <button
-            className="btn sm"
-            type="button"
-            onClick={() =>
-              void acceptLocalOrchestration(officeId).then(
-                () => setToast({ text: t('hx.orchApplied'), kind: 'ok' }),
-                (e: unknown) => setToast({ text: t('ts.holdFailed', { error: (e as Error).message }), kind: 'err' }),
-              )
-            }
-          >
-            {t('hx.orchApply')}
-          </button>
-        </div>
+        <OmaSettingsChange officeId={officeId} pending={runtime.orchestrationPending} onToast={(text, kind) => setToast({ text, kind })} />
       ) : null}
       {mode === 'harness' && officeId && <AutoStartBar officeId={officeId} status={autoStatus} now={now} onOffer={() => setAutoOpen(true)} onToast={(text, kind) => setToast({ text, kind })} onChanged={reloadAuto} />}
       {/* dev-73: who holds it · last signal · [Take over here] (plan-11 D77) */}

@@ -1,4 +1,4 @@
-import type { AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff, Msg, HerdrCheck, IntegrationPreview, HarnessTakeoverStatus } from '@oma/shared';
+import type { AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff, Msg, HerdrCheck, IntegrationPreview, HarnessTakeoverStatus, HarnessUserSettings, HarnessOrchestration } from '@oma/shared';
 import { getLang, msgText, subscribeLang } from './i18n/index.ts';
 
 /** 오류 본문 → 지금 언어 문구 (서버가 코드를 보냈으면 번역) */
@@ -194,6 +194,21 @@ export function restartTaskBranch(officeId: string, taskId: string): Promise<Tas
 /** 앱 밖에서 바뀐 역할 파일 받아들이기·되돌리기 (sec-25 S25-2) */
 export function roleChangeAction(officeId: string, role: string, action: 'accept' | 'restore'): Promise<{ role: string; action: string }> {
   return postJson(officeUrl(officeId, `/role-changes/${encodeURIComponent(role)}/${action}`), {});
+}
+
+/** user harness settings + the `.oma/config.json` orchestration (qa-26 M2: shown before anything is applied) */
+export function fetchHarnessSettings(officeId: string): Promise<{ settings: HarnessUserSettings; local: Partial<HarnessOrchestration> | null }> {
+  return getJson(officeUrl(officeId, '/harness/settings'));
+}
+
+/** [이전 설정 유지]: don't use the `.oma` orchestration change and don't ask again until it changes (qa-26 M2) */
+export function keepLocalOrchestration(officeId: string): Promise<unknown> {
+  return postJson(officeUrl(officeId, '/harness/settings/keep-local'), {});
+}
+
+/** role files changed outside the app: approved vs current text (qa-26 M2/N6) */
+export function fetchRoleChanges(officeId: string): Promise<{ role: string; file: string; approved?: string; current?: string }[]> {
+  return getJson(officeUrl(officeId, '/role-changes'));
 }
 
 /** `.oma/config.json`의 orchestration 변경을 적용 (sec-25 S25-4) */
