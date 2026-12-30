@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { koText, msg, type Msg } from '@oma/shared';
 import { CommandFailed } from '@oma/harness-core';
@@ -78,6 +78,21 @@ const why = (m: Msg): { reason: string; reasonMsg: Msg } => ({ reason: koText(m)
 /**
  * 저장소 하나의 하네스 worktree 관리. git 쓰기는 한 번에 하나 (lock).
  */
+/**
+ * 담당 worktree 자리: `<repo>.oma-wt/<agent>`. 그 자리에 git worktree가 아닌 폴더(손으로 만들었거나 지난 정리에서 남은 것)가
+ * 있으면 지우지 않고 `<agent>.wt2`, `.wt3` … 중 비었거나 이미 worktree인 자리를 쓴다 (qa-23 N5: "already exists"로 매번 실패하지 않게)
+ */
+export async function freeWorktreePath(root: string, agent: string, wts: readonly { path: string }[]): Promise<string> {
+  const base = agentWorktree(root, agent);
+  for (let i = 1; i <= 9; i++) {
+    const path = i === 1 ? base : `${base}.wt${i}`;
+    if (wts.some((w) => w.path === path)) return path;
+    const entries = await readdir(path).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : ['?']));
+    if (entries === null || entries.length === 0) return path;
+  }
+  return base; // 모두 막힘 → git이 이유를 말하게 둔다
+}
+
 export class Worktrees {
   private lock: Promise<unknown> = Promise.resolve();
 
@@ -177,10 +192,10 @@ export class Worktrees {
   prepare(agent: string, taskId: string): Promise<PrepareResult> {
     return this.serial(async () => {
       const branch = taskBranch(taskId);
-      const path = agentWorktree(this.root, agent);
       try {
         await this.ensureIntegrationNow();
         const wts = await this.list();
+        const path = await freeWorktreePath(this.root, agent, wts);
         const mine = wts.find((w) => w.path === path);
         if (mine && mine.branch === branch) return { ok: true, path, branch, created: false };
         if (mine) {
@@ -309,6 +324,26 @@ export class Worktrees {
         return { ok: false, conflict: false, ...why(msg('wt.integrationPrepareFailed', { error: gitErrorText(e) })) };
       }
       return this.mergeIn(cwd, branch, message);
+    });
+  }
+
+  /**
+   * "통합 비우기" (qa-23 M5): 지금 `oma/integration` 내용을 parked 브랜치로 남기고(지우지 않음), 통합 브랜치를 기본 브랜치로 되돌린다.
+   * 통합 worktree에 커밋 안 된 변경이 있으면 하지 않는다. 사용자 브랜치는 건드리지 않는다 (oma/integration만, 통합 worktree 안에서)
+   */
+  resetIntegration(parked: string): Promise<{ ok: true; to: string; parked?: string } | { ok: false; reason: string; reasonMsg?: Msg }> {
+    return this.serial(async () => {
+      try {
+        const to = await this.defaultBranch();
+        if (!(await this.branchExists(INTEGRATION_BRANCH)) || (await this.ahead(to, INTEGRATION_BRANCH)) === 0) return { ok: true, to };
+        const cwd = await this.ensureIntegrationNow();
+        if ((await this.status(cwd)).length) return { ok: false, ...why(msg('wt.cwdDirty', { path: cwd })) };
+        await this.write(['branch', parked, INTEGRATION_BRANCH]);
+        await this.write(['switch', '-C', INTEGRATION_BRANCH, to], cwd);
+        return { ok: true, to, parked };
+      } catch (e) {
+        return { ok: false, ...why(msg('wt.integrationPrepareFailed', { error: gitErrorText(e) })) };
+      }
     });
   }
 

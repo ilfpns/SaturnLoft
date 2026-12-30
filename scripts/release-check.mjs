@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Pre-publish check for the `saturnloft` npm package. Run from anywhere: `node scripts/release-check.mjs`.
-// Builds and packs packages/cli (npm pack runs prepack = build), installs the tarball into a temp dir, starts it with
+// Builds and packs packages/cli (packages/cli/scripts/pack.mjs: fresh build + clean package.json), installs the tarball into a temp dir, starts it with
 // --no-open on a free port (config/logs in the temp dir), and checks the served app, /api/info and the WS Origin gate.
 // Exits non-zero on any failure. Nothing is published and nothing outside the temp dir is written.
 import { execFileSync, spawn } from 'node:child_process';
@@ -11,6 +11,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { manifestProblems } from '../packages/cli/scripts/manifest.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const cliDir = join(root, 'packages', 'cli');
@@ -120,9 +121,9 @@ try {
   } else warn(`package version ${pkg.version} has no matching git tag (latest tag: ${tags[0]})`);
   for (const k of ['repository', 'homepage', 'bugs', 'license']) check(pkg[k] !== undefined, `package.json has "${k}"`);
 
-  // 2. build + pack (prepack builds dist/)
+  // 2. build + pack (pack.mjs: fresh build, staging copy with the publish manifest, npm pack)
   console.log('\nPack');
-  const packOut = execFileSync('npm', ['pack', '--json', '--pack-destination', tmp], {
+  const packOut = execFileSync(process.execPath, [join(cliDir, 'scripts', 'pack.mjs'), '--json', '--pack-destination', tmp], {
     cwd: cliDir,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -141,6 +142,11 @@ try {
   for (const f of ['package.json', 'dist/cli.js', 'dist/server.js', 'dist/web/index.html', 'dist/skill/oma-agent/SKILL.md']) check(files.includes(f), `${f} in tarball`);
   const stray = files.filter((f) => /(^|\/)(src|node_modules|\.env[^/]*)(\/|$)|\.map$|\.tsx?$/.test(f));
   check(!stray.length, 'no sources, maps, .env or node_modules in tarball', stray.join(', '));
+  // qa-22 N5: the packed manifest (what npm installs and what `npm publish <tgz>` sends to the registry) is clean
+  const packedPkg = JSON.parse(execFileSync('tar', ['-xzOf', tarball, 'package/package.json'], { encoding: 'utf8' }));
+  check(packedPkg.name === pkg.name && packedPkg.version === pkg.version, `packed package.json is ${pkg.name}@${pkg.version}`);
+  const manifestIssues = manifestProblems(packedPkg, files);
+  check(!manifestIssues.length, 'packed package.json has no workspace: specs, devDependencies or scripts referencing missing files', manifestIssues.join('; '));
 
   // 3. install from the tarball into a clean dir
   console.log('\nInstall');

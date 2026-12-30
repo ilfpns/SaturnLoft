@@ -6,7 +6,7 @@ import { More } from './ui.tsx';
 import { Modal } from './RepoActions.tsx';
 import { getLang, msgText, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
-import { HerdrRequirement, useHerdrCheck } from './HerdrStatus.tsx';
+import { HerdrRequirement, herdrState, useHerdrCheck } from './HerdrStatus.tsx';
 import { useStore } from '../store.ts';
 
 /**
@@ -63,7 +63,8 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const herdr = useHerdrCheck();
-  const herdrMissing = herdr.check?.installed === false;
+  // not installed, or installed but its server isn't running (qa-23 M2): the check fails honestly → "Set up anyway" / "Check again"
+  const herdrMissing = herdr.check?.installed === false || herdrState(herdr.check) === 'stopped';
   // qa-22 N1: focus goes into the wizard on open (the step heading) and onto the new step's first control after each
   // step change — the button that was pressed unmounts, so focus would fall to <body>. Runs after Modal's own focus
   const body = useRef<HTMLDivElement>(null);

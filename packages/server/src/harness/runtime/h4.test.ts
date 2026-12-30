@@ -85,6 +85,7 @@ describe('git write whitelist (H4 additions)', () => {
       ['switch', '--detach'],
       ['add', '--', '.'],
       ['merge-tree', '--write-tree', '--name-only', '--no-messages', 'oma/integration', 'oma/a'],
+      ['switch', '-C', 'oma/integration', 'main'], // qa-23 M5 "Discard integration" (after parking)
     ];
     for (const a of ok) expect(checkGitWriteArgs(a), a.join(' ')).toBeUndefined();
     const bad = [
@@ -105,6 +106,10 @@ describe('git write whitelist (H4 additions)', () => {
       ['add', '-A'],
       ['merge-tree', '--write-tree', '--name-only', '--no-messages', 'main', 'oma/a'],
       ['merge-tree', 'oma/integration', 'oma/a'],
+      ['switch', '-C', 'main', 'oma/integration'],
+      ['switch', '-C', 'oma/a', 'main'],
+      ['switch', '-C', 'oma/integration', '--force'],
+      ['switch', '-C', 'oma/integration', 'main', '--discard-changes'],
     ];
     for (const a of bad) expect(checkGitWriteArgs(a), a.join(' ')).toBeTypeOf('string');
   });
@@ -135,6 +140,18 @@ describe('worktree helpers', () => {
     const p4 = await wt.prepare('h-worker-2', 'b');
     expect(p4).toMatchObject({ ok: true, branch: 'oma/b', created: true });
     expect((await git(agentWorktree(root, 'h-worker'), 'rev-parse', '--abbrev-ref', 'HEAD')).trim()).toBe('HEAD');
+  });
+
+  it('qa-23 N5: a plain folder left at the worktree path is kept and a free path is used (no "already exists" loop)', async () => {
+    const wt = new Worktrees(root, new GitRunner());
+    const plain = agentWorktree(root, 'h-worker');
+    await mkdir(plain, { recursive: true });
+    await writeFile(join(plain, 'notes.txt'), 'mine\n');
+    const p1 = await wt.prepare('h-worker', 'a');
+    expect(p1).toMatchObject({ ok: true, path: `${plain}.wt2`, branch: 'oma/a', created: true });
+    expect(await readFile(join(plain, 'notes.txt'), 'utf8')).toBe('mine\n'); // untouched
+    // the next task reuses the same free path
+    expect(await wt.prepare('h-worker', 'b')).toMatchObject({ ok: true, path: `${plain}.wt2`, created: false });
   });
 });
 
@@ -410,6 +427,63 @@ describe('HarnessRuntime H4 (worktrees, gates)', () => {
     expect(await rt.createGate('push')).toMatchObject({ id: (push as { id: string }).id });
     expect(await rt.createGate('merge-main')).toMatchObject({ status: 400 });
     expect(await rt.approveGate((push as { id: string }).id, { note: 'pushed via repo panel' })).toMatchObject({ status: 'approved', reason: 'pushed via repo panel' });
+    await rt.stop();
+  });
+
+  it('qa-23 M5: leftover / rejected integration work is flagged on the next gate; "Discard integration" parks it and resets', async () => {
+    // a leftover oma/integration from an earlier harness, one commit ahead of main
+    await git(root, 'branch', 'oma/integration', 'main');
+    await git(root, 'worktree', 'add', '-q', join(base, 'old-int'), 'oma/integration');
+    await writeFile(join(base, 'old-int', 'old.txt'), 'old\n');
+    await git(join(base, 'old-int'), 'add', '.');
+    await git(join(base, 'old-int'), 'commit', '-q', '-m', 'old integration');
+    await git(root, 'worktree', 'remove', join(base, 'old-int'));
+    const h = fakeHerdr(['h4-worker']);
+    let tasks = [t('a')];
+    const rt = new HarnessRuntime({
+      officeId: 'o', root, prefix: 'h4', roles: async () => roles, config: async () => config,
+      dispatcher: new HerdrDispatcher({ prefix: 'h4', exec: h.exec }), planner: { id: 'fake', plan: async () => tasks },
+      ctx: ctx(), git: new GitRunner(), runTest, tickMs: 0, watch: false,
+    });
+    await rt.start();
+    await rt.plan('a');
+    await rt.tick();
+    await finishWork(rt, h, 'a', { 'a.txt': 'A' });
+    const g1 = rt.gates().find((g) => g.kind === 'merge-main')!;
+    expect(g1.detail?.carried).toEqual({ commits: 1, gates: [], leftover: true });
+    expect(g1.detail?.commits.map((c) => c.subject)).toContain('old integration');
+    expect(await rt.rejectGate(g1.id, { reason: 'not now' })).toMatchObject({ status: 'rejected' });
+    expect(get(rt, 'a')).toMatchObject({ status: 'done', reasonMsg: { code: 'task.mergeRejected' } });
+    // next goal: the gate says it also carries the rejected gate's work
+    tasks = [t('b')];
+    await rt.plan('b');
+    await rt.tick();
+    await finishWork(rt, h, 'b', { 'b.txt': 'B' });
+    const g2 = rt.gates().find((g) => g.kind === 'merge-main' && g.status === 'pending')!;
+    expect(g2.detail?.carried).toMatchObject({ gates: [g1.id], leftover: true });
+    // preview → confirm → parked, integration back to main, pending gate closed
+    const pv = await rt.integrationPreview();
+    if ('error' in pv) throw new Error(pv.error);
+    expect(pv).toMatchObject({ from: 'oma/integration', to: 'main', busy: 0, parkAs: expect.stringMatching(/^oma\/parked-\d{8}-\d{6}$/) });
+    expect(pv.commits.length).toBeGreaterThanOrEqual(3);
+    expect(await rt.discardIntegration({})).toMatchObject({ status: 400 });
+    const done = await rt.discardIntegration({ confirm: true });
+    if ('error' in done) throw new Error(done.error);
+    expect(done.commits).toEqual([]);
+    expect((await git(root, 'rev-parse', 'oma/integration')).trim()).toBe((await git(root, 'rev-parse', 'main')).trim());
+    expect(await git(root, 'ls-tree', '--name-only', done.parkAs)).toBe('a.txt\nb.txt\nold.txt\nshared.txt\n'); // nothing lost
+    expect(await git(root, 'ls-tree', '--name-only', 'main')).toBe('shared.txt\n'); // user branch untouched
+    expect(rt.gates().find((g) => g.id === g2.id)).toMatchObject({ status: 'rejected', reasonMsg: { code: 'integ.gateClosed' } });
+    expect(get(rt, 'a')).toMatchObject({ reasonMsg: { code: 'task.mergeParked' } });
+    expect(get(rt, 'b')).toMatchObject({ reasonMsg: { code: 'task.mergeParked' } });
+    // the next gate starts clean
+    tasks = [t('c')];
+    await rt.plan('c');
+    await rt.tick();
+    await finishWork(rt, h, 'c', { 'c.txt': 'C' });
+    const g3 = rt.gates().find((g) => g.kind === 'merge-main' && g.status === 'pending')!;
+    expect(g3.detail?.carried).toBeUndefined();
+    expect(g3.detail?.files.map((f) => f.path)).toEqual(['c.txt']);
     await rt.stop();
   });
 

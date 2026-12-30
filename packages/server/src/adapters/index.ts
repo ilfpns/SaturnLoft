@@ -124,6 +124,7 @@ export class AdapterRegistry {
   list(): SourceStatus[] {
     return this.adapters.map((a) => {
       const st = { ...this.status.get(a.id)! };
+      if (st.running && a.healthy && !a.healthy()) st.running = false;
       if (st.running && a.sourceInfo) st.info = a.sourceInfo();
       return st;
     });

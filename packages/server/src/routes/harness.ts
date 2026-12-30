@@ -11,6 +11,8 @@ export interface HarnessSource {
   prefixCheck(officeId: string, prefix: string): Promise<PrefixCheck | OmaError>;
   /** 런타임용 (OmaService). 없으면 오피스 하네스 런타임을 띄우지 않는다 */
   runtimeInfo?: RuntimeInfoSource;
+  /** `.oma/`가 커밋돼 있나 (도는 런타임을 멈추는 점검 — M8) */
+  committed?: (root: string) => Promise<boolean>;
 }
 
 const send = <T extends object>(reply: FastifyReply, r: T | OmaError) => (isOmaError(r) ? reply.code(r.status).send(errBody(r)) : r);

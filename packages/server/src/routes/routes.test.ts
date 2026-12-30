@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.ts';
 import { ConnectionStore } from '../connections.ts';
+import { HerdrCallError } from '@oma/harness-runtime';
 import { loadHarness, noopHarness, type Harness } from '../harness/index.ts';
 
 let app: FastifyInstance | undefined;
@@ -42,13 +43,27 @@ describe('tasks API', () => {
     let installed = false;
     const built = await buildApp({ connections: new ConnectionStore(join(dir, 'c.json')), actionRoutes, herdrInstalled: () => installed });
     app = built.app;
-    expect((await app.inject('/api/herdr')).json()).toEqual({ installed: false, connected: false });
+    expect((await app.inject('/api/herdr')).json()).toEqual({ installed: false, connected: false, started: false });
     installed = true;
-    expect((await app.inject('/api/herdr')).json()).toEqual({ installed: true, connected: false });
+    expect((await app.inject('/api/herdr')).json()).toEqual({ installed: true, connected: false, started: false });
     await app.close();
     const wired = await buildApp({ connections: new ConnectionStore(join(dir, 'c.json')), actionRoutes, herdrInstalled: () => false, herdr: async () => '' });
     app = wired.app;
-    expect((await app.inject('/api/herdr')).json()).toEqual({ installed: true, connected: true });
+    expect((await app.inject('/api/herdr')).json()).toEqual({ installed: true, connected: true, started: true });
+  });
+
+  it('qa-23 M2/M9: GET /api/herdr — installed but the herdr server is down → not connected; no workspace → says so', async () => {
+    let mode: 'down' | 'empty' = 'down';
+    const herdr = async (args: string[]) => {
+      if (mode === 'down') throw new HerdrCallError('{"id":"cli","error":{"code":"server_not_running","message":"no herdr server is running"}}', 'server_not_running');
+      return args[0] === 'workspace' ? '{"result":{"workspaces":[]}}' : '{"result":{"agents":[]}}';
+    };
+    const built = await buildApp({ connections: new ConnectionStore(join(dir, 'c.json')), actionRoutes, herdrInstalled: () => true, herdr });
+    app = built.app;
+    expect((await app.inject('/api/herdr')).json()).toEqual({ installed: true, connected: false, started: true, down: 'not-running' });
+    mode = 'empty';
+    await new Promise((r) => setTimeout(r, 2100)); // probe cache
+    expect((await app.inject('/api/herdr')).json()).toEqual({ installed: true, connected: true, started: true, down: 'no-workspace' });
   });
 
   it('PUT /api/tasks upserts one or many; DELETE clears', async () => {

@@ -88,8 +88,11 @@ describe('task timeline', () => {
     ]);
     expect(taskTimeline(task({ ...w, status: 'failed', attention: 'gate-failed', endedAt: 30 }))[2]).toEqual({ id: 'test', state: 'failed', ts: 30 });
     expect(states(task({ ...w, status: 'failed', attention: 'merge-conflict' }))[4]).toBe('merge:failed');
-    expect(states(task({ ...w, status: 'done', mergedAs: 'abc' }))).toEqual(['assigned:done', 'work:done', 'test:done', 'review:done', 'merge:done']);
-    expect(states(task({ ...w, status: 'done' }))[4]).toBe('merge:todo');
+    const passed = { test: { ok: true, command: 'x', code: 0, tail: '', ms: 1 }, review: { blocking: 0, taskId: 'r1' } };
+    expect(states(task({ ...w, ...passed, status: 'done', mergedAs: 'abc' }))).toEqual(['assigned:done', 'work:done', 'test:done', 'review:done', 'merge:done']);
+    expect(states(task({ ...w, ...passed, status: 'done' }))[4]).toBe('merge:todo');
+    // qa-23 C1: a finished task shows only the steps it went through (no test command, no review role → no "Review — done")
+    expect(states(task({ ...w, status: 'done', mergedAs: 'abc' }))).toEqual(['assigned:done', 'work:done', 'merge:done']);
   });
 });
 

@@ -141,8 +141,14 @@ export function reduceMessage(d: Data, msg: ServerMessage): Partial<Data> {
       return { tasks: [...msg.tasks, ...d.tasks.filter((t) => t.office)] };
     case 'task':
       return { tasks: upsertTask(d.tasks, msg.officeId, msg.task) };
-    case 'harness-runtime':
+    case 'harness-runtime': {
+      // the server stopped this office's runtime (e.g. `.oma/` got committed, qa-23 M8): forget it
+      if (msg.runtime.state === 'stopped') {
+        const { [msg.officeId]: _gone, ...rest } = d.runtimes;
+        return { runtimes: rest };
+      }
       return { runtimes: { ...d.runtimes, [msg.officeId]: msg.runtime } };
+    }
     case 'gates':
       return { gates: { ...d.gates, [msg.officeId]: msg.gates } };
     case 'conflicts':

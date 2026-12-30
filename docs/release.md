@@ -16,7 +16,7 @@ Enable 2FA on the npm account (Account → Two-Factor Authentication, "Authoriza
 pnpm install --frozen-lockfile
 node scripts/release-check.mjs
 ```
-It builds and packs `packages/cli`, installs the tarball into a temp dir, starts it with `--no-open` on a free port, and checks: the page (CSP, `X-Frame-Options`, title `SaturnLoft`), `/api/info`, WS handshake allowed from its own origin and rejected from a foreign Origin, foreign `Host` rejected, `LICENSE` and `THIRD_PARTY_LICENSES.txt` in the tarball (no "no license" entries), and `--version`. It prints the tarball file list and size and ends with `OK: ready to publish …` or `FAILED: …` (non-zero exit).
+It builds and packs `packages/cli` (via `packages/cli/scripts/pack.mjs`), installs the tarball into a temp dir, starts it with `--no-open` on a free port, and checks: the page (CSP, `X-Frame-Options`, title `SaturnLoft`), `/api/info`, WS handshake allowed from its own origin and rejected from a foreign Origin, foreign `Host` rejected, `LICENSE` and `THIRD_PARTY_LICENSES.txt` in the tarball (no "no license" entries), a clean packed `package.json` (no `workspace:` specs, no devDependencies, no scripts pointing at files that aren't shipped), and `--version`. It prints the tarball file list and size and ends with `OK: ready to publish …` or `FAILED: …` (non-zero exit).
 Warnings (e.g. version vs git tag) don't fail the check — read them before going on.
 
 **Do not publish if it says FAILED.**
@@ -26,10 +26,12 @@ Warnings (e.g. version vs git tag) don't fail the check — read them before goi
 
 ## 4. Publish
 ```sh
-cd packages/cli
-npm publish --access public
+pnpm --filter saturnloft release:pack                         # → packages/cli/saturnloft-<version>.tgz
+tar -xzOf packages/cli/saturnloft-<version>.tgz package/package.json   # optional: look at the published manifest
+npm publish packages/cli/saturnloft-<version>.tgz --access public
+rm packages/cli/saturnloft-<version>.tgz
 ```
-`prepack` rebuilds `dist/` (web app + bundled server + licenses) before packing, so what gets published is a fresh build of the current tree. Enter the 2FA code when asked.
+`release:pack` rebuilds `dist/` (web app + bundled server + licenses) and packs a staging copy whose `package.json` has the monorepo-only parts removed (devDependencies such as `"@oma/web": "workspace:*"`, build/test scripts). Publishing the tarball runs no scripts and sends that clean manifest to the registry. **Don't** run `npm pack` / `npm publish` inside `packages/cli` — its `prepack` refuses, because that would ship the source `package.json`. Enter the 2FA code when asked.
 
 ## 5. Verify
 In a new terminal, outside the repo:

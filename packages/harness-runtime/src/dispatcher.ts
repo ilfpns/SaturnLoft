@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process';
 import { isRecord, parseHerdrList, type HerdrPane, type HerdrStatus } from '@oma/harness-core';
 
-/** herdr CLI 한 번 실행 → stdout. 실패하면 HerdrCallError */
-export type HerdrExec = (args: string[], timeoutMs: number) => Promise<string>;
+/** herdr CLI 한 번 실행 → stdout. 실패하면 HerdrCallError. signal로 취소하면 HerdrCallError('aborted') */
+export type HerdrExec = (args: string[], timeoutMs: number, signal?: AbortSignal) => Promise<string>;
 
 export class HerdrCallError extends Error {
   constructor(
@@ -36,11 +36,12 @@ export function herdrErrorCode(text: string): string | undefined {
 }
 
 export function execHerdr(bin: string): HerdrExec {
-  return (args, timeoutMs) =>
+  return (args, timeoutMs, signal) =>
     new Promise((resolve, reject) => {
-      execFile(bin, args, { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+      execFile(bin, args, { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, ...(signal ? { signal } : {}) }, (err, stdout, stderr) => {
         if (!err) return resolve(String(stdout ?? ''));
         const out = `${String(stdout ?? '')}\n${String(stderr ?? '')}`.trim();
+        if (err.name === 'AbortError') return reject(new HerdrCallError('cancelled', 'aborted'));
         const killed = (err as { killed?: boolean }).killed;
         reject(new HerdrCallError(out || err.message, killed ? 'timeout' : (herdrErrorCode(out) ?? 'exec')));
       });

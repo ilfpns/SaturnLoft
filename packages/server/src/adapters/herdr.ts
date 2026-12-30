@@ -131,6 +131,8 @@ export class HerdrAdapter implements Adapter {
   private panes = new Map<string, HerdrPane>();
   private timer: NodeJS.Timeout | undefined;
   private polling = false;
+  /** 마지막 읽기가 성공했나 (herdr 서버가 꺼지면 false → running:false, qa-23 M2) */
+  private reachable = true;
 
   constructor(opts: HerdrOptions = {}) {
     const bin = opts.run ? undefined : findHerdrBin();
@@ -168,6 +170,10 @@ export class HerdrAdapter implements Adapter {
     return { panes: this.panes.size };
   }
 
+  healthy(): boolean {
+    return this.reachable;
+  }
+
   /** 지금 알고 있는 pane들 (ResourceMonitor가 pane ↔ agentId 매칭에 쓴다) */
   currentPanes(): HerdrPane[] {
     return [...this.panes.values()];
@@ -179,6 +185,7 @@ export class HerdrAdapter implements Adapter {
     this.polling = true;
     try {
       const next = parseHerdrList(await this.run());
+      this.reachable = next !== null;
       if (!next) return;
       for (const e of diffHerdrAgents(this.panes, next, this.now())) emit(e);
       const live = new Set(next.map((p) => p.agentId));
@@ -192,7 +199,8 @@ export class HerdrAdapter implements Adapter {
       }
       this.panes = new Map(next.map((p) => [p.paneId, p]));
     } catch {
-      // herdr가 잠깐 응답하지 않아도 이전 상태를 유지한다
+      // herdr가 잠깐 응답하지 않아도 이전 상태를 유지한다 (응답 없음은 healthy()로만 알린다)
+      this.reachable = false;
     } finally {
       this.polling = false;
     }

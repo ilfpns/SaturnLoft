@@ -38,7 +38,8 @@
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
-    "prepack": "node scripts/build.mjs",
+    "release:pack": "node scripts/pack.mjs",
+    "prepack": "node scripts/pack.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },

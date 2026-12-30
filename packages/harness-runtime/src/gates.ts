@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, rename, writeFile } from 'node:fs/promises';
+import { OMA_STATE_MAX, readRegularText } from './safeRead.ts';
 import { dirname, join } from 'node:path';
 import type { Gate, GateKind, TaskTestResult } from '@oma/shared';
 import { TASKS_DIR } from './instruction.ts';
@@ -97,7 +98,7 @@ const isGate = (v: unknown): v is Gate => {
 
 export async function loadGates(root: string): Promise<Gate[]> {
   try {
-    const j = JSON.parse(await readFile(join(root, GATES_FILE), 'utf8')) as { gates?: unknown };
+    const j = JSON.parse(await readRegularText(join(root, GATES_FILE), OMA_STATE_MAX)) as { gates?: unknown };
     return Array.isArray(j.gates) ? j.gates.filter(isGate) : [];
   } catch {
     return [];

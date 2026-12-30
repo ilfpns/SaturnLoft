@@ -1,10 +1,10 @@
-import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { access, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, sep } from 'node:path';
 import { isMsg, koText, msg, LOUNGE_OFFICE, type Msg, type AgentOffice, type HarnessConfig, type HarnessInitRequest, type HarnessInitResult, type HarnessStatus, type PrefixCheck, type RoleDef, type RoleFileInfo } from '@oma/shared';
 import type { GitRunner } from '../../git/exec.ts';
 import { resolveRepo, type RepoDirs } from '../../git/collect.ts';
 import { budgetError, checkOfficeRoles, checkPrefix, configPath, isOmaError, langError, OMA_DIR, omaError, parseRole, prefixError, presetRoles, serializeRole, suggestPrefix, type NamedPane, type OmaError } from '@oma/harness-core';
-import { ensureExcluded, excludePath, isExcluded, readConfig, readLock, writeConfig, type LockEnv } from '@oma/harness-runtime';
+import { ensureExcluded, excludePath, isExcluded, OMA_MAX_ROLE_FILES, readConfig, readLock, readRegularText, writeConfig, type LockEnv } from '@oma/harness-runtime';
 import { committedUnderOtherCase } from './committed.ts';
 
 export { errBody, isOmaError, omaError, type OmaError } from '@oma/harness-core';
@@ -34,7 +34,7 @@ const exists = (p: string) =>
 /** 저장소 파일로 짐작한 테스트 명령 (없으면 '') */
 export async function suggestTestCommand(root: string): Promise<string> {
   try {
-    const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')) as { scripts?: Record<string, unknown> };
+    const pkg = JSON.parse(await readRegularText(join(root, 'package.json'))) as { scripts?: Record<string, unknown> };
     if (typeof pkg.scripts?.test === 'string') {
       if (await exists(join(root, 'pnpm-lock.yaml'))) return 'pnpm test';
       if (await exists(join(root, 'yarn.lock'))) return 'yarn test';
@@ -113,6 +113,11 @@ export class OmaService {
     return { root, config: cfg, roles, roleErrors, readConfig: reread };
   }
 
+  /** `.oma/`가 HEAD에 커밋돼 있나 (런타임이 돌고 있는 동안에도 확인 — M8) */
+  committed(root: string): Promise<boolean> {
+    return omaCommitted(this.opts.runner, root);
+  }
+
   async status(officeId: string): Promise<HarnessStatus | OmaError> {
     const o = await this.office(officeId);
     return isOmaError(o) ? o : this.read(o);
@@ -135,6 +140,7 @@ export class OmaService {
       suggestedTestCommand,
     };
     if (config) status.config = config;
+    if (cfg !== null && (await omaCommitted(this.opts.runner, root))) status.committed = true;
     if (cfg && 'error' in cfg) {
       status.configError = cfg.error;
       if (cfg.errorMsg) status.configErrorMsg = cfg.errorMsg;
@@ -146,14 +152,15 @@ export class OmaService {
     const dir = join(root, OMA_DIR, 'roles');
     let names: string[];
     try {
-      names = (await readdir(dir)).filter((n) => n.endsWith('.md')).sort();
+      // at most OMA_MAX_ROLE_FILES (sec-24 S24-1: thousands of committed symlinks must not multiply the reads)
+      names = (await readdir(dir)).filter((n) => n.endsWith('.md')).sort().slice(0, OMA_MAX_ROLE_FILES);
     } catch {
       return [];
     }
     return Promise.all(
       names.map(async (file): Promise<RoleFileInfo> => {
         try {
-          const text = await readFile(join(dir, file), 'utf8');
+          const text = await readRegularText(join(dir, file));
           const { role, issues } = parseRole(text, { file, ...(defaultLang ? { defaultLang } : {}) });
           return role ? { file, role, issues } : { file, issues };
         } catch (e) {

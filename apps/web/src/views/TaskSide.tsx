@@ -14,6 +14,7 @@ import { relTime } from '../time.ts';
 import { taskTimeline, type StepId, type StepState } from './taskBoard.ts';
 import { focusTarget } from './autoStartModel.ts';
 import { openPane } from './AutoStart.tsx';
+import { ResultSummary } from './ResultSummary.tsx';
 
 export const STATUS_LABEL: Record<TaskStatus, string> = labels({
   pending: 'ts.pending',
@@ -130,7 +131,8 @@ export function TaskSide({
   task: Task;
   tasks: Task[];
   onClose: () => void;
-  onFiles: () => void;
+  /** 지시·결과 파일 보기 (focus = 'detail': 자세히 파일로 바로) */
+  onFiles: (focus?: 'detail') => void;
   onToast: (text: string, kind: 'ok' | 'warn' | 'err') => void;
 }) {
   const apply = useStore((s) => s.apply);
@@ -436,14 +438,14 @@ export function TaskSide({
         </fieldset>
 
         {(task.instructionPath || task.resultPath) && (
-          <button className="btn ghost sm" type="button" onClick={onFiles}>
+          <button className="btn ghost sm" type="button" onClick={() => onFiles()}>
             {t('ts.viewFiles')}
           </button>
         )}
         {task.summary && (
           <>
             <div className="mini-label">{t('ts.summary')}</div>
-            <pre className="modal-pre">{task.summary}</pre>
+            <ResultSummary text={task.summary} {...(task.resultPath ? { onDetail: () => onFiles('detail') } : {})} />
           </>
         )}
         {task.fallbackOutput && (
@@ -458,8 +460,13 @@ export function TaskSide({
 }
 
 /** 지시·결과 파일 보기 (읽기 전용) */
-export function TaskFilesModal({ officeId, taskId, onClose }: { officeId: string; taskId: string; onClose: () => void }) {
+export function TaskFilesModal({ officeId, taskId, focus, onClose }: { officeId: string; taskId: string; focus?: 'detail'; onClose: () => void }) {
   const [files, setFiles] = useState<TaskFiles | null>(null);
+  const detailRef = useRef<HTMLParagraphElement>(null);
+  // 요약의 "자세히" 링크로 열었으면 자세히 파일로 스크롤 (dev-70)
+  useEffect(() => {
+    if (focus === 'detail' && files?.detail) detailRef.current?.scrollIntoView({ block: 'start' });
+  }, [focus, files]);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
@@ -491,6 +498,12 @@ export function TaskFilesModal({ officeId, taskId, onClose }: { officeId: string
             {files.instruction && <pre className="modal-pre">{files.instruction.text}</pre>}
             <p className="modal-sub">{t('ts.result')} {files.result ? <span className="mono-sm">{files.result.path}</span> : `— ${t('ts.notYet')}`}</p>
             {files.result && <pre className="modal-pre">{files.result.text}</pre>}
+            {(files.detail || focus === 'detail') && (
+              <p ref={detailRef} className="modal-sub">
+                {t('rs.detail')} {files.detail ? <span className="mono-sm">{files.detail.path}</span> : `— ${t('ts.notYet')}`}
+              </p>
+            )}
+            {files.detail && <pre className="modal-pre">{files.detail.text}</pre>}
           </>
         )}
       </div>

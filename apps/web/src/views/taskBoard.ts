@@ -70,10 +70,12 @@ function failedStep(task: Task): StepId {
 
 /**
  * 맡김 → 작업 완료 → 검사 → 리뷰 → 합치기. worktree 없는(브랜치 없는) Task는 맡김 → 작업 완료만.
+ * 끝난 Task는 실제로 거친 단계만 (검사 기록이 없으면 검사, 리뷰 기록이 없으면 리뷰를 빼다 — qa-23 C1: 리뷰 역할이 없는데 "리뷰 — 완료").
  * 지난 단계 done, 지금 단계 current(실패면 failed), 앞으로 todo.
  */
 export function taskTimeline(task: Task): TimelineStep[] {
-  const ids = task.branch ? WRITE_STEPS : PLAIN_STEPS;
+  const ended = task.status === 'done' || task.status === 'skipped';
+  const ids = task.branch ? WRITE_STEPS.filter((id) => !ended || (id !== 'test' && id !== 'review') || (id === 'test' ? !!task.test : !!task.review || !!task.reviewTask)) : PLAIN_STEPS;
   let at: number; // 지금 단계 위치 (ids.length = 모두 끝남)
   let failed = false;
   if (task.status === 'pending' || task.status === 'queued') at = 0;

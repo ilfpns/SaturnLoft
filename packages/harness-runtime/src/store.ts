@@ -1,6 +1,7 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, rename, writeFile } from 'node:fs/promises';
+import { OMA_STATE_MAX, readRegularText } from './safeRead.ts';
 import { dirname, join } from 'node:path';
-import { TASK_STATUSES, type Task } from '@oma/shared';
+import { TASK_STATUSES, type IntegrationCarried, type Task } from '@oma/shared';
 import { TASKS_DIR } from './instruction.ts';
 
 export const STATE_FILE = `${TASKS_DIR}/state.json`;
@@ -12,6 +13,8 @@ export interface RuntimeState {
   /** herdr 이름 → 마지막으로 쓴 지시 번호 N */
   counters: Record<string, number>;
   tasks: Task[];
+  /** work in `oma/integration` no one approved (qa-23 M5) — cleared by an approved merge or "Discard integration" */
+  carried?: IntegrationCarried;
 }
 
 export const emptyState = (): RuntimeState => ({ version: 1, paused: false, counters: {}, tasks: [] });
@@ -27,7 +30,7 @@ export async function loadState(root: string): Promise<RuntimeState> {
   const path = join(root, STATE_FILE);
   let text: string;
   try {
-    text = await readFile(path, 'utf8');
+    text = await readRegularText(path, OMA_STATE_MAX);
   } catch {
     return emptyState();
   }
@@ -36,7 +39,10 @@ export async function loadState(root: string): Promise<RuntimeState> {
     if (j.version !== 1 || !Array.isArray(j.tasks)) throw new Error('bad state');
     const counters: Record<string, number> = {};
     for (const [k, v] of Object.entries(j.counters ?? {})) if (typeof v === 'number' && v >= 0) counters[k] = v;
-    return { version: 1, paused: j.paused === true, counters, tasks: j.tasks.filter(isTask) };
+    const c = j.carried;
+    const carried =
+      c && typeof c.commits === 'number' && Array.isArray(c.gates) ? { commits: c.commits, gates: c.gates.filter((g): g is string => typeof g === 'string').slice(0, 50), leftover: c.leftover === true } : undefined;
+    return { version: 1, paused: j.paused === true, counters, tasks: j.tasks.filter(isTask), ...(carried ? { carried } : {}) };
   } catch {
     await writeFile(`${path}.bad`, text).catch(() => undefined);
     return emptyState();
