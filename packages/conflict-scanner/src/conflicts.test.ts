@@ -537,7 +537,7 @@ describe('ConflictScanner (fixture repos)', () => {
     expect(await s.action(u7.id, 'nope')).toMatchObject({ status: 400 });
     const r = await s.action(u7.id, 'change-prefix');
     if ('error' in r) throw new Error(r.error);
-    expect(r.conflict).toMatchObject({ resolution: '이름 앞부분을 oma2(으)로 바꿨어요' });
+    expect(r.conflict).toMatchObject({ resolution: '이름 앞부분을 oma2로 바꿨어요' });
     expect(((await readConfig(f.repo)) as HarnessConfig).prefix).toBe('oma2');
     expect(restarts).toEqual(['o1']);
     expect(r.conflicts.filter((c) => c.code === 'U7' && c.resolvedAt === undefined)).toEqual([]);

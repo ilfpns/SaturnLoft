@@ -384,6 +384,8 @@ export class OfficeScene {
     }
     this.app = app;
     this.backdrop = new SpaceBackdrop();
+    // qa-22 N8: the picture is decorative for assistive tech — the agents are the buttons in OfficeView's .office-a11y group
+    app.canvas.setAttribute('aria-hidden', 'true');
     this.host.appendChild(app.canvas);
     app.stage.addChild(this.backdrop.root, this.room, this.text);
     app.ticker.add(() => this.tick());

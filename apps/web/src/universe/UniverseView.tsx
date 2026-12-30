@@ -63,6 +63,8 @@ export function UniverseView({ active }: { active: boolean }) {
   const reduced = useMedia('(prefers-reduced-motion: reduce)');
   const [anchor, setAnchor] = useState<{ x: number; y: number; r: number } | null>(null);
   const [kbd, setKbd] = useState<string | null>(null);
+  /** brief-30 §39-4: a planet that hopped orbits is announced once, when it lands */
+  const [arrived, setArrived] = useState('');
   const [, setTick] = useState(0);
   const empty = useStationEmpty();
 
@@ -85,7 +87,7 @@ export function UniverseView({ active }: { active: boolean }) {
   useEffect(() => {
     const el = host.current!;
     setAgoFormatter((ms) => relTime(Date.now() - ms, Date.now()));
-    const r = new UniverseRenderer(el, { onAnchor: setAnchor });
+    const r = new UniverseRenderer(el, { onAnchor: setAnchor, onArrive: setArrived });
     r.setFitElement(fit.current);
     rRef.current = r;
     if (import.meta.env.DEV) (window as unknown as { __omaUniverse: unknown }).__omaUniverse = r;
@@ -295,6 +297,8 @@ export function UniverseView({ active }: { active: boolean }) {
   return (
     <div className={`universe ${narrow ? 'u-narrow' : ''} ${reduced ? 'u-reduced' : ''} ${active ? '' : 'u-off'}`} aria-hidden={active ? undefined : true}>
       <div ref={fit} className="u-fit" aria-hidden />
+      {/* qa-22 N8: one h1 per level — Space · the project · the agent */}
+      {active && <h1 className="sr-only">{level === 0 ? t('u.lvGalaxy') : level === 2 && focusAgent ? focusAgent.name : officeName || t('u.lvSystem')}</h1>}
       <div ref={host} className="u-host" role="img" aria-label={t('u.canvas')} {...handlers} />
       <ul className="sr-only u-list" role="list" aria-label={level === 0 ? t('u.listOffices') : t('u.listAgents', { office: officeName })} onKeyDown={onListKey}>
         {items.map((it) => (
@@ -304,9 +308,12 @@ export function UniverseView({ active }: { active: boolean }) {
             </button>
           </li>
         ))}
-        {/* brief-31 §3-7: the connections in words ("checkout-api이(가) test-runner에게 작업을 넘기는 중") */}
+        {/* brief-31 §3-7: the connections in words ("checkout-api가 test-runner에게 작업을 넘기는 중") */}
         {level === 1 && sys?.links.map((l) => <li key={`l:${l.id}`}>{l.label}</li>)}
       </ul>
+      <p className="sr-only" aria-live="polite">
+        {level === 1 ? arrived : ''}
+      </p>
       {level === 0 && active && !empty && <p className="u-hint muted">{t('u.hint')}</p>}
       {active && !empty && <GettingStarted />}
       {active && empty && !REMOTE && <UniverseEmpty />}

@@ -5,7 +5,7 @@ import { openWaiting } from '../../universe/WaitingPop.tsx';
 import { FindButton, UniverseCrumb } from '../../universe/HeadExtras.tsx';
 import { LucideIcon } from '../../universe/icons.tsx';
 import { agentsInOffice } from '../../offices.ts';
-import { attentionSummary, buildOffices, waitingTotal } from '../../offices.ts';
+import { buildOffices, waitingTotal } from '../../offices.ts';
 import { useMedia, useNow } from '../../hooks.ts';
 import { getLang, selfName, setLang, t, useLang, type Lang } from '../../i18n/index.ts';
 import { useEscLayer } from '../../escape.ts';
@@ -28,6 +28,8 @@ const NAV: { view: View; icon: IconName; label: () => string }[] = [
   { view: 'dashboard', icon: 'dashboard', label: () => t('tab.dashboard') },
   { view: 'graph', icon: 'graph', label: () => t('tab.graph') },
   { view: 'connections', icon: 'connections', label: () => t('tab.connections') },
+  // brief-30 §42-1: Mobile access is a menu tab (laptop only — REMOTE_NAV leaves it out)
+  { view: 'phone', icon: 'phone', label: () => t('tab.mobile') },
 ];
 
 /** Phone (view only, slice 1): home first; no task graph (goal box, harness controls) and no connections (settings) */
@@ -37,7 +39,26 @@ const REMOTE_NAV: typeof NAV = [{ view: 'home', icon: 'home', label: () => t('rm
 const UNIVERSE_NAV: typeof NAV = [{ view: 'office', icon: 'office', label: () => t('u.tab') }, ...NAV.filter((n) => n.view !== 'lobby' && n.view !== 'office' && n.view !== 'graph')];
 const navItems = (universe = false) => (REMOTE ? REMOTE_NAV : universe ? UNIVERSE_NAV : NAV);
 /** 위쪽 경로에서 로고 글씨로 쓰는 화면 이름 (brief-30 §12) */
-const WORDMARK: Partial<Record<View, 'wm.space' | 'wm.dashboard' | 'wm.connections'>> = { lobby: 'wm.space', dashboard: 'wm.dashboard', connections: 'wm.connections' };
+const WORDMARK: Partial<Record<View, 'wm.space' | 'wm.dashboard' | 'wm.connections' | 'wm.mobile'>> = { lobby: 'wm.space', dashboard: 'wm.dashboard', connections: 'wm.connections', phone: 'wm.mobile' };
+
+type PhoneMark = 'on' | 'paused' | 'off';
+/**
+ * Mobile tab state mark (brief-30 §42-1): on = 8 px green square, paused = amber outlined square with two pause bars
+ * (a different shape, not just a colour), off = nothing. Screen readers get the state in the item name.
+ */
+function PhoneMarkIcon({ mark }: { mark: PhoneMark }) {
+  if (mark === 'off') return null;
+  return (
+    <span className={`ph-mark ${mark}`} aria-hidden="true">
+      {mark === 'paused' && (
+        <>
+          <i />
+          <i />
+        </>
+      )}
+    </span>
+  );
+}
 
 function useOffices() {
   const agents = useStore((s) => s.agents);
@@ -72,13 +93,15 @@ export function Rail() {
     if (drawerOpen) nav.current?.querySelector<HTMLElement>('.office-btn')?.focus();
   }, [drawerOpen]);
 
-  /** 개수 배지: 오피스 = 확인 필요(대기 + 막힘), 작업 = 내 승인 필요. 0이면 숨김 */
-  // Space = 모든 프로젝트의 기다림 + 막힘 (머리 줄 "확인 필요" 버튼 대신, brief-25)
-  const attention = attentionSummary(offices);
-  // universe item (Space and Project): every waiting agent + approval across projects — the popover's / dashboard's number (qa-19 B2)
+  /** 개수 배지: 0이면 숨김. Tasks = 내 승인 필요 */
+  // qa-21 M1: one "waiting for you" number everywhere — agents waiting for a reply + pending merge approvals (failing
+  // agents are not waiting for you). Space / Universe = across projects (qa-19 B2), classic Project = this project
   const waitingAll = useStore((s) => waitingTotal(s.agents, s.runtimes));
+  const phoneMark = usePhoneStatus((p): PhoneMark => (REMOTE ? 'off' : p.status?.running ? 'on' : pauseNeedsHint(p.status) ? 'paused' : 'off'));
+  const markLabel = (label: string) => `${label} · ${t(phoneMark === 'on' ? 'ph.markOn' : phoneMark === 'paused' ? 'ph.markPaused' : 'ph.markOff')}`;
+  const waitingHere = current ? current.waiting + gatesPending : 0;
   const badge = (v: View): { n: number; label: string } | undefined => {
-    const n = v === 'lobby' ? attention.total : v === 'office' ? (universe ? waitingAll : current ? current.waiting + current.errors : 0) : v === 'graph' ? gatesPending : 0;
+    const n = v === 'lobby' ? waitingAll : v === 'office' ? (universe ? waitingAll : waitingHere) : v === 'graph' ? gatesPending : 0;
     if (n <= 0) return undefined;
     return { n, label: v === 'graph' ? t('shell.approvals', { n }) : v === 'office' && universe ? t('u.waitAria', { n }) : t('ez.attn', { n }) };
   };
@@ -116,9 +139,10 @@ export function Rail() {
             const tip = dim ? `${label} — ${t(universe ? 'u.teamModeOff' : 'shell.tasksOff')}` : label;
             return (
               <li key={item.view}>
-                <button type="button" className={`rail-item ${on ? 'on' : ''}${dim ? ' dim' : ''}`} aria-current={on ? 'page' : undefined} title={dim && universe ? `${tip}\n${t('tip.harness')}` : tip} aria-label={b && !(universe && item.view === 'office') ? `${tip} — ${b.label}` : tip} onClick={() => go(item.view)}>
+                <button type="button" className={`rail-item ${on ? 'on' : ''}${dim ? ' dim' : ''}`} aria-current={on ? 'page' : undefined} title={dim && universe ? `${tip}\n${t('tip.harness')}` : tip} aria-label={item.view === 'phone' ? markLabel(tip) : b && !(universe && item.view === 'office') ? `${tip} — ${b.label}` : tip} onClick={() => go(item.view)}>
                   {universe && item.view === 'office' ? <SaturnIcon /> : <Icon name={item.icon} />}
                   <span className="rail-text">{label}</span>
+                  {item.view === 'phone' && <PhoneMarkIcon mark={phoneMark} />}
                   {b && !(universe && item.view === 'office') && (
                     <span className="rail-badge" aria-hidden="true">
                       {b.n}
@@ -138,16 +162,18 @@ export function Rail() {
         <RailFoot />
       </nav>
       {/* brief-30 §20-1: < 760 px the menu becomes a bottom tab bar (CSS shows it; the rail stays as the ☰ drawer) */}
-      {universe && (
+      {/* qa-21 M1: the phone (remote mode) has its own tab bar (RemoteTabs) — this one must not exist there, not even hidden */}
+      {universe && !REMOTE && (
         <nav className="tabbar" aria-label={t('shell.nav')}>
           {navItems(true).map((item) => {
             const on = view === item.view || (item.view === 'office' && view === 'lobby');
             const b = badge(item.view);
             const label = item.label();
             return (
-              <button key={item.view} type="button" className={`tab-item ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} aria-label={b ? `${label} — ${b.label}` : label} onClick={() => go(item.view)}>
+              <button key={item.view} type="button" className={`tab-item ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} aria-label={item.view === 'phone' ? markLabel(label) : b ? `${label} — ${b.label}` : label} onClick={() => go(item.view)}>
                 <span className="tab-ico">
                   {item.view === 'office' ? <SaturnIcon size={20} /> : <Icon name={item.icon} />}
+                  {item.view === 'phone' && <PhoneMarkIcon mark={phoneMark} />}
                   {b && (
                     <span className="rail-badge" aria-hidden="true">
                       {b.n}
@@ -293,11 +319,9 @@ export function Head() {
   const s = useStore.getState;
   const phone = useMedia('(max-width: 759px)');
   const here = view === 'phone' ? t('ph.title') : (navItems(!classic).find((n) => n.view === view)?.label() ?? '');
-  const phoneOn = usePhoneStatus((p) => !REMOTE && !!p.status?.running);
   // paused after a restart / idle-off / network change: a toast once per reason + a header hint (b40-api, qa-16 N3)
   // once per pause event (reason + server time) across reloads and tabs (qa-17 B3)
   const pauseKey = usePhoneStatus((p) => (REMOTE ? null : pauseEventKey(p.status)));
-  const pauseHint = usePhoneStatus((p) => !REMOTE && pauseNeedsHint(p.status));
   const toldPause = useRef<string | null>(null);
   const headRef = useRef<HTMLElement>(null);
   useHeadFit(headRef, !classic);
@@ -360,21 +384,7 @@ export function Head() {
       {(view === 'office' || universe) && <ModeTabs />}
       <div className="head-right">
         {REMOTE && <RemoteChip />}
-        {/* laptop: always visible while phones can reach this computer (sec-15 S1) */}
-        {phoneOn && (
-          <button type="button" className="btn hb pa-head-on" onClick={() => s().setView('phone')} title={t('ph.headOnTitle')} aria-label={t('ph.headOn')}>
-            <Icon name="phone" size={16} className="pa-head-icon" />
-            <span className="pa-on-sq" aria-hidden />
-            <span className="pa-head-text">{t('ph.headOn')}</span>
-          </button>
-        )}
-        {pauseHint && view !== 'phone' && (
-          <button type="button" className="btn hb pa-head-on paused" onClick={() => s().setView('phone')} title={t('ph.headPausedTitle')} aria-label={t('ph.headPaused')}>
-            <Icon name="phone" size={16} className="pa-head-icon" />
-            <span className="pa-on-sq" aria-hidden />
-            <span className="pa-head-text">{t('ph.headPaused')}</span>
-          </button>
-        )}
+        {/* brief-30 §42-1: the on / paused hint lives on the Mobile menu tab now (rail ≥ 760, bottom tab bar below) */}
         {universe && <FindButton onAssign={view === 'office' && officeId && !REMOTE ? () => s().openAssign(officeId) : null} />}
         {/* 주 버튼 1개: 프로젝트 = "일 맡기기" (하네스가 없으면 창이 "하네스 켜기" 안내를 보인다, brief-27 §3-1) */}
         {view === 'office' && officeId && !REMOTE && (

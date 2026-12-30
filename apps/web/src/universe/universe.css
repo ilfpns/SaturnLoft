@@ -61,15 +61,39 @@
   height: 100%;
   overflow: visible;
 }
-.u-lines line {
+/* brief-30 §40-1 leader: 1 px elbow line in a dark status colour + a 4 px square pin in the full status colour */
+.u-lines polyline {
+  fill: none;
   stroke: #3a4058;
   stroke-width: 1;
 }
-.u-lines line.t-wait {
+.u-lines rect {
+  fill: #8a91a8;
+  shape-rendering: crispEdges;
+}
+.u-lines .t-work polyline {
+  stroke: #3d6e3a;
+}
+.u-lines .t-work rect {
+  fill: #6fcf6a;
+}
+.u-lines .t-wait polyline {
   stroke: #8a6d28;
 }
-.u-lines line.t-err {
+.u-lines .t-wait rect {
+  fill: #f2c14e;
+}
+.u-lines .t-err polyline {
   stroke: #7a2a20;
+}
+.u-lines .t-err rect {
+  fill: #e0533f;
+}
+.u-lines .t-think polyline {
+  stroke: #3a4a80;
+}
+.u-lines .t-think rect {
+  fill: #5b8cff;
 }
 /* station equipment tag: glyph cell + name + "task · status" (text ≥ 13 px, brief-22) */
 .u-tag {
@@ -79,14 +103,25 @@
   left: 0;
   top: 0;
   display: flex;
-  align-items: center;
+  /* §40-2: the glyph cell lines up with the name row */
+  align-items: flex-start;
   gap: 8px;
-  padding: 6px 10px 6px 6px;
+  max-width: 220px;
+  padding: 7px 12px 7px 7px;
   background: rgb(12 14 22 / 92%);
   border-radius: 9px;
   box-shadow: inset 0 0 0 1px #2a3045;
   white-space: nowrap;
   will-change: transform;
+}
+/* brief-30 §39-4: the tag text crossfades when a planet lands on its new orbit */
+.u-tag.u-swap > * {
+  animation: u-swap 150ms ease-out;
+}
+@keyframes u-swap {
+  from {
+    opacity: 0.2;
+  }
 }
 .u-tag i {
   flex: none;
@@ -99,21 +134,98 @@
   font: 800 12px/1 var(--mono);
   font-style: normal;
 }
-.u-tag b {
+.u-tag > span {
   display: block;
+  min-width: 0;
+}
+/* §40-2/§40-3: two fixed rows, each one line with … when too long */
+.u-tag b {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
   color: #fff;
   font: 600 13.5px/17px var(--sans);
 }
-.u-tag b em {
-  margin-left: 4px;
-  color: #c9b06a;
-  font: 600 11.5px var(--mono);
-  font-style: normal;
+.u-tag b > span,
+.u-tag small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Master: goal progress beside the name */
+.u-tag b u {
+  flex: none;
+  color: #8fa6e8;
+  font: 500 12px var(--mono);
+  text-decoration: none;
 }
 .u-tag small {
   display: block;
   color: #a9afc0;
   font: 500 13px/16px var(--sans);
+}
+/* the English chip word, in a lightened status colour (AA on the tag background) — never colour alone: it is a word */
+.u-tag small em {
+  font: 600 11.5px/16px var(--mono);
+  font-style: normal;
+  letter-spacing: 0.01em;
+}
+.u-tag small em.c-working {
+  color: #a9e6a5;
+}
+.u-tag small em.c-waiting,
+.u-tag small em.c-approval {
+  color: #f7d98a;
+}
+.u-tag small em.c-failing {
+  color: #ffb3a8;
+}
+.u-tag small em.c-sleeping,
+.u-tag small em.c-queued,
+.u-tag small em.c-done {
+  color: #b4bacb;
+}
+.u-tag small em.c-planning {
+  color: #b5c8ff;
+}
+/* latest activity: only while hovered / focused (§40-3) */
+.u-tag .u-more {
+  display: none;
+  margin-top: 4px;
+  padding-top: 4px;
+  box-shadow: inset 0 1px 0 #262c3d;
+  color: #c9cede;
+  font: 500 11.5px/15px var(--sans);
+  white-space: normal;
+}
+.u-tag.on {
+  max-width: 320px;
+}
+.u-tag.on small {
+  display: -webkit-box;
+  white-space: normal;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.u-tag.on .u-more {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+/* §40-5 crowded: name only */
+.u-tag.mini small {
+  display: none;
+}
+/* §40-4 Master: blue family, same two rows, wider limit */
+.u-tag.sun {
+  max-width: 280px;
+  background: rgb(12 16 30 / 94%);
+  box-shadow: inset 0 0 0 1px #3a4a80;
+}
+.u-tag.sun.on {
+  max-width: 320px;
 }
 .u-tag.wait,
 .u-tag.err {

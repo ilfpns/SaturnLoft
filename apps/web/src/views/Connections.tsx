@@ -11,6 +11,7 @@ import { hooksLive } from '../easy.ts';
 import { agentEventFields, claudeHookSnippet, pageServerPort, serverOrigin, webhookCurlExample } from './hookSnippet.ts';
 import { useServerInfo } from '../hooks.ts';
 import { ApiKeyDialog, ApiKeyList, useApiKeys, type PresetId } from './ApiKeys.tsx';
+import { ConnectionsV2 } from './ConnectionsV2.tsx';
 import { License } from './License.tsx';
 import { ConnTagChip, KindTile, kindName } from '../components/Kind.tsx';
 import { CONN_KINDS, matchesKind, REQUEST_CONNECTOR_URL, SOON, sourceStatusKind, sourceTags, unusedPresets, type KindFilter, type ReadyPreset } from '../connectors.ts';
@@ -104,6 +105,9 @@ export function Connections() {
   const [code, setCode] = useState(false);
   const [rechecking, setRechecking] = useState(false);
   const keys = useApiKeys();
+  /** last time the sources were scanned (brief-30 §41-2 status line) */
+  const [scannedAt, setScannedAt] = useState<number | null>(null);
+  const hasHarnessHere = useStore((s) => !!(officeId && s.runtimes[officeId]));
 
   const fetchSources = useCallback(async () => {
     const res = await fetch('/api/sources');
@@ -111,6 +115,7 @@ export function Connections() {
     const list = (await res.json()) as SourceStatus[];
     setSources(list);
     setError(null);
+    setScannedAt(Date.now());
     return list;
   }, []);
   const load = useCallback(async () => {
@@ -239,6 +244,52 @@ export function Connections() {
       </a>
     );
   };
+
+  // brief-30 §41: the Universe look gets the redesigned screen; the classic view keeps the old one for its last release
+  if (!classic) {
+    const herdr = all.find((s) => s.id === 'herdr');
+    return (
+      <>
+        <ConnectionsV2
+          sources={sources}
+          error={error}
+          onReload={() => void load()}
+          agents={agents}
+          keys={keys.list}
+          onKeysChanged={() => (void keys.load(), void load())}
+          failed={failed}
+          connected={connected}
+          count={(id) => (id === 'api-key' ? keys.list.length : countBySource(id))}
+          rescan={rescan}
+          scannedAt={scannedAt}
+          snippet={snippet}
+          curl={curl}
+          eventsUrl={`${server}/api/events`}
+          hookOn={live}
+          teamReady={!!herdr && isConnected(herdr) && !!officeId && !hasHarnessHere}
+          onRecheck={() => void recheck()}
+          rechecking={rechecking}
+          keyMsg={keyMsg}
+          onKeyMsgClose={() => setKeyMsg(null)}
+          onAddKey={(preset) => setKeyOpen(preset ?? true)}
+          onHarness={openHarness}
+          footer={serverInfo?.ee ? <License /> : undefined}
+        />
+        {keyOpen && (
+          <ApiKeyDialog
+            initialPreset={keyOpen}
+            onClose={() => setKeyOpen(false)}
+            onSaved={(m) => {
+              setKeyMsg(m);
+              void keys.load();
+              void load();
+            }}
+          />
+        )}
+        {rescan.toast}
+      </>
+    );
+  }
 
   return (
     <section className={`view view-scroll ez-page ${classic ? '' : 'cx-v2'}`} tabIndex={0} aria-label={t('tab.connections')}>

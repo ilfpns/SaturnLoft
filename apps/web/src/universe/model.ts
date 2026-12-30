@@ -155,6 +155,11 @@ export interface Planet {
   /** tag second line: "task · status word" (brief-13 rule) */
   sub: string;
   word: string;
+  /** brief-30 §40-2: the tag's chip (line 2 starts with its word) and the short detail after it */
+  chip: ChipKey;
+  detail?: string;
+  /** latest activity sentence — shown only when the tag is hovered / focused (§40-3) */
+  latest?: string;
   task?: string;
   /** screen reader line ("checkout-api, Working, Apply coupon 62%") */
   label: string;
@@ -168,6 +173,11 @@ export interface Sun {
   tone: Tone;
   glyph: string;
   sub: string;
+  /** brief-30 §40-4: line 1 "Master" + goal progress ("1/6 done"), line 2 chip word + goal title */
+  word: ChipKey;
+  detail?: string;
+  progress?: string;
+  latest?: string;
   /** "Leader" (harness) / "Main" (no harness) chip */
   chip: string;
   label: string;
@@ -184,7 +194,7 @@ export interface Link {
   tone: Tone;
   /** sending side is working / planning / waiting → pulse rings travel along the line */
   live: boolean;
-  /** screen-reader line ("checkout-api이(가) test-runner에게 작업을 넘기는 중") */
+  /** screen-reader line ("checkout-api가 test-runner에게 작업을 넘기는 중") */
   label: string;
 }
 
@@ -291,6 +301,16 @@ export function planetProgress(mine: readonly Task[], goalTitle: string | undefi
   return Math.max(0, Math.min(1, done / list.length));
 }
 
+/** newest activity sentence of an agent (its latest log line with text, else its current detail) */
+function latestOf(a: AgentState): { latest?: string } {
+  for (let i = a.log.length - 1; i >= 0; i--) {
+    const s = detailText(a.log[i]!.detail);
+    if (s) return { latest: s };
+  }
+  const s = detailText(a.detail);
+  return s ? { latest: s } : {};
+}
+
 export function systemModel(input: SystemInput): SystemModel {
   const now = input.now ?? Date.now();
   const orbits = orbitsFor(input.harness);
@@ -312,11 +332,11 @@ export function systemModel(input: SystemInput): SystemModel {
   const live = blocks.filter((b) => !b.lead);
   const dense = !!input.dense || live.length > DENSE_AT;
   // tag status line (brief-30 §7): English chip word first, then the detail in the UI language ("waiting · 2분", "queued")
-  const statusLine = (a: AgentState, lead: boolean, task: string | undefined, pct: string): { chip: ChipKey; sub: string } => {
+  const statusLine = (a: AgentState, lead: boolean, task: string | undefined, pct: string): { chip: ChipKey; sub: string; detail?: string } => {
     const open = input.tasks.filter((x) => x.assignee === a.id && (x.status === 'pending' || x.status === 'queued' || x.status === 'running'));
     const chip = chipOf(a.status, { lead: lead && input.harness, queued: input.harness && open.length > 0 && !open.some((x) => x.status === 'running') });
     const detail = chip === 'waiting' ? durationKo(now - (a.statusSince ?? a.lastTs)) : chip === 'queued' || (lead && input.harness) ? undefined : task ? `${task}${pct}` : undefined;
-    return { chip, sub: detail ? `${chipWord(chip)}\u00a0· ${detail}` : chipWord(chip) };
+    return { chip, sub: detail ? `${chipWord(chip)}\u00a0· ${detail}` : chipWord(chip), ...(detail ? { detail } : {}) };
   };
   const planets: Planet[] = live.map((b, i) => {
     const a = input.agents[b.id]!;
@@ -339,6 +359,9 @@ export function systemModel(input: SystemInput): SystemModel {
       ...(progress !== undefined ? { progress } : {}),
       sub: line.sub,
       word: chipWord(line.chip),
+      chip: line.chip,
+      ...(line.detail ? { detail: line.detail } : {}),
+      ...latestOf(a),
       ...(b.task ? { task: b.task } : {}),
       label: [a.name, chipSr(line.chip), b.task ? `${b.task}${pct}` : pct.trim()].filter(Boolean).join(', '),
       seat: seatOf.get(a.id) ?? 1e6 + i,
@@ -354,9 +377,11 @@ export function systemModel(input: SystemInput): SystemModel {
           const tone = toneOf(leadAgent.status);
           const line = statusLine(leadAgent, true, leadBlock.task, '');
           // brief-30 §25-4: the sun's tag reads "Master · 1 of 6 done" over the goal (no separate role chip)
-          const name = input.harness && goal ? `${chip}\u00a0· ${t('u.sunGoal', { done: goal.done, total: goal.total })}` : chip;
+          // §40-4: the name is just "Master"; the goal progress sits beside it (progress) and the goal title on line 2
+          const name = chip;
           const sub = input.harness && goal ? goal.title : line.sub;
-          return { id: leadBlock.id, name, tone, glyph: GLYPH[tone], sub, chip: '', label: [leadBlock.name, chip, chipSr(line.chip), input.harness && goal ? t('u.sunGoal', { done: goal.done, total: goal.total }) : leadBlock.task].filter(Boolean).join(', ') };
+          const extra = { word: line.chip, ...(input.harness && goal ? { detail: goal.title, progress: t('u.sunProg', { done: goal.done, total: goal.total }) } : line.detail ? { detail: line.detail } : {}), ...latestOf(leadAgent) };
+          return { id: leadBlock.id, name, tone, glyph: GLYPH[tone], sub, chip: '', ...extra, label: [leadBlock.name, chip, chipSr(line.chip), input.harness && goal ? t('u.sunGoal', { done: goal.done, total: goal.total }) : leadBlock.task].filter(Boolean).join(', ') };
         })()
       : undefined;
   const ids = new Set([...planets.map((p) => p.id), ...(sun ? [sun.id] : [])]);

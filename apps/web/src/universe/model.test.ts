@@ -103,6 +103,20 @@ describe('links (brief-31) and chip words (brief-30 §7)', () => {
     const free = systemModel({ officeId: 'o1', agents, tasks: [], mainId: 'lead', gatesPending: 0, harness: false });
     expect(free.planets.find((p) => p.id === 'b')!.sub).toMatch(/^sleeping/);
   });
+  it('tags (brief-30 §40): chip key + short detail apart, Master name + goal progress, latest activity for hover', () => {
+    const tasks = [task('t1', 'a', 'running', { goal: 'Ship coupons' }), task('t2', 'b', 'done', { goal: 'Ship coupons' })];
+    const ag = { ...agents, a: { ...agents.a!, log: [{ agentId: 'a', source: 'claude-code' as const, ts: 2, kind: 'tool' as const, detail: 'editing coupon.ts' }] } };
+    const m = systemModel({ officeId: 'o1', agents: ag, tasks, mainId: 'lead', gatesPending: 0, harness: true, now: 1000 });
+    const a = m.planets.find((p) => p.id === 'a')!;
+    expect(a.chip).toBe('working');
+    expect(a.detail).toMatch(/^t1/);
+    expect(a.latest).toBe('editing coupon.ts');
+    expect(m.planets.find((p) => p.id === 'd')!.detail).toBeUndefined();
+    expect(m.sun!.name).toBe('Master');
+    expect(m.sun!.word).toBe('planning');
+    expect(m.sun!.detail).toBe('Ship coupons');
+    expect(m.sun!.progress).toMatch(/1\/2/);
+  });
   it('project labels: "<most urgent status> · N agents" (singular 1 agent), no glyph', () => {
     const g = galaxyModel([summary('w', { waiting: 2, errors: 1, total: 6 }), summary('one', { total: 1 }), summary('e', { working: 0, errors: 1 }), summary('r', { working: 0 })]);
     const by = Object.fromEntries(g.map((x) => [x.id, x.summary]));
