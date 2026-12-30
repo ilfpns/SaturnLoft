@@ -5915,7 +5915,8 @@ button.palert:hover {
   gap: 8px;
 }
 /* 종류 칩은 이름 옆, 권한은 작은 칩 2개 — 설명이 오른쪽 칩에 눌려 끊기지 않게 (fix-1 P1-4) */
-.ez-role-kind {
+.ez-role-kind,
+.ez-role-screen {
   height: 22px;
   padding: 0 8px;
   font-size: 11.5px;

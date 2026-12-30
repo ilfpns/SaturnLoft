@@ -186,6 +186,11 @@ export function decideProtected(officeId: string, taskId: string, approve: boole
   return postJson(officeUrl(officeId, `/tasks/${encodeURIComponent(taskId)}/protected`), { approve });
 }
 
+/** [브랜치 버리고 처음부터 다시] (D106) */
+export function restartTaskBranch(officeId: string, taskId: string): Promise<Task> {
+  return postJson(officeUrl(officeId, `/tasks/${encodeURIComponent(taskId)}/restart-branch`), {});
+}
+
 /** 앱 밖에서 바뀐 역할 파일 받아들이기·되돌리기 (sec-25 S25-2) */
 export function roleChangeAction(officeId: string, role: string, action: 'accept' | 'restore'): Promise<{ role: string; action: string }> {
   return postJson(officeUrl(officeId, `/role-changes/${encodeURIComponent(role)}/${action}`), {});

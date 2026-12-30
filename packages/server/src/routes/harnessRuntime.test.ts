@@ -107,6 +107,8 @@ describe('office harness runtime API', () => {
     expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/tasks/nope/protected`, payload: { approve: true } })).statusCode).toBe(403);
     expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/tasks/nope/protected`, headers: H, payload: { approve: true } })).statusCode).toBe(404);
     expect((await app!.inject({ method: 'GET', url: `/api/offices/${OFFICE}/tasks/nope/protected` })).statusCode).toBe(404);
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/tasks/nope/restart-branch` })).statusCode).toBe(403);
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/tasks/nope/restart-branch`, headers: H })).statusCode).toBe(404);
     // 리더 pane이 없으면 나누지 않고 한 작업 (그렇다고 알림)
     expect((await app!.inject({ method: 'GET', url: `/api/offices/${OFFICE}/tasks` })).json().goals).toEqual([]);
 
