@@ -6633,10 +6633,28 @@ button.tb-card:focus-visible {
   background: none;
   border: 0;
 }
+/*
+ * qa-33 M2: the Tasks page scrolls like the Dashboard and Connections (`.view-scroll`). The board / graph keeps a usable
+ * height, so on a short window the page scrolls down to it (wide: each column still scrolls inside that height);
+ * at two / one columns (≤ 1100) the columns grow with their cards and the page is the only scroller
+ */
+.tasks .graph-wrap {
+  min-height: 420px;
+}
 @media (max-width: 1100px) {
   .tb {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     height: auto;
+    overflow: visible;
+  }
+  .tasks .graph-wrap {
+    flex: 1 0 auto;
+  }
+  .tasks .graph-area:has(> .tb) {
+    overflow: visible;
+  }
+  .tb-list {
+    overflow: visible;
   }
   .dash .att-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));

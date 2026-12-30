@@ -433,7 +433,7 @@ export function TaskGraph() {
   ];
   const menuBadge = (runtime?.gatesPending ?? 0) + openConflicts;
   return (
-    <section className="view view-graph tasks">
+    <section className="view view-scroll view-graph tasks">
       <header className="tasks-head">
         {/* universe mode: "‹ Dashboard  project  Tasks" (no top bar on this page, brief-27 §3-8) */}
         {!classic && (
