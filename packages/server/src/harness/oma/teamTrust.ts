@@ -153,6 +153,23 @@ export class TeamTrust {
     return true;
   }
 
+  /**
+   * dev2-46 "한 명 더": is this role in the approved team exactly as it is now (same repo, same prefix, same summary)?
+   * Another pane of an approved role doesn't change the team, so it needs no new approval — but a role that isn't in the
+   * record (or got more power since) can't be multiplied around the D78 question. Runs check() first (legacy / narrowing upgrade)
+   */
+  async roleApproved(info: TeamInfo, name: string): Promise<boolean> {
+    await this.check(info);
+    const have = await this.opts.store.get(info.root).catch(() => undefined);
+    if (!have || have === true || have.prefix !== info.prefix) return false;
+    const role = info.roles.find((r) => r.name === name);
+    const rec = have.roles.find((r) => r.name === name);
+    if (!role || !rec) return false;
+    const cur = await this.current(info);
+    if (!sameRepo(have.repo, cur.repo)) return false;
+    return rolesFingerprint([rec]) === rolesFingerprint([roleSummary(role)]);
+  }
+
   forget(root: string): Promise<void> {
     return this.opts.store.set(root, undefined);
   }

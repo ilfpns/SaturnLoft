@@ -13969,3 +13969,41 @@ button.cx2-row-btn {
 .reconnect-notice {
   border-color: #2d5a30;
 }
+/* dev2-46 "한 명 더": write roles with their pane count, under the Team tab list */
+.sc {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+.sc-rows {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sc-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 6px;
+}
+.sc-row > b {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.sc-row .btn[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.sc-why {
+  flex-basis: 100%;
+  font-size: 12.5px;
+}
+.sc-note {
+  margin: 0;
+  padding: 0 6px;
+  font-size: 12.5px;
+}

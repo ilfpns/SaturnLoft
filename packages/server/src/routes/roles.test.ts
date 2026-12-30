@@ -25,16 +25,27 @@ let root: string;
 let home: string;
 const calls: string[][] = [];
 let startError: string | undefined;
+/** herdr agents this fake reports (dev2-46 scale tests; empty elsewhere). `agent start` adds one */
+const liveAgents = new Map<string, 'idle' | 'working'>();
 
 const herdr: HerdrExec = async (args) => {
   calls.push(args);
   const [a, b] = args;
-  if (a === 'agent' && b === 'list') return JSON.stringify({ result: { agents: [] } });
-  if (a === 'agent' && b === 'get') throw new HerdrCallError('{"error":{"code":"agent_not_found"}}', 'agent_not_found');
+  if (a === 'agent' && b === 'list')
+    return JSON.stringify({ result: { agents: [...liveAgents].map(([name, st]) => ({ name, pane_id: `p-${name}`, agent: 'claude', agent_status: st })) } });
+  if (a === 'agent' && b === 'get') {
+    if (liveAgents.has(args[2]!)) return '{}';
+    throw new HerdrCallError('{"error":{"code":"agent_not_found"}}', 'agent_not_found');
+  }
+  if (a === 'pane' && b === 'close') {
+    for (const k of liveAgents.keys()) if (`p-${k}` === args[2]) liveAgents.delete(k);
+    return '{}';
+  }
   if (a === 'tab' && b === 'list') return JSON.stringify({ result: { tabs: [] } });
   if (a === 'tab' && b === 'create') return JSON.stringify({ result: { root_pane: { pane_id: 'w9:p1' } } });
   if (a === 'agent' && b === 'start') {
     if (startError) throw new HerdrCallError(`{"error":{"code":"${startError}"}}`, startError);
+    if (liveAgents.size) liveAgents.set(args[2]!, 'idle');
     return '{}';
   }
   return '{}';
@@ -43,6 +54,7 @@ const herdr: HerdrExec = async (args) => {
 beforeEach(async () => {
   calls.length = 0;
   startError = undefined;
+  liveAgents.clear();
   dir = await realpath(await mkdtemp(join(tmpdir(), 'oma-roles-api-')));
   root = join(dir, 'demo');
   home = join(dir, 'home');
@@ -251,5 +263,98 @@ describe('D78 reconnect after a restart (dev-79)', () => {
     expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/autostart/approve-team`, headers: H })).json<AutoStartStatus>()).toMatchObject({ team: { state: 'ok' } });
     await waitStarts(1);
     expect(starts()[0]).toBe('rdemo-master');
+  });
+});
+
+describe('"한 명 더" — one more pane of an approved write role (dev2-46)', () => {
+  const scale = (role: string, headers: Record<string, string> | null = H, method: 'POST' | 'DELETE' = 'POST') =>
+    app!.inject({ method, url: `/api/offices/${OFFICE}/roles/${role}/scale`, ...(headers ? { headers } : {}) });
+  /** worktree mode needs a commit (otherwise the runtime is serial and one more pane wouldn't help) */
+  const commit = () => sh(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-q', '-m', 'init');
+  const starts = () => calls.filter((c) => c[0] === 'agent' && c[1] === 'start');
+  const code = (r: { json: () => unknown }) => (r.json() as { errorMsg?: { code: string } }).errorMsg?.code;
+
+  it('CSRF, lead / read-only refused, base first, then -2 and -3 through the normal start path; the team record stays as approved', async () => {
+    commit();
+    await init();
+    const record = () => readFile(join(dir, 'c.json'), 'utf8').then((t) => JSON.parse(t).autoStart[root]);
+    const before = await record();
+    expect((await scale('dev', null)).statusCode).toBe(403);
+    expect((await scale('dev', { origin: 'http://evil.example', 'x-oma-session': TOKEN })).statusCode).toBe(403);
+    expect((await scale('master')).statusCode).toBe(400); // lead stays one
+    expect((await scale('git')).statusCode).toBe(400); // read-only
+    expect((await scale('nope')).statusCode).toBe(404);
+    const noBase = await scale('dev');
+    expect(noBase.statusCode).toBe(409);
+    expect(code(noBase)).toBe('scale.baseFirst');
+    expect(starts()).toEqual([]);
+
+    liveAgents.set('rdemo-master', 'idle').set('rdemo-dev', 'working');
+    const two = await scale('dev');
+    expect(two.statusCode).toBe(200);
+    expect(two.json<PaneStartResult>()).toMatchObject({ agent: 'rdemo-dev-2', state: 'ready' });
+    const argv = starts()[0]!;
+    expect(argv.slice(0, 3)).toEqual(['agent', 'start', 'rdemo-dev-2']);
+    expect(argv).toEqual(expect.arrayContaining(['--permission-mode', 'default', '--append-system-prompt', 'Follow .oma/roles/dev.md']));
+    expect(argv.join(' ')).not.toMatch(/bypass|dangerously|--permission-mode auto/);
+    // the same "agent added" line + green "new" border as other new agents (until its first task ends)
+    for (let i = 0; i < 100; i++) {
+      const feed = (await app!.inject(`/api/offices/${OFFICE}/master/feed`)).json<{ events: { kind: string; agent?: string; data?: { new?: boolean } }[] }>();
+      if (feed.events.some((e) => e.kind === 'agent.created' && e.agent === 'rdemo-dev-2' && e.data?.new === true)) break;
+      if (i === 99) expect(feed.events).toContainEqual(expect.objectContaining({ kind: 'agent.created', agent: 'rdemo-dev-2' }));
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    expect((await scale('dev')).json<PaneStartResult>().agent).toBe('rdemo-dev-3');
+    // the project is at 4 panes (AUTO_START_MAX_PANES)
+    const full = await scale('dev');
+    expect([full.statusCode, code(full)]).toEqual([409, 'scale.officeFull']);
+    // without the Master pane the role itself is at its max (3)
+    liveAgents.delete('rdemo-master');
+    const max = await scale('dev');
+    expect([max.statusCode, code(max)]).toEqual([409, 'scale.roleMax']);
+    expect(starts().map((c) => c[2])).toEqual(['rdemo-dev-2', 'rdemo-dev-3']);
+    // more panes of an approved role don't change the team or ask again
+    expect((await app!.inject({ url: `/api/offices/${OFFICE}/autostart` })).json<AutoStartStatus>()).toMatchObject({ team: { state: 'ok' } });
+    const after = await record();
+    expect(after.fingerprint).toBe(before.fingerprint);
+    expect(after.roles).toEqual(before.roles);
+  });
+
+  it('a role not in the approved team (added in the editor) or no approval at all → 403, nothing started', async () => {
+    commit();
+    await init();
+    liveAgents.set('rdemo-dev', 'idle').set('rdemo-writer', 'idle');
+    const writer: RoleDraft = { ...reviewer, name: 'writer', permissions: { write: true, git: 'none', paths: ['docs/**'] }, body: '# 책임\n문서를 쓴다.\n' };
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/roles`, headers: H, payload: writer })).statusCode).toBe(200);
+    const r = await scale('writer');
+    expect([r.statusCode, code(r)]).toEqual([403, 'scale.notApproved']);
+    // turning auto-start off forgets the approval → no extra panes either
+    await app!.inject({ method: 'PUT', url: `/api/offices/${OFFICE}/autostart`, headers: H, payload: { enabled: false } });
+    expect((await scale('dev')).statusCode).toBe(403);
+    expect(starts()).toEqual([]);
+  });
+
+  it('DELETE closes an idle extra pane only — never the main pane, never a working one', async () => {
+    await init();
+    liveAgents.set('rdemo-dev', 'idle');
+    const none = await scale('dev', H, 'DELETE');
+    expect([none.statusCode, code(none)]).toEqual([409, 'scale.noneIdle']);
+    liveAgents.set('rdemo-dev-2', 'idle').set('rdemo-dev-3', 'working');
+    expect((await scale('dev', null, 'DELETE')).statusCode).toBe(403);
+    expect((await scale('master', H, 'DELETE')).statusCode).toBe(400);
+    const r = await scale('dev', H, 'DELETE');
+    expect(r.json()).toEqual({ stopped: 'rdemo-dev-2' });
+    expect(calls.filter((c) => c[0] === 'pane' && c[1] === 'close')).toEqual([['pane', 'close', 'p-rdemo-dev-2']]);
+    expect((await scale('dev', H, 'DELETE')).statusCode).toBe(409); // -3 is working, the main pane stays
+    expect([...liveAgents.keys()]).toEqual(['rdemo-dev', 'rdemo-dev-3']);
+  });
+
+  it('worktree mode off (no commit) → 409 with the plain reason; more panes would still run one at a time', async () => {
+    await init();
+    liveAgents.set('rdemo-dev', 'idle');
+    expect((await app!.inject(`/api/offices/${OFFICE}/tasks`)).json()).toMatchObject({ runtime: { state: 'running' } });
+    const r = await scale('dev');
+    expect([r.statusCode, code(r)]).toEqual([409, 'scale.serial']);
+    expect(starts()).toEqual([]);
   });
 });

@@ -140,8 +140,15 @@ export interface ConflictHolds {
 }
 
 export const NO_RESULT_MS = 60_000;
-/** 계획 Task 중 파일을 고치는 Task가 동시에 도는 수 (plan-12 §3.2, D82) */
+/** 계획 Task 중 파일을 고치는 Task가 동시에 도는 수 (plan-12 §3.2, D82) — 쓰기 담당 pane이 더 있으면 그만큼 (최대 WRITE_PARALLEL_MAX) */
 export const WRITE_PARALLEL = 2;
+/** "한 명 더"로 쓰기 담당 pane을 늘려도 한 프로젝트에서 동시에 도는 쓰기 Task는 이만큼까지 (dev2-46) */
+export const WRITE_PARALLEL_MAX = 4;
+
+/** 쓰기 동시 수: max(2, 살아 있는 쓰기 담당 pane 수), 최대 4 */
+export function writeParallel(writePanes: number): number {
+  return Math.min(WRITE_PARALLEL_MAX, Math.max(WRITE_PARALLEL, writePanes));
+}
 
 let tmpSeq = 0;
 /** 원장 JSON 쓰기: tmp → rename (틱과 끝 상태 검증이 같은 파일을 함께 써도 깨지지 않게) */
@@ -864,6 +871,8 @@ export class HarnessRuntime {
     const byId = new Map(agents.map((a) => [a.id, a]));
     const now = this.now();
     const live = panes.map((p) => ((p.status === 'idle' || p.status === 'done') && midTurn(byId.get(p.agentId), now) ? { ...p, status: 'working' as const } : p));
+    // 쓰기 역할의 담당 pane 수 (같은 역할의 `-2`·`-3` 포함) → 쓰기 동시 수
+    const writePanes = live.filter((p) => p.name && roles.some((r) => r.permissions.write && isRoleAgent(p.name!, this.prefix, r.name, roleNames))).length;
     for (const task of ready) {
       // 이 tick이 도는 사이(await) 사람이 건너뛰거나 고쳤을 수 있다
       if (task.status !== 'queued') continue;
@@ -887,12 +896,12 @@ export class HarnessRuntime {
         if (!task.attention && !task.reason) changed = this.update(task, reasonOf(SERIAL_MSG)) || changed;
         continue;
       }
-      // 계획 쓰기 Task: 동시에 2개까지, owns가 겹치면 기다림 (plan-12 §3.2)
+      // 계획 쓰기 Task: 동시에 2개까지 (쓰기 담당 pane이 더 있으면 최대 4), owns가 겹치면 기다림 (plan-12 §3.2)
       if (this.wt && role.permissions.write && task.owns?.length && !task.reviewOf) {
         const active = this.state.tasks.filter((t) => t !== task && t.status === 'running' && t.owns?.length && t.worktree);
         const clash = active.find((t) => overlappingGlobs(task.owns!, t.owns!).length);
         // 저장소 전체를 owns로 가진 Task가 있으면 혼자 (S25-6)
-        const cap = [task, ...active].some((t) => t.owns?.some(isBroadGlob)) ? 1 : WRITE_PARALLEL;
+        const cap = [task, ...active].some((t) => t.owns?.some(isBroadGlob)) ? 1 : writeParallel(writePanes);
         if (active.length >= cap || clash) {
           changed = this.update(task, reasonOf(clash ? msg('task.ownsBusy', { id: clash.id }) : msg('task.writeCap', { n: cap }))) || changed;
           continue;

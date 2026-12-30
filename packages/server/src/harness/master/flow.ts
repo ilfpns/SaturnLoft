@@ -219,6 +219,18 @@ export class MasterFlow {
     return { proposalId, ...rest, ...(deferredRoles.length ? { deferredRoles } : {}), ...(blocks.length ? { newRoles: blocks } : {}), state: 'open', ...over };
   }
 
+  /**
+   * dev2-46 "한 명 더": another pane of a role started (`<prefix>-<role>-N`) — the same "agent added" line and green "new" border
+   * as a role made from a proposal, until that agent's first task ends
+   */
+  async noteAgentAdded(officeId: string, agent: string, role: RoleDef): Promise<void> {
+    const s = await this.state(officeId);
+    if (isOmaError(s)) return;
+    const data: AgentCreatedData = { agent, role: role.name, base: role.name, kind: role.kind === 'codex' ? 'codex' : 'claude', colorSeed: this.colorSeed(agent), new: true };
+    const e = s.tracker.put(`agent:${agent}`, { kind: 'agent.created', agent, role: role.name, link: { kind: 'agent', id: agent }, data: data as unknown as Record<string, unknown> });
+    if (e) await this.emit(officeId, s, [e]);
+  }
+
   /** 새 행성 색 씨앗 (0–359) */
   private colorSeed(agent: string): number {
     let h = 2166136261;
