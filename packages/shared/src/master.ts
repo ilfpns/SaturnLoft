@@ -275,6 +275,8 @@ export interface FailureInfo {
   projectUnchanged: boolean;
   /** 보장 문구 ("아직 아무것도 합치지 않았어요. 프로젝트는 그대로예요") — 사실일 때만 */
   guarantee?: Msg;
+  /** 끝내지 못한 변경을 남겨 둔 곳 (qa-29 B2) — "버린 건 없어요" */
+  kept?: Msg;
   /** 순서대로 최대 3개 + 그만두기 (첫 번째 = Master 추천) */
   actions: FailureAction[];
 }

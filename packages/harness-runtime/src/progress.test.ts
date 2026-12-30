@@ -171,6 +171,15 @@ describe('progress tracker (D118)', () => {
       { id: 'plan:g-1', kind: 'replan.done', data: { rev: 2 } },
       { id: 'goal:g-1', kind: 'goal.done', data: { criteriaPassed: 1, criteria: 1 } },
     ]);
+    // qa-29 N7: with gates known, a goal whose merged work isn't approved into main yet says it waits; the approval updates the same line
+    const done = goal({ goalId: 'g-3', state: 'done', rev: 1 });
+    tr.goalCreated('g-3', [], {});
+    const merged = [task({ id: 'm1', planGoalId: 'g-3', status: 'done', mergedAs: 'abc' })];
+    const g3 = (status: Gate['status']): Gate => ({ id: 'gate-3', office: 'o', kind: 'merge-main', taskIds: ['m1'], summary: '', status, createdAt: 0 });
+    expect(tr.onGoals([done], merged, [g3('pending')]).find((e) => e.id === 'goal:g-3')).toMatchObject({ kind: 'goal.done', data: { mergeWaiting: true } });
+    const after = tr.onGoals([done], merged, [g3('approved')]).find((e) => e.id === 'goal:g-3')!;
+    expect(after.kind).toBe('goal.done');
+    expect(after.data!.mergeWaiting).toBeUndefined();
   });
 });
 

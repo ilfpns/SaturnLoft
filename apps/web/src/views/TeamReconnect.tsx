@@ -86,6 +86,15 @@ export function TeamChangeCard({ officeId, onToast }: { officeId: string; onToas
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  // qa-29 C4: the confirm takes focus (its safe button), Esc goes back, and focus returns to [Reconnect as it is]
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const reconnectRef = useRef<HTMLButtonElement>(null);
+  const wasConfirm = useRef(false);
+  useEffect(() => {
+    if (confirm) cancelRef.current?.focus();
+    else if (wasConfirm.current) reconnectRef.current?.focus();
+    wasConfirm.current = confirm;
+  }, [confirm]);
   useEffect(() => {
     let alive = true;
     setDismissed(false);
@@ -131,10 +140,21 @@ export function TeamChangeCard({ officeId, onToast }: { officeId: string; onToas
         </ul>
       )}
       {confirm ? (
-        <div className="cr-confirm" role="alertdialog" aria-label={t('rc.confirm', { list: weaker })}>
-          <p>{t('rc.confirm', { list: weaker })}</p>
+        <div
+          className="cr-confirm"
+          role="alertdialog"
+          aria-modal="false"
+          aria-labelledby={`rc-confirm-${officeId}`}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && !busy) {
+              e.stopPropagation();
+              setConfirm(false);
+            }
+          }}
+        >
+          <p id={`rc-confirm-${officeId}`}>{t('rc.confirm', { list: weaker })}</p>
           <div className="cr-btns">
-            <button type="button" className="btn sm" disabled={busy} onClick={() => setConfirm(false)}>
+            <button ref={cancelRef} type="button" className="btn sm" disabled={busy} onClick={() => setConfirm(false)}>
               {t('cr.cancel')}
             </button>
             <button type="button" className="btn sm danger" disabled={busy} onClick={() => void approve()}>
@@ -150,7 +170,7 @@ export function TeamChangeCard({ officeId, onToast }: { officeId: string; onToas
           <button type="button" className="btn sm primary" title={t('rc.notNowTip')} onClick={() => setDismissed(true)}>
             {t('rc.notNow')}
           </button>
-          <button type="button" className="btn sm" disabled={busy} onClick={() => setConfirm(true)}>
+          <button ref={reconnectRef} type="button" className="btn sm" disabled={busy} onClick={() => setConfirm(true)}>
             {t('rc.reconnect')}
           </button>
         </div>

@@ -1,6 +1,6 @@
 import { readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { msg, type Gate, type MergeCard, type MergeDoneData, type Msg, type NewRoleCard, type AgentCreatedData, type MasterHead, type InboxItem, type OfficeInbox, type PaneStartResult, type PermissionWait, type ProgressEvent, type ProposalCard, type QuestionData, type RoleDef, type Task, type HarnessGoal } from '@oma/shared';
+import { msg, ranTests, type Gate, type MergeCard, type MergeDoneData, type Msg, type NewRoleCard, type AgentCreatedData, type MasterHead, type InboxItem, type OfficeInbox, type PaneStartResult, type PermissionWait, type ProgressEvent, type ProposalCard, type QuestionData, type RoleDef, type Task, type HarnessGoal } from '@oma/shared';
 import { catalogRoles, isRoleAgent, masterQuestionText, roleFromProposal, type ChatProposal, parseMasterAnswer, proposalGoalText, proposalRel, routeQuestion, validateChatProposal, chatTurnNote, PROPOSAL_FILE_MAX } from '@oma/harness-core';
 import {
   INTEGRATION_BRANCH,
@@ -43,6 +43,8 @@ export interface MasterOffice {
 export interface MasterRolePort {
   create(officeId: string, name: string, text: string): Promise<{ file: string } | OmaError>;
   start(officeId: string, name: string): Promise<PaneStartResult | OmaError>;
+  /** dev2-44 B4: the user's accept approves these new roles in the D78 team record (only these; only if a record exists) */
+  approve?(officeId: string, names: string[]): Promise<void>;
 }
 
 export interface MasterFlowOptions {
@@ -296,6 +298,8 @@ export class MasterFlow {
           return made;
         }
         createdRoles.add(nr.name);
+        // the accept is the user's approval of this role (D78) — before its pane starts, so Tasks / restart don't ask again
+        await this.opts.roles!.approve?.(officeId, [nr.name]).catch((e: unknown) => this.opts.log?.('master role approve failed', { office: officeId, role: nr.name, error: String(e) }));
         const data: AgentCreatedData = { agent, role: nr.name, base: nr.base, kind: nr.kind, colorSeed: this.colorSeed(agent), new: true };
         const ev = s.tracker.put(`agent:${agent}`, { kind: 'agent.created', agent, role: nr.name, link: { kind: 'agent', id: agent }, data: data as unknown as Record<string, unknown> });
         if (ev) roleEvents.push(ev);
@@ -346,7 +350,7 @@ export class MasterFlow {
     const tasks = rt.tasks();
     const out: ProgressEvent[] = [];
     for (const t of tasks) out.push(...s.tracker.onTask(t));
-    out.push(...s.tracker.onGoals(rt.goals(), tasks));
+    out.push(...s.tracker.onGoals(rt.goals(), tasks, rt.gates()));
     await this.emit(officeId, s, out);
   }
 
@@ -365,7 +369,7 @@ export class MasterFlow {
     const s = await this.state(officeId);
     if (isOmaError(s) || !rt) return;
     if (task.status === 'failed') await this.refreshCtx(officeId, s, rt);
-    const out = [...s.tracker.onTask(task), ...s.tracker.onGoals(rt.goals(), rt.tasks())];
+    const out = [...s.tracker.onTask(task), ...s.tracker.onGoals(rt.goals(), rt.tasks(), rt.gates())];
     await this.emit(officeId, s, out);
     // D111: 끝난 작업의 needs-decision → Master 먼저 (기준·권한·비용·보호 파일은 사용자)
     if ((task.status === 'done' || task.status === 'failed') && task.summary && !task.kind && !task.reviewOf) await this.noteQuestions(officeId, s, task, rt);
@@ -410,7 +414,7 @@ export class MasterFlow {
         out.push(s.tracker.put(e.id, { kind: 'merge.done', data: data as unknown as Record<string, unknown> }) ?? e);
       } else out.push(e);
     }
-    out.push(...s.tracker.onGoals(rt.goals(), tasks));
+    out.push(...s.tracker.onGoals(rt.goals(), tasks, gates));
     await this.emit(officeId, s, out);
     void this.track(this.refreshInbox(officeId));
   }
@@ -637,7 +641,8 @@ export class MasterFlow {
       by: [...new Set(mine.map((t) => t.assigneeName).filter((x): x is string => !!x))],
       reviewedBy: [...new Set(mine.map(reviewer).filter((x): x is string => !!x))],
       files: { total: list.length || (gate.detail?.files.length ?? 0), added: count('A'), changed: count('M'), deleted: count('D'), list },
-      tests: (gate.detail?.tests ?? []).map((t) => ({ taskId: t.taskId, ok: t.ok, command: t.command })),
+      // qa-29 N6: only tests that ran a command — with none the card reads "No test command" (mc.mergeNoChecks), not "tests 1/1 passed"
+      tests: ranTests(gate.detail?.tests ?? []).map((t) => ({ taskId: t.taskId, ok: t.ok, command: t.command })),
       reviews: (gate.detail?.reviews ?? []).map((r) => ({ taskId: r.taskId, blocking: r.blocking })),
       // main 합치기는 --no-ff 머지 커밋 하나 → 한 번에 되돌릴 수 있다
       revertible: true,

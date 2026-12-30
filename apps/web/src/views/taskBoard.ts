@@ -1,4 +1,4 @@
-import type { Gate, Task, TaskAttention } from '@oma/shared';
+import type { Gate, InboxItem, Task, TaskAttention } from '@oma/shared';
 
 /**
  * 작업 보드 (brief-10 §3-6, 순수 함수): Task 상태 → 보드 열, 작업 상세 진행 단계 타임라인.
@@ -9,7 +9,7 @@ export type BoardColumn = 'todo' | 'doing' | 'approval' | 'done';
 export const BOARD_COLUMNS: readonly BoardColumn[] = ['todo', 'doing', 'approval', 'done'];
 
 /** 사람이 직접 답하거나 넘겨받아야 하는 알림 → "내 승인 필요" 열 */
-export const NEEDS_ME: ReadonlySet<TaskAttention> = new Set(['approval-waiting', 'needs-human']);
+export const NEEDS_ME: ReadonlySet<TaskAttention> = new Set(['approval-waiting', 'needs-human', 'protected-review']);
 
 /**
  * 대기·막힘(pending/queued) → 할 일, running → 진행 중, 실패 → 진행 중(빨강 줄),
@@ -18,6 +18,8 @@ export const NEEDS_ME: ReadonlySet<TaskAttention> = new Set(['approval-waiting',
 export function boardColumn(task: Task): BoardColumn {
   if (task.status === 'done' || task.status === 'skipped') return 'done';
   if (task.attention && NEEDS_ME.has(task.attention)) return 'approval';
+  // a contract the user is asked to confirm before work starts (an inbox item, qa-29 N2)
+  if (task.attention === 'contract-review' && task.status === 'pending') return 'approval';
   if (task.status === 'running' || task.status === 'failed') return 'doing';
   return 'todo';
 }
@@ -26,10 +28,12 @@ export interface Board {
   columns: Record<BoardColumn, Task[]>;
   /** 승인 대기 게이트 (main 머지·push·PR) — "내 승인 필요" 열 맨 위 */
   gates: Gate[];
+  /** goals stopped for the user (server inbox `goal-escalated`): no task card of their own, so a card in "approval" (qa-29 N2) */
+  goals: InboxItem[];
 }
 
 /** 열마다 최근 것 먼저 (끝남은 끝난 순, 나머지는 만든 순서 — 할 일은 먼저 만든 것부터) */
-export function buildBoard(tasks: readonly Task[], gates: readonly Gate[] = []): Board {
+export function buildBoard(tasks: readonly Task[], gates: readonly Gate[] = [], inbox: readonly InboxItem[] = []): Board {
   const columns: Record<BoardColumn, Task[]> = { todo: [], doing: [], approval: [], done: [] };
   for (const t of tasks) columns[boardColumn(t)].push(t);
   const created = (t: Task) => t.createdAt ?? 0;
@@ -37,12 +41,32 @@ export function buildBoard(tasks: readonly Task[], gates: readonly Gate[] = []):
   columns.doing.sort((a, b) => Number(b.status === 'failed') - Number(a.status === 'failed') || (b.startedAt ?? 0) - (a.startedAt ?? 0));
   columns.approval.sort((a, b) => created(a) - created(b));
   columns.done.sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0));
-  return { columns, gates: gates.filter((g) => g.status === 'pending').sort((a, b) => a.createdAt - b.createdAt) };
+  return {
+    columns,
+    gates: gates.filter((g) => g.status === 'pending').sort((a, b) => a.createdAt - b.createdAt),
+    goals: inbox.filter((i) => i.kind === 'goal-escalated').sort((a, b) => a.since - b.since),
+  };
 }
 
-/** 열 머리 개수 (게이트 포함) */
-export function columnCount(board: Board, col: BoardColumn): number {
-  return board.columns[col].length + (col === 'approval' ? board.gates.length : 0);
+/**
+ * 열 머리 개수 (게이트 포함). "approval" counts what the server inbox counts (qa-29 N2): cards that belong to one inbox
+ * item (2 tasks failed for the same reason) count once, so the column agrees with the Tasks badge and the rail
+ */
+export function columnCount(board: Board, col: BoardColumn, inbox: readonly InboxItem[] = []): number {
+  if (col !== 'approval') return board.columns[col].length;
+  const keys = new Set<string>();
+  for (const g of board.gates) keys.add(inbox.find((i) => i.link?.kind === 'gate' && i.link.id === g.id)?.id ?? `gate:${g.id}`);
+  for (const t of board.columns.approval) keys.add(inbox.find((i) => i.taskIds?.includes(t.id))?.id ?? `task:${t.id}`);
+  for (const g of board.goals) keys.add(g.id);
+  return keys.size;
+}
+
+/** the task to open for an escalated goal: its newest plan / replan task, else its newest task */
+export function goalTaskId(tasks: readonly Task[], goalId: string | undefined): string | undefined {
+  if (!goalId) return undefined;
+  const mine = tasks.filter((t) => t.planGoalId === goalId);
+  const newest = (l: Task[]) => l.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))[0]?.id;
+  return newest(mine.filter((t) => t.kind)) ?? newest(mine);
 }
 
 // ─── 작업 상세: 진행 단계 ────────────────────────────────────

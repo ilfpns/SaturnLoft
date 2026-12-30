@@ -166,7 +166,7 @@ describe('render: board, attention strip, menu', () => {
     expect(html).toContain('queued<span class="tb-count">1 task</span>');
     expect(html).toContain('working<span class="tb-count">1 task</span>');
     expect(html).toContain('approval<span class="tb-count">1 task</span>');
-    expect(html).toContain('Merge into main?');
+    expect(html).toContain('Add to your project?');
     expect(html).toContain('Check (tests) failed');
     expect(html.match(/btn sm primary/g)).toHaveLength(1);
   });

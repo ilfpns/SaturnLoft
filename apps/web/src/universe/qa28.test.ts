@@ -72,11 +72,11 @@ describe('qa-28 M1: a proposal that adds an agent says so before you accept', ()
 describe('qa-28 N2 / N3: Master panel on a folder without a team, Start Master', () => {
   const view = (code?: string): ChatView => ({ available: false, ...(code ? { reason: { code } as ChatView['reason'] } : {}), leadState: 'gone', queued: 0, entries: [] });
   it('the feed is read only once we know the folder can hold a team', () => {
-    expect(feedAllowed(undefined, { loading: false })).toBe(false);
-    expect(feedAllowed(view('chat.noPane'), { loading: false })).toBe(true);
-    expect(feedAllowed(view('chat.noHarness'), { loading: true })).toBe(false);
-    expect(feedAllowed(view('chat.noHarness'), { loading: false, info: { notRepo: 'not-repo' } })).toBe(false);
-    expect(feedAllowed(view('chat.noHarness'), { loading: false })).toBe(true);
+    expect(feedAllowed(undefined)).toBe(false);
+    expect(feedAllowed(view('chat.noPane'))).toBe(true);
+    expect(feedAllowed(view())).toBe(true);
+    // qa-29 N1: a git repo without a team has no feed either (409 harness.none) — same as a non-git folder
+    expect(feedAllowed(view('chat.noHarness'))).toBe(false);
   });
   it('the lead role from its herdr name (prefix-safe), else the orchestrator role', () => {
     const roles = { prefix: 'my-shop', roles: [{ role: { name: 'master', orchestrator: true } }, { role: { name: 'dev', orchestrator: false } }] };

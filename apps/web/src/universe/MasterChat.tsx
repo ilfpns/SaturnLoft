@@ -2,13 +2,14 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { ChatEntry, ChatView } from '@oma/shared';
 import { ChatPostError, fetchChat, fetchRoles, planPaneStart, postChat, startPane } from '../api.ts';
 import { useStore } from '../store.ts';
+import { waitingFor } from '../offices.ts';
 import { msgText, t } from '../i18n/index.ts';
 import { HarnessDialog } from '../components/HarnessDialog.tsx';
 import { useNotRepo } from '../components/NotRepo.tsx';
 import { GitInitMade, GitInitOffer } from '../components/GitInit.tsx';
 import { relTime } from '../time.ts';
 import { LucideIcon } from './icons.tsx';
-import { askRework, fetchFeed, type ProgressEvent } from './masterFlow.ts';
+import { askRework, fetchFeed, orderAt, type ProgressEvent } from './masterFlow.ts';
 import { cardKind, ChatActionsContext, dotOf, EventCard, eventText, openLink, type ChatDot } from './MasterCards.tsx';
 
 /** how often the panel re-reads the chat: quickly while a message waits or a reply is due, slowly otherwise */
@@ -34,11 +35,12 @@ export function chatNext(v: ChatView | undefined): ChatNext {
   return undefined;
 }
 
-/** the feed may be read once the chat view is in and the folder can hold a team (qa-28 N2) */
-export function feedAllowed(view: ChatView | undefined, notRepo: { info?: unknown; loading: boolean }): boolean {
-  if (!view) return false;
-  if (view.reason?.code !== 'chat.noHarness') return true;
-  return !notRepo.loading && !notRepo.info;
+/**
+ * the feed may be read once the chat view is in and the project has a team: without one there is no feed (the server
+ * says 400 for a non-git folder, qa-28 N2, and 409 harness.none for a git repo, qa-29 N1)
+ */
+export function feedAllowed(view: ChatView | undefined): boolean {
+  return !!view && view.reason?.code !== 'chat.noHarness';
 }
 
 /** the lead's role file name from its herdr name (`<prefix>-<role>`), else the office's orchestrator role */
@@ -116,16 +118,16 @@ export type ChatItem =
   | { kind: 'progress'; key: string; dot: ChatDot; text: string; at: number; taskIds?: string[]; event?: ProgressEvent }
   | { kind: 'card'; key: string; card: ChatCard };
 
-/** chat entries and NS1a progress events in one list, by time (events by firstAt; a line updates in place) */
+/** chat entries and NS1a progress events in one list, by time (events by `orderAt`; a line updates in place) */
 export function timeline(entries: readonly ChatEntry[], events: readonly ProgressEvent[], now = Date.now()): ChatItem[] {
   const timed: { at: number; i: number; item: ChatItem }[] = [];
   let i = 0;
   const base = chatItems(entries, now);
-  for (const item of base) timed.push({ at: item.kind === 'card' ? item.card.event.firstAt : item.kind === 'progress' ? item.at : item.e.at, i: i++, item });
+  for (const item of base) timed.push({ at: item.kind === 'card' ? orderAt(item.card.event) : item.kind === 'progress' ? item.at : item.e.at, i: i++, item });
   for (const e of events) {
     const kind = cardKind(e);
     const item: ChatItem = kind ? { kind: 'card', key: `ev:${e.id}`, card: { type: kind, event: e } } : { kind: 'progress', key: `ev:${e.id}`, dot: dotOf(e), text: eventText(e), at: e.at, event: e };
-    timed.push({ at: e.firstAt, i: i++, item });
+    timed.push({ at: orderAt(e), i: i++, item });
   }
   return timed.sort((a, b) => a.at - b.at || a.i - b.i).map((x) => x.item);
 }
@@ -171,9 +173,11 @@ export function MasterChatBox({ officeId, goalActive = false, goals = 0 }: { off
   const noHarness = view?.reason?.code === 'chat.noHarness';
   const notRepo = useNotRepo(officeId, noHarness);
   // NS1a: progress lines + cards (feed once per open, then ws `progress` updates the store).
-  // qa-28 N2: not before the chat view says where we are — a folder that can't hold a team has no feed (the server says 400)
-  const feedOk = feedAllowed(view, notRepo);
+  // qa-28 N2 / qa-29 N1: not before the chat view says where we are, and never without a team (no feed to read)
+  const feedOk = feedAllowed(view);
   const events = useStore((s) => s.progress[officeId]) ?? NO_EVENTS;
+  // qa-29 N2: the footer's "Waiting N" is the same number as the rail / Waiting popover (the server inbox + questions)
+  const waitingN = useStore((s) => waitingFor(s.agents, s.runtimes, officeId, s.tasks, s.inbox).n);
   useEffect(() => {
     if (!feedOk) return;
     let alive = true;
@@ -381,7 +385,7 @@ export function MasterChatBox({ officeId, goalActive = false, goals = 0 }: { off
         )}
         <div className="mc-hint">
           <span>{t('mc.hint')}</span>
-          <span className="mc-hint-r">{t('mc.counts', { goals, n: view?.queued ?? 0 })}</span>
+          <span className="mc-hint-r">{t('mc.counts', { goals, n: waitingN })}</span>
           {/* plan-16 Q5: the chat / send-as-goal toggle stays an advanced item under "···" */}
           {!chatOff && (
             <details className="mc-more">

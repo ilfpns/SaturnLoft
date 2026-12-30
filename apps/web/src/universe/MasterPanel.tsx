@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useStore } from '../store.ts';
 import { t } from '../i18n/index.ts';
-import { formatUsd, officeHasApi } from '../control.ts';
+import { formatUsd, officeHasApi, pickMainAgent } from '../control.ts';
 import { compact } from '../views/dashboardModel.ts';
 import { goalPanel } from '../views/taskGoal.ts';
 import { blockGoal, currentBatch } from '../views/blockModel.ts';
@@ -14,7 +14,7 @@ import { sourceName } from '../easy.ts';
 import { MasterChatBox } from './MasterChat.tsx';
 import type { AgentState } from '@oma/shared';
 import { LucideIcon, StatusTile } from './icons.tsx';
-import { chipOf, chipWord } from './chips.ts';
+import { chipOf, chipWord, type ChipKey } from './chips.ts';
 import { tokensToday, TONE_HEX } from './model.ts';
 import { newAgents } from './masterFlow.ts';
 
@@ -24,6 +24,20 @@ import { newAgents } from './masterFlow.ts';
  * agents (row → zoom into that planet) and "View tasks". Tokens, not dollars (subscription CLIs don't pay per
  * token); the harness API cost / limit shows only when an API-key agent works on the goal.
  */
+/**
+ * the lead behind the panel: the selected agent, or — when the synthetic Master is selected (no lead when it was clicked,
+ * dev3-46) — the lead that has started since (Start Master, qa-29 C3), the same agent the center planet shows
+ */
+export function panelLead(agentId: string, agents: Record<string, AgentState>, officeId: string | undefined, pinned: string | null | undefined): AgentState | undefined {
+  if (agents[agentId]) return agents[agentId];
+  if (!officeId || !isMasterSel(agentId)) return undefined;
+  const id = pickMainAgent(agentsInOffice(agents, officeId), pinned);
+  return id ? agents[id] : undefined;
+}
+
+/** the header chip: the center planet's word (a lead with a team plans; no lead = the synthetic sun's "sleeping") */
+export const panelChip = (lead: AgentState | undefined, harness: boolean): ChipKey => (lead ? chipOf(lead.status, { lead: harness }) : 'sleeping');
+
 export function MasterPanel({ agentId, officeId: here }: { agentId: string; officeId?: string | null }) {
   const agents = useStore((s) => s.agents);
   const tasks = useStore((s) => s.tasks);
@@ -31,8 +45,11 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
   const gatesAll = useStore((s) => s.gates);
   const select = useStore((s) => s.select);
   // dev3-46: the center planet is selectable even without a lead agent (synthetic "master:<office>" selection)
-  const master: AgentState | undefined = agents[agentId];
-  const officeId = master ? officeOf(master).id : isMasterSel(agentId) ? agentId.slice(MASTER_SEL_PREFIX.length) : (here ?? undefined);
+  const sel: AgentState | undefined = agents[agentId];
+  const officeId = sel ? officeOf(sel).id : isMasterSel(agentId) ? agentId.slice(MASTER_SEL_PREFIX.length) : (here ?? undefined);
+  const pinned = useStore((s) => s.mainPinned);
+  const master = panelLead(agentId, agents, officeId, pinned);
+  const leadId = master?.id ?? agentId;
   const mine = useMemo(() => tasks.filter((x) => x.office === officeId), [tasks, officeId]);
   const officeName = useStore((s) => (officeId ? Object.values(s.agents).find((a) => a.office?.id === officeId)?.office?.name : undefined));
   // brief-34 §3-1: tabs chat · team · goal (chat first; "Talk to Master" / "Hand off work" land here)
@@ -49,13 +66,13 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
   // qa-26 M1: a lead-planned goal is its goalBatch (each task's own goal is its objective)
   const batch = currentBatch(mine.filter((x) => !x.reviewOf));
   const onGoal = batch ? batch.work : mine.filter((x) => !x.reviewOf && (!title || (x.goal ?? x.title) === title));
-  const workers = [...new Set(onGoal.map((x) => x.assignee).filter((id): id is string => !!id && id !== agentId && !!agents[id]))];
+  const workers = [...new Set(onGoal.map((x) => x.assignee).filter((id): id is string => !!id && id !== leadId && !!agents[id]))];
   const now = Date.now();
   const tokens = workers.reduce((n, id) => n + tokensToday(agents[id]!, now), master ? tokensToday(master, now) : 0);
   // the budget counts API-key spend only (dev3-39): its line shows only when this project has an API-key agent
   const api = officeHasApi(agents, officeId);
   const budget = runtimes[officeId]?.budget;
-  const chip = master ? chipOf(master.status, { lead: true }) : undefined;
+  const chip = panelChip(master, !!(officeId && runtimes[officeId]));
   const rows = workers.map((id) => {
     const a = agents[id]!;
     const task = onGoal.filter((x) => x.assignee === id).sort((x, y) => Number(y.status === 'running') - Number(x.status === 'running'))[0];
@@ -65,7 +82,7 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
   const pct = goal ? Math.round(goal.progress * 100) : undefined;
   // brief-34 §3-1 team tab: every agent of this project but Master (workers on the goal first)
   const team = Object.values(agentsInOffice(agents, officeId))
-    .filter((a) => a.id !== agentId && a.status !== 'offline')
+    .filter((a) => a.id !== leadId && a.status !== 'offline')
     .sort((x, y) => Number(workers.includes(y.id)) - Number(workers.includes(x.id)) || x.name.localeCompare(y.name))
     .map((a) => {
       const r = rows.find((x) => x.id === a.id);
@@ -88,7 +105,7 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
           </div>
         </div>
         {/* status chips stay English lowercase (brief-30 §7) */}
-        <span className="mp-chip">{chip ? chipWord(chip) : 'offline'}</span>
+        <span className="mp-chip">{chipWord(chip)}</span>
         <button type="button" className="icon-btn u-x" onClick={() => select(null)} aria-label={t('rp.closePanel')} title={t('rp.closeEsc')}>
           <LucideIcon name="x" size={16} />
         </button>

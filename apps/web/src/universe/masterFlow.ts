@@ -87,6 +87,8 @@ export interface PermissionWait {
   taskId?: string;
   tool: string;
   command: string;
+  /** "what it wants to do" — Claude's one line under the command (agent text, untrusted; dev2-42) */
+  description?: string;
   writes: boolean;
   oneTimeAllowed: boolean;
   refusal?: Msg;
@@ -118,6 +120,11 @@ export const fetchMergeCard = async (officeId: string, gateId: string) => readJs
 export const askRework = async (officeId: string, taskId: string, text: string) => readJson<unknown>(await guardedFetch(url(officeId, '/rework'), { method: 'POST', body: { taskId, text } }));
 export const answerPermission = async (officeId: string, agent: string, action: 'allow' | 'deny', fingerprint: string) =>
   readJson<unknown>(await guardedFetch(url(officeId, `/permissions/${encodeURIComponent(agent)}`), { method: 'POST', body: { action, fingerprint } }));
+/** a failure card button that calls the API (dev2-42: `{method, url, body}`); only this project's own endpoints */
+export async function runFailureAction(officeId: string, a: { method?: 'POST' | 'PATCH'; url?: string; body?: Record<string, unknown> }): Promise<unknown> {
+  if (!a.method || !a.url || !a.url.startsWith(`/api/offices/${encodeURIComponent(officeId)}/`)) throw new Error('bad action');
+  return readJson<unknown>(await guardedFetch(a.url, { method: a.method, body: a.body ?? {} }));
+}
 export const fetchPermissions = async (officeId: string) => (await readJson<{ waits: PermissionWait[] }>(await fetch(url(officeId, '/permissions')))).waits ?? [];
 
 /**
@@ -130,11 +137,20 @@ export function newAgents(events: readonly ProgressEvent[] | undefined): Set<str
   return out;
 }
 
-/** merge a new / updated line into the list (same id = same line, order by firstAt) */
+/**
+ * where a line sits in the chat: lines stay where they first appeared (firstAt), except the permission line. The server
+ * keeps one id per agent (`perm:<agent>`), so a second prompt from the same agent would come back at the first one's old
+ * place, above newer messages (qa-29 B3). Its `at` changes only when the prompt or its answer changes, so it sorts by `at`:
+ * a new prompt lands at the bottom, an answered one stays where it was answered.
+ */
+export const orderAt = (e: ProgressEvent): number => (e.kind === 'pane.waitingPermission' ? e.at : e.firstAt);
+export const byOrder = (a: ProgressEvent, b: ProgressEvent): number => orderAt(a) - orderAt(b);
+
+/** merge a new / updated line into the list (same id = same line, in chat order) */
 export function upsertEvent(list: readonly ProgressEvent[], e: ProgressEvent): ProgressEvent[] {
   const out = list.filter((x) => x.id !== e.id);
   out.push(e);
-  return out.sort((a, b) => a.firstAt - b.firstAt);
+  return out.sort(byOrder);
 }
 
 /** the ws message from the NS1a server (not in this tree's ServerMessage union until the merge) */

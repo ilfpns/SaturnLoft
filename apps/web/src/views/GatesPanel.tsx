@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Gate, GateDetail, GateKind, IntegrationPreview, RepoState } from '@oma/shared';
+import { noTestCommand, ranTests, type Gate, type GateDetail, type GateKind, type IntegrationPreview, type RepoState } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { relTime } from '../time.ts';
 import { approveGate, createGate, discardIntegration, fetchGates, fetchIntegration, rejectGate } from '../api.ts';
@@ -39,14 +39,17 @@ export function gateAskKinds(pending: readonly Gate[]): ('push' | 'pr')[] {
 
 /** 검사 알약: 테스트(전부 통과 / 실패 있음) · 리뷰(막는 것 없음 / 있음 / 판정 없음) */
 function GateChecks({ d }: { d: GateDetail }) {
-  const testsOk = d.tests.every((x) => x.ok);
+  // qa-29 N6: a pass without a test command is "no test command", not "tests passed"
+  const ran = ranTests(d.tests);
+  const testsOk = ran.every((x) => x.ok);
   const blocking = d.reviews.reduce((n, r) => n + (r.blocking ?? 0), 0);
   const noVerdict = d.reviews.some((r) => r.blocking === null);
   const add = d.files.reduce((n, f) => n + f.added, 0);
   const del = d.files.reduce((n, f) => n + f.deleted, 0);
   return (
     <div className="ez-row ez-wrap">
-      {d.tests.length > 0 && (testsOk ? <StatusPill tone="done">{t('ez.testsPassed', { n: d.tests.length })}</StatusPill> : <StatusPill tone="err">{t('ez.testsFailed', { n: d.tests.filter((x) => !x.ok).length })}</StatusPill>)}
+      {ran.length > 0 && (testsOk ? <StatusPill tone="done">{t('ez.testsPassed', { n: ran.length })}</StatusPill> : <StatusPill tone="err">{t('ez.testsFailed', { n: ran.filter((x) => !x.ok).length })}</StatusPill>)}
+      {noTestCommand(d.tests) && <StatusPill tone="rest">{t('tb.noTestCmd')}</StatusPill>}
       {d.reviews.length > 0 &&
         (blocking > 0 ? (
           <StatusPill tone="err">{t('ez.reviewBlocking', { n: blocking })}</StatusPill>
@@ -98,7 +101,8 @@ function GateChanges({ d }: { d: GateDetail }) {
       {d.tests.map((tr) => (
         <details key={`t-${tr.taskId}`}>
           <summary>
-            {t('hx.test')} <span className={tr.ok ? 'gate-ok' : 'gate-bad'}>{tr.ok ? t('gate.pass') : t('ra.fail')}</span> · {tr.taskId}
+            {t('hx.test')}{' '}
+            {tr.command.trim() ? <span className={tr.ok ? 'gate-ok' : 'gate-bad'}>{tr.ok ? t('gate.pass') : t('ra.fail')}</span> : <span className="muted">{t('tb.noTestCmd')}</span>} · {tr.taskId}
           </summary>
           <pre className="modal-pre test-tail">
             {tr.command ? `$ ${tr.command}\n` : ''}

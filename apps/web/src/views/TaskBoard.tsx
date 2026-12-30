@@ -1,10 +1,10 @@
 import { roleWord } from '../agentRole.ts';
 import { useMemo } from 'react';
-import type { AgentState, Gate, Task } from '@oma/shared';
+import { noTestCommand, ranTests, type AgentState, type Gate, type InboxItem, type Task } from '@oma/shared';
 import { StarIcon } from '../components/StarIcon.tsx';
 import { StatusDot, type GlyphName, type Tone } from '../components/ui.tsx';
 import { useLastHerdrCheck } from '../components/HerdrStatus.tsx';
-import { BOARD_COLUMNS, buildBoard, columnCount, taskTimeline, type BoardColumn } from './taskBoard.ts';
+import { BOARD_COLUMNS, buildBoard, columnCount, goalTaskId, taskTimeline, type BoardColumn } from './taskBoard.ts';
 import { attentionLabel, failedStepWord, PHASE_LABEL } from './TaskSide.tsx';
 import { GATE_QUESTION } from './GatesPanel.tsx';
 import { labels, msgText, t } from '../i18n/index.ts';
@@ -22,7 +22,10 @@ function gateLine(g: Gate): string | undefined {
   const d = g.detail;
   if (!d) return undefined;
   const parts: string[] = [];
-  if (d.tests.length) parts.push(d.tests.every((x) => x.ok) ? t('tb.testsPassed') : t('tb.testsFailed'));
+  // qa-29 N6: only tests that ran a command count as passed
+  const ran = ranTests(d.tests);
+  if (ran.length) parts.push(ran.every((x) => x.ok) ? t('tb.testsPassed') : t('tb.testsFailed'));
+  else if (noTestCommand(d.tests)) parts.push(t('tb.noTestCmd'));
   if (d.reviews.length) parts.push(d.reviews.every((r) => r.blocking === 0) ? t('tb.reviewPassed') : t('tb.reviewBlocked'));
   if (d.files.length) parts.push(t('tb.files', { n: d.files.length }));
   return parts.length ? parts.join(' · ') : undefined;
@@ -94,6 +97,8 @@ function TaskCard({ task, tasks, agents, onOpen }: { task: Task; tasks: readonly
   );
 }
 
+const NO_ITEMS: readonly InboxItem[] = [];
+
 /**
  * 작업 보드 (brief-10 §3-6): 할 일 · 진행 중 · 내 승인 필요 · 끝남.
  * 승인 대기 게이트는 "내 승인 필요" 열 맨 위 — 승인은 항상 확인 창(병합) 또는 승인 화면(push·PR 미리보기)을 거친다.
@@ -101,6 +106,7 @@ function TaskCard({ task, tasks, agents, onOpen }: { task: Task; tasks: readonly
 export function TaskBoard({
   tasks,
   gates,
+  inbox = NO_ITEMS,
   agents,
   onOpen,
   onApprove,
@@ -108,20 +114,22 @@ export function TaskBoard({
 }: {
   tasks: readonly Task[];
   gates: readonly Gate[];
+  /** this project's server inbox items (laptop): escalated goals get a card, "approval" counts like the inbox (qa-29 N2) */
+  inbox?: readonly InboxItem[];
   agents: Record<string, AgentState>;
   onOpen?: (taskId: string) => void;
   onApprove: (g: Gate) => void;
   onReview: (g: Gate) => void;
 }) {
-  const board = useMemo(() => buildBoard(tasks, gates), [tasks, gates]);
+  const board = useMemo(() => buildBoard(tasks, gates, inbox), [tasks, gates, inbox]);
   return (
     <div className="tb" role="list" aria-label={t('tb.label')}>
       {BOARD_COLUMNS.map((col) => (
-        <section key={col} className={`tb-col tb-${col}`} role="listitem" aria-label={`${COLUMN_LABEL[col]} — ${t('tb.colCount', { n: columnCount(board, col) })}`}>
+        <section key={col} className={`tb-col tb-${col}`} role="listitem" aria-label={`${COLUMN_LABEL[col]} — ${t('tb.colCount', { n: columnCount(board, col, inbox) })}`}>
           <h2 className="tb-head">
             <StatusDot tone={COLUMN_TONE[col]} glyph={COLUMN_GLYPH[col]} />
             {COLUMN_LABEL[col]}
-            <span className="tb-count">{t('tb.colCount', { n: columnCount(board, col) })}</span>
+            <span className="tb-count">{t('tb.colCount', { n: columnCount(board, col, inbox) })}</span>
           </h2>
           <div className="tb-list">
             {col === 'approval' &&
@@ -143,6 +151,27 @@ export function TaskBoard({
                   </div>
                 </div>
               ))}
+            {col === 'approval' &&
+              board.goals.map((g) => {
+                const open = goalTaskId(tasks, g.goalId);
+                return (
+                  <div key={g.id} className="tb-card goal failed" data-kind={g.kind}>
+                    <span className="tb-title">{msgText(g.what)}</span>
+                    {g.why && (
+                      <span className="tb-fail">
+                        <StatusDot tone="err" /> {msgText(g.why)}
+                      </span>
+                    )}
+                    {open && onOpen && (
+                      <div className="tb-btns">
+                        <button type="button" className="btn sm" onClick={() => onOpen(open)}>
+                          {t('tb.review')}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             {board.columns[col].map((task) => (
               <TaskCard key={task.id} task={task} tasks={tasks} agents={agents} {...(onOpen ? { onOpen } : {})} />
             ))}

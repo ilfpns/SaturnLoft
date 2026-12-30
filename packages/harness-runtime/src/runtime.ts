@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { access, mkdir, rename, writeFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
-import { dayKey, DAILY_CAPS, DEFAULT_ORCHESTRATION, goalTitle, joinDot, koText, msg, orchestrationOf, textOf, type DailyCaps, type HarnessOrchestration, type AcceptanceList, type EscalationCode, type HarnessGoal, type Msg, type MsgParam, type SrvCode, type TaskGraph } from '@oma/shared';
+import { dayKey, DAILY_CAPS, DEFAULT_ORCHESTRATION, goalTitle, joinDot, koText, msg, noTestCommand, orchestrationOf, ranTests, textOf, type DailyCaps, type HarnessOrchestration, type AcceptanceList, type EscalationCode, type HarnessGoal, type Msg, type MsgParam, type SrvCode, type TaskGraph } from '@oma/shared';
 import type { Gate, GateDetail, GateKind, HarnessBudget, HarnessConfig, HarnessRuntimeState, IntegrationCarried, IntegrationPreview, OfficeTasks, RoleDef, RoleKind, SummaryLang, Task, TaskAttention, TaskPatch } from '@oma/shared';
 import { assign, canRunAlongside, candidates, catalogRoles, clearDecision, contextRatio, isRoleAgent, foldedMatch, isBroadGlob, isGatedPath, isProtectedPath, issueCodes, issuesText, overlappingGlobs, planOffice, planTaskFields, route, type Candidate, type Harness, type HarnessContext, type HerdrPane, type PlanIssue } from '@oma/harness-core';
 import { budgetState, officeCostToday } from './budget.ts';
@@ -207,7 +207,10 @@ export function gateSummaryMsg(d: GateDetail): Msg {
   const add = d.files.reduce((n, f) => n + f.added, 0);
   const del = d.files.reduce((n, f) => n + f.deleted, 0);
   const parts: MsgParam[] = [msg('gate.summary', { from: d.from, to: d.to, commits: d.commits.length, files: d.files.length, add, del })];
-  if (d.tests.length) parts.push(msg('gate.summaryTests', { ok: d.tests.filter((t) => t.ok).length, total: d.tests.length }));
+  // qa-29 N6: a pass with no test command isn't a test that passed
+  const ran = ranTests(d.tests);
+  if (ran.length) parts.push(msg('gate.summaryTests', { ok: ran.filter((t) => t.ok).length, total: ran.length }));
+  else if (noTestCommand(d.tests)) parts.push(msg('gate.summaryNoTests'));
   if (d.reviews.length) parts.push(msg('gate.summaryReviews', { n: d.reviews.reduce((n, r) => n + (r.blocking ?? 0), 0) }));
   return joinDot(parts) as Msg;
 }
@@ -995,6 +998,12 @@ export class HarnessRuntime {
       }
       workdir = p.path;
       this.update(task, { worktree: p.path, branch: p.branch });
+      // qa-29 B2: a failed task's leftovers were kept on their own branch — note it on that task ("nothing was thrown away")
+      for (const k of p.kept ?? []) {
+        const from = this.state.tasks.find((t) => t.branch === k.from && t.id !== task.id) ?? (task.branch === k.from ? task : undefined);
+        if (from) this.update(from, { kept: { branch: k.branch, files: k.files, at: this.now() } });
+        this.opts.log?.('harness kept leftover changes', { office: this.officeId, task: from?.id, from: k.from, branch: k.branch, files: k.files });
+      }
       if (task.conflictFiles?.length) {
         // 병합 충돌 뒤 사람이 다시 보냄 → 통합 브랜치를 먼저 머지해 두고 충돌 표시만 고치게 한다
         const m = await this.wt!.mergeIntegrationInto(p.path);
