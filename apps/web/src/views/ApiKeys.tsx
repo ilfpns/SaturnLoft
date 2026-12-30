@@ -234,7 +234,8 @@ export function ApiKeyDialog({ onClose, onSaved, initialPreset = 'openai' }: { o
   const keyPh = keyOpt ? (preset.id === 'custom' ? t('pk.keyEmptyCustom') : t('pk.keyEmpty', { name: preset.label })) : KEY_HINT[form.provider];
 
   return (
-    <Modal title={t('ez.keyAdd')} onClose={onClose}>
+    // a server that needs no key (LM Studio, llama.cpp, vLLM) isn't "adding an API key" (qa-24 C4)
+    <Modal title={local && preset.id !== 'custom' ? t('pk.connectTitle', { name: preset.label }) : t('ez.keyAdd')} onClose={onClose}>
       <form
         className="ez-form"
         onSubmit={(e) => {

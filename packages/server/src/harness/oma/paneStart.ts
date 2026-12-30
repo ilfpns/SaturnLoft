@@ -279,9 +279,10 @@ export class PaneStarter {
       // 승인 화면(폴더 신뢰 등)에서 멈춤: 이름은 잡혀 있다. 승인은 사용자가 그 pane에서 직접
       if (e instanceof HerdrCallError && (e.code === 'agent_not_ready' || e.code === 'agent_blocked'))
         return { agent, paneId, state: 'trust-pending', message: TRUST_PENDING_MESSAGE, messageMsg: msg('pane.trustPending') };
+      // the pane is closed here, so the message doesn't name it (qa-24 C2)
       await this.closePane(paneId);
       const timedOut = e instanceof HerdrCallError && e.code === 'timeout';
-      return omaError(timedOut ? 504 : 502, timedOut ? msg('pane.startTimedOut', { agent, s: Math.round(AGENT_START_TIMEOUT_MS / 1000) }) : msg('pane.startFailed', { pane: paneId, error: herdrErrorMsg(e, t.role.kind) }));
+      return omaError(timedOut ? 504 : 502, timedOut ? msg('pane.startTimedOut', { agent, s: Math.round(AGENT_START_TIMEOUT_MS / 1000) }) : msg('pane.startFailed', { error: herdrErrorMsg(e, t.role.kind) }));
     }
   }
 }

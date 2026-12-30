@@ -848,7 +848,8 @@ function Devices({ onToast, onError, onPaired }: { onToast: (text: string) => vo
                   <span>{t('ph.sasCheck')}</span> <span className="mono pa-sas-code">{sasDisplay(d.sas)}</span>
                 </>
               )}
-              {(d.ip || d.agent) && <span className="mono ez-dim"> · {[d.agent, d.ip && t('ph.from', { ip: d.ip })].filter(Boolean).join(' · ')}</span>}
+              {/* the server stores "unknown" when there was no User-Agent: the same words as the access log (qa-24 C4) */}
+              {(d.ip || d.agent) && <span className="mono ez-dim"> · {[d.agent === 'unknown' ? t('ph.unknownDevice') : d.agent, d.ip && t('ph.from', { ip: d.ip })].filter(Boolean).join(' · ')}</span>}
             </div>
           </div>
           <div className="pm-req-btns">

@@ -19,7 +19,7 @@ import { useNow, useStationEmpty } from '../hooks.ts';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
 import { HarnessDialog } from '../components/HarnessDialog.tsx';
 import { EmptyCard, EmptyState, HARNESS_README_URL } from '../components/EmptyState.tsx';
-import { HerdrBanner, HerdrDownBanner, useLastHerdrCheck } from '../components/HerdrStatus.tsx';
+import { harnessChip, HerdrBanner, HerdrDownBanner, useLastHerdrCheck } from '../components/HerdrStatus.tsx';
 import { locale, msgText, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 import { StatusPill, Seg, Toast as ToastView } from '../components/ui.tsx';
@@ -83,7 +83,7 @@ function TaskNodeView({ data }: NodeProps<TaskNode>) {
       )}
       {task.attention && (
         <div className={`task-attention${LOUD_ATTENTIONS.has(task.attention) ? ` loud ${task.attention}` : ''}`} title={msgText(task.reasonMsg, task.reason)}>
-          ! {attentionLabel(task.attention, herdr)}
+          ! {attentionLabel(task.attention, herdr, task.reasonMsg?.code)}
           {task.attention === 'approval-waiting' && task.screenTail ? ` · ${t('tg.viewScreen')}` : ''}
         </div>
       )}
@@ -217,6 +217,7 @@ export function TaskGraph() {
   const allTasks = useStore((s) => s.tasks);
   const agents = useStore((s) => s.agents);
   const runtime = useStore((s) => (officeId ? s.runtimes[officeId] : undefined));
+  const herdrCheck = useLastHerdrCheck();
   // dollar budget = API-key spend only: no API-key agent in this project → no budget meter / goal cost (dev3-39)
   const budget = runtime?.budget && officeHasApi(agents, officeId) ? runtime.budget : undefined;
   const apply = useStore((s) => s.apply);
@@ -372,6 +373,7 @@ export function TaskGraph() {
   };
 
   const paused = runtime?.state === 'paused';
+  const chip = harnessChip(paused, runtime?.herdrMissing, herdrCheck);
   // brief-27 §3-6 goal panel (universe mode; classic keeps the old page)
   const classic = useStore((s) => s.classicView);
   const goalView = useMemo(() => (mode === 'harness' ? goalPanel(tasks) : undefined), [mode, tasks]);
@@ -426,8 +428,8 @@ export function TaskGraph() {
           </StatusPill>
         ) : mode === 'harness' && runtime ? (
           <>
-            <StatusPill tone={paused ? 'rest' : 'work'} title={t('tg.rtTip', { p: runtime.prefix })}>
-              {paused ? t('tb.harnessPaused') : t('tb.harnessRunning')}
+            <StatusPill tone={chip === 'paused' ? 'rest' : chip === 'noHerdr' ? 'wait' : 'work'} title={t('tg.rtTip', { p: runtime.prefix })}>
+              {chip === 'paused' ? t('tb.harnessPaused') : chip === 'noHerdr' ? t('tb.harnessNoHerdr') : t('tb.harnessRunning')}
             </StatusPill>
             {budget && <BudgetMeter budget={budget} />}
             <LimitChips limits={runtime.limits ?? []} now={now} />

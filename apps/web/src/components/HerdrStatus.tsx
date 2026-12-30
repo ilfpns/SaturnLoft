@@ -58,6 +58,17 @@ export function herdrState(check: HerdrCheck | undefined): HerdrState {
   return check.installed ? 'restart' : 'missing';
 }
 
+/**
+ * Tasks header chip (qa-24 N4): the same source as the banners under it, so it never says "running" while a herdr
+ * banner says tasks can't go out. `herdrMissing` = the runtime's own flag (HerdrBanner), else the live check (HerdrDownBanner)
+ */
+export type HarnessChip = 'running' | 'paused' | 'noHerdr';
+export function harnessChip(paused: boolean, herdrMissing: boolean | undefined, check: HerdrCheck | undefined): HarnessChip {
+  if (paused) return 'paused';
+  if (herdrMissing || herdrState(check) === 'stopped') return 'noHerdr';
+  return 'running';
+}
+
 /** The command that starts herdr (copy button) */
 export const HERDR_START_CMD = 'herdr';
 

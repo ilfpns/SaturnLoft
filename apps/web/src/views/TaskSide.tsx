@@ -45,8 +45,11 @@ export const ATTENTION_LABEL: Record<TaskAttention, string> = labels({
 });
 
 /** Attention chip text; 'herdr-missing' follows the shared herdr check (installed → "waiting for herdr", N-7) */
-export function attentionLabel(a: TaskAttention, herdr: HerdrCheck | undefined): string {
-  return a === 'herdr-missing' ? t(herdrAttentionKey(herdr)) : ATTENTION_LABEL[a];
+export function attentionLabel(a: TaskAttention, herdr: HerdrCheck | undefined, reasonCode?: string): string {
+  if (a === 'herdr-missing') return t(herdrAttentionKey(herdr));
+  // a login / first-run screen in the agent's terminal is not an approval (qa-24 C1): the same words as the start bar
+  if (a === 'agent-blocked' && reasonCode === 'auto.needsTerminal') return t('ta.needsTerminal');
+  return ATTENTION_LABEL[a];
 }
 
 /** 담당 카드의 출처 표시 이름 (fix-2 P2-1) */
@@ -232,7 +235,7 @@ export function TaskSide({
           title={
             <>
               <b>{t('tb.failedTitle')}</b>
-              {failedStepLabel ? ` — ${failedStepLabel}` : task.attention ? ` — ${attentionLabel(task.attention, herdr)}` : reason ? ` — ${reason}` : ''}
+              {failedStepLabel ? ` — ${failedStepLabel}` : task.attention ? ` — ${attentionLabel(task.attention, herdr, task.reasonMsg?.code)}` : reason ? ` — ${reason}` : ''}
             </>
           }
           sub={(task.attention || failedStepLabel) && reason ? `${reason}${noticeSub ? ` · ${noticeSub}` : ''}` : noticeSub}
@@ -240,7 +243,7 @@ export function TaskSide({
       ) : task.attention ? (
         <Notice
           tone={LOUD_ATTENTIONS.has(task.attention) ? 'wait' : 'rest'}
-          title={attentionLabel(task.attention, herdr)}
+          title={attentionLabel(task.attention, herdr, task.reasonMsg?.code)}
           sub={reason}
           action={
             paneAgent ? (
@@ -251,6 +254,14 @@ export function TaskSide({
           }
         />
       ) : null}
+
+      {/* 결과 요약은 맨 위에, 펼치지 않아도 보이게 (qa-24 N1). 고치기 양식은 아래 "자세히" 안에 접혀 있다 */}
+      {task.summary && (
+        <div className="ez-card ts-summary">
+          <Label>{t('ts.summary')}</Label>
+          <ResultSummary text={task.summary} {...(task.resultPath ? { onDetail: () => onFiles('detail') } : {})} />
+        </div>
+      )}
 
       {(failed || assignee) && (
         <div className="ts-btns">
@@ -441,12 +452,6 @@ export function TaskSide({
           <button className="btn ghost sm" type="button" onClick={() => onFiles()}>
             {t('ts.viewFiles')}
           </button>
-        )}
-        {task.summary && (
-          <>
-            <div className="mini-label">{t('ts.summary')}</div>
-            <ResultSummary text={task.summary} {...(task.resultPath ? { onDetail: () => onFiles('detail') } : {})} />
-          </>
         )}
         {task.fallbackOutput && (
           <>

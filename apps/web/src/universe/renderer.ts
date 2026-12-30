@@ -157,6 +157,9 @@ export class UniverseRenderer {
   /** the root's part inside the window (root CSS px) and the zoom switch box — §40-5 */
   private visible = { l: 0, t: 0, r: 1e5, b: 1e5 };
   private dialBox: { x: number; y: number; w: number; h: number } | null = null;
+  /** other fixed chrome over the stage ("Add agent", the docked hand-off card), same coordinates (qa-24 N6) */
+  private chromeBoxes: { x: number; y: number; w: number; h: number }[] = [];
+  private boundsAt = 0;
   private panelW = 0;
   /** eased side-panel width the system level makes room for (Master panel at the Project level, qa-19 B9) */
   private inset = 0;
@@ -564,8 +567,14 @@ export class UniverseRenderer {
   private bounds() {
     const rb = this.root.getBoundingClientRect();
     this.visible = { l: Math.max(0, -rb.left), t: Math.max(0, -rb.top), r: Math.min(this.W, window.innerWidth - rb.left), b: Math.min(this.H, window.innerHeight - rb.top) };
-    const d = this.root.parentElement?.querySelector('.u-dial')?.getBoundingClientRect();
-    this.dialBox = d && d.width > 0 ? { x: d.left - rb.left - 6, y: d.top - rb.top - 6, w: d.width + 12, h: d.height + 12 } : null;
+    const box = (el: Element | null | undefined) => {
+      const d = el?.getBoundingClientRect();
+      return d && d.width > 0 ? { x: d.left - rb.left - 6, y: d.top - rb.top - 6, w: d.width + 12, h: d.height + 12 } : null;
+    };
+    const host = this.root.parentElement;
+    this.dialBox = box(host?.querySelector('.u-dial'));
+    this.chromeBoxes = [...(host?.querySelectorAll('.u-add') ?? []), ...document.querySelectorAll('.handoff-offer')].map(box).filter((b): b is NonNullable<typeof b> => !!b);
+    this.boundsAt = performance.now();
   }
 
   // ─── geometry (logical px = CSS / 2) ──────────────────
@@ -1154,12 +1163,17 @@ export class UniverseRenderer {
    * than the window), 12 px in from every edge. The zoom switch is a fixed obstacle (added by the callers)
    */
   private safeArea(): { l: number; t: number; r: number; b: number } {
+    // the dial / "Add agent" move without a root resize (the phone sheet, the hand-off card): re-measure twice a second
+    if (performance.now() - this.boundsAt > 500) this.bounds();
     const st = this.openStage();
     const v = this.visible;
     const l = Math.max(st.x, v.l) + 12;
     const t = Math.max(st.y, v.t) + 12;
     const r = Math.min(st.x + st.w, v.r) - 12;
-    const b = Math.min(st.y + st.h, v.b) - 12;
+    let b = Math.min(st.y + st.h, v.b) - 12;
+    // qa-24 N6: a dial across most of the width (centred above the phone tab bar) leaves no room beside it — tags stay above
+    const d = this.dialBox;
+    if (d && d.w > (r - l) * 0.6 && d.y < b) b = Math.min(b, d.y - 4);
     return { l, t, r: Math.max(l + 40, r), b: Math.max(t + 40, b) };
   }
 
@@ -1179,9 +1193,9 @@ export class UniverseRenderer {
     A.y = Math.max(sa.t, Math.min(sa.b - A.h, A.y));
   }
 
-  /** the zoom switch (bottom left) as a fixed rect in root px, refreshed on resize */
+  /** the zoom switch, "Add agent" and the hand-off card as fixed rects in root px (refreshed with the safe area) */
   private obstacles(): TagRect[] {
-    return this.dialBox ? [{ ...this.dialBox, fixed: true }] : [];
+    return [...(this.dialBox ? [this.dialBox] : []), ...this.chromeBoxes].map((b) => ({ ...b, fixed: true }));
   }
 
   /** push overlapping tags apart vertically (fixed rects stay), clamp inside the stage */

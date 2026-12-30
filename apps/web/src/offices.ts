@@ -121,14 +121,29 @@ export function attentionSummary(offices: readonly OfficeSummary[]): { total: nu
 }
 
 /**
- * Universe waiting count (qa-19 B2): every agent waiting for a reply + every pending merge approval, across all
- * projects. One number for the rail count, the Waiting popover and the dashboard "Waiting for you" card.
+ * The one "waiting for you" definition (qa-24 N5): agents waiting for a reply (status waiting-user — never failing ones)
+ * + pending merge approvals. `officeId` limits it to one project (phone sheet at project level); none = all projects.
+ */
+export function waitingFor(
+  agents: Record<string, AgentState>,
+  runtimes: Record<string, Pick<HarnessRuntimeState, 'gatesPending'>>,
+  officeId?: string | null,
+): { questions: AgentState[]; approvals: { officeId: string; n: number }[]; n: number } {
+  const questions = Object.values(agents)
+    .filter((a) => a.status === 'waiting-user' && (!officeId || officeOf(a).id === officeId))
+    .sort((a, b) => (a.statusSince ?? a.lastTs) - (b.statusSince ?? b.lastTs));
+  const approvals = Object.entries(runtimes)
+    .map(([id, r]) => ({ officeId: id, n: Math.max(0, r.gatesPending ?? 0) }))
+    .filter((r) => r.n > 0 && (!officeId || r.officeId === officeId));
+  return { questions, approvals, n: questions.length + approvals.reduce((n, r) => n + r.n, 0) };
+}
+
+/**
+ * Universe waiting count (qa-19 B2): `waitingFor` across all projects. One number for the rail count, the Waiting
+ * popover and the dashboard "Waiting for you" card.
  */
 export function waitingTotal(agents: Record<string, AgentState>, runtimes: Record<string, Pick<HarnessRuntimeState, 'gatesPending'>>): number {
-  let n = 0;
-  for (const a of Object.values(agents)) if (a.status === 'waiting-user') n++;
-  for (const r of Object.values(runtimes)) n += Math.max(0, r.gatesPending ?? 0);
-  return n;
+  return waitingFor(agents, runtimes).n;
 }
 
 export function otherOfficeAlerts(offices: readonly OfficeSummary[], current: string | null): OfficeSummary[] {

@@ -15,7 +15,8 @@
   left: var(--stage-left);
   top: var(--content-top);
   right: var(--gap);
-  bottom: var(--content-bottom);
+  /* minus the docked hand-off card (qa-24 N3) */
+  bottom: calc(var(--content-bottom) + var(--offer-h, 0px));
   visibility: hidden;
   pointer-events: none;
 }

@@ -85,11 +85,18 @@ describe('ResultSummary view', () => {
     expect(out).not.toContain('<pre');
   });
   it('EN screen labels; detail without a handler is plain text; Korean values pass through', () => {
-    const out = html(KO);
+    const out = html(KO.replace('detail: 없음', 'detail: .oma/tasks/x-detail.md'));
     for (const l of ['Status', 'Changed', 'Verified', 'Risks', 'Details']) expect(out).toContain(`<dt>${l}</dt>`);
     expect(out).toContain('>done</span>');
     expect(out).toContain('테스트 모두 통과');
     expect(out).not.toContain('rs-link');
+  });
+  it('"detail: none" (any language) is hidden, not shown as "Details: none" (qa-24 C3)', () => {
+    expect(html(KO)).not.toContain('<dt>Details</dt>');
+    expect(html(EN.replace(/detail: .*/, 'detail: none'), () => undefined)).not.toContain('<dt>Details</dt>');
+    setLang('ko', false);
+    expect(html(KO)).not.toContain('<dt>자세히</dt>');
+    expect(html(KO)).toContain('<dt>위험</dt>');
   });
   it('free-form result keeps the old text view', () => {
     expect(html('# Summary\nCreated hello.txt.')).toBe('<pre class="modal-pre"># Summary\nCreated hello.txt.</pre>');

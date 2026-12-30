@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { labels, t } from '../i18n/index.ts';
 import { StatusPill } from '../components/ui.tsx';
 import { Breakable, breakable } from '../components/breakable.tsx';
-import { detailPathIn, parseSummary, STATUS_TONE, statusOf, valueParts, type SummaryField, type SummaryStatus } from './resultSummaryModel.ts';
+import { detailPathIn, isNone, parseSummary, STATUS_TONE, statusOf, valueParts, type SummaryField, type SummaryStatus } from './resultSummaryModel.ts';
 
 const FIELD_LABEL: Record<SummaryField, string> = labels({
   status: 'rs.status',
@@ -61,8 +61,10 @@ function Clamped({ text }: { text: string }) {
  * (예전 영어 요약도 번역하지 않는다). 형식이 아니면 예전처럼 글 그대로
  */
 export function ResultSummary({ text, onDetail }: { text: string; onDetail?: () => void }) {
-  const rows = parseSummary(text);
-  if (!rows) return <pre className="modal-pre">{text}</pre>;
+  const parsed = parseSummary(text);
+  if (!parsed) return <pre className="modal-pre">{text}</pre>;
+  // "detail: none"은 링크가 없으니 줄째 감춘다 (qa-24 C3)
+  const rows = parsed.filter((r) => !(r.key === 'detail' && isNone(r.value)));
   return (
     <dl className="rs-list">
       {rows.map((r, i) => {

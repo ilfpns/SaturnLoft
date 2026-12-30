@@ -239,7 +239,8 @@ export function ConnectionsV2(p: ConnectionsV2Props) {
         </>
       );
     return (
-      <button type="button" className="link-btn cx2-act cx2-wide" onClick={() => setSheet(s.id)}>
+      // the link says which card it opens at every width, like the narrow row button (qa-24 C4)
+      <button type="button" className="link-btn cx2-act cx2-wide" aria-label={t('cx2.sheetTitle', { name: TITLE[s.id]?.() ?? s.id })} onClick={() => setSheet(s.id)}>
         {t('cx2.settings')}
       </button>
     );

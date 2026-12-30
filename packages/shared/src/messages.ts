@@ -332,7 +332,7 @@ export const SRV_KO = {
   'pane.noPaneId': 'herdr가 새 터미널 창 id를 돌려주지 않았어요',
   'pane.started': '{agent}를 띄웠어요 (터미널 창 {pane})',
   'pane.trustPending': '승인을 기다려요 — 새 터미널 창에서 "이 폴더를 믿을까요?"를 직접 눌러 주세요',
-  'pane.startFailed': '에이전트를 시작하지 못했어요 (터미널 창 {pane}): {error}',
+  'pane.startFailed': '에이전트를 시작하지 못했어요: {error}',
   'auto.starting': '{agent} 띄우는 중…',
   'auto.trustWait': '{agent} 터미널 창에서 기다려요: "이 폴더를 믿을까요?"를 직접 눌러 주세요',
   'auto.confirmWait': '{agent} 터미널 창에서 기다려요: "이 폴더를 믿을까요?"를 누른 뒤 "에이전트 준비됐어요"를 눌러 주세요',
