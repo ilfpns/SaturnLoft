@@ -151,6 +151,13 @@ export function replyFromScreen(screen: string, sent: string): string {
     .filter((l) => !/^\s*\[Pasted text[^\]]*\]\s*$/i.test(l))
     .filter((l) => !CHROME_LINE.some((re) => re.test(l)))
     .map((l) => l.replace(/\s+$/, ''));
+  // qa-28 C1: Claude draws its reply as "⏺ text" with the next lines indented two spaces — keep only the text
+  for (let k = 0; k < body.length; k++) {
+    const m = /^\s*[⏺●]\s?/.exec(body[k]!);
+    if (!m) continue;
+    body[k] = body[k]!.slice(m[0].length);
+    for (let j = k + 1; j < body.length && /^ {2}/.test(body[j]!) && !/^\s*[⏺●]/.test(body[j]!); j++) body[j] = body[j]!.slice(2);
+  }
   while (body.length && !body[0]!.trim()) body.shift();
   while (body.length && !body[body.length - 1]!.trim()) body.pop();
   let out = body.join('\n');

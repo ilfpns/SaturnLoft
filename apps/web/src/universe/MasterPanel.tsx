@@ -16,6 +16,7 @@ import type { AgentState } from '@oma/shared';
 import { LucideIcon, StatusTile } from './icons.tsx';
 import { chipOf, chipWord } from './chips.ts';
 import { tokensToday, TONE_HEX } from './model.ts';
+import { newAgents } from './masterFlow.ts';
 
 /**
  * Main goal panel (brief-30 §25-4 / §28-3): what opens when you click the sun (Master) in the Project view.
@@ -36,6 +37,8 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
   const officeName = useStore((s) => (officeId ? Object.values(s.agents).find((a) => a.office?.id === officeId)?.office?.name : undefined));
   // brief-34 §3-1: tabs chat · team · goal (chat first; "Talk to Master" / "Hand off work" land here)
   const chatFocus = useStore((s) => s.chatFocus);
+  const feed = useStore((s) => (officeId ? s.progress[officeId] : undefined));
+  const fresh = useMemo(() => newAgents(feed), [feed]);
   const [tab, setTab] = useState<'chat' | 'team' | 'goal'>('chat');
   useEffect(() => {
     if (chatFocus) setTab('chat');
@@ -124,10 +127,15 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
             <ul className="mp-rows">
               {team.map((r) => (
                 <li key={r.id}>
-                  <button type="button" className="mp-row" onClick={() => select(r.id)}>
+                  <button type="button" className={`mp-row ${fresh.has(r.name) ? 'new' : ''}`} onClick={() => select(r.id)}>
                     <StatusTile tone={r.tone} />
-                    <b className="ez-ell">{r.name}</b>
-                    <span className="ez-ell ez-dim">{r.task ?? '—'}</span>
+                    <b className="ez-ell">
+                      {r.name}
+                      {fresh.has(r.name) && <span className="mc-tag mp-new">{t('u.newAgent')}</span>}
+                    </b>
+                    <span className="ez-ell ez-dim" title={r.task}>
+                      {r.task?.split('\n')[0] ?? '—'}
+                    </span>
                     <span className="mp-word" style={{ color: r.tone === 'rest' || r.tone === 'done' ? undefined : TONE_HEX[r.tone] }}>
                       {r.word}
                     </span>

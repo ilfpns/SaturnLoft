@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { ChatEntry, ChatView } from '@oma/shared';
-import { ChatPostError, fetchChat, postChat } from '../api.ts';
+import { ChatPostError, fetchChat, fetchRoles, planPaneStart, postChat, startPane } from '../api.ts';
 import { useStore } from '../store.ts';
 import { msgText, t } from '../i18n/index.ts';
 import { HarnessDialog } from '../components/HarnessDialog.tsx';
-import { NotRepoText, useNotRepo } from '../components/NotRepo.tsx';
+import { useNotRepo } from '../components/NotRepo.tsx';
+import { GitInitOffer } from '../components/GitInit.tsx';
 import { relTime } from '../time.ts';
 import { LucideIcon } from './icons.tsx';
 import { askRework, fetchFeed, type ProgressEvent } from './masterFlow.ts';
@@ -33,6 +34,74 @@ export function chatNext(v: ChatView | undefined): ChatNext {
   return undefined;
 }
 
+/** the feed may be read once the chat view is in and the folder can hold a team (qa-28 N2) */
+export function feedAllowed(view: ChatView | undefined, notRepo: { info?: unknown; loading: boolean }): boolean {
+  if (!view) return false;
+  if (view.reason?.code !== 'chat.noHarness') return true;
+  return !notRepo.loading && !notRepo.info;
+}
+
+/** the lead's role file name from its herdr name (`<prefix>-<role>`), else the office's orchestrator role */
+export function leadRoleName(lead: string | undefined, roles: { prefix: string; roles: { role?: { name: string; orchestrator: boolean } }[] }): string | undefined {
+  if (lead && lead.startsWith(`${roles.prefix}-`)) {
+    const name = lead.slice(roles.prefix.length + 1);
+    if (roles.roles.some((r) => r.role?.name === name)) return name;
+  }
+  return roles.roles.find((r) => r.role?.orchestrator)?.role?.name;
+}
+
+/**
+ * qa-28 N3: "Start Master" right here — one click starts the lead's terminal (the server still refuses on open
+ * conflicts and never answers the folder-trust question). The exact commands stay under "Details" for the curious.
+ */
+function StartLead({ officeId, lead, onStarted }: { officeId: string; lead: string | undefined; onStarted: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ text: string; warn: boolean }>();
+  const [cmds, setCmds] = useState<string[]>();
+  const role = async () => {
+    const name = leadRoleName(lead, await fetchRoles(officeId));
+    if (!name) throw new Error(msgText({ code: 'chat.noLead' }));
+    return name;
+  };
+  const start = async () => {
+    setBusy(true);
+    setNote(undefined);
+    try {
+      const r = await startPane(officeId, await role());
+      setNote(r.state === 'trust-pending' ? { text: t('roles.trustPending'), warn: true } : { text: msgText(r.messageMsg, r.message), warn: false });
+      onStarted();
+    } catch (e) {
+      setNote({ text: t('roles.startFailed', { error: e instanceof Error ? e.message : String(e) }), warn: true });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const details = (open: boolean) => {
+    if (!open || cmds) return;
+    role()
+      .then((name) => planPaneStart(officeId, name))
+      .then(
+        (p) => setCmds(p.commandsMsg?.length ? p.commandsMsg.map((m) => msgText(m, '')) : p.commands),
+        (e: Error) => setCmds([e.message]),
+      );
+  };
+  return (
+    <div className="mc-start">
+      <button type="button" className="btn sm primary" disabled={busy} onClick={() => void start()}>
+        {busy ? t('mc.starting') : t('mc.startLead')}
+      </button>
+      {note && (
+        <p className={`mc-card-note ${note.warn ? 'warn' : ''}`} role="status">
+          {note.text}
+        </p>
+      )}
+      <details className="mc-card-dev" onToggle={(e) => details((e.currentTarget as HTMLDetailsElement).open)}>
+        <summary>{t('ph.details')}</summary>
+        <pre className="mc-cmd">{cmds ? cmds.join('\n') : t('common.reading')}</pre>
+      </details>
+    </div>
+  );
+}
 
 /**
  * Cards inside the chat (brief-34 §3-2/§3-3) from NS1a progress events: goal proposal · main merge · its result ·
@@ -100,9 +169,13 @@ export function MasterChatBox({ officeId, goalActive = false, goals = 0 }: { off
   const chatFocus = useStore((s) => s.chatFocus);
   const [reload, setReload] = useState(0);
   const noHarness = view?.reason?.code === 'chat.noHarness';
-  // NS1a: progress lines + cards (feed once per open, then ws `progress` updates the store)
+  const notRepo = useNotRepo(officeId, noHarness);
+  // NS1a: progress lines + cards (feed once per open, then ws `progress` updates the store).
+  // qa-28 N2: not before the chat view says where we are — a folder that can't hold a team has no feed (the server says 400)
+  const feedOk = feedAllowed(view, notRepo);
   const events = useStore((s) => s.progress[officeId]) ?? NO_EVENTS;
   useEffect(() => {
+    if (!feedOk) return;
     let alive = true;
     fetchFeed(officeId).then(
       (ev) => alive && useStore.getState().setProgress(officeId, ev),
@@ -111,10 +184,9 @@ export function MasterChatBox({ officeId, goalActive = false, goals = 0 }: { off
     return () => {
       alive = false;
     };
-  }, [officeId, reload]);
+  }, [officeId, reload, feedOk]);
   // merge card "ask for changes": the next send goes to this Task as a rework
   const [rework, setRework] = useState<{ taskIds: string[]; taskId: string } | null>(null);
-  const notRepo = useNotRepo(officeId, noHarness);
 
   // poll while the panel is open (no request per frame): fast while something is pending
   useEffect(() => {
@@ -182,7 +254,9 @@ export function MasterChatBox({ officeId, goalActive = false, goals = 0 }: { off
   };
 
   const next = chatNext(view);
-  const status = !view
+  // qa-28 N2: a folder that can't hold a team shows only why (one line, onb-2 wording) — not "connect a team" as well
+  const cantHold = chatOff && noHarness && notRepo.info;
+  const status = !view || cantHold
     ? undefined
     : chatOff
       ? msgText(view.reason, '')
@@ -212,10 +286,14 @@ export function MasterChatBox({ officeId, goalActive = false, goals = 0 }: { off
           {status}
         </p>
       )}
-      {chatOff && noHarness && notRepo.info ? (
-        <div className="mc-next not-repo">
-          <NotRepoText info={notRepo.info} officeId={officeId} />
-        </div>
+      {cantHold ? (
+        <>
+          <p className="mc-status warn" role="status">
+            {t(notRepo.info!.notRepo === 'subfolder' ? 'tg.subfolderBody' : 'tg.notRepoBody')}
+          </p>
+          {/* onb-3 U2: the one-click change history (D119) under the one-line state */}
+          <GitInitOffer officeId={officeId} info={notRepo.info!} />
+        </>
       ) : (
         next && (
           <div className="mc-next">
@@ -224,16 +302,17 @@ export function MasterChatBox({ officeId, goalActive = false, goals = 0 }: { off
                 {t('as.setup')}
               </button>
             )}
-            {(next === 'start' || next === 'roles') && (
+            {next === 'start' && <StartLead officeId={officeId} lead={view?.lead} onStarted={() => setReload((n) => n + 1)} />}
+            {next === 'roles' && (
               <button type="button" className="btn sm" onClick={() => useStore.getState().openTask(officeId, undefined, 'roles')}>
-                {t(next === 'start' ? 'mc.startLead' : 'mc.roles')}
+                {t('mc.roles')}
               </button>
             )}
           </div>
         )
       )}
       <ol ref={list} className="mc-list" aria-live="polite">
-        {view && items.length === 0 && <li className="mc-empty ez-dim">{t('mc.empty')}</li>}
+        {view && items.length === 0 && !cantHold && <li className="mc-empty ez-dim">{t('mc.empty')}</li>}
         {items.map((it) => (
           <ChatItemView key={it.key} item={it} now={now} officeId={officeId} />
         ))}
@@ -254,7 +333,7 @@ export function MasterChatBox({ officeId, goalActive = false, goals = 0 }: { off
             </div>
           </div>
         ) : null}
-        {effective === 'goal' && (goalOff ? <p className="mc-status warn">{msgText(goalOff, '')}</p> : <p className="mc-mode-note">{chatOff ? t('mc.goalOnly') : t('mc.goalMode')}</p>)}
+        {effective === 'goal' && !cantHold && (goalOff ? <p className="mc-status warn">{msgText(goalOff, '')}</p> : <p className="mc-mode-note">{chatOff ? t('mc.goalOnly') : t('mc.goalMode')}</p>)}
         {rework && (
           <div className="mc-rework">
             <span>{t('mc.reworkTo')}</span>
