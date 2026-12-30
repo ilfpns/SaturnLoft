@@ -39,6 +39,7 @@ import { GOAL_CELLS, goalSummary } from './goalPanel.ts';
 import { termTip } from '../components/Term.tsx';
 import { breakable } from '../components/breakable.tsx';
 import { noteHarnessStatus, NotRepoCard, type NotRepoInfo } from '../components/NotRepo.tsx';
+import { GitInitMade, useGitInitMade } from '../components/GitInit.tsx';
 import { takeOver, TakeoverBanner } from './Takeover.tsx';
 import { OmaSettingsChange } from './ChangeReview.tsx';
 import { TeamChangeCard } from './TeamReconnect.tsx';
@@ -400,6 +401,8 @@ export function TaskGraph() {
   const [committed, setCommitted] = useState(false);
   const [notRepo, setNotRepo] = useState<NotRepoInfo>();
   const [committedSeq, setCommittedSeq] = useState(0);
+  // qa-29 B5: a change history made (or removed) anywhere re-reads this folder's state
+  const gitInit = useGitInitMade(officeId).version;
   useEffect(() => {
     setCommitted(false);
     setNotRepo(undefined);
@@ -416,7 +419,7 @@ export function TaskGraph() {
     return () => {
       alive = false;
     };
-  }, [noHarness, officeId, committedSeq]);
+  }, [noHarness, officeId, committedSeq, gitInit]);
   const stationEmpty = useStationEmpty();
   // "하네스 ▾": 역할 · 승인 · 충돌 · 일시정지/재개 · 하네스 설정 (예전 한 줄 버튼들)
   const harnessItems: MenuItem[] = [
@@ -528,6 +531,7 @@ export function TaskGraph() {
                 overlay
                 title={t('tg.noneTitle')}
                 body={t('tg.noneBody')}
+                lead={<GitInitMade officeId={officeId} where="tasks" />}
                 action={{ label: t('tg.setupHarness'), onClick: () => setHarnessOpen(true) }}
                 link={{ label: t('tg.noneWhat'), href: HARNESS_README_URL }}
                 note={tRich('tg.noneNote')}

@@ -51,7 +51,9 @@ function TourRun() {
   const reduced = useMedia('(prefers-reduced-motion: reduce)');
   // an app with no agents drops the stops that need one (prototype "empty app"); decided once per run
   const [empty] = useState(() => Object.keys(useStore.getState().agents).length === 0);
-  const steps = tourSteps(empty);
+  // a phone layout drops the stops it can't show (qa-29 N8); also decided once per run so the count stays put
+  const [phone] = useState(() => window.innerWidth <= NARROW_MAX);
+  const steps = tourSteps(empty, phone);
   const i = Math.min(step, steps.length - 1);
   const s = steps[i]!;
   const [found, setFound] = useState<Found | null>(null);
@@ -220,7 +222,9 @@ function TourRun() {
       ? s.missing
       : s.when && found?.shape && document.querySelector(s.when.has)
         ? s.when.body
-        : s.body;
+        : phone && s.phoneBody
+          ? s.phoneBody
+          : s.body;
   const last = i === steps.length - 1;
   const n = steps.length;
 

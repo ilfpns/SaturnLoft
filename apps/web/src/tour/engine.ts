@@ -53,10 +53,13 @@ export interface Part {
   rect: Rect;
   radius?: number;
   circle?: boolean;
+  /** this part's own hole padding (else the step's) */
+  pad?: number;
 }
 
 /** the hole for one part: radius = its own radius + pad; round elements (radius ≥ half the short side) stay circles / pills */
-export function holeOfPart(p: Part, pad = 4): Hole {
+export function holeOfPart(p: Part, stepPad = 4): Hole {
+  const pad = p.pad ?? stepPad;
   const t = p.rect;
   if (p.circle) {
     const d = Math.max(t.w, t.h) + pad * 2;

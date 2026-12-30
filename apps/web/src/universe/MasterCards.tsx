@@ -272,7 +272,7 @@ function MergeView({ officeId, e }: { officeId: string; e: ProgressEvent }) {
   const tests = card.tests.filter((x) => x.ok).length;
   const reviewed = card.reviews.length > 0 && card.reviews.every((r) => r.blocking === 0);
   return (
-    <li className="mc-card" aria-label={t('mc.mergeTitle')}>
+    <li className="mc-card" aria-label={t('mc.mergeTitle')} data-tip={card.status === 'pending' ? 'merge' : undefined}>
       <p className="mc-card-title">{t('mc.mergeTitle')}</p>
       <p className="mc-card-note">{card.reviewedBy.length ? t('mc.mergeByReviewed', { by: card.by.join(', '), rev: card.reviewedBy.join(', ') }) : t('mc.mergeBy', { by: card.by.join(', ') })}</p>
       <ul className="mc-card-list plain">

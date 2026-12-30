@@ -74,11 +74,11 @@ export function resetNotRepoCache(): void {
  * onb-3 U2: a plain folder gets the "Start a change history" button (GitInitOffer); the terminal hint (git init) and the
  * full path moved under its "How does this work?" / "Details". A subfolder gets the short reason + "Pick another folder".
  */
-export function NotRepoText({ info, officeId, onNext }: { info: NotRepoInfo; officeId: string; onNext?: () => void }) {
+export function NotRepoText({ info, officeId, onNext, where }: { info: NotRepoInfo; officeId: string; onNext?: () => void; where?: string }) {
   return (
     <>
       <p className="empty-card-body">{t(info.notRepo === 'subfolder' ? 'tg.subfolderBody' : 'tg.notRepoBody')}</p>
-      <GitInitOffer officeId={officeId} info={info} {...(onNext ? { onNext } : {})} />
+      <GitInitOffer officeId={officeId} info={info} {...(onNext ? { onNext } : {})} {...(where ? { where } : {})} />
     </>
   );
 }
@@ -91,7 +91,7 @@ export function NotRepoCard({ info, officeId, onNext }: { info: NotRepoInfo; off
         <h2 id="not-repo-title" className="empty-card-title">
           {t('tg.notRepoTitle')}
         </h2>
-        <NotRepoText info={info} officeId={officeId} onNext={onNext} />
+        <NotRepoText info={info} officeId={officeId} onNext={onNext} where="tasks" />
       </div>
     </div>
   );

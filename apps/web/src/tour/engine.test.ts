@@ -216,7 +216,7 @@ describe('onb-4 first-time tips', () => {
 describe('onb-4 copy', () => {
   it('every stop and tip has KO and EN text; 해요체 without template particles; at most 2 sentences per body', () => {
     const keys: (keyof typeof en)[] = ['tour.skip', 'tour.back', 'tour.next', 'tour.finish', 'tour.again', 'tour.count', 'tip1.ok'];
-    for (const s of TOUR_STEPS) keys.push(s.title, s.body, s.missing, ...(s.empty ? [s.empty.title, s.empty.body] : []), ...(s.when ? [s.when.body] : []));
+    for (const s of TOUR_STEPS) keys.push(s.title, s.body, s.missing, ...(s.empty ? [s.empty.title, s.empty.body] : []), ...(s.when ? [s.when.body] : []), ...(s.phoneBody ? [s.phoneBody] : []));
     for (const id of TIP_IDS) keys.push(`tip1.${id}.title` as keyof typeof en, `tip1.${id}.body` as keyof typeof en);
     for (const k of keys) {
       expect(en[k], k).toBeTruthy();
@@ -244,10 +244,48 @@ describe('onb-4 copy', () => {
   it('onb-6: the panel stop names "Master에게 말하기" only when the panel has that button (dev3-46); the planet names the real rows', () => {
     const panel = TOUR_STEPS.find((s) => s.id === 'panel')!;
     expect(panel.when).toEqual({ has: 'aside.side .ez-talk-btn', body: 'tour.panel.talk' });
+    // qa-29 N8: the button the copy names comes first (the arrow aims at it; a phone sheet docks away from it)
+    expect(panel.targets[0]).toMatchObject({ find: 'aside.side', pad: 0, first: { sel: '.ez-talk-btn' } });
     expect(ko['tour.panel.talk']).toContain(`**${ko['mc.talk']}**`);
     expect(en['tour.panel.talk']).toContain(`**${en['mc.talk']}**`);
     expect(ko['tour.panel.body']).not.toContain(ko['mc.talk']);
     expect(ko['tour.planet.body']).toContain(ko['af.files']);
     expect(en['tour.planet.body'].toLowerCase()).toContain(en['af.files'].toLowerCase());
+  });
+});
+
+describe('qa-29 tour fixes', () => {
+  it('N8: a phone drops the status-chip stop (its header has no chips); the count follows', () => {
+    expect(tourSteps(false, true).map((s) => s.id)).toEqual(['sun', 'planet', 'panel', 'handoff', 'tasks', 'waiting', 'help']);
+    expect(tourSteps(true, true).map((s) => s.id)).toEqual(['sun', 'handoff', 'waiting', 'help']);
+    expect(tourSteps(false).map((s) => s.id)).toContain('chips');
+  });
+  it('N8: a part can carry its own padding (the talk button inside the pad-0 panel)', () => {
+    const r = { x: 100, y: 100, w: 80, h: 24 };
+    expect(holeOfPart({ rect: r, radius: 8, pad: 3 }, 0)).toEqual({ x: 97, y: 97, w: 86, h: 30, r: 11 });
+    expect(holeOfPart({ rect: r, radius: 8 }, 0)).toEqual({ x: 100, y: 100, w: 80, h: 24, r: 8 });
+  });
+  it('N8: a phone sheet docks away from the aimed part (a button near the top → the bottom edge)', () => {
+    const panel = { x: 0, y: 60, w: 390, h: 720 };
+    const talk = { x: 20, y: 150, w: 130, h: 34 };
+    const p = placeBubble(panel, { w: 366, h: 150 }, { w: 390, h: 844 }, { narrow: true, aim: talk });
+    expect(p.kind).toBe('sheet-bottom');
+    expect(p.y).toBeGreaterThan(talk.y + talk.h);
+  });
+  it('N9: stop 6 looks for a waiting merge card first (board, chat or gates panel), then the board', () => {
+    const tasks = TOUR_STEPS.find((s) => s.id === 'tasks')!;
+    expect(tasks.targets[0]!.find).toBe('[data-tip~="merge"]');
+    expect(TIP_IDS).toContain('merge');
+  });
+  it('C1: stop 6 names the real button; stop 8 says sidebar on a laptop and menu on a phone', () => {
+    expect(ko['tour.tasks.body']).toContain(`**${ko['tb.approve']}**`);
+    expect(en['tour.tasks.body']).toContain(`**${en['tb.approve']}**`);
+    expect(ko['tour.tasks.body']).not.toMatch(/merge/);
+    const help = TOUR_STEPS.find((s) => s.id === 'help')!;
+    expect(help.phoneBody).toBe('tour.help.phone');
+    expect(ko['tour.help.body']).toContain('사이드바');
+    expect(en['tour.help.body']).toContain('sidebar');
+    expect(ko['tour.help.phone']).toContain('메뉴');
+    expect(en['tour.help.phone']).toContain('menu');
   });
 });
