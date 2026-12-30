@@ -15,11 +15,17 @@ describe('auto-start model (D49)', () => {
     expect(shouldOffer(status({ agents: [agent('handshake')] }))).toBe(false);
     expect(shouldOffer(null)).toBe(false);
   });
-  it('in progress / bar rows: connected and failed only for a minute', () => {
+  it('in progress / bar rows: connected only for a minute, failed until retried (qa-23 N2)', () => {
     const s = status({ agents: [agent('starting'), agent('trust-pending'), agent('handshake'), agent('connected', 1000), agent('failed', 1000)] });
     expect(inProgress(s).map((a) => a.state)).toEqual(['starting', 'trust-pending', 'handshake']);
     expect(barAgents(s, 30_000)).toHaveLength(5);
-    expect(barAgents(s, 120_000).map((a) => a.state)).toEqual(['starting', 'trust-pending', 'handshake']);
+    expect(barAgents(s, 120_000).map((a) => a.state)).toEqual(['starting', 'trust-pending', 'handshake', 'failed']);
+  });
+  it('no offer while herdr is down or agents are starting (qa-23 M2/N3)', () => {
+    expect(shouldOffer(status({ needed: ['dev'] }))).toBe(true);
+    expect(shouldOffer(status({ needed: ['dev'], herdrDown: 'not-running' }))).toBe(false);
+    expect(shouldOffer(status({ needed: ['dev'], starting: true }))).toBe(false);
+    expect(shouldOffer(status({ needed: ['dev'], agents: [agent('failed')] }))).toBe(false); // the failed row's Retry instead
   });
   it('tasks waiting for an agent', () => {
     expect(waitsForAgent([task({ attention: 'no-agent-for-role' })])).toBe(true);
@@ -40,5 +46,16 @@ describe('auto-start model (D49)', () => {
     expect(offeredOnce('o1', storage)).toBe(false);
     expect(offeredOnce('o1', storage)).toBe(true);
     expect(offeredOnce('o2', storage)).toBe(false);
+  });
+});
+
+describe('qa-23 M6: Universe hand-off offer', () => {
+  it('picks the open project when it has a waiting task, else the oldest; counts its waiting tasks', async () => {
+    const { waitingOfficeOf } = await import('./HandoffOffer.tsx');
+    const w = (office: string, createdAt: number, over: Partial<Task> = {}) => task({ id: `${office}-${createdAt}`, office, createdAt, attention: 'no-agent-for-role', ...over });
+    const list = [w('b', 5), w('a', 1), w('b', 6), w('c', 0, { status: 'running' })];
+    expect(waitingOfficeOf(list)).toEqual({ officeId: 'a', n: 1 });
+    expect(waitingOfficeOf(list, 'b')).toEqual({ officeId: 'b', n: 2 });
+    expect(waitingOfficeOf([w('a', 1, { attention: 'needs-human' })])).toBeUndefined();
   });
 });

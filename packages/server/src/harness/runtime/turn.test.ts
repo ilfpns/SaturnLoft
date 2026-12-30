@@ -135,7 +135,8 @@ describe('B1: idle while a background shell runs is not "no result"', () => {
     // 예전에는 여기서(idle 60초) 결과 없음 → 같은 담당에게 다시 prompt
     expect(rt.tasks()[0]).toMatchObject({ status: 'running', attempts: 1, reason: 'hdemo-worker 에이전트가 1분 동안 소식이 없어요 (쉬는 중, 백그라운드 작업 1개가 기다려요)' });
     expect(h.prompts()).toHaveLength(1);
-    expect(h.calls.some((c) => c[1] === 'read')).toBe(false);
+    // the only screen read is the M1 check right before the prompt (no screen-tail reads while idle)
+    expect(h.calls.filter((c) => c[1] === 'read')).toHaveLength(1);
 
     // 완료 알림 → 담당이 턴을 끝냄 (+90초). 결과 파일은 쓰지 않음
     clock = T0 + 91 * S;

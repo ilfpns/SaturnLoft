@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { koText, msg, type HarnessStatus, type OfficeRoles, type PaneStartPlan, type PaneStartResult, type RoleDef, type RolePane, type RolePreview, type RoleRow } from '@oma/shared';
 import { isRoleAgent, OMA_DIR, previewRole, ROLE_NAME_RE } from '@oma/harness-core';
 import type { ScanPane } from '@oma/conflict-scanner';
-import type { PaneStarter } from './paneStart.ts';
+import { herdrErrorMsg, type PaneStarter } from './paneStart.ts';
 import { isOmaError, omaError, type OmaError } from './service.ts';
 
 /**
@@ -108,7 +108,7 @@ export class RoleService {
     try {
       return await this.opts.starter!.plan(t);
     } catch (e) {
-      return omaError(502, msg('role.herdrReadFailed', { error: (e as Error).message }));
+      return omaError(502, msg('role.herdrReadFailed', { error: herdrErrorMsg(e) }));
     }
   }
 
@@ -120,7 +120,7 @@ export class RoleService {
       if (!isOmaError(r)) this.opts.onStarted?.(officeId, t.prefix, t.role, t.root, r);
       return r;
     } catch (e) {
-      return omaError(502, msg('role.herdrCallFailed', { error: (e as Error).message }));
+      return omaError(502, msg('role.herdrCallFailed', { error: herdrErrorMsg(e) }));
     }
   }
 }

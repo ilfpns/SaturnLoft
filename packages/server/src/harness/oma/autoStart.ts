@@ -1,7 +1,7 @@
-import { AUTO_START_MAX_PANES, koText, resultFormatText, msg, type AutoStartAgent, type AutoStartPlace, type AutoStartPlan, type AutoStartPlanItem, type AutoStartStatus, type Msg, type PaneStartResult, type RoleDef } from '@oma/shared';
+import { AUTO_START_MAX_PANES, koText, resultFormatText, msg, type AutoStartAgent, type AutoStartPlace, type AutoStartPlan, type AutoStartPlanItem, type AutoStartStatus, type Msg, type PaneStartResult, type RoleDef, type SummaryLang } from '@oma/shared';
 import { isRoleAgent, OMA_DIR, type HerdrPane } from '@oma/harness-core';
-import { HerdrDispatcher, TASKS_DIR, type AutoStartNote, type AutoStartPort, type HerdrExec } from '@oma/harness-runtime';
-import { agentStartArgv, commandMsg, showCommand, type PaneStarter } from './paneStart.ts';
+import { HerdrDispatcher, judgeScreen, SCREEN_LINES, TASKS_DIR, type AutoStartNote, type AutoStartPort, type HerdrExec, type ScreenVerdict } from '@oma/harness-runtime';
+import { agentStartArgv, commandMsg, herdrErrorMsg, herdrNotRunning, showCommand, type PaneStarter } from './paneStart.ts';
 import { isOmaError, omaError, type OmaError } from './service.ts';
 
 /**
@@ -15,6 +15,10 @@ import { isOmaError, omaError, type OmaError } from './service.ts';
  *   연결 전에는 런타임이 그 담당에게 배정하지 않는다 (AutoStartPort.pending). 연결되면 런타임을 깨워 기다리던 Task를 보낸다.
  * - codex: 핸드셰이크를 저절로 보내지 않는다 — 사용자가 "에이전트 준비됨"을 눌러야 (confirm, sec-10 S10-2).
  *   herdr가 Codex의 폴더 신뢰 화면을 idle로 보고하면 핸드셰이크의 Enter가 신뢰를 승인할 수 있다 (확인되지 않음 → 클릭을 요구).
+ * - 화면 확인 (qa-23 M1): herdr는 Claude의 로그인·첫 실행 화면도 idle로 본다. 그래서 핸드셰이크 전에 pane 화면을 읽어
+ *   - 로그인·첫 실행·신뢰·권한 화면이면 보내지 않는다 ("터미널에서 기다려요" + 터미널 열기). 화면이 바뀌면 poll이 다시 본다.
+ *   - 입력 대기 표시가 보이면(긍정 신호) 보낸다. 둘 다 아니면 readyWaitMs까지 다시 보고, 그래도 모르면 "에이전트 준비됨" 클릭을 기다린다.
+ *   - 클릭해도 화면이 로그인·신뢰 화면이면 보내지 않는다 (409).
  */
 
 export interface AutoStartInfo {
@@ -43,6 +47,10 @@ export interface AutoStarterOptions {
   starter: PaneStarter | undefined;
   info: (officeId: string) => Promise<AutoStartInfo | OmaError>;
   settings: AutoStartSettings;
+  /** 다른 살아 있는 서버가 이 오피스의 `.oma/lock`을 잡고 있으면 그 잠금 (qa-23 M4: 그동안 pane을 띄우지 않는다) */
+  heldBy?: (officeId: string) => Promise<{ pid: number; host: string } | undefined>;
+  /** 사용자 앱 화면 언어 (핸드셰이크의 요약 언어, dev-70). 없으면 en */
+  summaryLang?: () => Promise<SummaryLang>;
   runtime: (officeId: string) => AutoStartRuntimeView | undefined;
   /** 상태가 바뀜 (→ 런타임 tick: Task 알림 갱신, 연결되면 배정) */
   onChange?: (officeId: string) => void;
@@ -53,6 +61,8 @@ export interface AutoStarterOptions {
   settleMs?: number;
   /** 자동(동의함) 모드에서 같은 오피스를 다시 시도하는 최소 간격 */
   retryMs?: number;
+  /** 화면에 입력 대기 표시가 안 보일 때 다시 보는 시간. 지나면 "에이전트 준비됨" 클릭을 기다린다 */
+  readyWaitMs?: number;
   now?: () => number;
   log?: (msg: string, extra?: Record<string, unknown>) => void;
 }
@@ -66,6 +76,8 @@ interface OfficeState {
   sawWork: Set<string>;
   /** 지켜보던 담당이 herdr 목록에서 처음 안 보인 시각 (pane을 닫음 → 잠시 뒤 잊는다, qa-10 P2-7) */
   goneAt: Map<string, number>;
+  /** 화면이 준비 표시도, 사람 할 일도 아닌 상태로 처음 보인 시각 (M1) */
+  unknownSince: Map<string, number>;
   running: boolean;
   lastKick: number;
 }
@@ -73,7 +85,7 @@ interface OfficeState {
 const ONE_LINE = (s: string) => s.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
 
 /** 역할 파일로 만든 첫 메시지 (영어, 한 줄 — 비밀 없음: 이름·경로·권한만) */
-export function handshakeText({ agent, role, root }: { agent: string; role: RoleDef; root: string }): string {
+export function handshakeText({ agent, role, root, lang = 'en' }: { agent: string; role: RoleDef; root: string; lang?: SummaryLang }): string {
   const roleFile = `${root}/${OMA_DIR}/roles/${role.name}.md`;
   const task = `${TASKS_DIR}/${agent}--<N>`;
   const perms = [`write ${role.permissions.write ? 'yes' : 'no'}`, `git ${role.permissions.git}`];
@@ -83,7 +95,7 @@ export function handshakeText({ agent, role, root }: { agent: string; role: Role
       `[SaturnLoft harness] Hello ${agent}: you are the "${role.name}" role${role.orchestrator ? ' (lead)' : ''} of this repository (${root}).`,
       `Your role file is ${roleFile} — read it now and follow it. Permissions from it: ${perms.join('; ')}.`,
       `You are connected to SaturnLoft's harness. It will send you one line like "Read and do ${task}.md"; do exactly that task.`,
-      resultFormatText(`${task}-result.md`, role.name),
+      resultFormatText(`${task}-result.md`, role.name, lang),
       `Do not start any work now. Reply with one line: "${agent} connected".`,
     ].join(' '),
   );
@@ -103,6 +115,8 @@ export function placesFor(existingPanes: number | undefined, n: number): AutoSta
 /** 핸드셰이크 전에 사용자의 "에이전트 준비됨" 클릭이 필요한 종류 (sec-10 S10-2) */
 export const needsReadyClick = (kind: RoleDef['kind']): boolean => kind === 'codex';
 
+const NEED_KEY = { login: 'auto.need.login', 'first-run': 'auto.need.firstRun', trust: 'auto.need.trust', permission: 'auto.need.permission' } as const;
+
 /** 사용자 클릭을 기다리는 신뢰 대기 (poll이 저절로 핸드셰이크하지 않는다) */
 const confirmWait = (base: AutoStartAgent): AutoStartAgent => {
   const why = msg('auto.confirmWait', { agent: base.agent });
@@ -118,6 +132,8 @@ export class AutoStarter {
   private readonly claimed = new Set<string>();
   /** "에이전트 준비됨"을 처리 중인 담당 (두 번 눌러도 핸드셰이크는 한 번) */
   private readonly readying = new Set<string>();
+  /** 띄우는 중인 오피스의 취소 (N3: herdr agent start가 멈춰도 사용자가 끊을 수 있게) */
+  private readonly aborts = new Map<string, AbortController>();
   private readonly maxPanes: number;
   private readonly now: () => number;
   private timer: NodeJS.Timeout | undefined;
@@ -139,7 +155,7 @@ export class AutoStarter {
   private office(officeId: string, prefix: string): OfficeState {
     let o = this.offices.get(officeId);
     if (!o || o.prefix !== prefix) {
-      o = { prefix, agents: new Map(), sentAt: new Map(), sawWork: new Set(), goneAt: new Map(), running: false, lastKick: 0 };
+      o = { prefix, agents: new Map(), sentAt: new Map(), sawWork: new Set(), goneAt: new Map(), unknownSince: new Map(), running: false, lastKick: 0 };
       this.offices.set(officeId, o);
     }
     return o;
@@ -186,6 +202,7 @@ export class AutoStarter {
     if (this.claimed.has(officeId) || this.now() - o.lastKick < (this.opts.retryMs ?? 30_000)) return;
     o.lastKick = this.now();
     if (!(await this.opts.settings.get(info.root).catch(() => false))) return;
+    if (await this.lockedOut(officeId)) return;
     if (this.claimed.has(officeId)) return;
     this.claimed.add(officeId);
     const plan = await this.planFor(officeId, info).catch((e: Error) => {
@@ -223,36 +240,62 @@ export class AutoStarter {
       maxPanes: this.maxPanes,
       needed: [],
       agents: o && o.prefix === info.prefix ? [...o.agents.values()].map((a) => ({ ...a })) : [],
+      ...(this.claimed.has(officeId) ? { starting: true } : {}),
     };
     const queued = new Set(this.opts.runtime(officeId)?.needed ?? []);
-    if (this.herdr && queued.size) {
+    if (this.herdr) {
       try {
-        out.needed = this.missingRoles(info, await this.liveAgents(info.prefix))
+        const live = await this.liveAgents(info.prefix);
+        // a failed row stays until retried — or until that agent shows up in herdr (started by hand)
+        if (o && o.prefix === info.prefix)
+          for (const [k, a] of o.agents)
+            if (a.state === 'failed' && live.some((p) => p.name === k)) {
+              o.agents.delete(k);
+              out.agents = out.agents.filter((x) => x.agent !== k);
+            }
+        out.needed = this.missingRoles(info, live)
           .filter((r) => queued.has(r.name))
           .map((r) => r.name);
       } catch (e) {
+        // herdr 서버가 꺼져 있으면 "연결됨"으로 보이지 않게 알린다 (M2)
+        out.herdrDown = herdrNotRunning(e) ? 'not-running' : 'error';
         this.opts.log?.('harness autostart status: herdr list failed', { office: officeId, err: (e as Error).message });
       }
     }
     return out;
   }
 
+  /** M4: 잠금을 다른 서버가 잡고 있으면 409 */
+  private async lockedOut(officeId: string): Promise<OmaError | undefined> {
+    const held = await this.opts.heldBy?.(officeId).catch(() => undefined);
+    return held ? omaError(409, msg('lock.heldBy', { pid: held.pid, host: held.host })) : undefined;
+  }
+
   async plan(officeId: string): Promise<AutoStartPlan | OmaError> {
     if (!this.herdr) return omaError(503, msg('role.noHerdr'));
+    const locked = await this.lockedOut(officeId);
+    if (locked) return locked;
     const info = await this.opts.info(officeId);
     if (isOmaError(info)) return info;
     try {
       return await this.planFor(officeId, info);
     } catch (e) {
-      return omaError(502, msg('role.herdrReadFailed', { error: (e as Error).message }));
+      return omaError(502, msg('role.herdrReadFailed', { error: herdrErrorMsg(e) }));
     }
   }
 
-  /** 띄울 역할(lead 먼저, 최대 maxPanes)과 자리·명령. 실행하지 않는다 */
-  private async planFor(officeId: string, info: AutoStartInfo): Promise<AutoStartPlan> {
+  /**
+   * 띄울 역할(lead 먼저, 최대 maxPanes)과 자리·명령. 실행하지 않는다.
+   * 대기 중인 Task가 필요로 하는 역할만 (N4: Task 하나에 팀 전체를 띄우지 않는다). 기다리는 Task가 없으면 빠진 역할 전부.
+   * only = 그 역할만 (실패한 줄의 "다시 시도")
+   */
+  private async planFor(officeId: string, info: AutoStartInfo, only?: readonly string[]): Promise<AutoStartPlan> {
     const starter = this.opts.starter!;
     const view = this.opts.runtime(officeId);
-    const missing = this.missingRoles(info, await this.liveAgents(info.prefix));
+    const allMissing = this.missingRoles(info, await this.liveAgents(info.prefix));
+    const want = only?.length ? new Set(only) : new Set(view?.needed ?? []);
+    const needed = allMissing.filter((r) => want.has(r.name));
+    const missing = only?.length || needed.length ? needed : allMissing;
     // 레이트리밋 중인 종류는 이번에 띄우지 않는다 (deferred)
     const limited = missing.filter((r) => view?.limitedKinds.has(r.kind));
     const startable = missing.filter((r) => !view?.limitedKinds.has(r.kind));
@@ -267,13 +310,17 @@ export class AutoStarter {
       return item;
     });
     const blockersMsg: Msg[] = [];
+    const blockerActions: NonNullable<AutoStartPlan['blockerActions']> = [];
     if (view?.budgetStop) blockersMsg.push(msg('auto.budgetStop'));
     const seen = new Set<string>();
     for (const role of now) {
-      for (const b of await starter.blockers({ officeId, root: info.root, prefix: info.prefix, role })) {
-        const k = JSON.stringify(b);
-        if (!seen.has(k)) blockersMsg.push(b);
-        seen.add(k);
+      for (const c of await starter.blockingConflicts({ officeId, root: info.root, prefix: info.prefix, role })) {
+        if (seen.has(c.id)) continue;
+        seen.add(c.id);
+        const what = c.whatMsg ?? c.what;
+        const w = c.withMsg ?? c.with;
+        blockersMsg.push(c.code ? msg('pane.blockerCode', { code: c.code, what, with: w }) : msg('pane.blocker', { what, with: w }));
+        if (c.actions.length) blockerActions.push({ conflictId: c.id, ...(c.code ? { code: c.code } : {}), what: c.what, ...(c.whatMsg ? { whatMsg: c.whatMsg } : {}), actions: c.actions });
       }
     }
     return {
@@ -284,6 +331,7 @@ export class AutoStarter {
       maxPanes: this.maxPanes,
       blockers: blockersMsg.map(koText),
       blockersMsg,
+      ...(blockerActions.length ? { blockerActions } : {}),
     };
   }
 
@@ -294,14 +342,17 @@ export class AutoStarter {
     this.claimed.add(officeId); // 응답 전에 잡아 둔다 (두 번 눌러도 한 번만)
     let launched = false;
     try {
+      const locked = await this.lockedOut(officeId);
+      if (locked) return locked;
       const info = await this.opts.info(officeId);
       if (isOmaError(info)) return info;
       const o = this.office(officeId, info.prefix);
+      const only = isRecord(body) && Array.isArray(body.roles) ? body.roles.filter((x): x is string => typeof x === 'string').slice(0, 20) : undefined;
       let plan: AutoStartPlan;
       try {
-        plan = await this.planFor(officeId, info);
+        plan = await this.planFor(officeId, info, only);
       } catch (e) {
-        return omaError(502, msg('role.herdrReadFailed', { error: (e as Error).message }));
+        return omaError(502, msg('role.herdrReadFailed', { error: herdrErrorMsg(e) }));
       }
       if (plan.blockersMsg?.length) return omaError(409, msg('pane.resolveFirst', { list: plan.blockersMsg.slice(1).reduce<Msg>((a, b) => msg('join.slash', { a, b }), plan.blockersMsg[0]!) }));
       if (!plan.items.length) return omaError(409, msg('auto.nothing'));
@@ -313,6 +364,15 @@ export class AutoStarter {
     } finally {
       if (!launched) this.claimed.delete(officeId);
     }
+  }
+
+  /** 띄우기 취소 (N3): 지금 기다리는 herdr 호출을 끊고, 남은 역할은 띄우지 않는다. 띄우는 중이 아니면 409 */
+  async cancel(officeId: string): Promise<AutoStartStatus | OmaError> {
+    const ac = this.aborts.get(officeId);
+    if (!ac) return omaError(409, msg('auto.notStarting'));
+    ac.abort();
+    this.opts.log?.('harness autostart cancelled', { office: officeId });
+    return this.status(officeId);
   }
 
   async setEnabled(officeId: string, body: unknown): Promise<AutoStartStatus | OmaError> {
@@ -368,7 +428,8 @@ export class AutoStarter {
     if (!o || !a || !role || a.state !== 'trust-pending' || !a.confirm || this.readying.has(`${officeId} ${agent}`)) return omaError(409, msg('auto.notWaiting', { agent }));
     this.readying.add(`${officeId} ${agent}`);
     try {
-      await this.handshake(officeId, o, a, role, info.root);
+      const r = await this.handshake(officeId, o, a, role, info.root, true);
+      if (r === 'needs-user') return omaError(409, msg('auto.stillNeedsUser', { agent }));
     } finally {
       this.readying.delete(`${officeId} ${agent}`);
     }
@@ -381,13 +442,20 @@ export class AutoStarter {
   private async run(officeId: string, info: AutoStartInfo, items: readonly AutoStartPlanItem[]): Promise<void> {
     const o = this.office(officeId, info.prefix);
     o.running = true;
+    const ac = new AbortController();
+    this.aborts.set(officeId, ac);
     try {
       for (const it of items) this.set(officeId, o, { role: it.role, agent: it.agent, kind: it.kind, state: 'starting', messageMsg: msg('auto.starting', { agent: it.agent }), message: koText(msg('auto.starting', { agent: it.agent })), at: 0 });
       for (const it of items) {
         const role = info.roles.find((r) => r.name === it.role);
         if (!role) continue;
-        const r = await this.opts.starter!.start({ officeId, root: info.root, prefix: info.prefix, role }).catch((e: Error) => omaError(502, msg('role.herdrCallFailed', { error: e.message })));
         const base: AutoStartAgent = { role: role.name, agent: it.agent, kind: role.kind, state: 'starting', at: 0 };
+        if (ac.signal.aborted) {
+          const why = msg('auto.failed', { agent: it.agent, error: msg('herdr.cancelled') });
+          this.set(officeId, o, { ...base, state: 'failed', messageMsg: why, message: koText(why) });
+          continue;
+        }
+        const r = await this.opts.starter!.start({ officeId, root: info.root, prefix: info.prefix, role }, ac.signal).catch((e: Error) => omaError(502, msg('role.herdrCallFailed', { error: herdrErrorMsg(e) })));
         if (isOmaError(r)) {
           const why = msg('auto.failed', { agent: it.agent, error: r.errorMsg ?? r.error });
           this.set(officeId, o, { ...base, state: 'failed', messageMsg: why, message: koText(why) });
@@ -407,14 +475,53 @@ export class AutoStarter {
       }
     } finally {
       o.running = false;
+      this.aborts.delete(officeId);
       this.claimed.delete(officeId);
       this.ensureTimer();
     }
   }
 
-  private async handshake(officeId: string, o: OfficeState, base: AutoStartAgent, role: RoleDef, root: string): Promise<void> {
+  /** pane 화면 판정 (못 읽으면 unknown — 긍정 신호가 아니다) */
+  private async screen(d: HerdrDispatcher, agent: string): Promise<ScreenVerdict> {
+    return d.read(agent, SCREEN_LINES).then(judgeScreen, (): ScreenVerdict => ({ state: 'unknown' }));
+  }
+
+  /**
+   * 화면을 확인하고 준비됐을 때만 핸드셰이크를 보낸다 (M1). clicked = 사용자가 "에이전트 준비됨"을 눌렀다 (모르는 화면도 보낸다)
+   * - needs-user: 로그인·첫 실행·신뢰·권한 화면 → 보내지 않고 trust-pending (poll이 화면을 다시 본다)
+   * - waiting: 아직 준비 표시가 없다 → 조금 더 보거나 클릭을 기다린다
+   */
+  private async handshake(officeId: string, o: OfficeState, base: AutoStartAgent, role: RoleDef, root: string, clicked = false): Promise<'sent' | 'needs-user' | 'waiting' | 'failed'> {
     const d = this.dispatcher(o.prefix);
-    const sent = await d.prompt(base.agent, handshakeText({ agent: base.agent, role, root })).catch((e: Error) => ({ ok: false as const, blocked: false, message: e.message }));
+    const screen = await this.screen(d, base.agent);
+    if (screen.state === 'needs-user') {
+      const why = msg('auto.needsTerminal', { agent: base.agent, what: msg(NEED_KEY[screen.need]) });
+      const { confirm: _c, ...rest } = base;
+      o.unknownSince.delete(base.agent);
+      // codex는 화면이 풀려도 클릭을 기다린다 (S10-2). claude는 poll이 화면을 다시 보고 준비되면 보낸다
+      this.set(officeId, o, { ...rest, ...(needsReadyClick(base.kind) ? { confirm: true } : {}), state: 'trust-pending', need: screen.need, messageMsg: why, message: koText(why) });
+      this.opts.log?.('harness handshake held: agent screen needs the user', { office: officeId, agent: base.agent, need: screen.need });
+      this.ensureTimer();
+      return 'needs-user';
+    }
+    if (screen.state === 'unknown' && !clicked) {
+      const since = o.unknownSince.get(base.agent) ?? this.now();
+      o.unknownSince.set(base.agent, since);
+      const { need: _n, ...rest } = base;
+      if (this.now() - since >= (this.opts.readyWaitMs ?? 20_000)) {
+        o.unknownSince.delete(base.agent);
+        this.set(officeId, o, confirmWait(rest));
+      } else {
+        const why = msg('auto.checkingScreen', { agent: base.agent });
+        const { confirm: _c, ...plain } = rest;
+        this.set(officeId, o, { ...plain, state: 'trust-pending', messageMsg: why, message: koText(why) });
+        this.ensureTimer();
+      }
+      return 'waiting';
+    }
+    o.unknownSince.delete(base.agent);
+    const lang = (await this.opts.summaryLang?.().catch(() => undefined)) ?? 'en';
+    const sent = await d.prompt(base.agent, handshakeText({ agent: base.agent, role, root, lang })).catch((e: Error) => ({ ok: false as const, blocked: false, message: e.message }));
     if (!sent.ok) {
       if (sent.blocked) {
         // 아직 승인 화면 → 사용자가 답한 뒤 다시 (confirm이면 다시 클릭을 기다린다)
@@ -425,15 +532,16 @@ export class AutoStarter {
         this.set(officeId, o, { ...base, state: 'failed', messageMsg: why, message: koText(why) });
       }
       this.ensureTimer();
-      return;
+      return sent.blocked ? 'waiting' : 'failed';
     }
     o.sentAt.set(base.agent, this.now());
     o.sawWork.delete(base.agent);
     const why = msg('auto.handshake', { agent: base.agent });
-    const { confirm: _confirm, ...rest } = base;
+    const { confirm: _confirm, need: _need, ...rest } = base;
     this.set(officeId, o, { ...rest, state: 'handshake', messageMsg: why, message: koText(why) });
     this.opts.log?.('harness handshake sent', { office: officeId, agent: base.agent });
     this.ensureTimer();
+    return 'sent';
   }
 
   private ensureTimer(): void {
@@ -471,6 +579,7 @@ export class AutoStarter {
             o.sentAt.delete(a.agent);
             o.sawWork.delete(a.agent);
             o.goneAt.delete(a.agent);
+            o.unknownSince.delete(a.agent);
             this.opts.log?.('harness autostart agent gone', { office: officeId, agent: a.agent, state: a.state });
             this.opts.onChange?.(officeId);
           }

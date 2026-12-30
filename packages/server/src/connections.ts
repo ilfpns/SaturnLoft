@@ -3,7 +3,7 @@ import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { LicenseProviderConfig } from '@oma/ee/license';
-import { keyOptional, msg, parsePricing, PROVIDERS, REMOTE_DEFAULT_PORT, type ConnectionInfo, type ConnectionInput, type Msg, type PricingTable, type Provider, type RemoteSettings } from '@oma/shared';
+import { isSummaryLang, keyOptional, msg, parsePricing, PROVIDERS, REMOTE_DEFAULT_PORT, type ConnectionInfo, type ConnectionInput, type Msg, type PricingTable, type Provider, type RemoteSettings, type SummaryLang } from '@oma/shared';
 
 /** config.json에 저장되는 연결 (apiKey 원문 포함 — 이 파일 밖으로 내보내지 않는다) */
 export interface Connection extends ConnectionInput {
@@ -23,6 +23,8 @@ interface ConfigFile {
   autoStart?: unknown;
   /** Phone access (B40): { enabled, bind, port }. Off unless the user turns it on in the local UI */
   remote?: unknown;
+  /** The web app's language (dev-70): result summaries are written in it. Only the local UI sets it */
+  uiLang?: unknown;
 }
 
 /** `ee` in config.json */
@@ -156,6 +158,23 @@ export class ConnectionStore {
     for (const [k, v] of Object.entries(prev)) if (v === true && k !== root) next[k] = true;
     if (on) next[root] = true;
     await this.save({ ...cfg, autoStart: next });
+  }
+
+  /** The web app's language (summary language for harness agents). Unset/unreadable → en */
+  async uiLang(): Promise<SummaryLang> {
+    try {
+      const v = (await this.load()).uiLang;
+      return isSummaryLang(v) ? v : 'en';
+    } catch {
+      return 'en';
+    }
+  }
+
+  /** Writes only when it changes (the web sends it on every load) */
+  async setUiLang(lang: SummaryLang): Promise<void> {
+    const cfg = await this.load();
+    if (cfg.uiLang === lang) return;
+    await this.save({ ...cfg, uiLang: lang });
   }
 
   /** Phone access settings. Unreadable → off */

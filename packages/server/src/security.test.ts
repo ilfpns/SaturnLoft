@@ -122,6 +122,23 @@ describe('CSRF guard on UI-only mutations', () => {
   });
 });
 
+describe('app language for result summaries (dev-70)', () => {
+  it('PUT /api/ui-lang needs the session token, accepts en|ko only, persists, writes only on change', async () => {
+    const a = await build();
+    expect((await a.inject({ url: '/api/ui-lang' })).json()).toEqual({ lang: 'en' });
+    expect((await a.inject({ method: 'PUT', url: '/api/ui-lang', headers: { origin: UI.origin }, payload: { lang: 'ko' } })).statusCode).toBe(403);
+    expect((await a.inject({ method: 'PUT', url: '/api/ui-lang', headers: UI, payload: { lang: 'ja' } })).statusCode).toBe(400);
+    expect((await a.inject({ method: 'PUT', url: '/api/ui-lang', headers: UI, payload: { lang: 'ko' } })).json()).toEqual({ lang: 'ko' });
+    expect((await a.inject({ url: '/api/ui-lang' })).json()).toEqual({ lang: 'ko' });
+    expect(await new ConnectionStore(join(dir, 'c.json')).uiLang()).toBe('ko');
+    const { stat } = await import('node:fs/promises');
+    const before = (await stat(join(dir, 'c.json'))).mtimeMs;
+    await new Promise((r) => setTimeout(r, 20));
+    await a.inject({ method: 'PUT', url: '/api/ui-lang', headers: UI, payload: { lang: 'ko' } });
+    expect((await stat(join(dir, 'c.json'))).mtimeMs).toBe(before);
+  });
+});
+
 describe('committed .oma/ is untrusted (no auto-dispatch from cloned repos)', () => {
   const git = (cwd: string, ...args: string[]) =>
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });

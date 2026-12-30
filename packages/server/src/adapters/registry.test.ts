@@ -107,3 +107,21 @@ describe('AdapterRegistry re-detection', () => {
     await vi.waitFor(() => expect(events.some((e) => e.agentId === 'cc:s1')).toBe(true));
   });
 });
+
+describe('qa-23 M2: a started adapter that stops answering is not "running"', () => {
+  it('herdr server stops → /api/sources herdr running:false; back → true', async () => {
+    const { HerdrAdapter } = await import('./herdr.ts');
+    let up = true;
+    const herdr = new HerdrAdapter({ run: async () => (up ? { result: { agents: [] } } : Promise.reject(new Error('server_not_running'))), intervalMs: 60_000 });
+    const registry = new AdapterRegistry([herdr], { redetectMs: 0 });
+    await registry.startAll(() => undefined);
+    expect(registry.list()[0]).toMatchObject({ id: 'herdr', running: true });
+    up = false;
+    await herdr.poll(() => undefined);
+    expect(registry.list()[0]).toMatchObject({ id: 'herdr', detected: true, running: false });
+    up = true;
+    await herdr.poll(() => undefined);
+    expect(registry.list()[0]).toMatchObject({ running: true });
+    await registry.stopAll();
+  });
+});

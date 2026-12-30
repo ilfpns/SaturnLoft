@@ -34,11 +34,15 @@ describe('pane start command', () => {
 });
 
 /** 가짜 herdr: 호출을 기록하고 상황별로 응답 */
-function fakeHerdr(o: { tabs?: { tab_id: string; label: string; workspace_id: string }[]; panes?: { pane_id: string; tab_id: string }[]; live?: string[]; startError?: string }) {
+function fakeHerdr(o: { tabs?: { tab_id: string; label: string; workspace_id: string }[]; panes?: { pane_id: string; tab_id: string }[]; live?: string[]; startError?: string; startMessage?: string; noWorkspace?: boolean; down?: boolean }) {
   const calls: string[][] = [];
   const exec: HerdrExec = async (args) => {
     calls.push(args);
     const [a, b] = args;
+    if (o.down) throw new HerdrCallError('{"id":"cli","error":{"code":"server_not_running","message":"no herdr server is running at /tmp/x.sock"}}', 'server_not_running');
+    if (a === 'tab' && b === 'create' && o.noWorkspace) throw new HerdrCallError('{"error":{"code":"workspace_not_found","message":"no active workspace"}}', 'workspace_not_found');
+    if (a === 'workspace' && b === 'create') return JSON.stringify({ result: { workspace: { workspace_id: 'w2' }, tab: { tab_id: 'w2:t1' }, root_pane: { pane_id: 'w2:p1' } } });
+    if ((a === 'tab' && b === 'rename') || (a === 'pane' && b === 'close')) return '{"result":{}}';
     if (a === 'tab' && b === 'list') return JSON.stringify({ result: { tabs: o.tabs ?? [] } });
     if (a === 'pane' && b === 'list') return JSON.stringify({ result: { panes: o.panes ?? [] } });
     if (a === 'tab' && b === 'create') return JSON.stringify({ result: { tab: { tab_id: 'w1:t9' }, root_pane: { pane_id: 'w1:p20' } } });
@@ -48,7 +52,7 @@ function fakeHerdr(o: { tabs?: { tab_id: string; label: string; workspace_id: st
       throw new HerdrCallError('{"error":{"code":"agent_not_found"}}', 'agent_not_found');
     }
     if (a === 'agent' && b === 'start') {
-      if (o.startError) throw new HerdrCallError(`{"error":{"code":"${o.startError}"}}`, o.startError);
+      if (o.startError) throw new HerdrCallError(`{"error":{"code":"${o.startError}","message":"${o.startMessage ?? o.startError}"}}`, o.startError);
       return '{"result":{}}';
     }
     throw new Error(`unexpected herdr ${args.join(' ')}`);
@@ -96,9 +100,27 @@ describe('PaneStarter (fake herdr)', () => {
       expect(h.calls.filter((c) => c[1] === 'start')).toHaveLength(1); // 다시 시도하지도 않는다
     }
   });
-  it('other start errors → 502 with the pane id', async () => {
+  it('qa-23 M9: no herdr workspace yet → creates one in the repo folder (tab label = prefix) and starts there', async () => {
+    const h = fakeHerdr({ noWorkspace: true });
+    expect(await new PaneStarter({ exec: h.exec }).start(t)).toMatchObject({ agent: 'app-dev', paneId: 'w2:p1', state: 'ready' });
+    expect(h.calls).toContainEqual(['workspace', 'create', '--cwd', '/work/app', '--label', 'app', '--no-focus']);
+    expect(h.calls).toContainEqual(['tab', 'rename', 'w2:t1', 'app']);
+  });
+  it('N1/N2: a failed start closes its new pane; exit 127 reads "not installed", no raw JSON', async () => {
+    const h = fakeHerdr({ startError: 'agent_start_failed', startMessage: 'failed to start claude: command exited with status 127' });
+    const r = await new PaneStarter({ exec: h.exec }).start(t);
+    expect(r).toMatchObject({ status: 502, errorMsg: { code: 'pane.startFailed', params: { error: { code: 'herdr.toolMissing', params: { tool: 'Claude Code' } } } } });
+    expect('error' in r && r.error).not.toContain('{');
+    expect(h.calls.filter((c) => c[0] === 'pane' && c[1] === 'close')).toEqual([['pane', 'close', 'w1:p20']]);
+  });
+  it('qa-23 M2: herdr server not running → 503 with a plain reason', async () => {
+    const r = await new PaneStarter({ exec: fakeHerdr({ down: true }).exec }).start(t);
+    expect(r).toMatchObject({ status: 503, errorMsg: { params: { error: { code: 'herdr.notRunning' } } } });
+  });
+  it('start timeout → 504 "timed out" and the new pane is closed (N1, N3)', async () => {
     const h = fakeHerdr({ startError: 'timeout' });
-    expect(await new PaneStarter({ exec: h.exec }).start(t)).toMatchObject({ status: 502, error: expect.stringContaining('w1:p20') });
+    expect(await new PaneStarter({ exec: h.exec }).start(t)).toMatchObject({ status: 504, errorMsg: { code: 'pane.startTimedOut' } });
+    expect(h.calls.filter((c) => c[0] === 'pane' && c[1] === 'close')).toEqual([['pane', 'close', 'w1:p20']]);
   });
   it('already live → 409 without creating anything; plan lists it', async () => {
     const h = fakeHerdr({ live: ['app-dev'] });

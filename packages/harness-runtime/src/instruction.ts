@@ -1,5 +1,5 @@
 import { readdir } from 'node:fs/promises';
-import { HARNESS_DEFAULT_RESULT, HARNESS_LEGACY_DEFAULT_RESULT, resultFormatText, type RoleDef, type Task } from '@oma/shared';
+import { HARNESS_DEFAULT_RESULT, HARNESS_LEGACY_DEFAULT_RESULT, resultFormatText, type RoleDef, type SummaryLang, type Task } from '@oma/shared';
 import { OMA_DIR } from '@oma/harness-core';
 
 const INTEGRATION = 'oma/integration';
@@ -60,10 +60,12 @@ export interface InstructionInput {
   reviewRange?: string;
   /** 재시도: 지난 실패 설명 */
   previousFailure?: string | undefined;
+  /** 사용자 앱 화면 언어 — 요약 파일 값을 이 언어로 (없으면 en, dev-70) */
+  summaryLang?: SummaryLang;
 }
 
-/** 지시 파일 본문. 언어는 역할 lang (en이 아니면 그 언어로 쓰라고 덧붙인다) */
-export function renderInstruction({ task, role, agentName, workdir, resultPath, previousFailure, root, reviewRange }: InstructionInput): string {
+/** 지시 파일 본문. 요약 값은 summaryLang, 자세히 파일은 역할 lang (en이 아니면 그 언어로 쓰라고 덧붙인다) */
+export function renderInstruction({ task, role, agentName, workdir, resultPath, previousFailure, root, reviewRange, summaryLang }: InstructionInput): string {
   const inWorktree = !!root && root !== workdir;
   const roleFile = inWorktree || reviewRange ? `${root ?? ''}/${OMA_DIR}/roles/${role.name}.md` : `${OMA_DIR}/roles/${role.name}.md`;
   const lines = [
@@ -105,12 +107,12 @@ export function renderInstruction({ task, role, agentName, workdir, resultPath, 
   lines.push(
     '',
     '## Result',
-    resultFormatText(inWorktree || reviewRange ? `${root ?? ''}/${resultPath}` : resultPath, role.name),
+    resultFormatText(inWorktree || reviewRange ? `${root ?? ''}/${resultPath}` : resultPath, role.name, summaryLang),
   );
   if (!(inWorktree || reviewRange)) lines.push('', 'Paths are relative to the repository root.');
   const extra = role.result?.trim();
   if (extra && extra !== HARNESS_DEFAULT_RESULT && extra !== HARNESS_LEGACY_DEFAULT_RESULT) lines.push('', 'Your role also asks the summary to cover:', extra);
-  if (role.lang && role.lang !== 'en') lines.push('', `Write the result file in language: ${role.lang}.`);
+  if (role.lang && role.lang !== 'en') lines.push('', `Write the detail file in language: ${role.lang}.`);
   lines.push('');
   return lines.join('\n');
 }

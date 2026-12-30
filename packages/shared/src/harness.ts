@@ -97,6 +97,11 @@ export interface HarnessLock {
   pid: number;
   startedAt: string;
   host: string;
+  /** v2 (qa-23 M3): stable machine id (hash), the holder process start time, the holder's periodic heartbeat */
+  v?: 2;
+  hostId?: string;
+  pidStartedAt?: string;
+  heartbeatAt?: string;
 }
 
 /** GET /api/offices/:id/harness */
@@ -107,6 +112,8 @@ export interface HarnessStatus {
   /** config.json을 읽지 못했을 때 */
   configError?: string;
   configErrorMsg?: Msg;
+  /** `.oma/` is committed to git (HEAD) → the runtime won't start (qa-23 M8: the UI shows the reason and the fix) */
+  committed?: boolean;
   roles: RoleFileInfo[];
   /** 역할 사이의 점검 (orchestrator 중복, git: write 여러 개 등) */
   officeIssues: RoleIssue[];
@@ -172,12 +179,22 @@ export const HARNESS_LEGACY_DEFAULT_RESULT = '- Summary / Files changed / Verifi
 /** `…-result.md` → `…-detail.md` (`<N>` 자리표시도 그대로) */
 export const detailPathOf = (resultPath: string) => resultPath.replace(/-result\.md$/, '-detail.md');
 
-/** 2층 결과 형식 한 문단 (영어, 한 줄) — 결과 경로·역할 이름만 들어간다 */
-export function resultFormatText(resultPath: string, roleName: string): string {
+/** 앱 화면 언어 (요약 파일 값의 언어, dev-70). 서버는 웹이 알려 준 값을 기억한다 */
+export type SummaryLang = 'en' | 'ko';
+export const SUMMARY_LANGS: readonly SummaryLang[] = ['en', 'ko'];
+export const isSummaryLang = (v: unknown): v is SummaryLang => v === 'en' || v === 'ko';
+const SUMMARY_LANG_NAME: Record<SummaryLang, string> = { en: 'English', ko: 'Korean' };
+
+/**
+ * 2층 결과 형식 한 문단 (영어, 한 줄) — 결과 경로·역할 이름·요약 언어만 들어간다.
+ * 요약 값은 사용자 화면 언어로, 필드 키와 마지막 줄은 영어 그대로 (파싱용, dev-70)
+ */
+export function resultFormatText(resultPath: string, roleName: string, lang: SummaryLang = 'en'): string {
   return [
     `Write the result to ${resultPath} in two layers.`,
     `Summary (that file, at most ${RESULT_SUMMARY_MAX_LINES} lines): one line per field — ${RESULT_SUMMARY_FIELDS.map((f) => `${f}:`).join(' ')} (blocking: only for reviews; detail: the detail file path or none).`,
-    `Details (long logs, diffs, reasoning) go in ${detailPathOf(resultPath)}; skip it if the summary says everything.`,
+    `Write the summary values in ${SUMMARY_LANG_NAME[lang]} (the user's app language); keep the field keys exactly as written above, in English.`,
+    `Details (long logs, diffs, reasoning) go in ${detailPathOf(resultPath)}, in any language; skip it if the summary says everything.`,
     `The last line of the summary must be exactly "${roleName} done" or "${roleName} failed".`,
   ].join(' ');
 }

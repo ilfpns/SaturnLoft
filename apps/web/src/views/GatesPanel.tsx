@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Gate, GateDetail, GateKind, RepoState } from '@oma/shared';
+import type { Gate, GateDetail, GateKind, IntegrationPreview, RepoState } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { relTime } from '../time.ts';
-import { approveGate, createGate, fetchGates, rejectGate } from '../api.ts';
+import { approveGate, createGate, discardIntegration, fetchGates, fetchIntegration, rejectGate } from '../api.ts';
 import { ActionDialogs, ActionToasts, Modal, useActionCtl } from '../components/RepoActions.tsx';
 import { More, Notice, StatusDot, StatusPill } from '../components/ui.tsx';
 import { labels, msgText, t } from '../i18n/index.ts';
@@ -224,6 +224,65 @@ function GateCard({
   );
 }
 
+/**
+ * qa-23 M5: `oma/integration` holds work nobody approved (left from an earlier harness, or a rejected merge).
+ * Inline (no second dialog): what it is, the commits that would be parked, and "Discard integration" after a confirm.
+ * Nothing is deleted — the content stays in the `oma/parked-…` branch; user branches are untouched.
+ */
+export function IntegrationCarry({ officeId, pv, onDone, onToast }: { officeId: string; pv: IntegrationPreview; onDone: () => void; onToast: (text: string, kind: 'ok' | 'warn' | 'err', sticky?: boolean) => void }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const c = pv.carried;
+  const why = c ? [c.leftover ? t('integ.leftover') : '', c.gates.length ? t('integ.rejected', { gates: c.gates.join(', ') }) : ''].filter(Boolean).join(' ') : t('integ.unapproved');
+  const discard = async () => {
+    setBusy(true);
+    try {
+      const r = await discardIntegration(officeId);
+      onToast(t('integ.discarded', { branch: r.parkAs, to: r.to }), 'ok', true);
+      setOpen(false);
+      onDone();
+    } catch (e) {
+      onToast(t('integ.discardFailed', { error: (e as Error).message }), 'warn', true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="integ-carry" role="status">
+      <Notice
+        tone="wait"
+        title={t('integ.title', { n: pv.commits.length, from: pv.from })}
+        sub={why}
+        action={
+          <button className="btn sm" type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+            {open ? t('common.cancel') : t('integ.discardBtn')}
+          </button>
+        }
+      />
+      {open && (
+        <div className="integ-preview">
+          <p className="small">{t('integ.previewBody', { from: pv.from, to: pv.to, branch: pv.parkAs })}</p>
+          <ul className="integ-commits mono-sm">
+            {pv.commits.slice(0, 20).map((x) => (
+              <li key={x.short}>
+                <span className="muted">{x.short}</span> {x.subject}
+              </li>
+            ))}
+            {pv.commits.length > 20 && <li className="muted">{t('integ.more', { n: pv.commits.length - 20 })}</li>}
+          </ul>
+          <p className="small muted">{t('integ.files', { n: pv.files.length })}</p>
+          {pv.busy > 0 && <p className="small warn-text">{t('integ.busyNote', { n: pv.busy })}</p>}
+          <div className="ez-row ez-wrap">
+            <button className="btn btn-danger" type="button" disabled={busy || pv.busy > 0} onClick={() => void discard()}>
+              {busy ? t('common.reading') : t('integ.confirm', { branch: pv.parkAs })}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** 작업 그래프 → "게이트": main 머지·push·PR 승인 대기 목록 */
 export function GatesPanel({ officeId, onClose, onToast }: { officeId: string; onClose: () => void; onToast: (text: string, kind: 'ok' | 'warn' | 'err', sticky?: boolean) => void }) {
   const gates = useStore((s) => s.gates[officeId]);
@@ -247,6 +306,21 @@ export function GatesPanel({ officeId, onClose, onToast }: { officeId: string; o
 
   const list = useMemo(() => sortGates(gates ?? []), [gates]);
   const pending = list.filter((g) => g.status === 'pending');
+  // M5: unapproved work in integration (carried into the next merge, or left after a reject)
+  const [integ, setInteg] = useState<IntegrationPreview | null>(null);
+  const [integSeq, setIntegSeq] = useState(0);
+  const mergeIds = list.filter((g) => g.kind === 'merge-main').map((g) => `${g.id}:${g.status}`).join(',');
+  useEffect(() => {
+    let alive = true;
+    fetchIntegration(officeId)
+      .then((p) => alive && setInteg(p))
+      .catch(() => alive && setInteg(null));
+    return () => {
+      alive = false;
+    };
+  }, [officeId, integSeq, mergeIds]);
+  const pendingMerge = pending.some((g) => g.kind === 'merge-main');
+  const showCarry = !!integ && integ.commits.length > 0 && (!!integ.carried || !pendingMerge);
   const decided = list.filter((g) => g.status !== 'pending').slice(0, 12);
   const pendingN = pending.length;
   const askKinds = gateAskKinds(pending);
@@ -321,6 +395,7 @@ export function GatesPanel({ officeId, onClose, onToast }: { officeId: string; o
           />
         )}
         {error && <p className="note err-text">{t('gate.loadFailed', { error })}</p>}
+        {showCarry && integ && <IntegrationCarry officeId={officeId} pv={integ} onDone={() => setIntegSeq((n) => n + 1)} onToast={onToast} />}
         {!error && !gates && <p className="modal-summary">{t('common.reading')}</p>}
         {gates && pendingN === 0 && (
           <div className="ez-empty">

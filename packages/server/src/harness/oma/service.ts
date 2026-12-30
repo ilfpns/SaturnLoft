@@ -113,6 +113,11 @@ export class OmaService {
     return { root, config: cfg, roles, roleErrors, readConfig: reread };
   }
 
+  /** `.oma/`가 HEAD에 커밋돼 있나 (런타임이 돌고 있는 동안에도 확인 — M8) */
+  committed(root: string): Promise<boolean> {
+    return omaCommitted(this.opts.runner, root);
+  }
+
   async status(officeId: string): Promise<HarnessStatus | OmaError> {
     const o = await this.office(officeId);
     return isOmaError(o) ? o : this.read(o);
@@ -135,6 +140,7 @@ export class OmaService {
       suggestedTestCommand,
     };
     if (config) status.config = config;
+    if (cfg !== null && (await omaCommitted(this.opts.runner, root))) status.committed = true;
     if (cfg && 'error' in cfg) {
       status.configError = cfg.error;
       if (cfg.errorMsg) status.configErrorMsg = cfg.errorMsg;

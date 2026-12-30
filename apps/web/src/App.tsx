@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import { MasterPanel } from './universe/MasterPanel.tsx';
 import { WaitingPop } from './universe/WaitingPop.tsx';
+import { HandoffOffer } from './views/HandoffOffer.tsx';
 import { shownMode, useStore, type View } from './store.ts';
 import { Head, Rail } from './components/shell/Shell.tsx';
 import { Starfield } from './components/shell/Starfield.tsx';
@@ -26,6 +27,7 @@ import { retryableLazy, RouteBoundary } from './routes.tsx';
 import { allowedView, REMOTE } from './remote/mode.ts';
 import { AddHomeHint, RemoteGate, RemoteTabs, RemoteUnreachable, useAddHomeOnce } from './remote/RemoteChrome.tsx';
 import { watchPhoneStatus } from './remote/status.ts';
+import { watchUiLang } from './api.ts';
 // 오피스 외 뷰는 열 때 불러온다 (작업 그래프의 xyflow 등으로 첫 화면이 무거워지지 않게).
 // 첫 연결 뒤 한가할 때 미리 받아 둔다: 조각도 같은 서버가 주므로, 끊긴 뒤 처음 여는 뷰가 오류 화면이 되지 않게
 const routes = {
@@ -139,6 +141,8 @@ function AppMain() {
   // laptop: keep the "Phone access on" chip honest (sec-15 S1)
   useEffect(() => (REMOTE ? undefined : watchPhoneStatus()), []);
   const [addHome, setAddHome] = useAddHomeOnce();
+  // app language → server (result summaries are written in it, dev-70); again after a reconnect
+  useEffect(() => (REMOTE || !connected ? undefined : watchUiLang()), [connected]);
 
   // 처음 연결되면 나머지 뷰 조각을 미리 받아 둔다
   useEffect(() => {
@@ -326,6 +330,7 @@ function AppMain() {
       {REMOTE && addHome && <AddHomeHint onClose={() => setAddHome(false)} />}
       <ShortcutHelp />
       {!REMOTE && <AssignDialog />}
+      {!REMOTE && <HandoffOffer />}
       <VersionBanner />
       {!classic && !REMOTE && <WaitingPop />}
       <Notice />

@@ -951,6 +951,91 @@ table.fields {
 .task-side .modal-pre {
   flex-shrink: 0;
 }
+/* 결과 요약 (dev-70): 이름표 왼쪽 · 값 오른쪽, 좁은 패널은 위아래 */
+.rs-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.rs-row {
+  display: grid;
+  grid-template-columns: 7.5em minmax(0, 1fr);
+  gap: 2px 10px;
+  min-width: 0;
+}
+.rs-row dt {
+  font-size: 12px;
+  color: var(--p-label);
+  padding-top: 2px;
+}
+.rs-row dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--p-text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.rs-val {
+  white-space: pre-line;
+  overflow-wrap: normal;
+  word-break: keep-all;
+  min-width: 0;
+}
+.rs-clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.rs-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.rs-mono {
+  font-family: var(--mono);
+  font-size: 12px;
+  background: none;
+  padding: 0;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.rs-more,
+.rs-link {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+}
+.rs-more {
+  margin-top: 2px;
+}
+.rs-link {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  max-width: 100%;
+}
+.rs-more:focus-visible,
+.rs-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (max-width: 480px) {
+  .rs-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .modal-pre.test-tail {
   font-size: 11px;
   max-height: 220px;
@@ -12158,5 +12243,99 @@ html.dh-minanim .dh-card {
   .head.hf-assign .btn.head-primary,
   .head.hf-phone .btn.pa-head-on {
     width: 44px;
+  }
+}
+
+/* ─── dev-71 (qa-23): herdr stopped hint, committed .oma, Universe hand-off offer, start cancel/retry, discard integration ─── */
+.herdr-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 6px;
+}
+.herdr-start code,
+.committed-cmd code {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 12px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--glass);
+  border: 1px solid var(--glass-card-edge);
+}
+.herdr-start .copy,
+.committed-cmd .copy {
+  position: static;
+}
+.committed-cmd {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 0 4px;
+}
+.autostart-starting {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.autostart-fix {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.handoff-offer {
+  position: fixed;
+  left: 50%;
+  bottom: 72px;
+  transform: translateX(-50%);
+  z-index: 45;
+  width: min(560px, calc(100vw - 24px));
+  padding: 10px 12px 4px;
+  border-radius: 14px;
+  background: var(--glass);
+  border: 1px solid var(--glass-card-edge);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 35%);
+}
+.handoff-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.handoff-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.handoff-offer .autostart-bar {
+  margin-bottom: 6px;
+}
+.integ-carry {
+  margin: 0 0 12px;
+}
+.integ-preview {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--glass-card-edge);
+}
+.integ-commits {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+  max-height: 180px;
+  overflow: auto;
+}
+.integ-commits li {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 560px) {
+  .handoff-offer {
+    bottom: 64px;
   }
 }

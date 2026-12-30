@@ -103,7 +103,11 @@ const GIT_WRITE_RULES: Record<string, Rule> = {
   // 이름 검사 (읽기)
   'check-ref-format': (r) => r.length === 2 && r[0] === '--branch' && safeName(r[1]),
   fetch: (r) => r[0] === '--prune' && (r.length === 1 || (r.length === 2 && safeName(r[1]))),
-  switch: (r) => (r.length === 1 && (safeName(r[0]) || r[0] === '--detach')) || (r.length === 2 && r[0] === '-c' && safeName(r[1])),
+  switch: (r) =>
+    (r.length === 1 && (safeName(r[0]) || r[0] === '--detach')) ||
+    (r.length === 2 && r[0] === '-c' && safeName(r[1])) ||
+    // 하네스 "통합 비우기" (qa-23 M5): oma/integration만 기본 브랜치로 되돌린다 — 지금 내용은 먼저 oma/parked-* 브랜치로 남긴다
+    (r.length === 3 && r[0] === '-C' && r[1] === 'oma/integration' && safeName(r[2])),
   add: (r) => r[0] === '--' && r.length > 1 && r.slice(1).every(safePath),
   // 하네스: oma/* 브랜치 만들기만 (`branch oma/x <시작점>`). 삭제·이름 바꾸기·강제는 없다
   branch: (r) => r.length === 2 && isOmaBranch(r[0]) && safeName(r[1]),

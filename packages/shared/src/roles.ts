@@ -1,5 +1,6 @@
 import { SRV_KO, type Msg } from './messages.ts';
 import type { RoleDef, RoleFileInfo, RoleGitPerm, RoleIssue, RoleKind, RunnerPref } from './harness.ts';
+import type { ConflictAction } from './conflicts.ts';
 
 /** 하네스 "역할" 탭 (plan-2 §2.3, §9.1): 역할 폼·pane 띄우기·`/oma-agent` 스킬 설치 */
 
@@ -115,6 +116,8 @@ export interface AutoStartAgent {
    * herdr가 Codex의 폴더 신뢰 화면을 idle로 보고하면 핸드셰이크의 Enter가 신뢰를 승인할 수 있어서, herdr 상태만 믿지 않는다.
    */
   confirm?: boolean;
+  /** trust-pending: 화면이 사람 할 일을 보여 준다 (로그인·첫 실행·폴더 신뢰·권한 질문 — qa-23 M1). 앱은 키를 보내지 않는다 */
+  need?: 'login' | 'first-run' | 'trust' | 'permission';
   message?: string;
   messageMsg?: Msg;
   /** 마지막으로 상태가 바뀐 시각 */
@@ -149,6 +152,8 @@ export interface AutoStartPlan {
   /** 시작을 막는 것 (충돌·예산·레이트리밋) — 있으면 시작 거절 */
   blockers: string[];
   blockersMsg?: Msg[];
+  /** 막는 충돌 중 앱에서 바로 고를 수 있는 것 (위험 수용·Claude로 바꾸기 — qa-23 M7: 막힌 이유만 보이고 할 일이 없지 않게) */
+  blockerActions?: { conflictId: string; code?: string; what: string; whatMsg?: Msg; actions: ConflictAction[] }[];
 }
 
 /** GET /api/offices/:id/autostart */
@@ -161,6 +166,10 @@ export interface AutoStartStatus {
   /** 대기 중인 Task가 필요로 하는데 herdr에 없는 역할 */
   needed: string[];
   agents: AutoStartAgent[];
+  /** herdr가 설치돼 있지만 응답하지 않는다 (서버가 꺼짐 — qa-23 M2) */
+  herdrDown?: 'not-running' | 'error';
+  /** 지금 에이전트를 띄우는 중 (취소할 수 있다 — N3) */
+  starting?: boolean;
 }
 
 /** GET /api/skills/oma-agent — `~/.claude/skills/oma-agent/` */

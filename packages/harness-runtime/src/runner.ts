@@ -2,6 +2,7 @@ import { msg, type Msg, type RoleDef, type RunnerId, type RunnerPref, type Task,
 import type { HerdrPane, HerdrStatus } from '@oma/harness-core';
 import type { HerdrDispatcher, PromptResult } from './dispatcher.ts';
 import { promptText } from './instruction.ts';
+import { judgeScreen, SCREEN_LINES } from './screen.ts';
 
 /**
  * 러너 (plan-5 §6.2, D50·D51): Task를 실제로 실행시키는 방식.
@@ -123,7 +124,7 @@ export class HerdrRunner implements Runner {
   }
 
   start(run: RunStart): Promise<PromptResult> {
-    return this.dispatcher.prompt(run.agent, promptText(run.instructionPath));
+    return this.prompt(run.agent, promptText(run.instructionPath));
   }
 
   async status(ref: RunRef): Promise<RunStatus | undefined> {
@@ -135,8 +136,13 @@ export class HerdrRunner implements Runner {
     return false;
   }
 
-  /** 텍스트 보내기 (/clear 등) */
-  prompt(name: string, text: string): Promise<PromptResult> {
+  /**
+   * 텍스트 보내기 (지시·/clear 등). 화면이 로그인·첫 실행·신뢰·권한 질문이면 보내지 않는다 (qa-23 M1: herdr가 그 화면도 idle로 본다).
+   * 화면을 못 읽으면 herdr 상태만 믿는다 (보내기도 같은 herdr 호출이라 함께 실패한다)
+   */
+  async prompt(name: string, text: string): Promise<PromptResult> {
+    const screen = await this.dispatcher.read(name, SCREEN_LINES).then(judgeScreen, () => undefined);
+    if (screen?.state === 'needs-user') return { ok: false, blocked: true, message: `${name} is waiting for you in its terminal (${screen.need}: ${screen.match})` };
     return this.dispatcher.prompt(name, text);
   }
 

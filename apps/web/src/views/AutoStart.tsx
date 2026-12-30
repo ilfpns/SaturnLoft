@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AutoStartAgent, AutoStartPlace, AutoStartPlan, AutoStartStatus } from '@oma/shared';
-import { confirmAgentReady, fetchAutoStart, focusAgentPane, planAutoStart, runAutoStart } from '../api.ts';
+import { cancelAutoStart, confirmAgentReady, conflictAction, fetchAutoStart, focusAgentPane, planAutoStart, runAutoStart } from '../api.ts';
 import { Modal } from '../components/RepoActions.tsx';
 import { Notice } from '../components/ui.tsx';
 import { labels, msgText, t } from '../i18n/index.ts';
@@ -22,7 +22,7 @@ export function useAutoStart(officeId: string | undefined, active: boolean): [Au
       .then(setStatus)
       .catch(() => setStatus(null));
   }, [officeId]);
-  const busy = inProgress(status).length > 0;
+  const busy = inProgress(status).length > 0 || !!status?.starting;
   useEffect(() => {
     setStatus(null);
   }, [officeId]);
@@ -64,14 +64,55 @@ async function markReady(officeId: string, agent: string, onToast: Toast, onChan
   onChanged();
 }
 
+/** 실패한 줄의 "다시 시도": 그 역할만 다시 띄운다 (N2) */
+async function retry(officeId: string, role: string, onToast: Toast, onChanged: () => void): Promise<void> {
+  try {
+    await runAutoStart(officeId, false, [role]);
+  } catch (e) {
+    onToast(t('auto.startFailed', { error: (e as Error).message }), 'warn');
+  }
+  onChanged();
+}
+
+/** trust-pending 줄의 글: 화면이 사람 할 일을 보여 주면 그 이유 (M1), Codex 클릭 대기, 그 밖엔 신뢰 대기 */
+function pendingLabel(a: AutoStartAgent): string {
+  if (a.need) return msgText(a.messageMsg, a.message ?? STATE_LABEL['trust-pending']);
+  if (a.messageMsg?.code === 'auto.checkingScreen') return msgText(a.messageMsg, STATE_LABEL['trust-pending']);
+  return a.confirm ? t('auto.st.confirm') : STATE_LABEL['trust-pending'];
+}
+
 /** 작업 화면 위 "팀 에이전트" 띠: 띄우는 중·신뢰 대기·연결 확인·연결됨, 그리고 (동의 전이면) 띄우기 권유 */
 export function AutoStartBar({ officeId, status, now, onOffer, onToast, onChanged }: { officeId: string; status: AutoStartStatus | null; now: number; onOffer: () => void; onToast: Toast; onChanged?: () => void }) {
   const list = barAgents(status, now);
   const [readying, setReadying] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
   const offer = shouldOffer(status);
   if (!list.length && !offer) return null;
+  const changed = () => onChanged?.();
   return (
     <div className="autostart-bar" role="status" aria-label={t('auto.barTitle')}>
+      {status?.starting && (
+        <div className="autostart-starting">
+          <span className="muted small">{t('auto.startingNow')}</span>
+          <button
+            className="btn sm"
+            type="button"
+            disabled={cancelling}
+            onClick={() => {
+              setCancelling(true);
+              void cancelAutoStart(officeId)
+                .catch((e: Error) => onToast(t('auto.cancelFailed', { error: e.message }), 'warn'))
+                .finally(() => {
+                  setCancelling(false);
+                  changed();
+                });
+            }}
+          >
+            {t('common.cancel')}
+          </button>
+        </div>
+      )}
       {offer && (
         <Notice
           tone="wait"
@@ -79,7 +120,7 @@ export function AutoStartBar({ officeId, status, now, onOffer, onToast, onChange
           sub={status!.needed.join(', ')}
           action={
             <button className="btn sm primary" type="button" onClick={onOffer}>
-              {t('auto.startTeam')}
+              {status!.needed.length === 1 ? t('auto.startRole', { role: status!.needed[0]! }) : t('auto.startTeam')}
             </button>
           }
         />
@@ -90,9 +131,22 @@ export function AutoStartBar({ officeId, status, now, onOffer, onToast, onChange
             <li key={a.agent} className={`autostart-row ${a.state}`}>
               <span className="mono-sm">{a.agent}</span>
               <span className={a.state === 'trust-pending' ? 'warn-text' : a.state === 'failed' ? 'err-text' : a.state === 'connected' ? 'ok-text' : 'muted'}>
-                {a.state === 'failed' ? msgText(a.messageMsg, a.message ?? STATE_LABEL.failed) : a.state === 'trust-pending' && a.confirm ? t('auto.st.confirm') : STATE_LABEL[a.state]}
+                {a.state === 'failed' ? msgText(a.messageMsg, a.message ?? STATE_LABEL.failed) : a.state === 'trust-pending' ? pendingLabel(a) : STATE_LABEL[a.state]}
               </span>
-              {a.state === 'trust-pending' && (
+              {a.state === 'failed' && (
+                <button
+                  className="btn sm"
+                  type="button"
+                  disabled={retrying === a.role || !!status?.starting}
+                  onClick={() => {
+                    setRetrying(a.role);
+                    void retry(officeId, a.role, onToast, changed).finally(() => setRetrying(null));
+                  }}
+                >
+                  {t('auto.retry')}
+                </button>
+              )}
+              {(a.state === 'trust-pending' || (a.state === 'failed' && a.paneId)) && (
                 <button className="btn sm" type="button" onClick={() => void openPane(officeId, a.agent, onToast)}>
                   {t('auto.openPane')}
                 </button>
@@ -188,6 +242,29 @@ export function AutoStartDialog({ officeId, onClose, onStarted, onToast }: { off
                   <li key={i}>{msgText(plan.blockersMsg?.[i], b)}</li>
                 ))}
               </ul>
+              {/* qa-23 M7: what you can do right here (accept the risk / switch the role to Claude), not only the reason */}
+              {plan.blockerActions?.map((c) => (
+                <div key={c.conflictId} className="autostart-fix">
+                  {c.code && <span className="ez-chip">{c.code}</span>}
+                  {c.actions.map((a) => (
+                    <button
+                      key={a.id}
+                      type="button"
+                      className="btn sm"
+                      disabled={busy}
+                      onClick={() => {
+                        setBusy(true);
+                        void conflictAction(c.conflictId, a.id)
+                          .then(() => planAutoStart(officeId).then(setPlan))
+                          .catch((e: Error) => setError(t('auto.fixFailed', { error: e.message })))
+                          .finally(() => setBusy(false));
+                      }}
+                    >
+                      {msgText(a.labelMsg, a.label)}
+                    </button>
+                  ))}
+                </div>
+              ))}
             </div>
           )}
           <label className="hx-check">

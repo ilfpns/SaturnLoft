@@ -128,8 +128,15 @@ export interface ServerInfo {
 export interface HerdrCheck {
   /** herdr binary found now (HERDR_BIN_PATH or PATH, looked up on every request) */
   installed: boolean;
-  /** this server was started with herdr, so the harness can send instructions (false + installed = restart needed) */
+  /** this server was started with herdr and the herdr server answers, so the harness can send instructions */
   connected: boolean;
+  /**
+   * this server was started with herdr (false + installed = restart needed). Absent on older servers.
+   * started && !connected = herdr is installed but its server isn't running / answering (qa-23 M2)
+   */
+  started?: boolean;
+  /** why herdr doesn't answer: not-running (no herdr server), no-workspace (server up, no workspace yet — M9), error */
+  down?: 'not-running' | 'no-workspace' | 'error';
 }
 
 /** 어댑터가 만들어 내는 통합 이벤트. 캐릭터와 대시보드는 이것만 본다. */
