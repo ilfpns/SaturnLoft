@@ -8,7 +8,7 @@ import { getLang, msgText, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 import { HerdrRequirement, herdrState, useHerdrCheck } from './HerdrStatus.tsx';
 import { useStore } from '../store.ts';
-import { NotRepoText } from './NotRepo.tsx';
+import { noteHarnessStatus, NotRepoText } from './NotRepo.tsx';
 
 /**
  * 오피스 하네스 (H1): 아직 `.oma/`가 없으면 3단계 설정 (소개·herdr 확인 → 팀 고르기 → 확인, brief-10 §3-11) → 만든 파일 목록, 있으면 읽기 전용 역할 목록.
@@ -18,17 +18,26 @@ export function HarnessDialog({ officeId, onClose }: { officeId: string; onClose
   const [status, setStatus] = useState<HarnessStatus>();
   const [error, setError] = useState<string>();
   const [result, setResult] = useState<HarnessInitResult>();
+  // "Check again" on the not-repo view re-reads the status (the hint says "then check again")
+  const [seq, setSeq] = useState(0);
+  const [checking, setChecking] = useState(false);
 
   useEffect(() => {
     let live = true;
-    fetchHarness(officeId).then(
-      (s) => live && setStatus(s),
-      (e: Error) => live && setError(e.message),
-    );
+    fetchHarness(officeId)
+      .then(
+        (s) => {
+          // keep the Assign dialog / Getting started answer in step (no extra request)
+          noteHarnessStatus(officeId, s);
+          if (live) setStatus(s);
+        },
+        (e: Error) => live && setError(e.message),
+      )
+      .finally(() => live && setChecking(false));
     return () => {
       live = false;
     };
-  }, [officeId]);
+  }, [officeId, seq]);
 
   if (error)
     return (
@@ -50,6 +59,22 @@ export function HarnessDialog({ officeId, onClose }: { officeId: string; onClose
           <h3>{t('tg.notRepoTitle')}</h3>
           <NotRepoText info={status} />
         </div>
+        <footer className="modal-foot">
+          <button type="button" className="btn" onClick={onClose}>
+            {t('common.close')}
+          </button>
+          <button
+            type="button"
+            className="btn primary"
+            disabled={checking}
+            onClick={() => {
+              setChecking(true);
+              setSeq((n) => n + 1);
+            }}
+          >
+            {checking ? t('hd.checking') : t('hd.recheck')}
+          </button>
+        </footer>
       </Modal>
     );
   if (result) return <InitDone result={result} onRoles={() => (setStatus(result.status), setResult(undefined))} onClose={onClose} />;

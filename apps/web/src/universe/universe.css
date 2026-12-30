@@ -703,6 +703,18 @@
   color: var(--muted);
   font-size: 13px;
 }
+/* dev3-45: step 2 for a folder that can't hold a harness — the reason, then what to do */
+.gs-notrepo {
+  color: #e0b85a;
+}
+.gs-hint {
+  flex-basis: 100%;
+  font-size: 12.5px;
+}
+.gs-hint code {
+  font-family: var(--mono);
+  font-size: 12px;
+}
 .gs-card .btn {
   border-radius: 10px;
   clip-path: none;

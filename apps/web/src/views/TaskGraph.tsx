@@ -35,7 +35,7 @@ import { agentsInOffice } from '../offices.ts';
 import { GOAL_CELLS, goalSummary } from './goalPanel.ts';
 import { termTip } from '../components/Term.tsx';
 import { breakable } from '../components/breakable.tsx';
-import { NotRepoCard, type NotRepoInfo } from '../components/NotRepo.tsx';
+import { noteHarnessStatus, NotRepoCard, type NotRepoInfo } from '../components/NotRepo.tsx';
 
 export const TASK_COLORS: Record<TaskStatus, number> = {
   pending: 0x8d8a83,
@@ -398,6 +398,7 @@ export function TaskGraph() {
     let alive = true;
     fetchHarness(officeId)
       .then((s) => {
+        noteHarnessStatus(officeId, s);
         if (!alive) return;
         setCommitted(!!s.committed);
         setNotRepo(s.notRepo ? { root: s.root, notRepo: s.notRepo, ...(s.repoTop ? { repoTop: s.repoTop } : {}) } : undefined);
