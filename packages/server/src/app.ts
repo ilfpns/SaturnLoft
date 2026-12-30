@@ -15,6 +15,8 @@ import { allowedOrigins, registerActionRoutes, type ActionRouteOptions, type Act
 import { registerLocalGate } from './security.ts';
 import { registerHarnessRoutes, type HarnessSource } from './routes/harness.ts';
 import { errBody, isOmaError, omaError, OmaService, type OmaError } from './harness/oma/service.ts';
+import { MasterFlow } from './harness/master/flow.ts';
+import { registerMasterRoutes } from './routes/master.ts';
 import { GitRunner } from './git/exec.ts';
 import { HarnessRuntimes, type HarnessRuntimesOptions, type RuntimeInfoSource } from './harness/runtime/runtimes.ts';
 import { execHerdr, leadPlanner, type GitPort, type GuardPolicy, type HarnessRuntime, type HerdrExec } from '@oma/harness-runtime';
@@ -283,6 +285,19 @@ export async function buildApp(
     log: (msg, extra) => app.log.info(extra ?? {}, msg),
     ...opts.autoStartOptions,
   });
+  // NS1a: Master 대화의 제안 카드·진행 줄·합치기 카드·권한 질문 (plan-16 D108/D117/D118). 진행 줄은 로컬에만 (명령 글이 들어 있다)
+  const master: MasterFlow = new MasterFlow({
+    office: async (id) => {
+      const i = await runtimeInfo(id);
+      return isOmaError(i) ? i : { root: i.root, prefix: i.config.prefix, roles: i.roles };
+    },
+    runtime: (id) => runtimes.get(id),
+    ...(opts.runtimeGit === false ? {} : { git: opts.runtimeGit ?? new GitRunner() }),
+    herdr: herdrExec,
+    ...(roleGuard ? { guard: { write: (root: string, name: string, policy: GuardPolicy) => roleGuard.writePolicy(root, name, policy) } } : {}),
+    broadcast: (officeId, event) => broadcastLocal({ type: 'progress', officeId, event }),
+    log: (msg, extra) => app.log.info(extra ?? {}, msg),
+  });
   const runtimes: HarnessRuntimes = new HarnessRuntimes({
     info: runtimeInfo,
     offices: () => offices().filter((o) => o.path),
@@ -292,9 +307,15 @@ export async function buildApp(
     ctx,
     herdr: herdrExec,
     ...(herdrExec ? { autoStart: (officeId: string, prefix: string) => autoStarter.port(officeId, prefix) } : {}),
-    onTask: (officeId, task) => broadcast({ type: 'task', officeId, task }),
+    onTask: (officeId, task) => {
+      broadcast({ type: 'task', officeId, task });
+      void master.onTask(officeId, task, runtimes.running(officeId));
+    },
     onState: (runtime) => broadcast({ type: 'harness-runtime', officeId: runtime.officeId, runtime }),
-    onGates: (officeId, gates) => broadcast({ type: 'gates', officeId, gates }),
+    onGates: (officeId, gates) => {
+      broadcast({ type: 'gates', officeId, gates });
+      void master.onGates(officeId, gates, runtimes.running(officeId));
+    },
     ...(opts.runtimeGit === false ? {} : { git: opts.runtimeGit ?? new GitRunner() }),
     // 오피스 캐릭터 "지금 하는 일": meta.harnessTask (null = 뗌)
     // sec-25: 사용자 설정(홈)의 orchestration·하루 상한, 역할 지문 보류, role-guard 정책, 비밀 가리기
@@ -361,6 +382,7 @@ export async function buildApp(
     officeGuard,
   );
   registerRuntimeRoutes(app, runtimes, guard);
+  registerMasterRoutes(app, master, guard);
   registerHarnessSecurityRoutes(
     app,
     {

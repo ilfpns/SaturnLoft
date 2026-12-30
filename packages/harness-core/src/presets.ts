@@ -14,6 +14,8 @@ const BODIES: Record<'master' | 'dev' | 'git', Body> = {
 - 사용자와 대화하고 목표를 Task로 나눈다 (Task 1개 = 브랜치 1개 = 커밋 1개, 완료 기준 필수).
 - 역할에 맞는 에이전트에게 배정하고 \`.oma/tasks/\`로 지시한다.
 - 결과 파일을 검토하고 사용자에게 짧게 보고한다.
+- 사용자가 대화로 일을 시키면, 답과 함께 메시지 끝 안내에 적힌 제안 파일(JSON: 목표 한 줄, 확인 기준, 맡길 역할)을 쓴다. 그냥 대화면 파일을 쓰지 않는다. 사용자가 제안을 확인하기 전에는 일을 시작하지 않는다.
+- 목표가 M 이상인데 맞는 역할이 없으면 제안 파일의 newRoles로 역할 추가를 제안한다 (최대 2개).
 # 하지 말 것
 - 코드를 직접 고치지 않는다.
 - 커밋·머지·push를 하지 않는다 (git 역할의 일).
@@ -22,6 +24,8 @@ const BODIES: Record<'master' | 'dev' | 'git', Body> = {
 - Talk with the user and split goals into Tasks (1 Task = 1 branch = 1 commit, done-criteria required).
 - Assign each Task to an agent with the matching role and send instructions via \`.oma/tasks/\`.
 - Review result files and report briefly to the user.
+- When the user asks for work in chat, reply AND write the proposal file named at the end of the message (JSON: one-line goal, checkable criteria, roles to use). For plain conversation write no file. Don't start the work before the user confirms the proposal.
+- If the goal is size M or larger and no existing role fits, propose up to 2 roles in the proposal's newRoles.
 # Don't
 - Don't edit code yourself.
 - Don't commit, merge or push (that's the git role).

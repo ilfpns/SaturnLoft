@@ -1,0 +1,533 @@
+import { readdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { msg, type Gate, type MergeCard, type MergeDoneData, type Msg, type PermissionWait, type ProgressEvent, type ProposalCard, type QuestionData, type RoleDef, type Task } from '@oma/shared';
+import { isRoleAgent, masterQuestionText, parseMasterAnswer, proposalGoalText, proposalRel, routeQuestion, validateChatProposal, chatTurnNote, PROPOSAL_FILE_MAX } from '@oma/harness-core';
+import {
+  INTEGRATION_BRANCH,
+  judgeScreen,
+  ledgerText,
+  openItems,
+  ProgressStore,
+  ProgressTracker,
+  parsePermissionPrompt,
+  readRegularText,
+  touchesProtected,
+  untrustedBlock,
+  type GitPort,
+  type GuardPolicy,
+  type HarnessRuntime,
+  type HerdrExec,
+} from '@oma/harness-runtime';
+import { isOmaError, omaError, type OmaError } from '../oma/service.ts';
+
+/**
+ * NS1a (plan-16 §0.5 · D108 · D117 · D118, brief-34 M1–M3·§3-4) — Master 대화의 서버 쪽:
+ * - 대화 턴 → 제안 파일 → "이걸 목표로 만들까요?" 카드 (수락 → 목표, origin chat)
+ * - 진행 줄: 대화에서 만든 목표의 Task·게이트 상태를 서버 이벤트로 (`.oma/chat/progress.jsonl`, ws `progress`)
+ * - main 합치기 카드 데이터 + "다시 고쳐 달라고 하기", 합친 뒤 결과 요약
+ * - 최소 경로 B: Claude pane의 권한 질문을 읽어 "이번 한 번 허용"·"안 돼요" 키 하나
+ * 대화 전송(lead pane에 글 보내기·답 모으기)은 dev3-46 대화 서비스 — 여기는 그 턴에 붙는 일만 한다 (chatTurn·afterChatTurn)
+ */
+
+export interface MasterOffice {
+  root: string;
+  prefix: string;
+  roles: () => Promise<RoleDef[]>;
+}
+
+export interface MasterFlowOptions {
+  office: (officeId: string) => Promise<MasterOffice | OmaError>;
+  /** 오피스 런타임 (없으면 띄운다) */
+  runtime: (officeId: string) => Promise<HarnessRuntime | OmaError>;
+  /** git 읽기 (합치기 카드의 파일 상태) */
+  git?: GitPort | undefined;
+  /** herdr CLI (권한 질문 읽기·키 보내기) */
+  herdr?: HerdrExec | undefined;
+  /** 대화 턴의 lead 정책 (D104 outputs = 그 턴의 제안 파일 하나) */
+  guard?: { write(root: string, agent: string, policy: GuardPolicy): Promise<void> } | undefined;
+  broadcast: (officeId: string, event: ProgressEvent) => void;
+  now?: () => number;
+  log?: (msg: string, extra?: Record<string, unknown>) => void;
+}
+
+/** 권한 질문 화면을 읽는 줄 수 */
+const PERM_LINES = 120;
+const HERDR_MS = 10_000;
+
+interface OfficeState {
+  tracker: ProgressTracker;
+  store: ProgressStore;
+  root: string;
+  /** 대화 턴 번호 (lead마다) */
+  turns: Map<string, number>;
+  /** 작업자 질문 번호 (lead마다) */
+  questions: Map<string, number>;
+}
+
+/** herdr agent name (`<prefix>-<role>`) — no path characters */
+const AGENT_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+export class MasterFlow {
+  private readonly offices = new Map<string, Promise<OfficeState | OmaError>>();
+  private readonly now: () => number;
+
+  constructor(private readonly opts: MasterFlowOptions) {
+    this.now = opts.now ?? Date.now;
+  }
+
+  private state(officeId: string): Promise<OfficeState | OmaError> {
+    let p = this.offices.get(officeId);
+    if (!p) {
+      p = (async () => {
+        const o = await this.opts.office(officeId);
+        if (isOmaError(o)) return o;
+        const tracker = new ProgressTracker(this.now);
+        const store = new ProgressStore(o.root, this.now);
+        tracker.load(await store.load());
+        return { tracker, store, root: o.root, turns: new Map(), questions: new Map() };
+      })();
+      this.offices.set(officeId, p);
+      void p.then((s) => {
+        if (isOmaError(s) && this.offices.get(officeId) === p) this.offices.delete(officeId);
+      });
+    }
+    return p;
+  }
+
+  private async emit(officeId: string, s: OfficeState, events: readonly ProgressEvent[]): Promise<void> {
+    for (const e of events) {
+      await s.store.put(e, () => s.tracker.events()).catch((err: unknown) => this.opts.log?.('master progress save failed', { office: officeId, err: String(err) }));
+      this.opts.broadcast(officeId, e);
+    }
+  }
+
+  /** GET …/master/feed — 지금 줄들 (시각 순) */
+  async feed(officeId: string): Promise<{ events: ProgressEvent[] } | OmaError> {
+    const s = await this.state(officeId);
+    if (isOmaError(s)) return s;
+    return { events: s.tracker.events() };
+  }
+
+  // ─── 대화 턴 → 제안 카드 (D117) ────────────────────────────
+
+  /**
+   * 대화 턴 준비 (dev3-46 대화 서비스가 lead에게 보내기 직전에 부른다): 턴 번호, lead 글 끝에 붙일 안내, lead 정책(outputs = 이 턴 제안 파일 하나)
+   */
+  async chatTurn(officeId: string, lead: string): Promise<{ n: number; note: string; proposalPath: string } | OmaError> {
+    const s = await this.state(officeId);
+    if (isOmaError(s)) return s;
+    const o = await this.opts.office(officeId);
+    if (isOmaError(o)) return o;
+    // sec-30 S30-4: lead becomes part of file names (proposal, guard policy) — a plain herdr agent name only
+    if (!lead.startsWith(`${o.prefix}-`) || !AGENT_RE.test(lead)) return omaError(400, msg('master.badLead'));
+    const seen = await readdir(join(s.root, '.oma', 'tasks')).catch(() => [] as string[]);
+    const re = new RegExp(`^${lead.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}--chat-(\\d+)-proposal\\.json$`);
+    const onDisk = Math.max(0, ...seen.map((f) => Number(re.exec(f)?.[1] ?? 0)));
+    const n = Math.max(onDisk, s.turns.get(lead) ?? 0) + 1;
+    s.turns.set(lead, n);
+    const proposalPath = join(s.root, proposalRel(lead, n));
+    if (this.opts.guard) {
+      const roles = await o.roles();
+      const role = roles.find((r) => isRoleAgent(lead, o.prefix, r.name, roles.map((x) => x.name)));
+      // sec-30 S30-3: a chat turn never edits the repo (read-only + this turn's proposal file), and it must not replace the policy
+      // of a task the lead is running right now (that task's owns/outputs stay; the proposal then can't be written this turn)
+      const rt = await this.opts.runtime(officeId);
+      const busy = !isOmaError(rt) && rt.tasks().some((t) => t.status === 'running' && t.assigneeName === lead);
+      if (!busy) await this.opts.guard.write(s.root, lead, { role: role?.name ?? 'master', readOnly: true, workdir: s.root, root: s.root, paths: [], owns: [], taskId: `chat-${n}`, outputs: [proposalPath] });
+    }
+    return { n, note: chatTurnNote(lead, n, s.root), proposalPath };
+  }
+
+  /**
+   * 대화 턴이 끝남 (lead 답을 모은 뒤): 제안 파일이 있으면 검사해 카드, 틀렸으면 "제안을 만들지 못했어요(<이유>)", 없으면(그냥 대화) 아무것도 없음
+   */
+  async afterChatTurn(officeId: string, lead: string, n: number): Promise<ProgressEvent | undefined | OmaError> {
+    const s = await this.state(officeId);
+    if (isOmaError(s)) return s;
+    const o = await this.opts.office(officeId);
+    if (isOmaError(o)) return o;
+    if (!Number.isInteger(n) || n < 1 || !lead.startsWith(`${o.prefix}-`) || !AGENT_RE.test(lead)) return omaError(400, msg('master.badTurn'));
+    let text: string;
+    try {
+      text = await readRegularText(join(s.root, proposalRel(lead, n)), PROPOSAL_FILE_MAX);
+    } catch {
+      return undefined; // 그냥 대화
+    }
+    const roles = (await o.roles()).map((r) => r.name);
+    const check = validateChatProposal(text, roles);
+    const id = `proposal:${lead}:${n}`;
+    const e = check.ok
+      ? s.tracker.put(id, { kind: 'chat.proposal', agent: lead, data: { proposalId: `${lead}:${n}`, ...check.value, state: 'open' } satisfies ProposalCard as unknown as Record<string, unknown> })
+      : s.tracker.put(id, { kind: 'chat.proposal.invalid', agent: lead, data: { reason: check.reason } });
+    if (e) await this.emit(officeId, s, [e]);
+    return e ?? s.tracker.get(id);
+  }
+
+  /** [목표 만들기] — 사용자가 고친 목표·기준 (다시 검사) → 계획 (origin chat) */
+  async accept(officeId: string, proposalId: string, body: unknown): Promise<ProgressEvent | OmaError> {
+    const s = await this.state(officeId);
+    if (isOmaError(s)) return s;
+    const o = await this.opts.office(officeId);
+    if (isOmaError(o)) return o;
+    const id = `proposal:${proposalId}`;
+    const cur = s.tracker.get(id);
+    if (!cur || cur.kind !== 'chat.proposal') return omaError(404, msg('master.noProposal'));
+    const card = cur.data as unknown as ProposalCard;
+    if (card.state !== 'open') return omaError(409, msg('master.proposalDecided'));
+    const b = (typeof body === 'object' && body !== null ? body : {}) as { goal?: unknown; criteria?: unknown };
+    const edited = { goal: b.goal ?? card.goal, criteria: b.criteria ?? card.criteria, roles: card.roles, ...(card.tierHint ? { tierHint: card.tierHint } : {}) };
+    const check = validateChatProposal(JSON.stringify(edited), (await o.roles()).map((r) => r.name));
+    if (!check.ok) return omaError(400, msg('master.proposalInvalid', { reason: check.reason }));
+    const rt = await this.opts.runtime(officeId);
+    if (isOmaError(rt)) return rt;
+    const tasks = await rt.plan(proposalGoalText(check.value));
+    const goalId = tasks.find((t) => t.planGoalId)?.planGoalId;
+    const taskIds = tasks.map((t) => t.id);
+    const created = s.tracker.goalCreated(goalId, goalId ? [] : taskIds, { goal: check.value.goal, ...(check.value.tierHint ? { tier: check.value.tierHint } : {}), proposalId });
+    const done = s.tracker.put(id, { kind: 'chat.proposal', data: { ...card, goal: check.value.goal, criteria: check.value.criteria, state: 'accepted', ...(goalId ? { goalId } : {}), taskIds } });
+    await this.emit(officeId, s, [...(done ? [done] : []), ...created]);
+    // 이미 만들어진 Task들 (리더 계획이 없으면 바로 대기열) → 줄
+    await this.syncTasks(officeId, s, rt);
+    this.opts.log?.('master proposal accepted', { office: officeId, proposal: proposalId, goal: goalId, tasks: taskIds.length });
+    return s.tracker.get(id)!;
+  }
+
+  /** [대화만] — 아무것도 만들지 않는다 */
+  async dismiss(officeId: string, proposalId: string): Promise<ProgressEvent | OmaError> {
+    const s = await this.state(officeId);
+    if (isOmaError(s)) return s;
+    const id = `proposal:${proposalId}`;
+    const cur = s.tracker.get(id);
+    if (!cur || cur.kind !== 'chat.proposal') return omaError(404, msg('master.noProposal'));
+    const card = cur.data as unknown as ProposalCard;
+    if (card.state !== 'open') return omaError(409, msg('master.proposalDecided'));
+    const e = s.tracker.put(id, { kind: 'chat.proposal', data: { ...card, state: 'dismissed' } });
+    if (e) await this.emit(officeId, s, [e]);
+    return s.tracker.get(id)!;
+  }
+
+  // ─── 진행 줄 (D118) ─────────────────────────────────────
+
+  private async syncTasks(officeId: string, s: OfficeState, rt: HarnessRuntime): Promise<void> {
+    const tasks = rt.tasks();
+    const out: ProgressEvent[] = [];
+    for (const t of tasks) out.push(...s.tracker.onTask(t));
+    out.push(...s.tracker.onGoals(rt.goals(), tasks));
+    await this.emit(officeId, s, out);
+  }
+
+  /** 런타임 Task 알림 (app의 onTask) */
+  async onTask(officeId: string, task: Task, rt: HarnessRuntime | undefined): Promise<void> {
+    const s = await this.state(officeId);
+    if (isOmaError(s) || !rt) return;
+    const out = [...s.tracker.onTask(task), ...s.tracker.onGoals(rt.goals(), rt.tasks())];
+    await this.emit(officeId, s, out);
+    // D111: 끝난 작업의 needs-decision → Master 먼저 (기준·권한·비용·보호 파일은 사용자)
+    if ((task.status === 'done' || task.status === 'failed') && task.summary && !task.kind && !task.reviewOf) await this.noteQuestions(officeId, s, task, rt);
+    await this.pumpQuestions(officeId, s, rt);
+    // 담당이 승인·질문 화면에서 멈춤 → 권한 질문 줄 (경로 B)
+    if (s.tracker.isTracked(task) && task.assigneeName) {
+      if (task.status === 'running' && (task.attention === 'approval-waiting' || task.attention === 'agent-blocked')) await this.notePermission(officeId, s, task.assigneeName, task);
+      else await this.clearPermission(officeId, s, task.assigneeName);
+    }
+  }
+
+  /** 런타임 게이트 알림 (app의 onGates) */
+  async onGates(officeId: string, gates: Gate[], rt: HarnessRuntime | undefined): Promise<void> {
+    const s = await this.state(officeId);
+    if (isOmaError(s) || !rt) return;
+    const tasks = rt.tasks();
+    // 합치기 전에 남겨 둔 파일 목록 (줄이 merge.done으로 바뀌면 데이터가 새로 쓰인다)
+    const saved = new Map(gates.map((g) => [g.id, s.tracker.get(`merge:${g.id}`)?.data?.files as MergeDoneData['files'] | undefined]));
+    const events = s.tracker.onGates(gates, tasks);
+    const out: ProgressEvent[] = [];
+    for (const e of events) {
+      const gate = gates.find((g) => g.id === e.data?.gateId);
+      if (!gate) continue;
+      if (e.kind === 'merge.waiting') {
+        // 합치기 전에 파일 상태를 남겨 둔다 (합친 뒤에는 diff가 비어 결과 요약에 쓸 수 없다)
+        const files = await this.fileStatus(s.root, gate).catch(() => []);
+        out.push(s.tracker.put(e.id, { kind: e.kind, data: { ...e.data, files } }) ?? e);
+      } else if (e.kind === 'merge.done') {
+        const waited = saved.get(gate.id) ?? [];
+        const ids = (e.data?.taskIds as string[] | undefined) ?? [];
+        const summaries = ids.flatMap((id) => {
+          const t = tasks.find((x) => x.id === id);
+          return t?.summary ? [{ taskId: id, title: t.title, text: t.summary.slice(0, 2000) }] : [];
+        });
+        const data: MergeDoneData = { gateId: gate.id, files: waited.length ? waited : await this.fileStatus(s.root, gate).catch(() => []), summaries };
+        out.push(s.tracker.put(e.id, { kind: 'merge.done', data: data as unknown as Record<string, unknown> }) ?? e);
+      } else out.push(e);
+    }
+    out.push(...s.tracker.onGoals(rt.goals(), tasks));
+    await this.emit(officeId, s, out);
+  }
+
+  /** 합치기 대상 파일 상태 (`to...from`, 이름 바꾸기 없이) */
+  private async fileStatus(root: string, gate: Gate): Promise<MergeDoneData['files']> {
+    if (!this.opts.git || !gate.detail) {
+      return (gate.detail?.files ?? []).map((f) => ({ path: f.path, status: 'M' as const }));
+    }
+    const out = await this.opts.git.git(['diff', '--no-ext-diff', '--no-textconv', '--name-status', '--no-renames', '-z', `${gate.detail.to}...${gate.detail.from}`], { cwd: root, timeoutMs: 30_000 });
+    const parts = out.split('\0');
+    const files: MergeDoneData['files'] = [];
+    for (let i = 0; i + 1 < parts.length; i += 2) {
+      const st = parts[i]!.charAt(0);
+      const path = parts[i + 1]!;
+      if (!path) continue;
+      files.push({ path, status: st === 'A' ? 'A' : st === 'D' ? 'D' : 'M' });
+    }
+    return files.slice(0, 500);
+  }
+
+  // ─── 작업자 질문 (D111): Master가 먼저, 아니면 사용자 ───────────────
+
+  /** lead herdr 이름 (오피스의 Claude orchestrator) */
+  private async leadOf(o: MasterOffice): Promise<string | undefined> {
+    const lead = (await o.roles()).find((r) => r.orchestrator && r.kind === 'claude');
+    return lead ? `${o.prefix}-${lead.name}` : undefined;
+  }
+
+  private qRel(lead: string, n: number, answer = false): string {
+    return `.oma/tasks/${lead}--q-${n}${answer ? '-answer' : ''}.md`;
+  }
+
+  /** 결과 요약의 needs-decision 줄마다 질문 하나 (같은 Task·같은 줄은 한 번) */
+  private async noteQuestions(officeId: string, s: OfficeState, task: Task, rt: HarnessRuntime): Promise<void> {
+    const items = openItems(task.summary ?? '').filter((i) => i.field === 'needs-decision');
+    const out: ProgressEvent[] = [];
+    items.slice(0, 5).forEach((item, i) => {
+      const id = `question:${task.id}:${task.attempts ?? 0}:${i}`;
+      if (s.tracker.get(id)) return;
+      const text = ledgerText(item.text, 400);
+      const route = routeQuestion(text);
+      const data: QuestionData = { qid: `${task.id}:${task.attempts ?? 0}:${i}`, taskId: task.id, taskTitle: task.title, text, to: route.to, ...(route.to === 'user' ? { topic: route.topic } : {}), state: route.to === 'user' ? 'open' : 'queued' };
+      const e = s.tracker.put(id, { kind: 'question.asked', taskId: task.id, goalId: task.planGoalId, agent: task.assigneeName, role: task.role, link: { kind: 'task', id: task.id }, data: data as unknown as Record<string, unknown> });
+      if (e) out.push(e);
+    });
+    await this.emit(officeId, s, out);
+    if (out.length) this.opts.log?.('master questions noted', { office: officeId, task: task.id, n: out.length });
+    void rt;
+  }
+
+  /**
+   * Master에게 갈 질문을 보내고 (lead가 입력을 기다릴 때만, 한 번에 하나), 답 파일을 모은다.
+   * lead가 없거나 답이 `ASK USER`면 사용자에게. 답은 진행 줄 + 목표 원장 Decisions에 남는다
+   */
+  private async pumpQuestions(officeId: string, s: OfficeState, rt: HarnessRuntime): Promise<void> {
+    const o = await this.opts.office(officeId);
+    if (isOmaError(o)) return;
+    const open = s.tracker.events().filter((e) => e.kind === 'question.asked' && (e.data as unknown as QuestionData).to === 'master');
+    if (!open.length) return;
+    const lead = await this.leadOf(o);
+    const out: ProgressEvent[] = [];
+    const toUser = (e: ProgressEvent, topic: QuestionData['topic']) => {
+      const d = e.data as unknown as QuestionData;
+      const n = s.tracker.put(e.id, { kind: 'question.asked', data: { ...d, to: 'user', topic, state: 'open' } as unknown as Record<string, unknown> });
+      if (n) out.push(n);
+    };
+    // 1) 이미 물어본 것: 답 파일
+    for (const e of open) {
+      const d = e.data as unknown as QuestionData & { file?: string; n?: number };
+      if (d.state !== 'asked' || !d.n || !lead) continue;
+      const text = await readRegularText(join(s.root, this.qRel(lead, d.n, true)), 16 * 1024).catch(() => undefined);
+      const a = text === undefined ? undefined : parseMasterAnswer(text);
+      if (!a) continue;
+      if ('askUser' in a) toUser(e, 'master-deferred');
+      else {
+        const done = s.tracker.put(e.id, { kind: 'question.answered', data: { ...d, state: 'answered', answer: a.answer, by: 'master' } as unknown as Record<string, unknown> });
+        if (done) out.push(done);
+        const t = rt.tasks().find((x) => x.id === d.taskId);
+        if (t?.planGoalId) await rt.recordDecision(t.planGoalId, `${d.taskId} asked: ${d.text} → Master: ${a.answer} (by: master)`);
+      }
+    }
+    // 2) 아직 안 보낸 것: lead 없음 → 사용자, lead가 입력을 기다리면 하나 보낸다
+    const queued = open.filter((e) => (e.data as unknown as QuestionData).state === 'queued' && !out.some((x) => x.id === e.id));
+    const asking = open.some((e) => (e.data as unknown as QuestionData).state === 'asked' && !out.some((x) => x.id === e.id));
+    if (queued.length && (!lead || !this.opts.herdr)) for (const e of queued) toUser(e, 'master-unavailable');
+    // lead가 Task를 하는 중이면 그 Task의 정책·입력을 건드리지 않는다 (다음 알림에서 다시)
+    else if (queued.length && !asking && !rt.tasks().some((t) => t.status === 'running' && t.assigneeName === lead)) {
+      const screen = await this.opts.herdr!(['agent', 'read', lead!, '--source', 'recent-unwrapped', '--lines', '80'], HERDR_MS).catch(() => undefined);
+      if (screen === undefined) for (const e of queued) toUser(e, 'master-unavailable');
+      else if (judgeScreen(screen).state === 'ready') {
+        const e = queued[0]!;
+        const d = e.data as unknown as QuestionData;
+        const seen = await readdir(join(s.root, '.oma', 'tasks')).catch(() => [] as string[]);
+        const re = new RegExp(`^${lead!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}--q-(\\d+)\\.md$`);
+        const n = Math.max(0, s.questions.get(lead!) ?? 0, ...seen.map((f) => Number(re.exec(f)?.[1] ?? 0))) + 1;
+        s.questions.set(lead!, n);
+        const answerAbs = join(s.root, this.qRel(lead!, n, true));
+        try {
+          if (this.opts.guard) {
+            const roles = await o.roles();
+            const role = roles.find((r) => isRoleAgent(lead!, o.prefix, r.name, roles.map((x) => x.name)));
+            // sec-30 S30-3 rule: answering never edits the repo — read-only + this question's answer file only
+            await this.opts.guard.write(s.root, lead!, { role: role?.name ?? 'master', readOnly: true, workdir: s.root, root: s.root, paths: [], owns: [], taskId: `q-${n}`, outputs: [answerAbs] });
+          }
+          await writeFile(join(s.root, this.qRel(lead!, n)), masterQuestionText({ taskId: d.taskId, taskTitle: d.taskTitle, text: d.text, answerPath: answerAbs, fence: untrustedBlock }), { flag: 'wx', mode: 0o600 });
+          await this.opts.herdr!(['agent', 'prompt', lead!, `Read and do ${this.qRel(lead!, n)}`], HERDR_MS);
+          const sent = s.tracker.put(e.id, { kind: 'question.asked', data: { ...d, state: 'asked', n } as unknown as Record<string, unknown> });
+          if (sent) out.push(sent);
+        } catch (err) {
+          this.opts.log?.('master question send failed', { office: officeId, err: String(err) });
+          toUser(e, 'master-unavailable');
+        }
+      }
+    }
+    await this.emit(officeId, s, out);
+  }
+
+  /** POST …/master/questions/:qid/answer { text } — 사용자가 답함 (사용자에게 온 질문만) */
+  async answerQuestion(officeId: string, qid: string, body: unknown): Promise<ProgressEvent | OmaError> {
+    const s = await this.state(officeId);
+    if (isOmaError(s)) return s;
+    const e = s.tracker.get(`question:${qid}`);
+    if (!e || (e.kind !== 'question.asked' && e.kind !== 'question.answered')) return omaError(404, msg('master.noQuestion'));
+    const d = e.data as unknown as QuestionData;
+    if (e.kind === 'question.answered') return omaError(409, msg('master.questionAnswered'));
+    if (d.to !== 'user') return omaError(409, msg('master.questionMaster'));
+    const raw = typeof body === 'object' && body !== null ? (body as { text?: unknown }).text : undefined;
+    const text = typeof raw === 'string' ? ledgerText(raw, 1000) : '';
+    if (!text) return omaError(400, msg('master.answerRequired'));
+    const done = s.tracker.put(e.id, { kind: 'question.answered', data: { ...d, state: 'answered', answer: text, by: 'user' } as unknown as Record<string, unknown> });
+    if (done) await this.emit(officeId, s, [done]);
+    const rt = await this.opts.runtime(officeId);
+    if (!isOmaError(rt)) {
+      const t = rt.tasks().find((x) => x.id === d.taskId);
+      if (t?.planGoalId) await rt.recordDecision(t.planGoalId, `${d.taskId} asked: ${d.text} → user: ${text} (by: user)`);
+    }
+    return s.tracker.get(e.id)!;
+  }
+
+  // ─── main 합치기 카드 (D108: 항상 묻는다) ──────────────────
+
+  /** GET …/master/merge-card/:gateId */
+  async mergeCard(officeId: string, gateId: string): Promise<MergeCard | OmaError> {
+    const s = await this.state(officeId);
+    if (isOmaError(s)) return s;
+    const rt = await this.opts.runtime(officeId);
+    if (isOmaError(rt)) return rt;
+    const gate = rt.gates().find((g) => g.id === gateId);
+    if (!gate || gate.kind !== 'merge-main') return omaError(404, msg('master.noGate'));
+    const tasks = rt.tasks();
+    const mine = gate.taskIds.map((id) => tasks.find((t) => t.id === id)).filter((t): t is Task => !!t);
+    const saved = s.tracker.get(`merge:${gate.id}`)?.data?.files as MergeDoneData['files'] | undefined;
+    const list = saved?.length ? saved : gate.status === 'pending' ? await this.fileStatus(s.root, gate).catch(() => []) : [];
+    const count = (st: 'A' | 'M' | 'D') => list.filter((f) => f.status === st).length;
+    const reviewer = (t: Task) => (t.review?.taskId ? tasks.find((x) => x.id === t.review!.taskId)?.assigneeName : undefined);
+    return {
+      gateId: gate.id,
+      status: gate.status === 'pending' ? 'pending' : gate.status === 'approved' ? 'approved' : 'rejected',
+      by: [...new Set(mine.map((t) => t.assigneeName).filter((x): x is string => !!x))],
+      reviewedBy: [...new Set(mine.map(reviewer).filter((x): x is string => !!x))],
+      files: { total: list.length || (gate.detail?.files.length ?? 0), added: count('A'), changed: count('M'), deleted: count('D'), list },
+      tests: (gate.detail?.tests ?? []).map((t) => ({ taskId: t.taskId, ok: t.ok, command: t.command })),
+      reviews: (gate.detail?.reviews ?? []).map((r) => ({ taskId: r.taskId, blocking: r.blocking })),
+      // main 합치기는 --no-ff 머지 커밋 하나 → 한 번에 되돌릴 수 있다
+      revertible: true,
+      from: gate.detail?.from ?? INTEGRATION_BRANCH,
+      to: gate.detail?.to ?? 'main',
+      commits: gate.detail?.commits ?? [],
+      taskIds: [...gate.taskIds],
+    };
+  }
+
+  /** "다시 고쳐 달라고 하기" — 같은 Task에 새 지시 (사용자의 고칠 점) */
+  async rework(officeId: string, body: unknown): Promise<Task | OmaError> {
+    const b = (typeof body === 'object' && body !== null ? body : {}) as { taskId?: unknown; text?: unknown };
+    if (typeof b.taskId !== 'string') return omaError(400, msg('master.badTask'));
+    const rt = await this.opts.runtime(officeId);
+    if (isOmaError(rt)) return rt;
+    const r = await rt.rework(b.taskId, b.text);
+    return 'error' in r ? omaError(r.status, msg('raw', { s: r.error })) : r;
+  }
+
+  // ─── 최소 경로 B: 권한 질문 (plan-16 Q4) ─────────────────────
+
+  private async waitFor(officeId: string, agent: string): Promise<PermissionWait | undefined | OmaError> {
+    const o = await this.opts.office(officeId);
+    if (isOmaError(o)) return o;
+    if (!this.opts.herdr) return undefined;
+    const screen = await this.opts.herdr(['agent', 'read', agent, '--source', 'recent-unwrapped', '--lines', String(PERM_LINES)], HERDR_MS).catch(() => '');
+    const p = parsePermissionPrompt(screen);
+    if (!p) return undefined;
+    const roles = await o.roles();
+    const role = roles.find((r) => isRoleAgent(agent, o.prefix, r.name, roles.map((x) => x.name)));
+    let refusal: Msg | undefined;
+    // sec-30 S30-2: no matching role (hand-started pane, another office whose prefix starts with ours) → the read-only/Codex rules can't apply
+    if (!role) refusal = msg('perm.unknownRole');
+    else if (role.kind === 'codex') refusal = msg('perm.codex');
+    else if (!p.onceOption) refusal = msg('perm.noOnce');
+    else if (p.tool === 'Bash' && !role.permissions.write) refusal = msg('perm.readOnlyBash', { role: role.name });
+    else if (touchesProtected(p.command, o.root)) refusal = msg('perm.protected');
+    return {
+      agent,
+      ...(role ? { role: role.name } : {}),
+      tool: p.tool,
+      command: p.command,
+      writes: p.writes,
+      oneTimeAllowed: !refusal,
+      ...(refusal ? { refusal } : {}),
+      fingerprint: p.fingerprint,
+    };
+  }
+
+  private async notePermission(officeId: string, s: OfficeState, agent: string, task: Task): Promise<void> {
+    const w = await this.waitFor(officeId, agent);
+    if (!w || isOmaError(w)) return;
+    const e = s.tracker.put(`perm:${agent}`, { kind: 'pane.waitingPermission', agent, role: w.role, taskId: task.id, goalId: task.planGoalId, link: { kind: 'agent', id: agent }, data: { ...w, state: 'waiting' } });
+    if (e) await this.emit(officeId, s, [e]);
+  }
+
+  private async clearPermission(officeId: string, s: OfficeState, agent: string, state: 'allowed' | 'denied' | 'gone' = 'gone'): Promise<void> {
+    const cur = s.tracker.get(`perm:${agent}`);
+    if (!cur || cur.data?.state !== 'waiting') return;
+    const e = s.tracker.put(cur.id, { kind: 'pane.waitingPermission', data: { ...cur.data, state } });
+    if (e) await this.emit(officeId, s, [e]);
+  }
+
+  /** GET …/master/permissions — 이 오피스의 담당 중 권한 질문에서 멈춘 것 */
+  async permissions(officeId: string): Promise<{ waits: PermissionWait[] } | OmaError> {
+    const o = await this.opts.office(officeId);
+    if (isOmaError(o)) return o;
+    if (!this.opts.herdr) return { waits: [] };
+    let agents: { name?: string; agent_status?: string }[] = [];
+    try {
+      const out = JSON.parse(await this.opts.herdr(['agent', 'list'], HERDR_MS)) as { result?: { agents?: { name?: string; agent_status?: string }[] } };
+      agents = out.result?.agents ?? [];
+    } catch {
+      return { waits: [] };
+    }
+    const waits: PermissionWait[] = [];
+    for (const a of agents) {
+      if (!a.name?.startsWith(`${o.prefix}-`) || a.agent_status !== 'blocked') continue;
+      const w = await this.waitFor(officeId, a.name);
+      if (w && !isOmaError(w)) waits.push(w);
+    }
+    return { waits };
+  }
+
+  /**
+   * POST …/master/permissions/:agent { action: allow|deny, fingerprint } — 화면을 다시 읽어 같은 질문일 때만 키 하나:
+   * allow = `1` (1번이 정확히 "Yes"일 때 — 항상 허용 아님), deny = `esc`
+   */
+  async answer(officeId: string, agent: string, body: unknown): Promise<PermissionWait & { answered: 'allowed' | 'denied' } | OmaError> {
+    const b = (typeof body === 'object' && body !== null ? body : {}) as { action?: unknown; fingerprint?: unknown };
+    if (b.action !== 'allow' && b.action !== 'deny') return omaError(400, msg('perm.badAction'));
+    const o = await this.opts.office(officeId);
+    if (isOmaError(o)) return o;
+    if (!agent.startsWith(`${o.prefix}-`) || !AGENT_RE.test(agent)) return omaError(400, msg('master.badAgent'));
+    if (!this.opts.herdr) return omaError(503, msg('role.noHerdr'));
+    const w = await this.waitFor(officeId, agent);
+    if (isOmaError(w)) return w;
+    if (!w) return omaError(409, msg('perm.gone'));
+    if (w.fingerprint !== b.fingerprint) return omaError(409, msg('perm.changed'));
+    if (b.action === 'allow' && !w.oneTimeAllowed) return omaError(403, w.refusal ?? msg('perm.noOnce'));
+    await this.opts.herdr(['agent', 'send-keys', agent, b.action === 'allow' ? '1' : 'esc'], HERDR_MS);
+    const answered = b.action === 'allow' ? ('allowed' as const) : ('denied' as const);
+    this.opts.log?.('master permission answered', { office: officeId, agent, tool: w.tool, answered });
+    const s = await this.state(officeId);
+    if (!isOmaError(s)) await this.clearPermission(officeId, s, agent, answered);
+    return { ...w, answered };
+  }
+}

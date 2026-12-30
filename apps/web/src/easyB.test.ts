@@ -123,7 +123,7 @@ describe('harness 3-step wizard', () => {
   it('three steps, recommended preset first; presets map to role sets', () => {
     setLang('en', false);
     expect(WIZARD_STEPS).toHaveLength(3);
-    expect(TEAM_PRESETS.map((p) => [p.id, p.size])).toEqual([['preset', 3], ['small', 2], ['empty', 0]]);
+    expect(TEAM_PRESETS.map((p) => [p.id, p.size])).toEqual([['small', 2], ['preset', 3], ['empty', 0]]); // plan-16 Q1: solo developer recommended
     const lang = { user: 'en', worker: 'en' };
     expect(presetPreview(lang).map((r) => r.name)).toEqual(['master', 'dev', 'git']);
     expect(presetPreview(lang, 'small').map((r) => r.name)).toEqual(['master', 'dev']);
