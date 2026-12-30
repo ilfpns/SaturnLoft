@@ -216,7 +216,7 @@ describe('onb-4 first-time tips', () => {
 describe('onb-4 copy', () => {
   it('every stop and tip has KO and EN text; 해요체 without template particles; at most 2 sentences per body', () => {
     const keys: (keyof typeof en)[] = ['tour.skip', 'tour.back', 'tour.next', 'tour.finish', 'tour.again', 'tour.count', 'tip1.ok'];
-    for (const s of TOUR_STEPS) keys.push(s.title, s.body, s.missing, ...(s.empty ? [s.empty.title, s.empty.body] : []));
+    for (const s of TOUR_STEPS) keys.push(s.title, s.body, s.missing, ...(s.empty ? [s.empty.title, s.empty.body] : []), ...(s.when ? [s.when.body] : []));
     for (const id of TIP_IDS) keys.push(`tip1.${id}.title` as keyof typeof en, `tip1.${id}.body` as keyof typeof en);
     for (const k of keys) {
       expect(en[k], k).toBeTruthy();
@@ -240,5 +240,14 @@ describe('onb-4 copy', () => {
     expect(TOUR_STEPS.find((s) => s.id === 'planet')!.targets[0]).toMatchObject({ find: '@planet', pad: 4 });
     expect(TOUR_STEPS.find((s) => s.id === 'panel')!.targets[0]).toMatchObject({ pad: 0 });
     expect(TOUR_STEPS.find((s) => s.id === 'waiting')!.targets[0]).toMatchObject({ pad: 3 });
+  });
+  it('onb-6: the panel stop names "Master에게 말하기" only when the panel has that button (dev3-46); the planet names the real rows', () => {
+    const panel = TOUR_STEPS.find((s) => s.id === 'panel')!;
+    expect(panel.when).toEqual({ has: 'aside.side .ez-talk-btn', body: 'tour.panel.talk' });
+    expect(ko['tour.panel.talk']).toContain(`**${ko['mc.talk']}**`);
+    expect(en['tour.panel.talk']).toContain(`**${en['mc.talk']}**`);
+    expect(ko['tour.panel.body']).not.toContain(ko['mc.talk']);
+    expect(ko['tour.planet.body']).toContain(ko['af.files']);
+    expect(en['tour.planet.body'].toLowerCase()).toContain(en['af.files'].toLowerCase());
   });
 });

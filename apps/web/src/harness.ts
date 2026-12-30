@@ -49,11 +49,12 @@ export function teamLabels(names: readonly string[]): string {
 
 export const WIZARD_STEPS = labelList(['hx.wStepAbout', 'hx.wStepTeam', 'hx.wStepConfirm']);
 
-/** 팀 프리셋 (추천이 기본) */
+/** 팀 프리셋 (추천이 기본). plan-16 Q1: 추천 = 혼자 하는 개발자 (Master + 개발 1명, 승인 적음) */
+export const DEFAULT_ROLE_SET: HarnessRoleSet = 'small';
 export const TEAM_PRESETS: readonly { id: HarnessRoleSet; size: number; title: string; body: string }[] = (
   [
-    ['preset', 3, 'hx.teamRec', 'hx.teamRecBody'],
     ['small', 2, 'hx.teamSmall', 'hx.teamSmallBody'],
+    ['preset', 3, 'hx.teamRec', 'hx.teamRecBody'],
     ['empty', 0, 'hx.teamEmpty', 'hx.teamEmptyBody'],
   ] as const
 ).map(([id, size, title, body]) => ({

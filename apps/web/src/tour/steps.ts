@@ -19,6 +19,8 @@ export interface TourStep extends StepLike {
   body: Key;
   missing: Key;
   empty?: { title: Key; body: Key };
+  /** a richer body that is only true when `has` is on screen (e.g. the panel's "Talk to Master" button, dev3-46) */
+  when?: { has: string; body: Key };
   glyph: Glyph;
   targets: TargetAlt[];
   /** which screen the step lives on (a change waits a 260 ms beat before the spotlight moves) */
@@ -98,6 +100,8 @@ export const TOUR_STEPS: TourStep[] = [
     title: 'tour.panel.title',
     body: 'tour.panel.body',
     missing: 'tour.panel.body',
+    // the prototype's "Master에게 말하기" line, when the panel has that button (universe, laptop; not the classic view)
+    when: { has: 'aside.side .ez-talk-btn', body: 'tour.panel.talk' },
     glyph: 'work',
     screen: 'universe',
     skipIfMissing: true,

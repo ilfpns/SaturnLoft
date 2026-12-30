@@ -1,3 +1,4 @@
+import { roleWord } from '../agentRole.ts';
 import { useEffect, useMemo, useState } from 'react';
 import { Background, Controls, Handle, Position, ReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -29,6 +30,7 @@ import { isTaskViewMode, TASK_VIEW_KEY, usePref, type TaskViewMode } from '../pr
 import { TaskBoard } from './TaskBoard.tsx';
 import { TaskLoader } from '../taskLoad.ts';
 import { TaskGoalPanel } from './TaskGoalPanel.tsx';
+import { TeamRoster } from './TeamRoster.tsx';
 import { goalPanel } from './taskGoal.ts';
 import { officeHasApi, pickMainAgent } from '../control.ts';
 import { agentsInOffice } from '../offices.ts';
@@ -36,6 +38,9 @@ import { GOAL_CELLS, goalSummary } from './goalPanel.ts';
 import { termTip } from '../components/Term.tsx';
 import { breakable } from '../components/breakable.tsx';
 import { noteHarnessStatus, NotRepoCard, type NotRepoInfo } from '../components/NotRepo.tsx';
+import { takeOver, TakeoverBanner } from './Takeover.tsx';
+import { OmaSettingsChange } from './ChangeReview.tsx';
+import { TeamChangeCard } from './TeamReconnect.tsx';
 
 export const TASK_COLORS: Record<TaskStatus, number> = {
   pending: 0x8d8a83,
@@ -74,6 +79,7 @@ function TaskNodeView({ data }: NodeProps<TaskNode>) {
         <div className="assignee" title={task.assignee}>
           {assigneeStar && <StarIcon agent={assigneeStar} size={16} />}
           {assigneeName}
+          {roleWord(assigneeName, task.role) && <span className="role-of"> · {task.role}</span>}
         </div>
       )}
       {task.branch && (
@@ -377,7 +383,7 @@ export function TaskGraph() {
   const chip = harnessChip(paused, runtime?.herdrMissing, herdrCheck);
   // brief-27 §3-6 goal panel (universe mode; classic keeps the old page)
   const classic = useStore((s) => s.classicView);
-  const goalView = useMemo(() => (mode === 'harness' ? goalPanel(tasks) : undefined), [mode, tasks]);
+  const goalView = useMemo(() => (mode === 'harness' ? goalPanel(tasks, { gates: gates ?? undefined, gatesPending: runtime?.gatesPending }) : undefined), [mode, tasks, gates, runtime?.gatesPending]);
   const officeName = useStore((s) => (s.officeId ? Object.values(s.agents).find((a) => a.office?.id === s.officeId)?.office?.name : undefined));
   const leadName = useStore((s) => {
     if (!officeId) return undefined;
@@ -432,9 +438,10 @@ export function TaskGraph() {
         {!classic && officeName && <span className="tasks-project">{officeName}</span>}
         <h1 className="view-title">{t('tab.graph')}</h1>
         {mode === 'locked' && runtime ? (
-          <StatusPill tone="wait" title={t('hx.chipPrefix', { p: runtime.prefix })}>
-            {t('tg.lockedChip')}
-          </StatusPill>
+          // the chip does what the banner's [Take over here] does (dev-73)
+          <button type="button" className="chip-btn" title={`${t('tk.chipTip')} · ${t('hx.chipPrefix', { p: runtime.prefix })}`} onClick={() => officeId && void takeOver(officeId)}>
+            <StatusPill tone="wait">{runtime.takeover?.moved ? t('tk.movedChip') : t('tg.lockedChip')}</StatusPill>
+          </button>
         ) : mode === 'harness' && runtime ? (
           <>
             <StatusPill tone={chip === 'paused' ? 'rest' : chip === 'noHerdr' ? 'wait' : 'work'} title={t('tg.rtTip', { p: runtime.prefix })}>
@@ -481,34 +488,22 @@ export function TaskGraph() {
       </header>
       {goalView && !classic && <TaskGoalPanel goal={goalView} direct={runtime?.planner === 'noop'} {...(leadName ? { lead: leadName } : {})} {...(budget ? { budget } : {})} />}
       {mode === 'harness' && (runtime?.herdrMissing ? <HerdrBanner /> : <HerdrDownBanner />)}
+      {/* dev3-47: the harness agents — role, state, Task + phase, numbers */}
+      {mode === 'harness' && officeId && <TeamRoster officeId={officeId} />}
       {mode === 'harness' && runtime?.roleErrors?.length ? (
         <div className="rt-warn" role="alert">
           {t('tg.roleErrors', { n: runtime.roleErrors.length, list: runtime.roleErrors.join(' · ') })}
         </div>
       ) : null}
+      {/* qa-26 M2 / brief-34 §3-6: show the change and what gets weaker; keeping the previous settings is the recommended choice */}
       {mode === 'harness' && officeId && runtime?.orchestrationPending ? (
-        <div className="rt-warn" role="status">
-          {t('hx.orchPending')}{' '}
-          <button
-            className="btn sm"
-            type="button"
-            onClick={() =>
-              void acceptLocalOrchestration(officeId).then(
-                () => setToast({ text: t('hx.orchApplied'), kind: 'ok' }),
-                (e: unknown) => setToast({ text: t('ts.holdFailed', { error: (e as Error).message }), kind: 'err' }),
-              )
-            }
-          >
-            {t('hx.orchApply')}
-          </button>
-        </div>
+        <OmaSettingsChange officeId={officeId} pending={runtime.orchestrationPending} onToast={(text, kind) => setToast({ text, kind })} />
       ) : null}
+      {/* D78 (dev-79): the approved team got more power since — only the changes, asked once */}
+      {mode === 'harness' && officeId && <TeamChangeCard officeId={officeId} onToast={(text, kind) => setToast({ text, kind })} />}
       {mode === 'harness' && officeId && <AutoStartBar officeId={officeId} status={autoStatus} now={now} onOffer={() => setAutoOpen(true)} onToast={(text, kind) => setToast({ text, kind })} onChanged={reloadAuto} />}
-      {mode === 'locked' && runtime?.lockedBy && (
-        <div className="rt-warn" role="status">
-          {t('tg.lockedBanner', { pid: runtime.lockedBy.pid, host: runtime.lockedBy.host })}
-        </div>
-      )}
+      {/* dev-73: who holds it · last signal · [Take over here] (plan-11 D77) */}
+      {mode === 'locked' && runtime && officeId && <TakeoverBanner officeId={officeId} runtime={runtime} />}
 
       {classic && (mode === 'harness' || mode === 'locked' || mode === 'unreachable') && tasks.length > 0 && <GoalPanel tasks={tasks} budget={budget} />}
       <div className="graph-wrap">

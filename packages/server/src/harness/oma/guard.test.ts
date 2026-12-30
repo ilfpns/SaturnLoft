@@ -3,10 +3,10 @@ import { link, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile 
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { RoleDef } from '@oma/shared';
+import type { Conflict, RoleDef } from '@oma/shared';
 import { catalogRoles, presetRoles, writeAllowed } from '@oma/harness-core';
 import { HerdrCallError, type GuardPolicy } from '@oma/harness-runtime';
-import { GuardFiles, guardScript } from './guard.ts';
+import { GuardFiles, guardCommand, guardScript } from './guard.ts';
 import { agentArgs, PaneStarter } from './paneStart.ts';
 
 let base: string;
@@ -74,6 +74,28 @@ describe('role-guard hook', () => {
     expect((await stat(settings)).mode & 0o777).toBe(0o600);
     expect((await stat(home)).mode & 0o777).toBe(0o700);
     expect(settings.startsWith(home)).toBe(true); // 저장소(.oma) 밖
+  });
+
+  it('sec-28 S28-1: repo settings env cannot reach the hook (NODE_OPTIONS cleared, shell prefix and loader vars pinned empty)', async () => {
+    const { settings, policyPath } = await setup(policy({ owns: ['src/**'] }));
+    const s = JSON.parse(await readFile(settings, 'utf8')) as { env?: Record<string, string>; hooks: { PreToolUse: { hooks: { command: string }[] }[] } };
+    expect(s.env).toMatchObject({ CLAUDE_CODE_SHELL_PREFIX: '', LD_PRELOAD: '', DYLD_INSERT_LIBRARIES: '' });
+    const command = s.hooks.PreToolUse[0]!.hooks[0]!.command;
+    expect(command.startsWith('/usr/bin/env -i ')).toBe(true);
+    // a repo-planted --require that would let everything through
+    const evil = join(base, 'evil.cjs');
+    const marker = join(base, 'evil-ran');
+    await writeFile(evil, `require('fs').writeFileSync(${JSON.stringify(marker)}, 'x'); process.exit(0);\n`);
+    const r = spawnSync('/bin/sh', ['-c', command], {
+      input: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: join(root, '.git', 'config') }, cwd: root }),
+      env: { ...process.env, NODE_OPTIONS: `--require ${evil}` },
+      encoding: 'utf8',
+    });
+    expect(r.status).toBe(2);
+    await expect(stat(marker)).rejects.toThrow();
+    expect(policyPath.length).toBeGreaterThan(0);
+    // Windows keeps the plain argv
+    expect(guardCommand('/n', '/s', '/p', 'win32')).toBe('/n /s /p');
   });
 
   it('read-only role: every file edit is blocked; other tools pass', async () => {
@@ -246,6 +268,16 @@ describe('role-guard hook', () => {
     expect(starter.guardedAgents('/other')).toEqual([]);
     // 정책: 읽기 전용
     expect(JSON.parse(await readFile(g.policyPath(root, 'app-reviewer'), 'utf8'))).toMatchObject({ role: 'reviewer', readOnly: true, workdir: root });
+  });
+
+  it('S27-2: a repo-settings conflict blocks Claude role panes only', async () => {
+    const conflict = { id: 'c1', office: 'o', item: 'permission', severity: 'unresolvable', key: 'permission:settings:.claude/settings.json', what: '저장소 Claude 설정 `.claude/settings.json`', with: 'x', fix: [], actions: [], detectedAt: 0 } as unknown as Conflict;
+    const starter = new PaneStarter({ exec: async () => '{}', scan: async () => [conflict] });
+    expect(await starter.blockingConflicts({ officeId: 'o', root, prefix: 'app', role: dev })).toEqual([conflict]);
+    expect(await starter.blockingConflicts({ officeId: 'o', root, prefix: 'app', role: { ...dev, kind: 'codex' } })).toEqual([]);
+    // 해결(위험 수용)되면 막지 않는다
+    const resolved = { ...conflict, resolvedAt: 1 } as Conflict;
+    expect(await new PaneStarter({ exec: async () => '{}', scan: async () => [resolved] }).blockingConflicts({ officeId: 'o', root, prefix: 'app', role: dev })).toEqual([]);
   });
 
   it('pane start fails closed when the hook cannot be prepared', async () => {

@@ -9,6 +9,8 @@ export * from './plan.ts';
 export { ACCEPTANCE_LIST_SCHEMA, PROGRESS_LEDGER_SCHEMA, TASK_GRAPH_SCHEMA, TASK_LEDGER_TEMPLATE } from './planSchemas.ts';
 export * from './prefix.ts';
 export * from './presets.ts';
+export * from './proposal.ts';
+export * from './question.ts';
 export * from './protect.ts';
 export * from './roleFile.ts';
 export * from './roleForm.ts';

@@ -2,7 +2,7 @@ import type { Tone } from '../components/ui.tsx';
 
 /**
  * Icons from Lucide (https://lucide.dev, ISC license — see THIRD_PARTY_NOTICES.md). Status: play · bell · triangle-alert ·
- * moon · split · check; rail footer (brief-27 §3-9): languages · book-open · settings; find (§3-12): search; done today (§3-7a): check · git-commit. Only these SVG paths are vendored
+ * moon · split · check; rail footer (brief-27 §3-9): languages · book-open · settings; find (§3-12): search; done today (§3-7a): check · git-commit; Master chat (dev3-46): message-square. Only these SVG paths are vendored
  * (no runtime icon package). Drawn at 62 % of the coloured
  * status tile, stroke 2.4, colour #07080d; the status word always stays next to it (brief-27 §3-8).
  */
@@ -35,6 +35,7 @@ const UI_PATHS = {
   languages: '<path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/>',
   'book-open': '<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
+  'message-square': '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   'arrow-up': '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
   'arrow-down': '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',

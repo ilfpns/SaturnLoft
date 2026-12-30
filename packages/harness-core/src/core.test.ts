@@ -46,6 +46,17 @@ describe('roleFile', () => {
     expect(role).toMatchObject({ kind: 'codex', model: 'sonnet', prefer: 'claude', permissions: { write: true, git: 'read', paths: ['src/**'] }, context: { clearAt: 70, keepForFollowUp: false }, lang: 'ko', result: '- Summary / Files changed' });
   });
 
+  it('D105: a Codex planner is an error; a Codex lead (orchestrator) only gets a warning; Codex read-only roles stay fine', () => {
+    const p = parseRole(fm('name: planner\nkind: codex\npermissions:\n  write: false\n  git: read\n  paths: []'));
+    expect(p.role).toBeUndefined();
+    expect(p.issues).toEqual([expect.objectContaining({ field: 'kind', severity: 'error', messageMsg: { code: 'rv.plannerClaude' } })]);
+    expect(parseRole(fm('name: planner\nkind: claude')).issues).toEqual([]);
+    const lead = parseRole(fm('name: master\nkind: codex\norchestrator: true'));
+    expect(lead.role?.orchestrator).toBe(true);
+    expect(lead.issues).toEqual([expect.objectContaining({ field: 'orchestrator', severity: 'warning', messageMsg: { code: 'rv.orchCodexPlanner' } })]);
+    expect(parseRole(fm('name: reviewer\nkind: codex\npermissions:\n  write: false\n  git: read\n  paths: []')).issues).toEqual([]);
+  });
+
   it('rejects api/ollama as v2 and unknown kinds', () => {
     for (const k of ['api', 'ollama']) {
       const r = parseRole(fm(`name: x\nkind: ${k}`));
@@ -99,6 +110,16 @@ describe('presets', () => {
     expect(roles[1]!.body).toContain('# Responsibilities');
     for (const r of roles) expect(parseRole(serializeRole(r), { file: `${r.name}.md` })).toEqual({ role: r, issues: [] });
     expect(checkOfficeRoles(roles.map((role) => ({ file: `${role.name}.md`, role, issues: [] })))).toEqual([]);
+  });
+
+  it('NS1a: the master preset asks for the chat proposal file and new roles for goals ≥ M (ko/en); solo developer = master + dev', () => {
+    const [ko] = presetRoles({ user: 'ko', worker: 'en' });
+    const [en] = presetRoles({ user: 'en', worker: 'en' });
+    expect(ko!.body).toContain('제안 파일');
+    expect(ko!.body).toContain('M 이상');
+    expect(en!.body).toContain('write the proposal file named at the end of the message');
+    expect(en!.body).toContain('size M or larger');
+    expect(presetRoles({ user: 'ko', worker: 'en' }, 'small').map((r) => r.name)).toEqual(['master', 'dev']);
   });
 });
 

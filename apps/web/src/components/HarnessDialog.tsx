@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HarnessInitResult, HarnessLang, HarnessRoleSet, HarnessStatus, PrefixCheck, RoleIssue } from '@oma/shared';
 import { checkHarnessPrefix, fetchHarness, initHarness } from '../api.ts';
-import { advancedSummary, LANG_OPTIONS, parseBudget, permSummary, presetPreview, teamLabels, TEAM_PRESETS, WIZARD_STEPS } from '../harness.ts';
+import { advancedSummary, DEFAULT_ROLE_SET, LANG_OPTIONS, parseBudget, permSummary, presetPreview, teamLabels, TEAM_PRESETS, WIZARD_STEPS } from '../harness.ts';
 import { More } from './ui.tsx';
 import { Modal } from './RepoActions.tsx';
 import { getLang, msgText, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
 import { HerdrRequirement, herdrState, useHerdrCheck } from './HerdrStatus.tsx';
 import { useStore } from '../store.ts';
-import { noteHarnessStatus } from './NotRepo.tsx';
+import { noteHarnessStatus, NotRepoText } from './NotRepo.tsx';
 import { GitInitOffer } from './GitInit.tsx';
+import { useOfficeRoles } from '../officeRoles.ts';
 
 /**
  * 오피스 하네스 (H1): 아직 `.oma/`가 없으면 3단계 설정 (소개·herdr 확인 → 팀 고르기 → 확인, brief-10 §3-11) → 만든 파일 목록, 있으면 읽기 전용 역할 목록.
@@ -87,7 +88,7 @@ export function HarnessDialog({ officeId, onClose, onFirstTask }: { officeId: st
     });
   if (result) return <InitDone result={result} onRoles={() => (setStatus(result.status), setResult(undefined))} onClose={onClose} onFirstTask={firstTask} />;
   if (!status.initialized) return <Onboarding officeId={officeId} status={status} onDone={setResult} onClose={onClose} />;
-  return <RoleList status={status} onClose={onClose} />;
+  return <RoleList officeId={officeId} status={status} onClose={onClose} />;
 }
 
 // ─── 온보딩 ─────────────────────────────────────────────────
@@ -101,7 +102,7 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
   const [check, setCheck] = useState<PrefixCheck & { for: string }>();
   const [testCommand, setTestCommand] = useState(status.suggestedTestCommand);
   const [budget, setBudget] = useState('');
-  const [roleSet, setRoleSet] = useState<HarnessRoleSet>('preset');
+  const [roleSet, setRoleSet] = useState<HarnessRoleSet>(DEFAULT_ROLE_SET);
   const [addExclude, setAddExclude] = useState(true);
   const [hooksConsent, setHooksConsent] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -446,8 +447,16 @@ function Issues({ issues }: { issues: RoleIssue[] }) {
   );
 }
 
-function RoleList({ status, onClose }: { status: HarnessStatus; onClose: () => void }) {
+function RoleList({ officeId, status, onClose }: { officeId: string; status: HarnessStatus; onClose: () => void }) {
   const c = status.config;
+  // dev3-47: which pane runs each role now, its state, and today's finished / failed Tasks
+  const live = useOfficeRoles(officeId);
+  const tasks = useStore((s) => s.tasks);
+  const today = new Date().toDateString();
+  const todayOf = (role: string) => {
+    const mine = tasks.filter((x) => x.office === officeId && x.role === role && x.endedAt && new Date(x.endedAt).toDateString() === today);
+    return { done: mine.filter((x) => x.status === 'done').length, failed: mine.filter((x) => x.status === 'failed').length };
+  };
   return (
     <Modal title={t('tb.harnessSettings')} onClose={onClose}>
       {status.configError && <p className="note err-text">{t('hx.configError', { error: msgText(status.configErrorMsg, status.configError) })}</p>}
@@ -476,6 +485,7 @@ function RoleList({ status, onClose }: { status: HarnessStatus; onClose: () => v
               <th>{t('hx.perms')}</th>
               <th>{t('roles.runner')}</th>
               <th>{t('hx.stepLang')}</th>
+              <th>{t('hx.runningNow')}</th>
             </tr>
           </thead>
           <tbody>
@@ -495,6 +505,27 @@ function RoleList({ status, onClose }: { status: HarnessStatus; onClose: () => v
                 <td>{f.role ? permSummary(f.role.permissions) : '—'}</td>
                 <td className="mono-sm">{f.role ? (f.role.runner ?? 'auto') : '—'}</td>
                 <td>{f.role?.lang ?? '—'}</td>
+                <td className="hx-now">
+                  {(() => {
+                    if (!f.role) return '—';
+                    const panes = live?.roles.find((r) => r.role?.name === f.role!.name)?.panes ?? [];
+                    const d = todayOf(f.role.name);
+                    return (
+                      <>
+                        {panes.length ? (
+                          panes.map((p) => (
+                            <div key={p.name} className="mono-sm">
+                              {p.name} <span className="muted">· {p.status}</span>
+                            </div>
+                          ))
+                        ) : (
+                          <div className="muted small">{t('hx.notRunning')}</div>
+                        )}
+                        {(d.done > 0 || d.failed > 0) && <div className="muted small">{t('hx.today', { done: d.done, failed: d.failed })}</div>}
+                      </>
+                    );
+                  })()}
+                </td>
               </tr>
             ))}
           </tbody>

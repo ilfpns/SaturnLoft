@@ -1,3 +1,4 @@
+import { roleWord } from '../agentRole.ts';
 import { useMemo } from 'react';
 import type { AgentState, Gate, Task } from '@oma/shared';
 import { StarIcon } from '../components/StarIcon.tsx';
@@ -30,6 +31,7 @@ function gateLine(g: Gate): string | undefined {
 /** 실패 줄: 검사·리뷰·합치기에서 실패했으면 그 단계 이름, 아니면 알림 이름 */
 function failedLine(task: Task, herdr: ReturnType<typeof useLastHerdrCheck>): string {
   const step = taskTimeline(task).find((s) => s.state === 'failed');
+  if (step?.byUser) return t('tb.stRejectedByMe');
   if (step && step.id !== 'work' && step.id !== 'assigned') return STEP_FAILED[step.id];
   return task.attention ? attentionLabel(task.attention, herdr, task.reasonMsg?.code) : t('tb.failed');
 }
@@ -45,6 +47,8 @@ function Assignee({ task, agents }: { task: Task; agents: Record<string, AgentSt
     <span className="tb-who">
       {star ? <StarIcon agent={star} size={14} /> : <span aria-hidden>☆</span>}
       {name}
+      {/* dev3-47: the role next to the agent ("oma-dev · backend") */}
+      {roleWord(name, task.role) && <span className="role-of"> · {task.role}</span>}
     </span>
   );
 }

@@ -257,7 +257,9 @@ export function StatusChips() {
   const filter = useStore((s) => s.universeFilter);
   const [hover, setHover] = useState<{ key: StatusGroup; el: HTMLElement } | null>(null);
   const list = projectAgents(agents, officeId, pinned);
-  const by = (k: StatusGroup) => list.filter((a) => groupOf(toneOf(a.status)) === k);
+  // qa-27 U14: a finished agent counts as done (its own chip), not as sleeping
+  const by = (k: StatusGroup) => list.filter((a) => groupOf(toneOf(a.status)) === k && !(k === 'rest' && a.status === 'done'));
+  const doneN = list.filter((a) => a.status === 'done').length;
   return (
     <div className="hx-chips" role="group" aria-label={t('hx.chips')} data-tour="status-chips">
       {GROUPS.map((g) => {
@@ -282,6 +284,13 @@ export function StatusChips() {
           </button>
         );
       })}
+      {doneN > 0 && (
+        <span className="hx-chip hx-chip-done" role="img" aria-label={chipSrCount('done', doneN)} title={chipSrCount('done', doneN)}>
+          <Tile tone="done" />
+          <span className="hx-chip-w">{chipWord('done')}</span>
+          {doneN}
+        </span>
+      )}
       {hover && (
         <Pop onClose={() => setHover(null)} label={hover.key} anchor={hover.el} className="hx-hover">
           <div className="hx-pop-h">

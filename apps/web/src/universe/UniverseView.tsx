@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import { partOf, registerTourTarget } from '../tour/targets.ts';
 import { useTour } from '../tour/store.ts';
 import { useStore } from '../store.ts';
-import { agentsInOffice, buildOffices, waitingFor } from '../offices.ts';
+import { agentsInOffice, buildOffices, isMasterSel, waitingFor } from '../offices.ts';
+import { resolveRole, roleSuffix } from '../agentRole.ts';
+import { roleDefs, useOfficeRoles } from '../officeRoles.ts';
 import { pickMainAgent } from '../control.ts';
 import { useMedia, useNow } from '../hooks.ts';
 import { t, useLang } from '../i18n/index.ts';
@@ -20,6 +22,7 @@ import { escLayerCount } from '../escape.ts';
 import './universe.css';
 import { StatusTile } from './icons.tsx';
 import { GettingStarted, UniverseEmpty } from './GettingStarted.tsx';
+import { ProjectHeldBanner } from '../views/Takeover.tsx';
 import { useStationEmpty } from '../hooks.ts';
 import { openMerge } from './WaitingPop.tsx';
 import { breakable } from '../components/breakable.tsx';
@@ -39,9 +42,10 @@ const isTyping = (el: EventTarget | null) => {
   return !!e && (e.tagName === 'INPUT' || e.tagName === 'TEXTAREA' || e.tagName === 'SELECT' || e.isContentEditable);
 };
 
-function levelOf(view: string, selected: string | null, mainId: string | undefined): Level {
+/** the selected Master (lead agent, or the synthetic Master of a project without one) stays at the Project level */
+export function levelOf(view: string, selected: string | null, mainId: string | undefined): Level {
   if (view === 'lobby') return 0;
-  return selected && selected !== mainId ? 2 : 1;
+  return selected && selected !== mainId && !isMasterSel(selected) ? 2 : 1;
 }
 
 export function UniverseView({ active }: { active: boolean }) {
@@ -76,11 +80,35 @@ export function UniverseView({ active }: { active: boolean }) {
   const mainId = pickMainAgent(here, pinned);
   const tasks = useMemo(() => allTasks.filter((x) => x.office === officeId), [allTasks, officeId]);
   const harness = !!(officeId && runtimes[officeId]);
+  const officeRoles = useOfficeRoles(harness ? officeId : null);
   const gatesPending = officeId ? (runtimes[officeId]?.gatesPending ?? 0) : 0;
   const sys: SystemModel | null = useMemo(
-    () => (officeId ? systemModel({ officeId, agents: here, tasks, mainId, gatesPending, harness, firstSeen, now, dense: denseView }) : null),
-    [officeId, here, tasks, mainId, gatesPending, harness, firstSeen, now, denseView],
+    () =>
+      officeId
+        ? systemModel({
+            officeId,
+            agents: here,
+            tasks,
+            mainId,
+            gatesPending,
+            harness,
+            firstSeen,
+            now,
+            dense: denseView,
+            roleOf: (a) => roleSuffix(a.name, resolveRole(a, { ...(officeRoles?.prefix ? { prefix: officeRoles.prefix } : {}), roles: roleDefs(officeRoles), tasks })),
+          })
+        : null,
+    [officeId, here, tasks, mainId, gatesPending, harness, firstSeen, now, denseView, officeRoles],
   );
+  // dev3-48: the selected agent left the picture (its pane closed → offline). If it was Master, keep the Master panel on the
+  // center planet (the lead may be gone, the chat / cards stay); any other agent's close-up closes
+  const prevSun = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (sys && selected && view === 'office' && !isMasterSel(selected) && !sys.order.includes(selected) && agents[selected]?.status === 'offline') {
+      useStore.getState().select(selected === prevSun.current ? (sys.sun?.id ?? null) : null);
+    }
+    if (sys?.sun) prevSun.current = sys.sun.id;
+  }, [sys, selected, view, agents]);
   const level = levelOf(view, selected, mainId);
   const focusAgent = level === 2 && selected ? agents[selected] : undefined;
   const focus = useMemo(() => (focusAgent ? focusModel(focusAgent, tasks, now) : null), [focusAgent, tasks, now]);
@@ -349,6 +377,8 @@ export function UniverseView({ active }: { active: boolean }) {
       </p>
       {level === 0 && active && !empty && <p className="u-hint muted">{t('u.hint')}</p>}
       {active && !empty && <GettingStarted />}
+      {/* qa-27 U4: another SaturnLoft runs this project — say so here, not only on Tasks */}
+      {active && !empty && !REMOTE && level > 0 && officeId && <ProjectHeldBanner officeId={officeId} className="u-held" />}
       {active && empty && !REMOTE && <UniverseEmpty />}
       {question && anchor && (
         <div className="u-bubble" style={bubbleAt(anchor, narrow ? 0 : panelInset)} role="status">
@@ -389,7 +419,8 @@ function NeedsSheet({ officeId }: { officeId: string | null }) {
   const [h, setH] = useState<SheetH>('min');
   // qa-24 N5: the same "waiting" as the rail count — questions + merge approvals; failing agents are not waiting
   const list = useMemo(() => attentionItems(Object.values(agents)).filter((i) => i.kind === 'waiting' && (!officeId || i.office.id === officeId)), [agents, officeId]);
-  const { approvals, n } = useMemo(() => waitingFor(agents, runtimes, officeId), [agents, runtimes, officeId]);
+  const tasksAll = useStore((s) => s.tasks);
+  const { approvals, n } = useMemo(() => waitingFor(agents, runtimes, officeId, tasksAll), [agents, runtimes, officeId, tasksAll]);
   const now = useNow(15_000);
   const next: Record<SheetH, SheetH> = { min: 'half', half: 'full', full: 'min' };
   return (

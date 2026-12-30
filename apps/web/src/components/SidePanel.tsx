@@ -4,8 +4,12 @@ import { useStore } from '../store.ts';
 import { relTime } from '../time.ts';
 import { useNow } from '../hooks.ts';
 import { herdrLine } from '../meta.ts';
-import { contextRatio, formatDuration } from '../control.ts';
+import { contextRatio, formatDuration, pickMainAgent } from '../control.ts';
+import { agentsInOffice, masterSelection } from '../offices.ts';
+import { REMOTE } from '../remote/mode.ts';
 import { recentActivity, resumeCommand, sourceName } from '../easy.ts';
+import { shortLine } from '../agentFacts.ts';
+import { AgentFactsCard, AgentRoleBlock } from './AgentInfo.tsx';
 import { STATUS_LABELS } from '../office/palette.ts';
 import { ResizablePanel } from './ResizablePanel.tsx';
 import { WorkSection } from './WorkSection.tsx';
@@ -80,8 +84,8 @@ export function EzStatus({ agent, now }: { agent: AgentState; now: number }) {
 }
 
 /** 최근 활동: 최대 3줄, 왼쪽 상대시간 */
-export function EzActivity({ agent, now }: { agent: AgentState; now: number }) {
-  const items = recentActivity(agent.log, 3);
+export function EzActivity({ agent, now, limit = 3 }: { agent: AgentState; now: number; limit?: number }) {
+  const items = recentActivity(agent.log, limit);
   if (items.length === 0) return null;
   return (
     <div className="ez-card">
@@ -92,8 +96,9 @@ export function EzActivity({ agent, now }: { agent: AgentState; now: number }) {
             <span className="ez-activity-time" title={new Date(e.ts).toLocaleString(locale())}>
               {relTime(e.ts, now)}
             </span>
+            {/* dev3-47: long lines (Bash) shortened, home paths as ~/…, the full line in the tooltip */}
             <span className="ez-grow ez-ell" title={detailText(e.detail)}>
-              {detailText(e.detail) ?? STATUS_LABELS[e.kind]}
+              {detailText(e.detail) ? shortLine(detailText(e.detail)!).short : STATUS_LABELS[e.kind]}
             </span>
           </li>
         ))}
@@ -146,6 +151,15 @@ export function SidePanel({ agentId }: { agentId: string }) {
 
   if (!agent) return null;
   const parent = typeof agent.meta?.parent === 'string' ? agent.meta.parent : undefined;
+  // dev3-46: from any agent's panel, jump to this project's Master with the chat input focused (universe, laptop only)
+  const officeId = agent.office?.id;
+  const talk =
+    !REMOTE && officeId && !useStore.getState().classicView
+      ? () => {
+          const s = useStore.getState();
+          s.talkToMaster(masterSelection(pickMainAgent(agentsInOffice(s.agents, officeId), s.mainPinned), officeId));
+        }
+      : undefined;
   const herdr = herdrLine(agent.meta?.herdr);
   const u = agent.usage;
   const question = agent.status === 'waiting-user' ? detailText(agent.detail) : undefined;
@@ -153,11 +167,21 @@ export function SidePanel({ agentId }: { agentId: string }) {
   return (
     <ResizablePanel kind="side" className="side ez-panel" label={t('side.label')}>
       <EzPanelHead agent={agent} onClose={() => select(null)} />
+      {talk && (
+        <div className="ez-talk">
+          <button type="button" className="btn sm ez-talk-btn" onClick={talk}>
+            <LucideIcon name="message-square" size={14} />
+            {t('mc.talk')}
+          </button>
+        </div>
+      )}
       <PanelTabs resetKey={agent.id}>
         {{
           overview: (
             <>
+              <AgentRoleBlock agent={agent} />
               <EzStatus agent={agent} now={now} />
+              <AgentFactsCard agent={agent} now={now} />
               {question && (
                 <div className="ez-card">
                   <Label>{t('ez.asking')}</Label>
@@ -165,7 +189,7 @@ export function SidePanel({ agentId }: { agentId: string }) {
                 </div>
               )}
               <NextAction agent={agent} />
-              <EzActivity agent={agent} now={now} />
+              <EzActivity agent={agent} now={now} limit={8} />
             </>
           ),
           activity: (

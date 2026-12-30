@@ -10,7 +10,7 @@ import { CommandFailed } from '@oma/harness-core';
  * 모든 호출은 이 파일의 runner를 거치고, 화이트리스트에 없으면 실행 전에 거절한다.
  */
 
-type Rule = (rest: readonly string[]) => boolean;
+type Rule = (rest: readonly string[], cwd?: string) => boolean;
 
 const any: Rule = () => true;
 
@@ -24,6 +24,7 @@ const GIT_RULES: Record<string, Rule> = {
   'rev-list': any,
   'for-each-ref': any,
   'ls-tree': any,
+  'merge-base': (r) => r.length === 2 && r.every((x) => !!x && !x.startsWith('-')),
   // 하위 명령이 있는 것은 읽기 형태만
   remote: (r) => r.length === 1 && r[0] === '-v',
   worktree: (r) => r[0] === 'list',
@@ -90,6 +91,9 @@ const safeRefspec = (v: string | undefined): boolean => {
   return more.length === 0 && safeName(src) && (dst === undefined || safeName(dst));
 };
 
+/** `:(literal)<상대 경로>` pathspec (glob·magic 없음) */
+const literalPath = (p: string): boolean => p.startsWith(':(literal)') && safePath(p.slice(':(literal)'.length));
+
 /** 하네스 브랜치 (`oma/<이름>`) — 하네스가 만들고 머지하는 브랜치는 이것만 */
 export const isOmaBranch = (v: string | undefined): v is string => safeName(v) && /^oma\/[\w.-]+$/.test(v) && !v.endsWith('.lock');
 
@@ -113,7 +117,8 @@ const GIT_WRITE_RULES: Record<string, Rule> = {
   // 이름 검사 (읽기)
   'check-ref-format': (r) => r.length === 2 && r[0] === '--branch' && safeName(r[1]),
   fetch: (r) => r[0] === '--prune' && (r.length === 1 || (r.length === 2 && safeName(r[1]))),
-  switch: (r) =>
+  switch: (r, cwd) =>
+    (isOmaWorktreePath(cwd) && r.length === 4 && r[0] === '--discard-changes' && r[1] === '-C' && isOmaBranch(r[2]) && r[2] !== 'oma/integration' && r[3] === 'oma/integration') ||
     (r.length === 1 && (safeName(r[0]) || r[0] === '--detach')) ||
     (r.length === 2 && r[0] === '-c' && safeName(r[1])) ||
     // 하네스 "통합 비우기" (qa-23 M5): oma/integration만 기본 브랜치로 되돌린다 — 지금 내용은 먼저 oma/parked-* 브랜치로 남긴다
@@ -128,13 +133,20 @@ const GIT_WRITE_RULES: Record<string, Rule> = {
   merge: (r) => (r.length === 4 && r[0] === '--no-ff' && r[1] === '-m' && !!r[2]?.trim() && isOmaBranch(r[3])) || (r.length === 1 && r[0] === '--abort'),
   restore: (r) => r[0] === '--staged' && r[1] === '--' && r.length > 2 && r.slice(2).every(safePath),
   commit: (r) => r.length === 2 && r[0] === '-m' && !!r[1]?.trim(),
-  // D119: take a staged secret-looking file out of the first snapshot (index only — the file stays; no -r, no -f)
-  rm: (r) => r.length > 3 && r[0] === '--cached' && r[1] === '--quiet' && r[2] === '--' && r.slice(3).every(safePath),
+  // switch의 첫 형태: 하네스 [브랜치 버리고 처음부터 다시] (D106) — 하네스 worktree 안에서 Task 브랜치를 oma/integration에서 새로 (변경은 버림)
+  // 하네스 P2 거절 되돌리기 (D106): 하네스 worktree 안에서만, 갈라진 커밋의 내용으로 정확한 파일만 (literal pathspec).
+  // 그 worktree가 그 Task의 것이고 `oma/<task>`에 있는지는 런타임이 확인한다
+  // 출처는 Task 브랜치가 갈라진 커밋(merge-base SHA) — 런타임이 `merge-base oma/integration oma/<task>`로 구한다
+  checkout: (r, cwd) => isOmaWorktreePath(cwd) && r.length >= 3 && /^[0-9a-f]{40}$/.test(r[0] ?? '') && r[1] === '--' && r.slice(2).every(literalPath),
   // D119 "바뀐 내용 기록 만들기": a new repository on branch main (nothing else — no template, no separate git dir)
   init: (r) => r.length === 2 && r[0] === '--quiet' && r[1] === '--initial-branch=main',
   // D119: read the identity, or set the folder-only fallback author (exact values, local config only)
   config: (r) =>
     isIdentityGet(r) || (r.length === 2 && ((r[0] === 'user.name' && r[1] === GIT_INIT_AUTHOR.name) || (r[0] === 'user.email' && r[1] === GIT_INIT_AUTHOR.email))),
+  // D119: take a staged secret-looking file out of the first snapshot (index only — the file stays; no -r, no -f)
+  rm: (r, cwd) =>
+    (isOmaWorktreePath(cwd) && r.length >= 3 && r[0] === '--quiet' && r[1] === '--' && r.slice(2).every(literalPath)) ||
+    (r.length > 3 && r[0] === '--cached' && r[1] === '--quiet' && r[2] === '--' && r.slice(3).every(safePath)),
   push: (r) => {
     const rest = r[0] === '-u' ? r.slice(1) : r;
     return rest.length === 2 && safeName(rest[0]) && safeRefspec(rest[1]);
@@ -142,7 +154,7 @@ const GIT_WRITE_RULES: Record<string, Rule> = {
 };
 
 /** 쓰기 명령 검사. 읽기 화이트리스트도 함께 허용한다 (조작 중의 미리보기 읽기) */
-export function checkGitWriteArgs(args: readonly string[]): string | undefined {
+export function checkGitWriteArgs(args: readonly string[], cwd?: string): string | undefined {
   const [sub, ...rest] = args;
   if (!sub) return 'empty';
   const rule = GIT_WRITE_RULES[sub];
@@ -151,7 +163,7 @@ export function checkGitWriteArgs(args: readonly string[]): string | undefined {
   const checked = sub === 'commit' ? [] : sub === 'merge' && rest[1] === '-m' ? rest.filter((_, i) => i !== 2) : rest;
   const bad = checked.find((a) => FORBIDDEN_ARG.some((re) => re.test(a)) || /^--(force|force-with-lease|mirror|all|tags|delete|prune-tags|no-verify|recurse-submodules)/.test(a) || a === '-f' || a === '-d' || a === '-D');
   if (bad) return `git option ${bad} is not allowed`;
-  if (!rule(rest)) return `git ${sub} ${rest.join(' ')} is not allowed`;
+  if (!rule(rest, cwd)) return `git ${sub} ${rest.join(' ')} is not allowed`;
   return undefined;
 }
 
@@ -306,7 +318,7 @@ export class GitRunner {
    * 네트워크(fetch/push)는 길게 기다리고, 비밀번호·SSH 암호 프롬프트는 띄우지 않는다.
    */
   gitWrite(args: string[], opts: RunOptions): Promise<string> {
-    const reason = checkGitWriteArgs(args);
+    const reason = checkGitWriteArgs(args, opts.cwd);
     if (reason) return this.reject(reason);
     const env: Record<string, string> = { GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', LC_ALL: 'C', GIT_EDITOR: 'false' };
     if (!process.env.GIT_SSH_COMMAND) env.GIT_SSH_COMMAND = 'ssh -o BatchMode=yes';

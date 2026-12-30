@@ -214,7 +214,13 @@ function TourRun() {
   const place: Placement = placeBubble(target, size, vp, { narrow, ...(found?.shape?.avoid ? { avoid: found.shape.avoid } : {}), ...(aim ? { aim } : {}) });
   const useEmpty = empty && !!s.empty;
   const titleKey = useEmpty ? s.empty!.title : s.title;
-  const bodyKey = useEmpty ? s.empty!.body : found && !found.shape ? s.missing : s.body;
+  const bodyKey = useEmpty
+    ? s.empty!.body
+    : found && !found.shape
+      ? s.missing
+      : s.when && found?.shape && document.querySelector(s.when.has)
+        ? s.when.body
+        : s.body;
   const last = i === steps.length - 1;
   const n = steps.length;
 

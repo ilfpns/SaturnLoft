@@ -58,6 +58,8 @@ export interface AutoStartSource {
   focus(officeId: string, body: unknown): Promise<{ ok: true } | OmaError>;
   ready(officeId: string, body: unknown): Promise<AutoStartStatus | OmaError>;
   cancel(officeId: string): Promise<AutoStartStatus | OmaError>;
+  /** D78: approve the team as it is now (after it changed) and reconnect */
+  approveTeam?(officeId: string): Promise<AutoStartStatus | OmaError>;
 }
 
 /**
@@ -68,6 +70,7 @@ export interface AutoStartSource {
  * POST /api/offices/:id/autostart/focus { agent } → herdr에서 그 pane으로 (키는 보내지 않음)
  * POST /api/offices/:id/autostart/ready { agent } → "에이전트 준비됨" (codex confirm 대기) → 핸드셰이크
  * POST /api/offices/:id/autostart/cancel          → 띄우기 취소 (멈춘 herdr agent start를 끊는다, N3)
+ * POST /api/offices/:id/autostart/approve-team    → D78: 바뀐 팀을 지금 모습으로 승인하고 다시 연결 (dev-79)
  * 쓰는 요청은 모두 CSRF 검사.
  */
 export function registerAutoStartRoutes(app: FastifyInstance, auto: AutoStartSource, guard: CsrfGuard): void {
@@ -79,4 +82,6 @@ export function registerAutoStartRoutes(app: FastifyInstance, auto: AutoStartSou
   app.post<P>('/api/offices/:id/autostart/focus', { preHandler: guard }, async (req, reply) => send(reply, await auto.focus(req.params.id, req.body)));
   app.post<P>('/api/offices/:id/autostart/ready', { preHandler: guard }, async (req, reply) => send(reply, await auto.ready(req.params.id, req.body)));
   app.post<P>('/api/offices/:id/autostart/cancel', { preHandler: guard }, async (req, reply) => send(reply, await auto.cancel(req.params.id)));
+  const approve = auto.approveTeam?.bind(auto);
+  if (approve) app.post<P>('/api/offices/:id/autostart/approve-team', { preHandler: guard }, async (req, reply) => send(reply, await approve(req.params.id)));
 }

@@ -5915,7 +5915,8 @@ button.palert:hover {
   gap: 8px;
 }
 /* 종류 칩은 이름 옆, 권한은 작은 칩 2개 — 설명이 오른쪽 칩에 눌려 끊기지 않게 (fix-1 P1-4) */
-.ez-role-kind {
+.ez-role-kind,
+.ez-role-screen {
   height: 22px;
   padding: 0 8px;
   font-size: 11.5px;
@@ -9107,105 +9108,8 @@ button.tb-card:focus-visible {
   border-radius: 12px;
   width: 100%;
 }
-.assign-ex {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-}
-.assign-ex-label {
-  color: var(--muted);
-  font-size: 12.5px;
-  margin-right: 2px;
-}
-.assign-chip {
-  min-height: 32px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border: 0;
-  background: #141822;
-  box-shadow: inset 0 0 0 1px #2c3248;
-  color: #c9cede;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.assign-chip:hover {
-  background: #1b2030;
-  color: var(--text);
-}
-.assign-next {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  margin: 14px 0 0;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: #0b0e18;
-  box-shadow: inset 0 0 0 1px #1f2433;
-  font-size: 13.5px;
-  color: #c9cede;
-  line-height: 1.5;
-  word-break: keep-all;
-  overflow-wrap: break-word;
-}
-.assign-next-tile {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  margin-top: 1px;
-  border-radius: 6px;
-  display: grid;
-  place-items: center;
-  background: #5b8def;
-  color: #07080d;
-  /* ≥ 13 px (brief-22 small text, qa-18 C1) */
-  font-size: 13px;
-  font-weight: 700;
-}
-.assign-sum {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 12px 0 0;
-  padding: 10px 12px;
-  min-height: 44px;
-  border-radius: 12px;
-  background: none;
-  border: 0;
-  box-shadow: inset 0 0 0 1px #262c3d;
-  color: var(--text);
-  cursor: pointer;
-  font: inherit;
-  text-align: left;
-}
-.assign-sum:hover {
-  box-shadow: inset 0 0 0 1px #3a4260;
-}
-.assign-sum-label {
-  flex: none;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--muted);
-  min-width: 40px;
-}
-.assign-sum-value {
-  flex: 1;
-  min-width: 0;
-  font-size: 13.5px;
-}
-.assign-sum-chev {
-  color: var(--dim);
-  transition: transform 0.2s;
-}
-.assign-sum[aria-expanded='true'] .assign-sum-chev {
-  transform: rotate(90deg);
-}
 .assign-adv {
-  margin: 8px 0 0;
+  margin: 14px 0 0;
   padding: 4px 4px 0;
   display: grid;
   gap: 8px;
@@ -9531,12 +9435,10 @@ p,
 .budget-meter,
 .st,
 kbd,
-.assign-chip,
 .tb-count {
   white-space: nowrap;
 }
-.btn,
-.assign-chip {
+.btn {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 100%;
@@ -9863,17 +9765,6 @@ kbd,
   align-items: center;
   gap: 10px;
   margin: 0;
-}
-.as-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 14px;
-  border-radius: 10px;
-  background: #0c0e15;
-  box-shadow: inset 0 0 0 1px #262c3d;
-  font-weight: 600;
 }
 .as-err {
   margin: 0;
@@ -10325,6 +10216,13 @@ kbd,
 .tgp-count {
   color: var(--muted);
   font-size: 13.5px;
+}
+/* qa-26 M1: "Next: merge — your approval" under the count (brief-34 §3-7) */
+.tgp-next {
+  margin: 4px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--wait, #f2c14e);
 }
 .tgp-cost {
   flex: none;
@@ -10881,11 +10779,14 @@ html.dh-resizing * {
   box-shadow: inset 0 0 0 1px #2c3248, 0 12px 28px rgb(0 0 0 / 45%);
 }
 .foot-menu-item {
-  display: flex;
+  /* name left-aligned, check in a fixed right column (reserved on every row) */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 14px;
   align-items: center;
   gap: 8px;
   height: 34px;
-  padding: 0 10px;
+  padding: 0 10px 0 12px;
+  text-align: left;
   border: 0;
   border-radius: 9px;
   background: none;
@@ -10894,6 +10795,17 @@ html.dh-resizing * {
   font-size: 13.5px;
   white-space: nowrap;
   cursor: pointer;
+}
+.foot-menu-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.foot-menu-check {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
 }
 .foot-menu-item:hover,
 .foot-menu-item[aria-checked='true'] {
@@ -11041,7 +10953,6 @@ p,
 .u-lvl em,
 .foot-btn,
 .as-pill,
-.as-chip,
 kbd,
 .st,
 .pill,
@@ -11788,6 +11699,489 @@ html.dh-resizing * {
 .mp-tasks {
   justify-self: start;
   margin-top: 6px;
+}
+/* ── dev3-46 + brief-34 §3-1/§3-2: Master panel (header · tabs · chat) and "Talk to Master" ── */
+.mp-head .ez-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mp-badge {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #3a3110;
+  color: var(--accent, #f0c84a);
+  font: 600 10px/1.5 var(--sans);
+}
+.mp-chip {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px #2c3248;
+  color: #c9cede;
+  font: 600 11px var(--mono);
+}
+.mp-tabs {
+  display: flex;
+  gap: 18px;
+  margin: 2px 0 10px;
+  box-shadow: inset 0 -1px 0 #1f2433;
+}
+.mp-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: inset 0 -2px 0 transparent;
+}
+.mp-tab.on {
+  color: #fff;
+  box-shadow: inset 0 -2px 0 #8fb2ff;
+}
+.mp-tab:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px #8fb2ff;
+  border-radius: 6px;
+}
+.mp-tab-n {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #e0b85a;
+  color: #0b0d14;
+  font: 700 11px/18px var(--mono);
+  text-align: center;
+}
+.mp-chat {
+  flex: 1;
+  min-height: 0;
+}
+.mp-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mp-pill {
+  max-width: 100%;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #141826;
+  box-shadow: inset 0 0 0 1px #262c3d;
+  font-size: 12px;
+  color: #c9cede;
+}
+.mc {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+}
+.mc-status {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.mc-status.warn {
+  color: #e0b85a;
+}
+.mc-next {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+}
+.mc-empty {
+  font-size: 13px;
+}
+/* my message: right bubble */
+.mc-mine {
+  display: flex;
+  justify-content: flex-end;
+}
+.mc-bubble {
+  margin: 0;
+  max-width: 85%;
+  padding: 8px 12px;
+  border-radius: 12px 12px 4px 12px;
+  background: #1d2a4a;
+  color: #eef0f6;
+  font-size: 13.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* Master: left plain text with the agent-output tag */
+.mc-reply {
+  min-width: 0;
+}
+.mc-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+.mc-who {
+  font-weight: 700;
+  color: #eef0f6;
+}
+.mc-tag {
+  padding: 0 6px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px #3a4260;
+  color: #9aa3bd;
+  font: 600 10.5px/1.6 var(--mono);
+}
+.mc-time {
+  margin-left: auto;
+  color: var(--dim);
+  font: 11px var(--mono);
+}
+.mc-text {
+  margin: 0;
+  font-size: 13.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+pre.mc-out {
+  font: 12.5px/1.5 var(--mono);
+  color: #d6dae6;
+  max-height: 260px;
+  overflow: auto;
+}
+/* progress line: a vertical rule + a 10 px dot (shape + text change with the state, not colour alone) */
+.mc-prog {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 18px;
+  font-size: 12.5px;
+  color: #c9cede;
+}
+.mc-prog::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: -6px;
+  bottom: -6px;
+  width: 2px;
+  background: #232838;
+}
+.mc-dot {
+  position: absolute;
+  left: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+.mc-dot.done {
+  background: var(--st-work, #4ade80);
+}
+.mc-dot.now {
+  border: 2px solid var(--st-work, #4ade80);
+  background: #0b0d14;
+}
+.mc-dot.wait {
+  background: #e0b85a;
+}
+.mc-dot.next {
+  border: 2px solid #4a5270;
+  background: #0b0d14;
+}
+.mc-dot.fail {
+  background: var(--st-err, #ef4444);
+  border-radius: 2px;
+}
+.mc-prog.fail .mc-prog-text {
+  color: #f19a8c;
+}
+.mc-prog-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mc-prog-link {
+  font-size: 12px;
+}
+.mc-dot.now::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  background: rgb(74 222 128 / 18%);
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mc-dot.now::after {
+    animation: mc-pulse 1.6s ease-in-out infinite;
+  }
+}
+@keyframes mc-pulse {
+  50% {
+    opacity: 1;
+  }
+}
+/* the input stays at the bottom of the panel while the messages scroll */
+.mc-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: grid;
+  gap: 6px;
+  margin: 4px -4px 0;
+  padding: 8px 4px 2px;
+  background: var(--glass-strong, #0f121b);
+}
+.mc-inrow {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.mc-input {
+  flex: 1;
+  min-height: 44px;
+  max-height: 160px;
+  resize: vertical;
+  font-size: 14px;
+  line-height: 1.45;
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+.mc-send {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-bottom: 7px;
+  border: 0;
+  border-radius: 9px;
+  background: #3fbf6f;
+  color: #07130c;
+  cursor: pointer;
+}
+.mc-send:disabled {
+  background: #1f2a24;
+  color: #4b5a52;
+  cursor: default;
+}
+.mc-send:focus-visible {
+  outline: 2px solid #8fb2ff;
+  outline-offset: 2px;
+}
+.mc-hint {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--dim);
+  font-size: 11.5px;
+}
+.mc-hint-r {
+  margin-left: auto;
+  font-family: var(--mono);
+}
+.mc-more {
+  position: relative;
+}
+.mc-more summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 0 4px;
+  border-radius: 6px;
+  color: #9aa3bd;
+}
+.mc-more summary::-webkit-details-marker {
+  display: none;
+}
+.mc-more summary:focus-visible {
+  outline: 2px solid #8fb2ff;
+}
+.mc-more-item {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #10131c;
+  box-shadow: inset 0 0 0 1px #2c3248, 0 12px 28px rgb(0 0 0 / 45%);
+  color: #c9cede;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.mc-mode-note {
+  margin: 0;
+  font-size: 12px;
+  color: #8fb2ff;
+}
+.mc-btns {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.mc-err {
+  margin: 0;
+  font-size: 12.5px;
+}
+.mc-confirm {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #1c170b;
+  box-shadow: inset 0 0 0 1px #6b5524;
+}
+.mc-confirm p {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+/* NS1a cards in the Master chat (brief-34 §3-2: surface-2, radius 12; decided cards fold to one line) */
+.mc-card {
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2, #141826);
+  box-shadow: inset 0 0 0 1px #2a3045;
+  font-size: 13px;
+  min-width: 0;
+}
+.mc-card.folded {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  color: #c9cede;
+}
+.mc-card-ok {
+  color: var(--st-work, #4ade80);
+  font-weight: 700;
+}
+.mc-card.perm {
+  box-shadow: inset 0 0 0 1px #6b5524;
+}
+.mc-card.done {
+  box-shadow: inset 0 0 0 1px #2b4a36;
+}
+.mc-card-title {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  color: #eef0f6;
+}
+.mc-card-goal {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.mc-card-list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 2px;
+  color: #c9cede;
+  overflow-wrap: anywhere;
+}
+.mc-card-list.plain {
+  list-style: none;
+  padding-left: 0;
+}
+.mc-card-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.mc-card-note.warn {
+  color: #e0b85a;
+}
+.mc-card-strong {
+  color: #9be0b3;
+}
+.mc-card-small {
+  margin: 0;
+  color: var(--dim);
+  font-size: 11.5px;
+}
+.mc-card-dev summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+}
+.mc-card-dev p,
+.mc-card-dev ul {
+  margin: 4px 0 0;
+}
+.mc-card-sum {
+  min-width: 0;
+}
+.mc-cmd {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #0b0d14;
+  box-shadow: inset 0 0 0 1px #262c3d;
+  font: 12.5px/1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 180px;
+  overflow: auto;
+}
+.mc-files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1px;
+  max-height: 160px;
+  overflow: auto;
+}
+.mc-files .f-A {
+  color: #9be0b3;
+}
+.mc-files .f-M {
+  color: #e0b85a;
+}
+.mc-files .f-D {
+  color: #f19a8c;
+}
+.mc-rework {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #c9cede;
+}
+.mc-rework-pick {
+  max-width: 200px;
+}
+.ez-talk {
+  padding: 0 0 8px;
+}
+.ez-talk-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* ── brief-30 §32–33: the rail waiting count is its own button; the Waiting Agents popover sits bottom right ── */
@@ -12824,3 +13218,602 @@ button.cx2-row-btn {
   padding-left: 18px;
 }
 
+/* ── dev3-47: agent role + compact facts (side panel), Tasks roster, role next to assignees ── */
+.ar-block {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #11141e;
+  box-shadow: inset 0 0 0 1px #232838;
+}
+.ar-block.none {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+}
+.ar-row,
+.ar-block:not(.none):not(:has(.ar-row)) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ar-k {
+  color: var(--muted);
+  font-size: 12px;
+}
+.ar-name {
+  font-weight: 700;
+  color: #eef0f6;
+}
+.ar-tag {
+  padding: 0 6px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px #3a4260;
+  color: #9aa3bd;
+  font-size: 11px;
+}
+.ar-desc,
+.ar-perm {
+  margin: 0;
+  font-size: 12.5px;
+  color: #c9cede;
+}
+.ar-perm {
+  color: var(--muted);
+}
+.af-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+.af-row {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 8px;
+  font-size: 13px;
+}
+.af-row dt {
+  color: var(--muted);
+}
+.af-row dd {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.af-link {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+@media (max-width: 599px) {
+  .af-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .af-row dd {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+.role-of {
+  color: var(--muted);
+  font-weight: 500;
+}
+.roster {
+  flex: none;
+  display: grid;
+  gap: 8px;
+}
+.roster-h {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.roster-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 4px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(260px, 320px);
+  gap: 10px;
+  overflow-x: auto;
+}
+.roster-card {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--glass, #10131c);
+  box-shadow: inset 0 0 0 1px #262c3d;
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.roster-card:disabled {
+  cursor: default;
+}
+.roster-card:not(:disabled):hover {
+  box-shadow: inset 0 0 0 1px #3a4260;
+}
+.roster-card:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px #8fb2ff;
+}
+.roster-top,
+.roster-task,
+.roster-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.roster-role {
+  font-size: 13.5px;
+  color: #eef0f6;
+}
+.roster-name {
+  color: var(--muted);
+  min-width: 0;
+}
+.roster-chip {
+  margin-left: auto;
+  font: 600 11px var(--mono);
+  color: #c9cede;
+}
+.roster-phase {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: #1a1f2c;
+  color: #8fb2ff;
+  font-size: 11.5px;
+}
+.roster-task.held .roster-phase {
+  color: #e0b85a;
+}
+.roster-held {
+  color: #e0b85a;
+}
+.roster-dim,
+.roster-meta {
+  color: var(--muted);
+  flex-wrap: wrap;
+}
+.roster-dim {
+  margin-left: auto;
+  flex: none;
+  font: 11px var(--mono);
+}
+.roster-last {
+  color: #9aa3bd;
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+/* phones: one line per agent (role · state · Task) */
+@media (max-width: 599px) {
+  .roster-list {
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    overflow: visible;
+    gap: 6px;
+  }
+  .roster-card {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 8px 10px;
+  }
+  .roster-card .roster-meta,
+  .roster-card .roster-last,
+  .roster-card .roster-held,
+  .roster-card .roster-name {
+    display: none;
+  }
+}
+
+/* dev-73 harness takeover (plan-11 D77): Tasks lock banner + app-wide holder notice */
+.takeover-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  border-radius: 10px;
+}
+.takeover-banner .tk-text {
+  flex: 1 1 260px;
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.takeover-banner .tk-beat {
+  color: var(--muted);
+}
+.takeover-banner .tk-note {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.tk-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.chip-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  border-radius: 999px;
+}
+.chip-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.takeover-notice-stack {
+  position: fixed;
+  top: calc(var(--content-top, 64px) + 8px);
+  right: 16px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(420px, calc(100vw - 32px));
+}
+.takeover-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--glass);
+  border: 1px solid #8a6d24;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 35%);
+  font-size: 13px;
+}
+.takeover-notice p {
+  flex: 1 1 220px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.takeover-notice .tk-project {
+  flex-basis: 100%;
+  font-size: 12px;
+}
+/* ── brief-33: Settings › About ───────────────────────────────── */
+.about-pop {
+  width: min(300px, calc(100vw - 24px));
+}
+.about-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.about-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--accent);
+}
+.about-tile-mark,
+.about-tile-mark svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+.about-pop .about-name {
+  font: 400 13px/1 var(--pixel);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.about-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.about-ver {
+  font: 500 11px/16px var(--mono);
+  color: var(--muted);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+.about-reload {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px 1px 6px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #0a0c16;
+  font: 600 11px/16px var(--sans);
+  cursor: pointer;
+}
+.about-reload svg {
+  width: 12px;
+  height: 12px;
+}
+.about-reload:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.about-pop .about-tagline {
+  margin-top: 10px !important;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+  word-break: keep-all;
+  text-wrap: pretty;
+}
+/* license line: --muted, not --dim (--dim is 3.96:1 on the classic surface, brief-33 §6) */
+.about-pop .about-lic {
+  margin-top: 8px;
+  font: 12px/1.5 var(--sans);
+  color: var(--muted);
+  word-break: keep-all;
+}
+.about-pop .about-lic a {
+  color: var(--muted);
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  border-radius: 4px;
+}
+.about-pop .about-lic a:hover {
+  color: var(--text);
+  text-decoration-color: var(--muted);
+}
+.about-pop .about-lic a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.about-sep {
+  height: 1px;
+  margin: 14px -14px 8px;
+  background: var(--line-soft);
+}
+.about-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 -6px;
+}
+.about-pop .about-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--text);
+  font: 500 13px var(--sans);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.about-row svg {
+  flex: none;
+}
+.about-row .ic,
+.about-row .coffee-cup {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.about-row .tr {
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
+  color: var(--dim);
+}
+.about-pop .about-row:hover {
+  background: var(--hover);
+}
+.about-row:hover .ic {
+  color: var(--text);
+}
+.about-pop .about-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 10px;
+}
+/* group heading: #7c849c keeps ≥ 4.5:1 on both themes (classic --dim #6a7390 is 3.96:1) */
+.about-pop .about-grp {
+  margin: 6px 0 0;
+  padding: 2px 8px 4px;
+  font: 600 11px var(--sans);
+  color: #7c849c;
+}
+@media (pointer: coarse) {
+  .about-pop .about-row {
+    height: 44px;
+  }
+}
+/* §3-4 diagnostics copy: icon + words, kept right-aligned while the width changes */
+.diag-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.diag-copy .copy-ic {
+  width: 14px;
+  height: 14px;
+}
+.btn.diag-copy.ok,
+.btn.diag-copy.ok:hover:not(:disabled) {
+  background: #16331a;
+  color: #8fe08a;
+  border-color: #2d5a30;
+  box-shadow: inset 0 0 0 1px #2d5a30;
+}
+.btn.diag-copy.fail,
+.btn.diag-copy.fail:hover:not(:disabled) {
+  background: #3a1712;
+  color: #ff9a8a;
+  border-color: #6b2a20;
+  box-shadow: inset 0 0 0 1px #6b2a20;
+}
+
+/* dev3-48: the Master panel's columns may shrink — a long goal or command never pushes cards and buttons out of view */
+.mp-body > *,
+.mc,
+.mc > *,
+.mc-list > *,
+.mc-foot > * {
+  min-width: 0;
+}
+.mp-pill.ez-ell {
+  display: inline-block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* qa-26 M2 / brief-34 §3-6: agent-writable change review (team settings banner, role-file hold) */
+.cr-card {
+  display: grid;
+  gap: 8px;
+  border-radius: 10px;
+}
+.cr-role {
+  padding: 10px 12px;
+  border: 1px solid #8a6d24;
+}
+.cr-line {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.cr-weaker {
+  color: var(--accent, #f2c14e);
+  font-weight: 600;
+}
+.cr-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.cr-list li.weaker {
+  color: var(--accent, #f2c14e);
+}
+.cr-val {
+  font-family: var(--mono, ui-monospace, monospace);
+}
+.cr-btns {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.cr-confirm {
+  display: grid;
+  gap: 6px;
+}
+.cr-confirm p {
+  margin: 0;
+  color: var(--text);
+}
+.cr-diff {
+  margin: 0;
+  max-height: 260px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #080a10;
+  font: 12px/1.5 var(--mono, ui-monospace, monospace);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cr-diff .add {
+  color: #8fe08a;
+}
+.cr-diff .del {
+  color: #ff9a8a;
+}
+.cr-diff .gap {
+  color: var(--muted);
+}
+.cr-none {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+/* qa-27 U4: held-elsewhere banner (Universe / Dashboard) — same frame as the Tasks takeover banner */
+.held-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  border-radius: 10px;
+}
+.held-banner .tk-text {
+  flex: 1 1 260px;
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.held-banner .tk-sub {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.dh-held {
+  margin: 0 0 12px;
+}
+/* qa-27 U5: "<goal> — done [See the result]" — bottom right, above the activity bar (the takeover notice sits top right) */
+.goal-done-stack {
+  top: auto;
+  bottom: calc(var(--content-bottom, 16px) + 12px);
+}
+.goal-done {
+  border-color: #2d5a30;
+}
+/* qa-27 U12: the "add to home screen" hint is a note at the end of the phone home list, not a sheet over it */
+.rm-addhome-note {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+}
+.rm-addhome-note p {
+  margin: 0;
+}
+.rm-sheet-warn {
+  color: var(--accent, #f2c14e);
+}
+
+/* D78 (dev-79): "reconnected your agent team [Stop]" sits under the takeover notice */
+.reconnect-stack {
+  top: auto;
+  bottom: calc(var(--content-bottom, 16px) + 12px);
+}
+.reconnect-notice {
+  border-color: #2d5a30;
+}

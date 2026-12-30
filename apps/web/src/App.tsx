@@ -2,6 +2,9 @@ import { Suspense, useEffect, useState } from 'react';
 import { MasterPanel } from './universe/MasterPanel.tsx';
 import { WaitingPop } from './universe/WaitingPop.tsx';
 import { HandoffOffer } from './views/HandoffOffer.tsx';
+import { TakeoverNotice } from './views/Takeover.tsx';
+import { GoalDoneNotice } from './views/GoalDone.tsx';
+import { ReconnectNotice } from './views/TeamReconnect.tsx';
 import { shownMode, useStore, type View } from './store.ts';
 import { Head, Rail } from './components/shell/Shell.tsx';
 import { Starfield } from './components/shell/Starfield.tsx';
@@ -12,7 +15,7 @@ import { RepoPanel } from './components/RepoPanel.tsx';
 import { Presence } from './components/Presence.tsx';
 import { Toast } from './components/ui.tsx';
 import { pickMainAgent } from './control.ts';
-import { type Route, agentsInOffice, buildOffices, formatHash, neighborOffice, parseHash, pickStartOffice, staleOfficeFallback } from './offices.ts';
+import { type Route, agentsInOffice, isMasterSel, buildOffices, formatHash, neighborOffice, parseHash, pickStartOffice, staleOfficeFallback } from './offices.ts';
 import { OfficeView } from './office/OfficeView.tsx';
 import { ShortcutHelp } from './components/ShortcutHelp.tsx';
 import { chordTarget } from './shortcuts.ts';
@@ -25,7 +28,7 @@ import { useDisconnected, useStationEmpty } from './hooks.ts';
 import { reconnectNow } from './ws.ts';
 import { retryableLazy, RouteBoundary } from './routes.tsx';
 import { allowedView, REMOTE } from './remote/mode.ts';
-import { AddHomeHint, RemoteGate, RemoteTabs, RemoteUnreachable, useAddHomeOnce } from './remote/RemoteChrome.tsx';
+import { AddHomeHint, RemoteGate, RemoteTabs, RemoteUnreachable } from './remote/RemoteChrome.tsx';
 import { watchPhoneStatus } from './remote/status.ts';
 import { watchUiLang } from './api.ts';
 import { shouldAutoTour, resumeStep } from './tour/engine.ts';
@@ -148,7 +151,8 @@ function AppMain() {
 
   // laptop: keep the "Phone access on" chip honest (sec-15 S1)
   useEffect(() => (REMOTE ? undefined : watchPhoneStatus()), []);
-  const [addHome, setAddHome] = useAddHomeOnce();
+  // the steps sheet opens only on request (menu › Add to Home Screen, or the note on the phone home — qa-27 U12)
+  const [addHome, setAddHome] = useState(false);
   // app language → server (result summaries are written in it, dev-70); again after a reconnect
   useEffect(() => (REMOTE || !connected ? undefined : watchUiLang()), [connected]);
 
@@ -315,7 +319,7 @@ function AppMain() {
   }, []);
 
   const panel: OpenPanel | null =
-    view !== 'office' ? null : selected ? { kind: selected === mainId ? 'control' : 'side', id: selected, officeId } : repoOpen && officeId ? { kind: 'repo', id: officeId, officeId } : null;
+    view !== 'office' ? null : selected ? { kind: selected === mainId || isMasterSel(selected) ? 'control' : 'side', id: selected, officeId } : repoOpen && officeId ? { kind: 'repo', id: officeId, officeId } : null;
 
   const Lobby = routes.lobby.get();
   const Dashboard = routes.dashboard.get();
@@ -361,7 +365,7 @@ function AppMain() {
         {(onOffice || universe) && officeMode !== 'log' && <ActivityBar />}
         {/* 오른쪽 패널: 닫을 때 비켜 사라지고, 열린 채 바꾸면 내용만 바뀐다 (brief-12). 다른 뷰로 가면 바로 내린다 */}
         <Presence value={panel} animateExit={onOffice || universeLive} swapKey={(p) => `${p.kind}:${p.id}`}>
-          {(p) => (p.kind === 'control' ? (classic ? <ControlPanel agentId={p.id} officeId={p.officeId} /> : <MasterPanel agentId={p.id} />) : p.kind === 'side' ? <SidePanel agentId={p.id} /> : <RepoPanel officeId={p.id} />)}
+          {(p) => (p.kind === 'control' ? (classic ? (isMasterSel(p.id) ? null : <ControlPanel agentId={p.id} officeId={p.officeId} />) : <MasterPanel agentId={p.id} officeId={p.officeId} />) : p.kind === 'side' ? <SidePanel agentId={p.id} /> : <RepoPanel officeId={p.id} />)}
         </Presence>
         {/* 연결된 AI가 없으면 정거장 그림 위 가운데에 환영 카드 */}
         {onOffice && !universe && empty && !REMOTE && <EmptyState overlay />}
@@ -376,6 +380,9 @@ function AppMain() {
       <ShortcutHelp />
       {!REMOTE && <AssignDialog />}
       {!REMOTE && <HandoffOffer />}
+      {!REMOTE && <TakeoverNotice />}
+      {!REMOTE && <GoalDoneNotice />}
+      {!REMOTE && <ReconnectNotice />}
       <VersionBanner />
       {!classic && !REMOTE && <WaitingPop />}
       <Notice />

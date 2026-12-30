@@ -1,5 +1,5 @@
-import type { Task, TaskPhase } from '@oma/shared';
-import { blockGoal } from './blockModel.ts';
+import type { Gate, Task, TaskPhase } from '@oma/shared';
+import { blockGoal, currentBatch } from './blockModel.ts';
 
 /**
  * Tasks page goal panel v2 (brief-27 §3-6, pure): the current goal, how many tasks the lead split it into,
@@ -14,10 +14,16 @@ export interface GoalPanel {
   total: number;
   done: number;
   running: number;
-  /** 0..1 average task progress */
+  /** 0..1 average task progress (≤ 0.95 until the goal's work is merged into main — brief-34 §3-7) */
   progress: number;
   /** filled cells of GOAL_CELLS */
   cells: number;
+  /** the lead is still planning (only the plan task exists so far) */
+  planning?: boolean;
+  /** a lead (plan task) actually split this goal — else it went as it is (qa-27 B2: no "Master split it") */
+  split: boolean;
+  /** what comes next: the work is done but waits for the user's merge into main */
+  next?: 'merge-approval';
 }
 
 export function taskProgress(x: Pick<Task, 'status' | 'phase'>): number {
@@ -26,19 +32,52 @@ export function taskProgress(x: Pick<Task, 'status' | 'phase'>): number {
   return 0;
 }
 
-export function goalPanel(tasks: readonly Task[]): GoalPanel | undefined {
+/** what the panel knows about merge-main gates: the gate list (Tasks page, store) or at least how many wait */
+export interface GoalGates {
+  gates?: readonly Gate[] | undefined;
+  gatesPending?: number | undefined;
+}
+
+/**
+ * qa-26 M1 / brief-34 §3-7: a lead-planned goal is its goalBatch (not each task's own `goal`); plan/replan and review tasks
+ * aren't counted; waiting tasks stay in the denominator. Work merged only into the integration branch keeps the goal at
+ * ≤ 95% with "next: merge — your approval"; 100% only once a merge-main gate with those tasks was approved
+ */
+export function goalPanel(tasks: readonly Task[], g: GoalGates = {}): GoalPanel | undefined {
   const goal = blockGoal(tasks);
   if (!goal || goal.total === 0) return undefined;
   const main = tasks.filter((x) => !x.reviewOf);
-  const mine = main.filter((x) => (x.goal ?? x.title) === goal.title);
-  const list = mine.length ? mine : main;
-  const progress = list.reduce((n, x) => n + taskProgress(x), 0) / list.length;
+  const batch = currentBatch(main);
+  let list: Task[];
+  let planning = false;
+  if (batch) {
+    planning = batch.work.length === 0;
+    list = planning ? batch.all : batch.work;
+  } else {
+    const mine = main.filter((x) => (x.goal ?? x.title) === goal.title);
+    list = mine.length ? mine : main;
+  }
+  const raw = list.reduce((n, x) => n + taskProgress(x), 0) / list.length;
+  // merged into the integration branch, but is it in main yet?
+  const merged = list.filter((x) => x.mergedAs);
+  let onMain = true;
+  if (merged.length) {
+    if (g.gates) {
+      const approved = new Set(g.gates.filter((x) => x.kind === 'merge-main' && x.status === 'approved').flatMap((x) => x.taskIds));
+      onMain = merged.every((x) => approved.has(x.id));
+    } else onMain = !(g.gatesPending && g.gatesPending > 0);
+  }
+  const progress = planning ? 0 : onMain ? raw : Math.min(raw, 0.95);
+  const done = list.filter((x) => x.status === 'done' || x.status === 'skipped').length;
   return {
     title: goal.title,
-    total: list.length,
-    done: list.filter((x) => x.status === 'done' || x.status === 'skipped').length,
+    total: planning ? 0 : list.length,
+    done: planning ? 0 : done,
     running: list.filter((x) => x.status === 'running').length,
     progress,
     cells: Math.round(progress * GOAL_CELLS),
+    split: batch ? batch.all.some((x) => x.kind === 'plan' || x.kind === 'replan') : list.length > 1,
+    ...(planning ? { planning: true } : {}),
+    ...(!planning && !onMain && done === list.length ? { next: 'merge-approval' as const } : {}),
   };
 }

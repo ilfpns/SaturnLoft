@@ -746,3 +746,17 @@
     transition: opacity 120ms ease-out;
   }
 }
+/* qa-27 U4: another SaturnLoft runs this project — top left of the project level (Getting started is hidden then) */
+.u-held {
+  position: absolute;
+  z-index: 15;
+  top: calc(var(--content-top) + 12px);
+  left: calc(var(--content-left) + 12px);
+  width: min(460px, calc(100% - var(--content-left) - 24px));
+  background: #10131c;
+}
+.u-narrow .u-held {
+  top: calc(var(--content-top) + 8px);
+  left: 8px;
+  width: calc(100% - 16px);
+}

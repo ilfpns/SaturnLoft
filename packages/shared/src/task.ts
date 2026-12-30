@@ -1,4 +1,4 @@
-import type { HarnessLock, HarnessOrchestration, RunnerId } from './harness.ts';
+import type { HarnessLock, HarnessTakeoverView, HarnessOrchestration, RunnerId } from './harness.ts';
 import type { Msg } from './messages.ts';
 import type { HarnessGoal, PlanEffort, PlanTaskSize } from './plan.ts';
 
@@ -88,6 +88,8 @@ export interface Task {
   role?: string;
   /** 한 문장 목표 (없으면 title) */
   goal?: string;
+  /** 어디서 온 목표인지 (chat = Master 대화의 [목표로 보내기], plan-11 §3) */
+  origin?: 'chat';
   /** 이 Task를 만든 목표 하나 (runtime.plan 한 번 = 한 묶음; id = 그 묶음의 첫 Task id). 작업 화면 목표 판이 이걸로 묶는다 */
   goalBatch?: { id: string; goal: string };
   /** 건드릴 영역 / 건드리지 않을 영역 */
@@ -158,6 +160,8 @@ export interface Task {
   kind?: 'plan' | 'replan';
   /** 계획 Task: 검사 실패 뒤 고쳐 달라고 다시 보낸 횟수 (최대 1) */
   planRepairs?: number;
+  /** how many times the user rejected this task's change (P2) — subtracted from attempts for replan/escalation (qa-26 N3) */
+  userRejects?: number;
   /** 계획이 고른 역할이 오피스에 없어 다른 역할로 보냈을 때 원래 역할 */
   plannedRole?: string;
   /** 사용자가 고친 계획 Task — 재계획이 바꾸지 않는다 */
@@ -171,6 +175,14 @@ export interface Task {
   reviewConfirm?: { ids: string[]; by: string };
   /** owns 밖에서 바뀐 파일 (게이트가 찾음 → 리뷰 + 사람, 자동 머지 안 함) */
   ownsViolation?: string[];
+  /** P2 거절 되돌리기가 실패 (D106) → [브랜치 버리고 처음부터 다시] */
+  revertFailed?: boolean;
+  /** 테스트 게이트가 본 브랜치 끝 커밋 (S27-5) — 머지 때 다르면 머지하지 않는다 */
+  testedHead?: string;
+  /** protected-review에서 사용자가 보는 커밋 (S27-5) — diff·승인이 이 커밋에 묶인다 */
+  gatedHead?: string;
+  /** Codex 화면 결과 표시의 nonce (S27-3) — 이 배정의 지시가 `=== RESULT <nonce> ===`를 안내했을 때만 */
+  screenNonce?: string;
   /** 바뀐 P2 보호 파일 (`package.json`, D101) — 실패가 아니라 사용자 확인 대기 (protected-review), 자동 머지 안 함 */
   gatedFiles?: string[];
   /** 사람이 고정한 담당 herdr 이름 (`<접두사>-<역할>` 또는 `<접두사>-<역할>-<n>`) */
@@ -229,6 +241,10 @@ export interface HarnessRuntimeState {
   orchestrationPending?: Partial<HarnessOrchestration>;
   /** state가 locked일 때 잠금을 잡은 서버 */
   lockedBy?: HarnessLock;
+  /** 이어받기 진행 (dev-73) */
+  takeover?: HarnessTakeoverView;
+  /** D78 (dev-79): when this server reconnected the approved team by itself (the web shows "reconnected [Stop]") */
+  reconnectedAt?: number;
 }
 
 export type GateKind = 'merge-main' | 'push' | 'pr';

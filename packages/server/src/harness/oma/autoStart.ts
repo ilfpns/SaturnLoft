@@ -1,4 +1,4 @@
-import { AUTO_START_MAX_PANES, koText, resultFormatText, msg, type AutoStartAgent, type AutoStartPlace, type AutoStartPlan, type AutoStartPlanItem, type AutoStartStatus, type Msg, type PaneStartResult, type RoleDef, type SummaryLang } from '@oma/shared';
+import { AUTO_START_MAX_PANES, koText, resultFormatText, msg, type AutoStartAgent, type AutoStartPlace, type AutoStartPlan, type AutoStartPlanItem, type AutoStartStatus, type Msg, type PaneStartResult, type RoleDef, type SummaryLang, type TeamCheckView } from '@oma/shared';
 import { isRoleAgent, OMA_DIR, type HerdrPane } from '@oma/harness-core';
 import { HerdrDispatcher, judgeScreen, SCREEN_LINES, TASKS_DIR, type AutoStartNote, type AutoStartPort, type HerdrExec, type ScreenVerdict } from '@oma/harness-runtime';
 import { agentStartArgv, commandMsg, herdrErrorMsg, herdrNotRunning, showCommand, type PaneStarter } from './paneStart.ts';
@@ -41,12 +41,28 @@ export interface AutoStartSettings {
   set(root: string, on: boolean): Promise<void>;
 }
 
+/** D78 (dev-79): the approved team per repo (TeamTrust). When given, it replaces `settings` as the consent */
+export interface AutoStartTeam {
+  check(info: AutoStartInfo): Promise<TeamCheckView>;
+  approve(info: AutoStartInfo): Promise<unknown>;
+  forget(root: string): Promise<void>;
+}
+
 export interface AutoStarterOptions {
   /** herdr CLI (없으면 자동 시작 불가 → 웹은 복사할 명령 안내) */
   exec: HerdrExec | undefined;
   starter: PaneStarter | undefined;
   info: (officeId: string) => Promise<AutoStartInfo | OmaError>;
   settings: AutoStartSettings;
+  /** D78: approved-team records (same store as the consent). With it, a matching team reconnects without asking */
+  team?: AutoStartTeam;
+  /**
+   * sec-33 S33-1: a role whose file changed outside the app and isn't accepted yet (role-trust hold, D92). Starting without the
+   * user (reconnect / consented kick) skips it — its new pane would be told to read and follow the unreviewed file
+   */
+  roleHeld?: (root: string, role: string) => Promise<boolean>;
+  /** the approved team was reconnected by itself (server start / takeover) → the web says so with [Stop] */
+  onReconnect?: (officeId: string) => void;
   /** 다른 살아 있는 서버가 이 오피스의 `.oma/lock`을 잡고 있으면 그 잠금 (qa-23 M4: 그동안 pane을 띄우지 않는다) */
   heldBy?: (officeId: string) => Promise<{ pid: number; host: string } | undefined>;
   /** 사용자 앱 화면 언어 (핸드셰이크의 요약 언어, dev-70). 없으면 en */
@@ -194,28 +210,71 @@ export class AutoStarter {
     return undefined;
   }
 
-  /** 동의한 오피스면 빠진 역할을 띄운다 (너무 자주는 아니게) */
-  private async kick(officeId: string): Promise<void> {
+  /** consent = the approved team still matches (D78), or the plain per-repo flag when no TeamTrust is wired */
+  private async consent(info: AutoStartInfo): Promise<boolean> {
+    if (this.opts.team) return (await this.opts.team.check(info).catch(() => ({ state: 'none' as const }))).state === 'ok';
+    return this.opts.settings.get(info.root).catch(() => false);
+  }
+
+  /** 동의한 오피스면 빠진 역할을 띄운다 (너무 자주는 아니게). Returns whether it started agents */
+  private async kick(officeId: string): Promise<boolean> {
     const info = await this.opts.info(officeId).catch(() => undefined);
-    if (!info || isOmaError(info)) return;
+    if (!info || isOmaError(info)) return false;
     const o = this.office(officeId, info.prefix);
-    if (this.claimed.has(officeId) || this.now() - o.lastKick < (this.opts.retryMs ?? 30_000)) return;
+    if (this.claimed.has(officeId) || this.now() - o.lastKick < (this.opts.retryMs ?? 30_000)) return false;
     o.lastKick = this.now();
-    if (!(await this.opts.settings.get(info.root).catch(() => false))) return;
-    if (await this.lockedOut(officeId)) return;
-    if (this.claimed.has(officeId)) return;
+    if (!(await this.consent(info))) return false;
+    if (await this.lockedOut(officeId)) return false;
+    if (this.claimed.has(officeId)) return false;
     this.claimed.add(officeId);
-    const plan = await this.planFor(officeId, info).catch((e: Error) => {
+    // sec-33 S33-1: never start a held role without the user
+    const held = this.opts.roleHeld ? await Promise.all(info.roles.map((r) => this.opts.roleHeld!(info.root, r.name).catch(() => true))) : [];
+    const startable: AutoStartInfo = held.some(Boolean) ? { ...info, roles: info.roles.filter((_, i) => !held[i]) } : info;
+    if (startable !== info) this.opts.log?.('harness autostart skips roles changed outside the app', { office: officeId, roles: info.roles.filter((_, i) => held[i]).map((r) => r.name) });
+    const plan = await this.planFor(officeId, startable).catch((e: Error) => {
       this.opts.log?.('harness autostart plan failed', { office: officeId, err: e.message });
       return undefined;
     });
     if (!plan || !plan.items.length || plan.blockers.length) {
       if (plan?.blockers.length) this.opts.log?.('harness autostart blocked', { office: officeId, blockers: plan.blockers });
       this.claimed.delete(officeId);
-      return;
+      return false;
     }
     this.opts.log?.('harness autostart (consented)', { office: officeId, agents: plan.items.map((i) => i.agent) });
-    await this.run(officeId, info, plan.items);
+    void this.run(officeId, startable, plan.items);
+    return true;
+  }
+
+  /**
+   * D78: the office's runtime just started (server start, restart, takeover). If the approved team still matches, start the
+   * missing agents now — no wizard, no consent dialog — and tell the web ("reconnected [Stop]"). New panes still wait at
+   * their folder-trust screen for the user: the handshake never types into a trust / login screen (qa-23 M1)
+   */
+  async reconnect(officeId: string): Promise<boolean> {
+    if (!this.herdr || !this.opts.team) return false;
+    const info = await this.opts.info(officeId).catch(() => undefined);
+    if (!info || isOmaError(info)) return false;
+    this.office(officeId, info.prefix).lastKick = 0;
+    const started = await this.kick(officeId);
+    if (started) {
+      this.opts.log?.('harness team reconnected without asking (D78)', { office: officeId });
+      this.opts.onReconnect?.(officeId);
+    }
+    return started;
+  }
+
+  /** [Reconnect as it is] after the team changed (only weaker changes ask): approve the team as it is now, then start */
+  async approveTeam(officeId: string): Promise<AutoStartStatus | OmaError> {
+    const info = await this.opts.info(officeId);
+    if (isOmaError(info)) return info;
+    const locked = await this.lockedOut(officeId);
+    if (locked) return locked;
+    if (this.opts.team) await this.opts.team.approve(info);
+    else await this.opts.settings.set(info.root, true);
+    this.office(officeId, info.prefix).lastKick = 0;
+    if (this.herdr) await this.kick(officeId);
+    this.opts.onChange?.(officeId);
+    return this.status(officeId);
   }
 
   // ─── API ─────────────────────────
@@ -236,12 +295,13 @@ export class AutoStarter {
     const o = this.offices.get(officeId);
     const out: AutoStartStatus = {
       herdr: this.herdr,
-      enabled: await this.opts.settings.get(info.root).catch(() => false),
+      enabled: await this.consent(info),
       maxPanes: this.maxPanes,
       needed: [],
       agents: o && o.prefix === info.prefix ? [...o.agents.values()].map((a) => ({ ...a })) : [],
       ...(this.claimed.has(officeId) ? { starting: true } : {}),
     };
+    if (this.opts.team) out.team = await this.opts.team.check(info).catch(() => ({ state: 'none' as const }));
     const queued = new Set(this.opts.runtime(officeId)?.needed ?? []);
     if (this.herdr) {
       try {
@@ -356,7 +416,10 @@ export class AutoStarter {
       }
       if (plan.blockersMsg?.length) return omaError(409, msg('pane.resolveFirst', { list: plan.blockersMsg.slice(1).reduce<Msg>((a, b) => msg('join.slash', { a, b }), plan.blockersMsg[0]!) }));
       if (!plan.items.length) return omaError(409, msg('auto.nothing'));
-      if (isRecord(body) && body.always === true) await this.opts.settings.set(info.root, true);
+      if (isRecord(body) && body.always === true) {
+        if (this.opts.team) await this.opts.team.approve(info);
+        else await this.opts.settings.set(info.root, true);
+      }
       for (const it of plan.items) o.agents.delete(it.agent);
       launched = true;
       void this.run(officeId, info, plan.items);
@@ -379,7 +442,8 @@ export class AutoStarter {
     if (!isRecord(body) || typeof body.enabled !== 'boolean') return omaError(400, msg('val.bool', { field: 'enabled' }));
     const info = await this.opts.info(officeId);
     if (isOmaError(info)) return info;
-    await this.opts.settings.set(info.root, body.enabled);
+    if (this.opts.team) await (body.enabled ? this.opts.team.approve(info) : this.opts.team.forget(info.root));
+    else await this.opts.settings.set(info.root, body.enabled);
     const o = this.office(officeId, info.prefix);
     o.lastKick = 0;
     // 다시 켜면 지난 실패도 다시 시도

@@ -56,6 +56,8 @@ export const REMOTE_READ_ROUTES: readonly string[] = [
   '/api/offices/:id/tasks',
   '/api/offices/:id/gates',
   '/api/offices/:id/conflicts',
+  // "지금 확인할 것" 개수만 (D109 배지 — 글·명령 없음, 목록 GET /api/offices/:id/inbox는 로컬 전용)
+  '/api/inbox/count',
 ];
 
 export const REMOTE_PAIR = '/api/remote/pair';
@@ -135,6 +137,13 @@ class Limiter {
     return this.live(ip).length >= this.limit;
   }
 }
+
+/**
+ * Messages for the laptop UI only (dev3-48): Master progress lines / permission cards carry command text and agent output
+ * (plan-16, NS1a), `remote` is the laptop's own phone-access indicator. The phone gets neither.
+ */
+export const LOCAL_ONLY_TYPES: ReadonlySet<string> = new Set(['progress', 'remote']);
+export const isLocalOnly = (msg: { type: string }): boolean => LOCAL_ONLY_TYPES.has(msg.type);
 
 export class RemoteListener {
   readonly app: FastifyInstance;
@@ -337,6 +346,8 @@ export class RemoteListener {
 
   /** Every frame re-checks the device (revoke/expiry take effect on the next message at the latest) */
   private broadcast(msg: ServerMessage): void {
+    // second gate (dev3-48): local-only messages never reach a phone, even if a caller used the tapped broadcast by mistake
+    if (isLocalOnly(msg)) return;
     for (const [ws, id] of this.clients) {
       if (this.opts.devices.valid(id)) this.send(ws, msg);
       else this.drop(ws, REMOTE_WS_UNAUTHORIZED);

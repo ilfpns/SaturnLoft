@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { AgentState, HarnessRuntimeState } from '@oma/shared';
+import type { AgentState, HarnessRuntimeState, Task } from '@oma/shared';
 import { useStore } from '../store.ts';
 import { usePresence } from '../presence.ts';
 import { useEscLayer } from '../escape.ts';
@@ -7,7 +7,7 @@ import { useNow } from '../hooks.ts';
 import { t } from '../i18n/index.ts';
 import { detailText } from '../i18n/index.ts';
 import { relTime } from '../time.ts';
-import { officeOf, waitingTotal } from '../offices.ts';
+import { needsHuman, officeOf, waitingTotal } from '../offices.ts';
 import { resumeCommand } from '../easy.ts';
 import { REMOTE } from '../remote/mode.ts';
 import { CopyButton } from '../components/CopyButton.tsx';
@@ -48,6 +48,7 @@ export function WaitingPop() {
   const open = useStore((s) => s.waitingOpen && !(s.view === 'lobby' && !s.classicView));
   const agents = useStore((s) => s.agents);
   const runtimes = useStore((s) => s.runtimes);
+  const tasks = useStore((s) => s.tasks);
   const now = useNow(15_000);
   const pop = usePresence(open);
   const box = useRef<HTMLDivElement>(null);
@@ -67,7 +68,8 @@ export function WaitingPop() {
     .filter((a) => a.status === 'waiting-user')
     .sort((a, b) => (a.statusSince ?? a.lastTs) - (b.statusSince ?? b.lastTs));
   const approvals = Object.values(runtimes).filter((r) => (r.gatesPending ?? 0) > 0);
-  const n = waitingTotal(agents, runtimes);
+  const humans = needsHuman(tasks);
+  const n = waitingTotal(agents, runtimes, tasks);
   const s = useStore.getState;
   return (
     <div ref={box} className="wpop" role="dialog" aria-label={t('u.waitAria', { n })} data-state={pop.state} onAnimationEnd={pop.onAnimationEnd} inert={!open}>
@@ -126,6 +128,32 @@ export function WaitingPop() {
           )}
         </div>
       ))}
+      {humans.map((x, i) => (
+        <HumanItem key={`${x.office}:${x.id}`} task={x} now={now} index={questions.length + approvals.length + i} />
+      ))}
+    </div>
+  );
+}
+
+/** a harness task that stopped for a person (qa-27 B1) — the Waiting popover and the Dashboard "Waiting" card */
+export function HumanItem({ task, now, index = 0 }: { task: Task; now: number; index?: number }) {
+  const name = useStore((s) => Object.values(s.agents).find((a) => a.office?.id === task.office)?.office?.name);
+  return (
+    <div className="dh-item wpop-item" style={{ '--wi': index } as React.CSSProperties}>
+      <div className="dh-item-h">
+        <StatusTile tone="err" />
+        <b className="ez-ell">{task.title}</b>
+        <span className="dh-warn">{t('ta.needsHuman')}</span>
+        {task.endedAt !== undefined && <span className="dh-time">{relTime(task.endedAt, now)}</span>}
+      </div>
+      {name && <div className="ez-dim">{name}</div>}
+      {!REMOTE && task.office && (
+        <div className="dh-btns">
+          <button type="button" className="btn primary" onClick={() => useStore.getState().openTask(task.office!, task.id)}>
+            {t('dh.viewTasks')}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

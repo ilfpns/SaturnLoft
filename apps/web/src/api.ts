@@ -1,4 +1,4 @@
-import type { AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff, Msg, HerdrCheck, IntegrationPreview, GitInitPreview, GitInitResult } from '@oma/shared';
+import type { ChatEntry, ChatView, AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff, Msg, HerdrCheck, IntegrationPreview, HarnessTakeoverStatus, HarnessUserSettings, HarnessOrchestration, GitInitPreview, GitInitResult } from '@oma/shared';
 import { getLang, msgText, subscribeLang } from './i18n/index.ts';
 
 /** 오류 본문 → 지금 언어 문구 (서버가 코드를 보냈으면 번역) */
@@ -183,6 +183,32 @@ export function postOfficeGoal(officeId: string, goal: string): Promise<{ planne
   return postJson(officeUrl(officeId, '/goals'), { goal });
 }
 
+/** Master chat (plan-11 D79): history + whether [chat] can go to the lead pane now */
+export function fetchChat(officeId: string): Promise<ChatView> {
+  return getJson(officeUrl(officeId, '/chat'));
+}
+
+/** a refused chat post: the server's message + the `/ ! #` lines that need one more confirm */
+export class ChatPostError extends ApiError {
+  constructor(
+    message: string,
+    status: number,
+    code: string | undefined,
+    readonly lines: number[] | undefined,
+  ) {
+    super(message, status, code);
+  }
+}
+
+export async function postChat(officeId: string, body: { text: string; mode: 'chat' | 'goal'; confirmCommand?: boolean }): Promise<{ entry: ChatEntry; tasks?: Task[] }> {
+  const res = await guardedFetch(officeUrl(officeId, '/chat'), { method: 'POST', body });
+  const json = (await res.json().catch(() => ({}))) as { entry: ChatEntry; tasks?: Task[]; error?: string; errorMsg?: Msg; needConfirm?: boolean; lines?: number[]; reasonMsg?: Msg };
+  if (!res.ok) throw new ChatPostError(errorText(json, res.status), res.status, json.errorMsg?.code, undefined);
+  // nothing was sent: a line runs as a command → the UI asks once more (plan-13 D99)
+  if (json.needConfirm) throw new ChatPostError(msgText(json.reasonMsg, ''), 200, 'chat.confirmCommand', json.lines);
+  return json;
+}
+
 export function patchOfficeTask(officeId: string, taskId: string, patch: TaskPatch): Promise<Task> {
   return postJson(officeUrl(officeId, `/tasks/${encodeURIComponent(taskId)}`), patch, true, 'PATCH');
 }
@@ -200,9 +226,29 @@ export function decideProtected(officeId: string, taskId: string, approve: boole
   return postJson(officeUrl(officeId, `/tasks/${encodeURIComponent(taskId)}/protected`), { approve });
 }
 
+/** [브랜치 버리고 처음부터 다시] (D106) */
+export function restartTaskBranch(officeId: string, taskId: string): Promise<Task> {
+  return postJson(officeUrl(officeId, `/tasks/${encodeURIComponent(taskId)}/restart-branch`), {});
+}
+
 /** 앱 밖에서 바뀐 역할 파일 받아들이기·되돌리기 (sec-25 S25-2) */
 export function roleChangeAction(officeId: string, role: string, action: 'accept' | 'restore'): Promise<{ role: string; action: string }> {
   return postJson(officeUrl(officeId, `/role-changes/${encodeURIComponent(role)}/${action}`), {});
+}
+
+/** user harness settings + the `.oma/config.json` orchestration (qa-26 M2: shown before anything is applied) */
+export function fetchHarnessSettings(officeId: string): Promise<{ settings: HarnessUserSettings; local: Partial<HarnessOrchestration> | null }> {
+  return getJson(officeUrl(officeId, '/harness/settings'));
+}
+
+/** [이전 설정 유지]: don't use the `.oma` orchestration change and don't ask again until it changes (qa-26 M2) */
+export function keepLocalOrchestration(officeId: string): Promise<unknown> {
+  return postJson(officeUrl(officeId, '/harness/settings/keep-local'), {});
+}
+
+/** role files changed outside the app: approved vs current text (qa-26 M2/N6) */
+export function fetchRoleChanges(officeId: string): Promise<{ role: string; file: string; approved?: string; current?: string }[]> {
+  return getJson(officeUrl(officeId, '/role-changes'));
 }
 
 /** `.oma/config.json`의 orchestration 변경을 적용 (sec-25 S25-4) */
@@ -231,6 +277,32 @@ export function fetchIntegration(officeId: string): Promise<IntegrationPreview> 
 }
 
 /** park the integration content in `oma/parked-…` and reset integration to the default branch (after the preview) */
+// ─── 하네스 이어받기 (dev-73, plan-11 D77) ───────────────────
+
+export function fetchTakeover(officeId: string): Promise<HarnessTakeoverStatus> {
+  return getJson(harnessUrl(officeId, '/takeover'));
+}
+
+/** [여기서 이어받기] (force = 멈춘 잠금일 때만 [강제로 이어받기]) */
+export function requestTakeover(officeId: string, force = false): Promise<HarnessTakeoverStatus> {
+  return postJson(harnessUrl(officeId, '/takeover'), force ? { force: true } : {});
+}
+
+/** [그대로 두기]: 보낸 요청 거두기 */
+export function cancelTakeover(officeId: string): Promise<HarnessTakeoverStatus> {
+  return postJson(harnessUrl(officeId, '/takeover/cancel'), {});
+}
+
+/** 보유자 [넘겨주기] (미완료 이어받기 뒤 확인이 필요한 오피스, sec-29 S29-2 c) */
+export function acceptTakeover(officeId: string): Promise<HarnessTakeoverStatus> {
+  return postJson(harnessUrl(officeId, '/takeover/accept'), {});
+}
+
+/** 보유자 [거절] */
+export function rejectTakeover(officeId: string): Promise<HarnessTakeoverStatus> {
+  return postJson(harnessUrl(officeId, '/takeover/reject'), {});
+}
+
 export function discardIntegration(officeId: string): Promise<IntegrationPreview> {
   return postJson(officeUrl(officeId, '/integration/discard'), { confirm: true });
 }
@@ -309,6 +381,11 @@ export function runAutoStart(officeId: string, always: boolean, roles?: string[]
 /** stop starting agents (a hung `herdr agent start`, qa-23 N3) */
 export function cancelAutoStart(officeId: string): Promise<AutoStartStatus> {
   return postJson(officeUrl(officeId, '/autostart/cancel'), {});
+}
+
+/** D78: approve the team as it is now (it changed since the last approval) and reconnect (dev-79) */
+export function approveTeam(officeId: string): Promise<AutoStartStatus> {
+  return postJson(officeUrl(officeId, '/autostart/approve-team'), {});
 }
 
 export function setAutoStart(officeId: string, enabled: boolean): Promise<AutoStartStatus> {

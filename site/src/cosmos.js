@@ -147,7 +147,9 @@
     spg.clearRect(0, 0, 72, 72); drawPlanet(p, t);
     g.globalAlpha = 1; g = keep; BA = keepBA;
     ctx.imageSmoothingEnabled = false; ctx.globalAlpha = cl(alpha);
-    ctx.drawImage(SPR, (p.x - 36) * K, (p.y - 36) * K, 72 * K, 72 * K);
+    // brief-35 §7: planets breathe very slowly (±1.5% size, 8 s, each its own phase) — scaled around the centre; never under reduced motion
+    const b = reduce ? 1 : 1 + 0.015 * Math.sin((t / 8) * 2 * Math.PI + (p.a.ph || 0) * 2 * Math.PI);
+    ctx.drawImage(SPR, (p.x - 36 * b) * K, (p.y - 36 * b) * K, 72 * K * b, 72 * K * b);
     ctx.globalAlpha = 1;
   }
   function orbits(t, alpha) {

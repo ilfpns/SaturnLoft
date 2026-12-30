@@ -1,5 +1,5 @@
 import { dayKey, type AgentState, type Task, type TaskPhase } from '@oma/shared';
-import type { OfficeSummary } from '../offices.ts';
+import { masterSel, type OfficeSummary } from '../offices.ts';
 import { hashString } from '../office/palette.ts';
 import { toneOf, type Tone } from '../components/ui.tsx';
 import { buildBlocks, blockGoal, MERGE_ID, type BlockGoal } from '../views/blockModel.ts';
@@ -225,6 +225,8 @@ export interface SystemInput {
   now?: number;
   /** dense mode forced on ("···" menu) */
   dense?: boolean;
+  /** dev3-47: the agent's role word for its tag (only when it adds something to the name) */
+  roleOf?: (a: AgentState) => string | undefined;
 }
 
 /** Orbit radii (logical px): inner → outer */
@@ -349,7 +351,8 @@ export function systemModel(input: SystemInput): SystemModel {
     const line = statusLine(a, false, b.task, running ? `\u00a0· ${Math.round(progress * 100)}%` : '');
     return {
       id: a.id,
-      name: a.name,
+      // dev3-47: "oma-dev · developer" — the role as a short second word when it isn't already in the name
+      name: input.roleOf?.(a) ? `${a.name} · ${input.roleOf(a)}` : a.name,
       tone,
       glyph: GLYPH[tone],
       orbit: input.harness ? stageOrbit(a, mine) : statusOrbit(tone),
@@ -371,7 +374,7 @@ export function systemModel(input: SystemInput): SystemModel {
   const leadAgent = leadBlock ? input.agents[leadBlock.id] : undefined;
   // brief-27: one word for the lead everywhere ("Main" is gone); brief-30: Master
   const chip = t('u.lead');
-  const sun: Sun | undefined =
+  const sun: Sun =
     leadBlock && leadAgent
       ? (() => {
           const tone = toneOf(leadAgent.status);
@@ -383,7 +386,8 @@ export function systemModel(input: SystemInput): SystemModel {
           const extra = { word: line.chip, ...(input.harness && goal ? { detail: goal.title, progress: t('u.sunProg', { done: goal.done, total: goal.total }) } : line.detail ? { detail: line.detail } : {}), ...latestOf(leadAgent) };
           return { id: leadBlock.id, name, tone, glyph: GLYPH[tone], sub, chip: '', ...extra, label: [leadBlock.name, chip, chipSr(line.chip), input.harness && goal ? t('u.sunGoal', { done: goal.done, total: goal.total }) : leadBlock.task].filter(Boolean).join(', ') };
         })()
-      : undefined;
+      : // dev3-46: no lead agent here — the center planet is still Master (selectable: its panel explains and offers chat / setup)
+        { id: masterSel(input.officeId), name: chip, tone: 'rest', glyph: GLYPH.rest, sub: chipWord('sleeping'), word: 'sleeping', chip: '', label: [chip, t('u.masterIdle')].join(', ') };
   const ids = new Set([...planets.map((p) => p.id), ...(sun ? [sun.id] : [])]);
   const names = new Map([...planets.map((p) => [p.id, p.name] as const), ...(sun ? [[sun.id, chip] as const] : [])]);
   const links: Link[] = wires

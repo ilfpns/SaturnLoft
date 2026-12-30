@@ -3,6 +3,7 @@ import type { HerdrPane, HerdrStatus } from '@oma/harness-core';
 import type { HerdrDispatcher, PromptResult } from './dispatcher.ts';
 import { promptText } from './instruction.ts';
 import { judgeScreen, SCREEN_LINES } from './screen.ts';
+import type { ChatPane, ChatPaneIO } from './chat.ts';
 
 /**
  * 러너 (plan-5 §6.2, D50·D51): Task를 실제로 실행시키는 방식.
@@ -141,9 +142,43 @@ export class HerdrRunner implements Runner {
    * 화면을 못 읽으면 herdr 상태만 믿는다 (보내기도 같은 herdr 호출이라 함께 실패한다)
    */
   async prompt(name: string, text: string): Promise<PromptResult> {
-    const screen = await this.dispatcher.read(name, SCREEN_LINES).then(judgeScreen, () => undefined);
-    if (screen?.state === 'needs-user') return { ok: false, blocked: true, message: `${name} is waiting for you in its terminal (${screen.need}: ${screen.match})` };
-    return this.dispatcher.prompt(name, text);
+    return this.exclusive(name, async () => {
+      const screen = await this.dispatcher.read(name, SCREEN_LINES).then(judgeScreen, () => undefined);
+      if (screen?.state === 'needs-user') return { ok: false, blocked: true, message: `${name} is waiting for you in its terminal (${screen.need}: ${screen.match})` };
+      return this.dispatcher.prompt(name, text);
+    });
+  }
+
+  /** pane별 직렬 잠금: 하네스 지시와 Master 대화가 같은 pane에 겹쳐 치지 않게 (plan-11 §5.6, D99) */
+  private readonly lanes = new Map<string, Promise<unknown>>();
+
+  exclusive<T>(name: string, fn: (io: ChatPaneIO) => Promise<T>): Promise<T> {
+    // 접두사 밖 이름은 dispatcher 호출이 ForeignAgentError로 막는다
+    const io: ChatPaneIO = {
+      status: async () => (await this.dispatcher.get(name))?.status ?? 'gone',
+      read: (lines) => this.dispatcher.read(name, lines),
+      prompt: (text) => this.dispatcher.prompt(name, text),
+    };
+    const prev = this.lanes.get(name) ?? Promise.resolve();
+    const run = prev.then(
+      () => fn(io),
+      () => fn(io),
+    );
+    const tail = run.catch(() => undefined);
+    this.lanes.set(name, tail);
+    void tail.then(() => {
+      if (this.lanes.get(name) === tail) this.lanes.delete(name);
+    });
+    return run;
+  }
+
+  /** Master 대화가 쓰는 pane 조작 (같은 직렬 잠금) */
+  chatPane(): ChatPane {
+    return {
+      exclusive: (name, fn) => this.exclusive(name, fn),
+      status: async (name) => (await this.dispatcher.get(name))?.status ?? 'gone',
+      read: (name, lines) => this.dispatcher.read(name, lines),
+    };
   }
 
   wait(name: string, until: readonly HerdrStatus[], timeoutMs: number): Promise<void> {

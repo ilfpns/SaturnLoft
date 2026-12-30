@@ -14,3 +14,5 @@ export * from './license.ts';
 export * from './remote.ts';
 export * from './plan.ts';
 export * from './gitInit.ts';
+export * from './chat.ts';
+export * from './master.ts';

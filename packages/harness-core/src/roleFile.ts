@@ -69,6 +69,8 @@ export function parseRole(text: string, opts: ParseRoleOptions = {}): { role?: R
   else if (LATER_KINDS.includes(String(fm.kind))) err('kind', msg('rv.kindLater', { kind: String(fm.kind) }));
   else if (!KINDS.includes(fm.kind as RoleKind)) err('kind', msg('rv.kindUnknown', { kind: String(fm.kind) }));
   else kind = fm.kind as RoleKind;
+  // D105: planner는 계획 JSON 파일을 써야 한다 — Codex pane(읽기 전용 샌드박스)은 못 쓴다
+  if (name === 'planner' && kind === 'codex') err('kind', msg('rv.plannerClaude'));
 
   const optStr = (key: string): string | undefined => {
     const v = fm[key];
@@ -167,6 +169,8 @@ export function parseRole(text: string, opts: ParseRoleOptions = {}): { role?: R
   const extra: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(fm)) if (!KNOWN.has(k)) extra[k] = v;
 
+  // D105: Codex 리더는 계획을 맡지 않는다 (planner 역할로 넘어간다) — 오류가 아니라 알림
+  if (orchestrator && kind === 'codex') warn('orchestrator', msg('rv.orchCodexPlanner'));
   if (issues.some((i) => i.severity === 'error')) return { issues };
   const role: RoleDef = { name, kind, orchestrator, permissions, context, lang, extra, body: parts.body };
   if (model) role.model = model;

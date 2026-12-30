@@ -206,7 +206,13 @@ export class PaneStarter {
     const agent = `${t.prefix}-${t.role.name}`;
     return r
       .filter(isOpenConflict)
-      .filter((c) => c.item === 'namespace' || (c.item === 'permission' && (c.what.includes(agent) || c.what.includes(`\`${t.role.name}\``) || c.with.includes(`\`${t.role.name}\``))));
+      .filter(
+        (c) =>
+          c.item === 'namespace' ||
+          // S27-2: 저장소 설정이 role-guard를 약하게 함 → Claude pane만
+          (c.key.startsWith('permission:settings:') && t.role.kind === 'claude') ||
+          (c.item === 'permission' && (c.what.includes(agent) || c.what.includes(`\`${t.role.name}\``) || c.with.includes(`\`${t.role.name}\``))),
+      );
   }
 
   async blockers(t: StartTarget): Promise<Msg[]> {

@@ -13,6 +13,8 @@ export interface SecuritySource {
   guardedAgents?(root: string): string[];
   /** 설정이 바뀌면 런타임 tick */
   changed?(officeId: string): void;
+  /** a role-file change was accepted (D78: an existing team approval follows it) */
+  roleAccepted?(officeId: string): Promise<void>;
 }
 
 /**
@@ -21,6 +23,7 @@ export interface SecuritySource {
  *                                                          guardedAgents = 권한이 강제되는 담당 — 목록에 없는 pane은 "권한 강제 안 됨")
  * PUT  /api/offices/:id/harness/settings { orchestration?, dailyCaps?, consent? } → 저장 (`~/.oh-my-agents/config.json`)
  * POST /api/offices/:id/harness/settings/accept-local    → `.oma/config.json`의 orchestration을 승인 (홈으로 복사)
+ * POST /api/offices/:id/harness/settings/keep-local      → [이전 설정 유지]: 그 변경을 쓰지 않고 다시 묻지 않는다 (파일이 또 바뀌면 다시, qa-26 M2)
  * GET  /api/offices/:id/role-changes                     → 앱 밖에서 바뀐 역할 파일 [{ role, file, approved?, current? }]
  * POST /api/offices/:id/role-changes/:role/accept|restore → 지금 내용을 받아들이기 / 승인한 내용으로 되돌리기
  */
@@ -63,6 +66,15 @@ export function registerHarnessSecurityRoutes(app: FastifyInstance, src: Securit
     return { settings: saved };
   });
 
+  app.post<P>('/api/offices/:id/harness/settings/keep-local', { preHandler: guard }, async (req, reply) => {
+    const o = await office(req.params.id);
+    if (isOmaError(o)) return reply.code(o.status).send({ error: o.error });
+    const prev = await store.harnessSettings(o.root);
+    const saved = await store.setHarnessSettings(o.root, { ...prev, declinedLocal: { ...(o.localOrchestration ?? {}) } });
+    src.changed?.(req.params.id);
+    return { settings: saved };
+  });
+
   app.get<P>('/api/offices/:id/role-changes', async (req, reply): Promise<RoleChange[] | undefined> => {
     const o = await office(req.params.id);
     if (isOmaError(o)) return reply.code(o.status).send({ error: o.error });
@@ -76,6 +88,7 @@ export function registerHarnessSecurityRoutes(app: FastifyInstance, src: Securit
       if (isOmaError(o)) return reply.code(o.status).send({ error: o.error });
       const ok = action === 'accept' ? await trust.accept(o.root, req.params.role) : await trust.restore(o.root, req.params.role);
       if (!ok) return reply.code(404).send({ error: 'unknown role' });
+      if (action === 'accept') await src.roleAccepted?.(req.params.id).catch(() => undefined);
       src.changed?.(req.params.id);
       return { role: req.params.role, action };
     });

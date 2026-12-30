@@ -17,6 +17,8 @@ import { registerHarnessRoutes, type HarnessSource } from './routes/harness.ts';
 import { registerGitInitRoutes } from './routes/gitInit.ts';
 import { GitInitService } from './git/gitInit.ts';
 import { errBody, isOmaError, omaError, OmaService, type OmaError } from './harness/oma/service.ts';
+import { MasterFlow } from './harness/master/flow.ts';
+import { registerMasterRoutes } from './routes/master.ts';
 import { GitRunner } from './git/exec.ts';
 import { HarnessRuntimes, type HarnessRuntimesOptions, type RuntimeInfoSource } from './harness/runtime/runtimes.ts';
 import { execHerdr, leadPlanner, type GitPort, type GuardPolicy, type HarnessRuntime, type HerdrExec } from '@oma/harness-runtime';
@@ -27,9 +29,12 @@ import { registerHarnessSecurityRoutes } from './routes/harnessSecurity.ts';
 import { registerRuntimeRoutes } from './routes/harnessRuntime.ts';
 import { registerConflictRoutes } from './routes/conflicts.ts';
 import { registerAutoStartRoutes, registerRoleRoutes } from './routes/roles.ts';
+import { registerChatRoutes } from './routes/chat.ts';
+import { ChatService, type ChatServiceOptions } from './harness/chat/service.ts';
 import { RoleService } from './harness/oma/roles.ts';
 import { herdrNotRunning, noWorkspace, PaneStarter } from './harness/oma/paneStart.ts';
 import { AutoStarter, type AutoStarterOptions, type AutoStartRuntimeView } from './harness/oma/autoStart.ts';
+import { TeamTrust } from './harness/oma/teamTrust.ts';
 import { installSkill, skillStatus, type SkillOptions } from './harness/oma/skill.ts';
 import { ConflictScanner, type ConflictScannerOptions, type ScanPane } from '@oma/conflict-scanner';
 import { serverVersion } from './version.ts';
@@ -88,9 +93,11 @@ export interface AppOptions {
   /** GET /api/herdr: is herdr installed right now (default: findHerdrBin, re-run on each request; tests inject) */
   herdrInstalled?: () => boolean;
   /** 런타임 옵션 덮어쓰기 (테스트: 타이머·시계) */
-  runtimeOptions?: Pick<HarnessRuntimesOptions, 'runtime' | 'scanMs'>;
+  runtimeOptions?: Pick<HarnessRuntimesOptions, 'runtime' | 'scanMs' | 'lockEnv' | 'screens' | 'takeoverPollMs' | 'takeoverDrainMs'>;
   /** 빠진 역할 자동 시작 옵션 덮어쓰기 (테스트: 주기·시계·한도) */
   autoStartOptions?: Pick<AutoStarterOptions, 'pollMs' | 'settleMs' | 'retryMs' | 'maxPanes' | 'now'>;
+  /** Master chat timing (tests: tickMs 0, echoDelayMs 0) */
+  chatOptions?: Pick<ChatServiceOptions, 'tickMs' | 'echoDelayMs' | 'now' | 'turns'>;
   /** 하네스 worktree·통합 머지·게이트용 git (기본: 쓰기 화이트리스트 GitRunner). false = worktree 없이 직렬 */
   runtimeGit?: GitPort | false;
   /** GET /api/info·snapshot.version 덮어쓰기 (기본: OMA_PORT 또는 4317, serverVersion(), defaultActionLog()) */
@@ -129,7 +136,7 @@ const WEBHOOK_SOURCE: SourceStatus = { id: 'webhook', detected: true, running: t
 /** Fastify 앱을 만든다. listen은 호출하지 않는다 (테스트에서 inject로 쓴다). */
 export async function buildApp(
   opts: AppOptions = {},
-): Promise<{ app: FastifyInstance; bus: Bus; llm: LlmClient; harness: Harness; runtimes: HarnessRuntimes; conflicts: ConflictScanner; remote: RemoteManager }> {
+): Promise<{ app: FastifyInstance; bus: Bus; llm: LlmClient; harness: Harness; runtimes: HarnessRuntimes; conflicts: ConflictScanner; remote: RemoteManager; chat: ChatService }> {
   const bus = opts.bus ?? new Bus();
   const app = Fastify({ logger: opts.logger ?? false });
   // 홈 경로는 ~로 줄여 보여 준다
@@ -276,6 +283,18 @@ export async function buildApp(
   const paneStarter = herdrExec ? new PaneStarter({ exec: herdrExec, scan: (id) => (conflicts ? conflicts.scan(id) : Promise.resolve([])), ...(roleGuard ? { guard: roleGuard } : {}) }) : undefined;
   const runtimeInfo: RuntimeInfoSource = (id: string) => (oma.runtimeInfo ? oma.runtimeInfo(id) : Promise.resolve({ error: 'harness runtime unavailable', status: 404 }));
   // 빠진 역할 자동 시작 (D49). 동의는 ~/.oh-my-agents/config.json (저장소 최상위마다)
+  // D78 (plan-11 §5.5, dev-79): approved team per repo, in the auto-start consent store of the user config
+  const teamTrust = new TeamTrust({ store: { get: (root) => store.teamRecord(root), set: (root, rec) => store.setTeamRecord(root, rec) }, runner: new GitRunner() });
+  const teamInfo = async (id: string) => {
+    const i = await runtimeInfo(id);
+    return isOmaError(i) ? undefined : { root: i.root, prefix: i.config.prefix, roles: await i.roles() };
+  };
+  /** offices set up in this session: their first runtime start isn't a "reconnect" */
+  const justSetUp = new Set<string>();
+  const approveTeamOf = async (id: string) => {
+    const i = await teamInfo(id);
+    if (i) await teamTrust.approve(i);
+  };
   const autoStarter: AutoStarter = new AutoStarter({
     exec: herdrExec,
     starter: paneStarter,
@@ -285,6 +304,10 @@ export async function buildApp(
       return isOmaError(i) ? i : { root: i.root, prefix: i.config.prefix, roles: await i.roles() };
     },
     settings: { get: (root) => store.autoStart(root), set: (root, on) => store.setAutoStart(root, on) },
+    // D78 (dev-79): the consent is the approved team record (same autoStart store) — matching team = no question
+    team: { check: (i) => teamTrust.check(i), approve: (i) => teamTrust.approve(i), forget: (root) => teamTrust.forget(root) },
+    onReconnect: (id) => runtimes.noteReconnected(id),
+    ...(roleTrust ? { roleHeld: async (root: string, role: string) => !!(await roleTrust.hold(root, role)) } : {}),
     summaryLang: () => store.uiLang(),
     runtime: (id): AutoStartRuntimeView | undefined => {
       const r: HarnessRuntime | undefined = runtimes.running(id);
@@ -299,8 +322,30 @@ export async function buildApp(
     log: (msg, extra) => app.log.info(extra ?? {}, msg),
     ...opts.autoStartOptions,
   });
+  // NS1a: Master 대화의 제안 카드·진행 줄·합치기 카드·권한 질문 (plan-16 D108/D117/D118). 진행 줄은 로컬에만 (명령 글이 들어 있다)
+  const master: MasterFlow = new MasterFlow({
+    office: async (id) => {
+      const i = await runtimeInfo(id);
+      return isOmaError(i) ? i : { root: i.root, prefix: i.config.prefix, roles: i.roles, lang: i.config.lang.worker };
+    },
+    runtime: (id) => runtimes.get(id),
+    // NS1b: 제안의 새 역할 = 앱이 쓰는 역할 파일 (역할 지문 기록) + 보호 설정으로 띄우는 pane. roleService는 아래에서 만든다
+    roles: { create: (id, name, text) => roleService.createFromText(id, name, text), start: (id, name) => roleService.start(id, name) },
+    takeoverBusy: (id) => runtimes.takeoverBusy(id),
+    peekRuntime: (id) => runtimes.running(id),
+    takeoverPhase: (id) => runtimes.takeoverPhase(id),
+    // 개수·머리만 (글 없음) → 폰 배지도 받는다
+    onInbox: (officeId, count, head) => broadcast({ type: 'inbox', officeId, count, head }),
+    ...(opts.runtimeGit === false ? {} : { git: opts.runtimeGit ?? new GitRunner() }),
+    herdr: herdrExec,
+    ...(roleGuard ? { guard: { write: (root: string, name: string, policy: GuardPolicy) => roleGuard.writePolicy(root, name, policy) } } : {}),
+    broadcast: (officeId, event) => broadcastLocal({ type: 'progress', officeId, event }),
+    log: (msg, extra) => app.log.info(extra ?? {}, msg),
+  });
   const runtimes: HarnessRuntimes = new HarnessRuntimes({
     info: runtimeInfo,
+    // the lock says which port this server answers on (qa-27 U4: "another SaturnLoft — this Mac · port 4427"); tests override lockEnv
+    lockEnv: { port: info.port },
     offices: () => offices().filter((o) => o.path),
     ...(oma.committed ? { committed: (root: string) => oma.committed!(root) } : {}),
     // OMA_HARNESS가 없으면 오피스는 리더 계획 (plan-12 H7b): 리더 pane이 없으면 예전처럼 목표 = Task 1개 (나누지 않았다고 알림)
@@ -308,18 +353,29 @@ export async function buildApp(
     ctx,
     herdr: herdrExec,
     ...(herdrExec ? { autoStart: (officeId: string, prefix: string) => autoStarter.port(officeId, prefix) } : {}),
-    onTask: (officeId, task) => broadcast({ type: 'task', officeId, task }),
+    onTask: (officeId, task) => {
+      broadcast({ type: 'task', officeId, task });
+      void master.onTask(officeId, task, runtimes.running(officeId));
+    },
     onState: (runtime) => broadcast({ type: 'harness-runtime', officeId: runtime.officeId, runtime }),
-    onGates: (officeId, gates) => broadcast({ type: 'gates', officeId, gates }),
+    onGates: (officeId, gates) => {
+      broadcast({ type: 'gates', officeId, gates });
+      void master.onGates(officeId, gates, runtimes.running(officeId));
+    },
+    // 이어받기 (dev-73): 로컬 화면이 열려 있으면 보유자가 10초 [거절] 기회를 준다. 넘겨주면 그 오피스의 자동 시작을 멈춘다
+    screens: () => clients.size,
+    onHandedOver: (id) => void autoStarter.cancel(id),
+    takeoverConfirm: { get: (root: string) => store.takeoverConfirm(root), set: (root: string, on: boolean) => store.setTakeoverConfirm(root, on) },
     ...(opts.runtimeGit === false ? {} : { git: opts.runtimeGit ?? new GitRunner() }),
     // 오피스 캐릭터 "지금 하는 일": meta.harnessTask (null = 뗌)
     // sec-25: 사용자 설정(홈)의 orchestration·하루 상한, 역할 지문 보류, role-guard 정책, 비밀 가리기
     extras: (_officeId, root) => ({
       orchestration: async () => (await store.harnessSettings(root)).orchestration,
+      orchestrationDeclined: async () => (await store.harnessSettings(root)).declinedLocal,
       dailyCaps: async () => (await store.harnessSettings(root)).dailyCaps,
       redact: redactSecrets,
       ...(roleTrust ? { roleHold: (role: RoleDef) => roleTrust.hold(root, role.name) } : {}),
-      ...(roleGuard ? { guard: { write: (name: string, policy: GuardPolicy) => roleGuard.writePolicy(root, name, policy) } } : {}),
+      ...(roleGuard ? { guard: { write: (name: string, policy: GuardPolicy) => roleGuard.writePolicy(root, name, policy), read: (name: string) => roleGuard.readPolicy(root, name) } } : {}),
     }),
     onAssign: (agentId, a) => {
       const agent = bus.snapshot().agents.find((x) => x.id === agentId);
@@ -329,7 +385,11 @@ export async function buildApp(
     holds: (officeId) => conflicts?.holds(officeId) ?? { agents: {} },
     summaryLang: () => store.uiLang(),
     // 오피스 첫 활성화 → 충돌 점검
-    onStarted: (officeId) => void conflicts?.scan(officeId),
+    onStarted: (officeId) => {
+      void conflicts?.scan(officeId);
+      // D78: an approved team reconnects by itself (server start, restart, takeover) — not right after the wizard made it
+      if (!justSetUp.delete(officeId)) void autoStarter.reconnect(officeId);
+    },
     ...opts.runtimeOptions,
   });
   const gitRead = opts.runtimeGit === false ? undefined : (opts.runtimeGit ?? new GitRunner());
@@ -370,13 +430,19 @@ export async function buildApp(
       // 초기화하면 바로 런타임을 띄운다
       init: async (id, body) => {
         const r = await oma.init(id, body);
-        if (!isOmaError(r)) void runtimes.get(id);
+        if (!isOmaError(r)) {
+          // D78: finishing the wizard approves this team — reopening the project later reconnects without asking
+          await approveTeamOf(id).catch(() => undefined);
+          justSetUp.add(id);
+          void runtimes.get(id);
+        }
         return r;
       },
     },
     officeGuard,
   );
   registerRuntimeRoutes(app, runtimes, guard);
+  registerMasterRoutes(app, master, guard, () => offices().filter((o) => o.path).map((o) => o.id));
   registerHarnessSecurityRoutes(
     app,
     {
@@ -385,6 +451,10 @@ export async function buildApp(
         return isOmaError(i) ? i : { root: i.root, localOrchestration: (i.readConfig ? await i.readConfig().catch(() => null) : i.config)?.orchestration };
       },
       changed: (id) => void runtimes.running(id)?.tick(),
+      roleAccepted: async (id) => {
+        const i = await teamInfo(id);
+        if (i) await teamTrust.refresh(i);
+      },
       ...(paneStarter ? { guardedAgents: (root: string) => paneStarter.guardedAgents(root) } : {}),
     },
     store,
@@ -414,6 +484,21 @@ export async function buildApp(
     ...(onRoleWritten ? { onRoleWritten } : {}),
   });
   registerAutoStartRoutes(app, autoStarter, officeGuard);
+  // Master chat (plan-11 D79): laptop only, CSRF + office lock guard
+  // NS1a turn hooks (dev2-38): before a chat line goes to the lead the flow numbers the turn and adds its note (where a goal
+  // proposal may be written); after the reply it turns that proposal into a card. Tests can replace them via chatOptions.turns
+  const chat = new ChatService({
+    runtimes,
+    turns: (id) => ({
+      begin: (lead) => master.chatTurn(id, lead).then((r) => (isOmaError(r) ? undefined : r)),
+      done: (lead, n) => master.afterChatTurn(id, lead, n).then(() => undefined),
+    }),
+    ...opts.chatOptions,
+    log: (m, extra) => app.log.info(extra ?? {}, m),
+  });
+  chat.start();
+  app.addHook('onClose', async () => chat.stop());
+  registerChatRoutes(app, chat, officeGuard);
   const skillOpts: SkillOptions = { home: opts.skillOptions?.home ?? home, ...(opts.skillOptions?.source ? { source: opts.skillOptions.source } : {}) };
   registerRoleRoutes(app, roleService, { status: () => skillStatus(skillOpts), install: (body) => installSkill(skillOpts, body) }, officeGuard);
 
@@ -500,5 +585,5 @@ export async function buildApp(
     clients.clear();
   });
 
-  return { app, bus, llm, harness, runtimes, conflicts: scanner, remote };
+  return { app, bus, llm, harness, runtimes, conflicts: scanner, remote, chat };
 }

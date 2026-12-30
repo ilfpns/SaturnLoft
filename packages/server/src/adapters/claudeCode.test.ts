@@ -160,13 +160,14 @@ describe('ClaudeCodeAdapter (fixture dir)', () => {
         { type: 'permission-mode', permissionMode: 'plan' },
         { ...user('Read and do .oma/tasks/app-dev--1.md'), cwd },
         { ...user('<command-name>/clear</command-name>'), cwd },
-        { ...assistant([{ type: 'text', text: 'ok' }], { stop_reason: 'end_turn' }), cwd },
+        { ...assistant([{ type: 'text', text: 'ok' }], { stop_reason: 'end_turn' }), cwd, gitBranch: 'oma/app-dev-1' },
       ),
     );
     const events: AgentEvent[] = [];
     adapter = new ClaudeCodeAdapter({ root, usePolling: true, now: () => T + 60_000 });
     await adapter.start((e) => events.push(e));
-    expect(events.at(-1)!.meta).toMatchObject({ permissionMode: 'plan', lastPrompt: { text: 'Read and do .oma/tasks/app-dev--1.md', ts: T } });
+    // dev3-47: the session's git branch rides along for the agent panel
+    expect(events.at(-1)!.meta).toMatchObject({ permissionMode: 'plan', gitBranch: 'oma/app-dev-1', lastPrompt: { text: 'Read and do .oma/tasks/app-dev--1.md', ts: T } });
   });
 
   it('a session that ended (/exit, /clear → cost-state line) replays as offline, and only new lines revive it', async () => {

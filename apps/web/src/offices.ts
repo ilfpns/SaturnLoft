@@ -1,4 +1,4 @@
-import { LOUNGE_OFFICE, type AgentOffice, type AgentState, type HarnessRuntimeState } from '@oma/shared';
+import { LOUNGE_OFFICE, type AgentOffice, type AgentState, type HarnessRuntimeState, type Task } from '@oma/shared';
 import { visibleInOffice } from './office/layout.ts';
 import { pickMainAgent } from './control.ts';
 import { WORKING_KINDS } from './views/dashboardModel.ts';
@@ -11,6 +11,8 @@ export interface OfficeSummary extends AgentOffice {
   working: number;
   waiting: number;
   errors: number;
+  /** finished agents (qa-27 U14: done, not "sleeping") */
+  done?: number;
   mainId?: string;
 }
 
@@ -18,10 +20,18 @@ export interface OfficeSummary extends AgentOffice {
  * 프로젝트 보조 줄 (brief-30 §7 correction): "<가장 급한 상태> · N agents".
  * 급한 순서 waiting > failing > working > sleeping. 한국어 화면에서도 같은 영어 (칩 단어와 같다). 앞에 기호는 없다 (타일이 이미 보여 준다)
  */
-export function projectStatusLine(o: Pick<OfficeSummary, 'total' | 'working' | 'waiting' | 'errors'>): string {
-  const word = o.waiting > 0 ? t('st.waiting') : o.errors > 0 ? t('status.errorShort') : o.working > 0 ? t('st.tool') : t('st.idle');
+export function projectStatusLine(o: Pick<OfficeSummary, 'total' | 'working' | 'waiting' | 'errors' | 'done'>): string {
+  // qa-27 U14: a project whose agents all finished is "done", not "sleeping"
+  const word = o.waiting > 0 ? t('st.waiting') : o.errors > 0 ? t('status.errorShort') : o.working > 0 ? t('st.tool') : o.total > 0 && (o.done ?? 0) >= o.total ? t('st.done') : t('st.idle');
   return t('proj.line', { word, n: o.total });
 }
+
+/** the Master selection when the project has no lead agent — the center planet is still selectable (dev3-46) */
+export const MASTER_SEL_PREFIX = 'master:';
+export const masterSel = (officeId: string): string => `${MASTER_SEL_PREFIX}${officeId}`;
+export const isMasterSel = (id: string | null | undefined): boolean => !!id && id.startsWith(MASTER_SEL_PREFIX);
+/** what "Master" selects in a project: its lead (main) agent, else the synthetic Master */
+export const masterSelection = (mainId: string | undefined, officeId: string): string => mainId ?? masterSel(officeId);
 
 export function officeOf(a: AgentState): AgentOffice {
   const o = a.office ?? LOUNGE_OFFICE;
@@ -47,7 +57,7 @@ export function buildOffices(agents: Record<string, AgentState>, now: number, pi
     const o = officeOf(a);
     let s = map.get(o.id);
     if (!s) {
-      s = { ...o, agentIds: [], total: 0, working: 0, waiting: 0, errors: 0 };
+      s = { ...o, agentIds: [], total: 0, working: 0, waiting: 0, errors: 0, done: 0 };
       map.set(o.id, s);
     }
     s.agentIds.push(a.id);
@@ -55,6 +65,7 @@ export function buildOffices(agents: Record<string, AgentState>, now: number, pi
     if (WORKING_KINDS.has(a.status)) s.working++;
     if (a.status === 'waiting-user') s.waiting++;
     if (a.status === 'error') s.errors++;
+    if (a.status === 'done') s.done = (s.done ?? 0) + 1;
   }
   const list = [...map.values()];
   for (const s of list) {
@@ -122,28 +133,36 @@ export function attentionSummary(offices: readonly OfficeSummary[]): { total: nu
 
 /**
  * The one "waiting for you" definition (qa-24 N5): agents waiting for a reply (status waiting-user — never failing ones)
- * + pending merge approvals. `officeId` limits it to one project (phone sheet at project level); none = all projects.
+ * + pending merge approvals + harness tasks that need a human (qa-27 B1: failed → "Needs a human", only Tasks showed them).
+ * `officeId` limits it to one project (phone sheet at project level); none = all projects.
  */
 export function waitingFor(
   agents: Record<string, AgentState>,
   runtimes: Record<string, Pick<HarnessRuntimeState, 'gatesPending'>>,
   officeId?: string | null,
-): { questions: AgentState[]; approvals: { officeId: string; n: number }[]; n: number } {
+  tasks: readonly Task[] = [],
+): { questions: AgentState[]; approvals: { officeId: string; n: number }[]; humans: Task[]; n: number } {
   const questions = Object.values(agents)
     .filter((a) => a.status === 'waiting-user' && (!officeId || officeOf(a).id === officeId))
     .sort((a, b) => (a.statusSince ?? a.lastTs) - (b.statusSince ?? b.lastTs));
   const approvals = Object.entries(runtimes)
     .map(([id, r]) => ({ officeId: id, n: Math.max(0, r.gatesPending ?? 0) }))
     .filter((r) => r.n > 0 && (!officeId || r.officeId === officeId));
-  return { questions, approvals, n: questions.length + approvals.reduce((n, r) => n + r.n, 0) };
+  const humans = needsHuman(tasks).filter((x) => !officeId || x.office === officeId);
+  return { questions, approvals, humans, n: questions.length + approvals.reduce((n, r) => n + r.n, 0) + humans.length };
+}
+
+/** harness tasks stopped for a person (qa-27 B1): failed with "needs a human", oldest first */
+export function needsHuman(tasks: readonly Task[]): Task[] {
+  return tasks.filter((x) => !!x.office && x.status === 'failed' && x.attention === 'needs-human').sort((a, b) => (a.endedAt ?? a.createdAt ?? 0) - (b.endedAt ?? b.createdAt ?? 0));
 }
 
 /**
  * Universe waiting count (qa-19 B2): `waitingFor` across all projects. One number for the rail count, the Waiting
- * popover and the dashboard "Waiting for you" card.
+ * popover, the dashboard "Waiting for you" card and the phone list.
  */
-export function waitingTotal(agents: Record<string, AgentState>, runtimes: Record<string, Pick<HarnessRuntimeState, 'gatesPending'>>): number {
-  return waitingFor(agents, runtimes).n;
+export function waitingTotal(agents: Record<string, AgentState>, runtimes: Record<string, Pick<HarnessRuntimeState, 'gatesPending'>>, tasks: readonly Task[] = []): number {
+  return waitingFor(agents, runtimes, undefined, tasks).n;
 }
 
 export function otherOfficeAlerts(offices: readonly OfficeSummary[], current: string | null): OfficeSummary[] {
