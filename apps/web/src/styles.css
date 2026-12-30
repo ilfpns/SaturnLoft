@@ -13736,3 +13736,12 @@ button.cx2-row-btn {
 .rm-sheet-warn {
   color: var(--accent, #f2c14e);
 }
+
+/* D78 (dev-79): "reconnected your agent team [Stop]" sits under the takeover notice */
+.reconnect-stack {
+  top: auto;
+  bottom: calc(var(--content-bottom, 16px) + 12px);
+}
+.reconnect-notice {
+  border-color: #2d5a30;
+}

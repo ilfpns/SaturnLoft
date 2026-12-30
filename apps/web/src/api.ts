@@ -369,6 +369,11 @@ export function cancelAutoStart(officeId: string): Promise<AutoStartStatus> {
   return postJson(officeUrl(officeId, '/autostart/cancel'), {});
 }
 
+/** D78: approve the team as it is now (it changed since the last approval) and reconnect (dev-79) */
+export function approveTeam(officeId: string): Promise<AutoStartStatus> {
+  return postJson(officeUrl(officeId, '/autostart/approve-team'), {});
+}
+
 export function setAutoStart(officeId: string, enabled: boolean): Promise<AutoStartStatus> {
   return postJson(officeUrl(officeId, '/autostart'), { enabled }, true, 'PUT');
 }

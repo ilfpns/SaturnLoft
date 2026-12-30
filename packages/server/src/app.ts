@@ -32,6 +32,7 @@ import { ChatService, type ChatServiceOptions } from './harness/chat/service.ts'
 import { RoleService } from './harness/oma/roles.ts';
 import { herdrNotRunning, noWorkspace, PaneStarter } from './harness/oma/paneStart.ts';
 import { AutoStarter, type AutoStarterOptions, type AutoStartRuntimeView } from './harness/oma/autoStart.ts';
+import { TeamTrust } from './harness/oma/teamTrust.ts';
 import { installSkill, skillStatus, type SkillOptions } from './harness/oma/skill.ts';
 import { ConflictScanner, type ConflictScannerOptions, type ScanPane } from '@oma/conflict-scanner';
 import { serverVersion } from './version.ts';
@@ -266,6 +267,18 @@ export async function buildApp(
   const paneStarter = herdrExec ? new PaneStarter({ exec: herdrExec, scan: (id) => (conflicts ? conflicts.scan(id) : Promise.resolve([])), ...(roleGuard ? { guard: roleGuard } : {}) }) : undefined;
   const runtimeInfo: RuntimeInfoSource = (id: string) => (oma.runtimeInfo ? oma.runtimeInfo(id) : Promise.resolve({ error: 'harness runtime unavailable', status: 404 }));
   // 빠진 역할 자동 시작 (D49). 동의는 ~/.oh-my-agents/config.json (저장소 최상위마다)
+  // D78 (plan-11 §5.5, dev-79): approved team per repo, in the auto-start consent store of the user config
+  const teamTrust = new TeamTrust({ store: { get: (root) => store.teamRecord(root), set: (root, rec) => store.setTeamRecord(root, rec) }, runner: new GitRunner() });
+  const teamInfo = async (id: string) => {
+    const i = await runtimeInfo(id);
+    return isOmaError(i) ? undefined : { root: i.root, prefix: i.config.prefix, roles: await i.roles() };
+  };
+  /** offices set up in this session: their first runtime start isn't a "reconnect" */
+  const justSetUp = new Set<string>();
+  const approveTeamOf = async (id: string) => {
+    const i = await teamInfo(id);
+    if (i) await teamTrust.approve(i);
+  };
   const autoStarter: AutoStarter = new AutoStarter({
     exec: herdrExec,
     starter: paneStarter,
@@ -275,6 +288,10 @@ export async function buildApp(
       return isOmaError(i) ? i : { root: i.root, prefix: i.config.prefix, roles: await i.roles() };
     },
     settings: { get: (root) => store.autoStart(root), set: (root, on) => store.setAutoStart(root, on) },
+    // D78 (dev-79): the consent is the approved team record (same autoStart store) — matching team = no question
+    team: { check: (i) => teamTrust.check(i), approve: (i) => teamTrust.approve(i), forget: (root) => teamTrust.forget(root) },
+    onReconnect: (id) => runtimes.noteReconnected(id),
+    ...(roleTrust ? { roleHeld: async (root: string, role: string) => !!(await roleTrust.hold(root, role)) } : {}),
     summaryLang: () => store.uiLang(),
     runtime: (id): AutoStartRuntimeView | undefined => {
       const r: HarnessRuntime | undefined = runtimes.running(id);
@@ -352,7 +369,11 @@ export async function buildApp(
     holds: (officeId) => conflicts?.holds(officeId) ?? { agents: {} },
     summaryLang: () => store.uiLang(),
     // 오피스 첫 활성화 → 충돌 점검
-    onStarted: (officeId) => void conflicts?.scan(officeId),
+    onStarted: (officeId) => {
+      void conflicts?.scan(officeId);
+      // D78: an approved team reconnects by itself (server start, restart, takeover) — not right after the wizard made it
+      if (!justSetUp.delete(officeId)) void autoStarter.reconnect(officeId);
+    },
     ...opts.runtimeOptions,
   });
   const gitRead = opts.runtimeGit === false ? undefined : (opts.runtimeGit ?? new GitRunner());
@@ -393,7 +414,12 @@ export async function buildApp(
       // 초기화하면 바로 런타임을 띄운다
       init: async (id, body) => {
         const r = await oma.init(id, body);
-        if (!isOmaError(r)) void runtimes.get(id);
+        if (!isOmaError(r)) {
+          // D78: finishing the wizard approves this team — reopening the project later reconnects without asking
+          await approveTeamOf(id).catch(() => undefined);
+          justSetUp.add(id);
+          void runtimes.get(id);
+        }
         return r;
       },
     },
@@ -409,6 +435,10 @@ export async function buildApp(
         return isOmaError(i) ? i : { root: i.root, localOrchestration: (i.readConfig ? await i.readConfig().catch(() => null) : i.config)?.orchestration };
       },
       changed: (id) => void runtimes.running(id)?.tick(),
+      roleAccepted: async (id) => {
+        const i = await teamInfo(id);
+        if (i) await teamTrust.refresh(i);
+      },
       ...(paneStarter ? { guardedAgents: (root: string) => paneStarter.guardedAgents(root) } : {}),
     },
     store,
