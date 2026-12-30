@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { allowedView, REMOTE } from './remote/mode.ts';
 import { agentsInOffice, masterSelection } from './offices.ts';
 import { pickMainAgent } from './control.ts';
-import { isProgressMessage, upsertEvent, type ProgressEvent } from './universe/masterFlow.ts';
+import { byOrder, isProgressMessage, upsertEvent, type ProgressEvent } from './universe/masterFlow.ts';
 import { localizeTask } from './views/taskTitle.ts';
 import { subscribeLang } from './i18n/index.ts';
 import type { AgentEvent, AgentState, Conflict, Gate, HarnessRuntimeState, RepoState, ServerMessage, Task } from '@oma/shared';
@@ -391,7 +391,7 @@ export const useStore = create<Store>((set) => ({
   select: (selectedAgentId) =>
     set((s) => (selectedAgentId && s.view === 'lobby' && !s.classicView ? {} : { selectedAgentId, repoOpen: selectedAgentId ? false : s.repoOpen, ...(s.selectedAgentId !== selectedAgentId ? { waitingOpen: false } : {}) })),
   progress: {},
-  setProgress: (officeId, events) => set((s) => ({ progress: { ...s.progress, [officeId]: [...events].sort((a, b) => a.firstAt - b.firstAt) } })),
+  setProgress: (officeId, events) => set((s) => ({ progress: { ...s.progress, [officeId]: [...events].sort(byOrder) } })),
   chatFocus: 0,
   talkToMaster: (masterId) => set({ selectedAgentId: masterId, repoOpen: false, waitingOpen: false, chatFocus: Date.now() }),
   repoOpen: false,
