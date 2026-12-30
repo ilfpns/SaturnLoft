@@ -71,8 +71,17 @@ const init = async () => {
 };
 
 describe('Master NS1a API', () => {
+  it('inbox: no-harness head before init; empty after init (lead off); counts for the badge', async () => {
+    expect((await app!.inject(`/api/offices/${OFFICE}/inbox`)).json()).toEqual({ officeId: OFFICE, items: [], count: 0, head: { chip: 'idle', phase: 'no-harness', next: 'setup' } });
+    expect((await app!.inject('/api/inbox/count')).json()).toMatchObject({ total: 0 }); // 오피스 목록은 버스의 에이전트에서 (이 테스트에는 없음)
+    await init();
+    const ib = (await app!.inject(`/api/offices/${OFFICE}/inbox`)).json() as { items: unknown[]; head: { phase: string } };
+    expect(ib.items).toEqual([]);
+    expect(ib.head.phase).toBe('lead-off'); // 이 오피스에는 lead 역할이 없다
+  });
+
   it('local only: not on the phone read list; writes need CSRF; 409 before init', async () => {
-    expect(REMOTE_READ_ROUTES.some((r) => r.includes('/master'))).toBe(false);
+    expect(REMOTE_READ_ROUTES.some((r) => r.includes('/master') || r === '/api/offices/:id/inbox')).toBe(false);
     expect((await app!.inject(`/api/offices/${OFFICE}/master/feed`)).statusCode).toBe(409);
     for (const url of ['turns', 'turns/1/done', 'proposals/x:1/accept', 'proposals/x:1/dismiss', 'rework', 'permissions/hdemo-worker', 'questions/t:1:0/answer'])
       expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/master/${url}`, payload: {} })).statusCode, url).toBe(403);

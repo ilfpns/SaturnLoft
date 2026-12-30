@@ -17,11 +17,15 @@ const send = <T extends object>(reply: FastifyReply, r: T | OmaError | undefined
  * GET  /api/offices/:id/master/permissions                  → { waits: PermissionWait[] } (권한 질문에서 멈춘 pane)
  * POST /api/offices/:id/master/permissions/:agent { action: allow|deny, fingerprint } → 화면을 다시 읽고 키 하나 (1회 허용 / esc)
  * POST /api/offices/:id/master/questions/:qid/answer { text } → 사용자에게 온 작업자 질문에 답 (D111, 원장 Decisions에 남는다)
+ * GET  /api/offices/:id/inbox                              → OfficeInbox "지금 확인할 것" 함 + Master 머리 (D109, D115). 실시간은 ws `inbox`
+ * GET  /api/inbox/count                                    → { total, offices } 레일·대시보드·폰 배지 (런타임을 새로 띄우지 않는다)
  */
-export function registerMasterRoutes(app: FastifyInstance, flow: MasterFlow, guard: CsrfGuard): void {
+export function registerMasterRoutes(app: FastifyInstance, flow: MasterFlow, guard: CsrfGuard, officeIds?: () => string[]): void {
   type P = { Params: { id: string } };
   const lead = (body: unknown) => (typeof body === 'object' && body !== null && typeof (body as { lead?: unknown }).lead === 'string' ? (body as { lead: string }).lead : '');
 
+  app.get<P>('/api/offices/:id/inbox', async (req, reply) => send(reply, await flow.inbox(req.params.id)));
+  if (officeIds) app.get('/api/inbox/count', async () => flow.inboxCounts(officeIds()));
   app.get<P>('/api/offices/:id/master/feed', async (req, reply) => send(reply, await flow.feed(req.params.id)));
   app.post<P>('/api/offices/:id/master/turns', { preHandler: guard }, async (req, reply) => send(reply, await flow.chatTurn(req.params.id, lead(req.body))));
   app.post<{ Params: { id: string; n: string } }>('/api/offices/:id/master/turns/:n/done', { preHandler: guard }, async (req, reply) =>

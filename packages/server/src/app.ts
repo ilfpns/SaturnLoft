@@ -295,6 +295,10 @@ export async function buildApp(
     // NS1b: 제안의 새 역할 = 앱이 쓰는 역할 파일 (역할 지문 기록) + 보호 설정으로 띄우는 pane. roleService는 아래에서 만든다
     roles: { create: (id, name, text) => roleService.createFromText(id, name, text), start: (id, name) => roleService.start(id, name) },
     takeoverBusy: (id) => runtimes.takeoverBusy(id),
+    peekRuntime: (id) => runtimes.running(id),
+    takeoverPhase: (id) => runtimes.takeoverPhase(id),
+    // 개수·머리만 (글 없음) → 폰 배지도 받는다
+    onInbox: (officeId, count, head) => broadcast({ type: 'inbox', officeId, count, head }),
     ...(opts.runtimeGit === false ? {} : { git: opts.runtimeGit ?? new GitRunner() }),
     herdr: herdrExec,
     ...(roleGuard ? { guard: { write: (root: string, name: string, policy: GuardPolicy) => roleGuard.writePolicy(root, name, policy) } } : {}),
@@ -389,7 +393,7 @@ export async function buildApp(
     officeGuard,
   );
   registerRuntimeRoutes(app, runtimes, guard);
-  registerMasterRoutes(app, master, guard);
+  registerMasterRoutes(app, master, guard, () => offices().filter((o) => o.path).map((o) => o.id));
   registerHarnessSecurityRoutes(
     app,
     {

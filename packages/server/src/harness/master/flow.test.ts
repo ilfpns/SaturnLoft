@@ -167,6 +167,12 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
     const fp = (perm.data as unknown as PermissionWait).fingerprint;
     expect(await flow.answer('o', 'ns-dev', { action: 'allow', fingerprint: 'stale' })).toMatchObject({ status: 409 });
     expect(await flow.answer('o', 'other-dev', { action: 'allow', fingerprint: fp })).toMatchObject({ status: 400 });
+    // 함: 권한 질문이 "지금 확인할 것"에 (진행 줄과 같은 id)
+    const ibPerm = await flow.inbox('o');
+    if (isOmaError(ibPerm)) throw new Error('inbox');
+    expect(ibPerm.items.map((i) => i.id)).toEqual(['perm:ns-dev']);
+    expect(ibPerm.items[0]).toMatchObject({ kind: 'permission', feedId: 'perm:ns-dev', primary: { body: { action: 'allow', fingerprint: fp } } });
+    expect(ibPerm.head).toMatchObject({ phase: 'waiting', chip: 'waiting', next: 'open-inbox' });
     expect(await flow.answer('o', 'ns-dev', { action: 'allow', fingerprint: fp })).toMatchObject({ answered: 'allowed' });
     expect(h.keys).toEqual([['ns-dev', '1']]);
     expect(events.filter((e) => e.id === 'perm:ns-dev').at(-1)!.data).toMatchObject({ state: 'allowed' });
@@ -195,6 +201,18 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
       { path: 'README.md', status: 'M' },
       { path: 'USAGE.md', status: 'A' },
     ]);
+
+    // 함: main 합치기 승인 (권한 질문은 답해서 사라짐) + 개수 알림
+    const ibMerge = await flow.inbox('o');
+    if (isOmaError(ibMerge)) throw new Error('inbox');
+    expect(ibMerge.items.map((i) => i.id)).toEqual([`gate:${gate.id}`]);
+    expect(ibMerge.items[0]).toMatchObject({ kind: 'merge-main', primary: { url: `/api/offices/o/gates/${gate.id}/approve` }, feedId: `merge:${gate.id}` });
+    const pushed: [number, string][] = [];
+    const watcher = new MasterFlow({ office: async () => ({ root, prefix: 'ns', roles: async () => ROLES }), runtime: async () => rt, peekRuntime: () => rt, broadcast: () => undefined, onInbox: (_o, count, head) => pushed.push([count, head.phase]) });
+    await watcher.onGates('o', rt.gates(), rt);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(pushed.at(-1)).toEqual([1, 'waiting']);
+    expect(await watcher.inboxCounts(['o'])).toEqual({ total: 1, offices: { o: 1 } });
 
     // ⑤ 합치기 카드 (D108: main은 항상 묻는다)
     const mc = (await flow.mergeCard('o', gate.id)) as MergeCard;
@@ -355,7 +373,9 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
 
   describe('NS1b: new roles from the proposal (D116)', () => {
     /** 오피스 역할 (만든 역할이 바로 보이게 바뀌는 목록) + 역할 파일 쓰기·pane 띄우기 */
-    function setupRoles(opts: { budgetStop?: boolean; takeover?: boolean } = {}) {
+    function setupRoles(opts: { budgetStop?: boolean; takeover?: boolean; failCreate?: Set<string>; failStart?: Set<string> } = {}) {
+      let plans = 0;
+      const startCalls: string[] = [];
       const h = fakeHerdr(['ns-master', 'ns-dev']);
       const events: ProgressEvent[] = [];
       const office: RoleDef[] = [...ROLES];
@@ -368,7 +388,7 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
         roles: async () => office,
         config: async () => config,
         dispatcher: new HerdrDispatcher({ prefix: 'ns', exec: h.exec }),
-        planner: { id: 'fake', plan: async (goal) => [{ id: 'onb', title: 'Onboarding page', goal, deps: [], status: 'queued', role: 'dev' } as Task] },
+        planner: { id: 'fake', plan: async (goal) => (plans++, [{ id: `onb${plans > 1 ? plans : ''}`, title: 'Onboarding page', goal, deps: [], status: 'queued', role: 'dev' } as Task]) },
         ctx: ctx(),
         git: new GitRunner(),
         runTest: async () => ({ ok: true, command: 'npm test', code: 0, tail: 'ok', ms: 1 }),
@@ -386,6 +406,7 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
         takeoverBusy: () => !!opts.takeover,
         roles: {
           create: async (_o, name, text) => {
+            if (opts.failCreate?.delete(name)) return { error: 'disk full', status: 500 };
             if (office.some((r) => r.name === name)) return { error: 'exists', status: 409 };
             await mkdir(join(root, '.oma', 'roles'), { recursive: true });
             await writeFile(join(root, '.oma', 'roles', `${name}.md`), text, { flag: 'wx' });
@@ -395,12 +416,14 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
             return { file: `.oma/roles/${name}.md` };
           },
           start: async (_o, name) => {
+            startCalls.push(name);
+            if (opts.failStart?.delete(name)) return { error: 'herdr down', status: 503 };
             h.status.set(`ns-${name}`, 'idle');
             return { agent: `ns-${name}`, paneId: `p-ns-${name}`, state: 'ready', message: 'started' };
           },
         },
       });
-      return { h, rt, flow, events, office, made };
+      return { h, rt, flow, events, office, made, plans: () => plans, startCalls };
     }
     const propose = async (flow: MasterFlow, newRoles: unknown[]) => {
       const turn = await flow.chatTurn('o', 'ns-master');
@@ -488,6 +511,47 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
       const d = await propose(broke.flow, [{ ...onboarding, name: 'sec2' }]);
       expect(d.card).toMatchObject({ kind: 'chat.proposal.invalid', data: { reason: 'role sec2 already exists' } });
       await broke.rt.stop();
+    });
+
+    it('sec-31 S31-3: a partial failure keeps the card (partial, createdRoles) and a retry resumes without "already exists"', async () => {
+      const { rt, flow, made, plans, startCalls } = setupRoles({ failCreate: new Set(['tour']) });
+      await rt.start();
+      const { n } = await propose(flow, [onboarding, { ...onboarding, name: 'tour', description: '둘러보기', paths: ['apps/web/src/tour/**'] }]);
+      expect(await flow.accept('o', `ns-master:${n}`, {})).toMatchObject({ status: 500 });
+      const feed = await flow.feed('o');
+      if (isOmaError(feed)) throw new Error('feed');
+      expect(feed.events.find((e) => e.id === `proposal:ns-master:${n}`)!.data).toMatchObject({ state: 'partial', createdRoles: ['onboarding'] });
+      expect(plans()).toBe(0);
+      // 다시 수락: onboarding은 다시 쓰지 않고(pane도 이미 떠 있음), tour만 만들고 계획
+      const again = await flow.accept('o', `ns-master:${n}`, {});
+      expect(again).toMatchObject({ data: { state: 'accepted', createdRoles: ['onboarding', 'tour'] } });
+      expect(made.map((m) => m.name)).toEqual(['onboarding', 'tour']);
+      expect(startCalls).toEqual(['onboarding', 'tour']);
+      expect(plans()).toBe(1);
+      await rt.stop();
+    });
+
+    it('sec-31 S31-3: a failed pane start on a partial card is retried on the next accept', async () => {
+      const { rt, flow, startCalls } = setupRoles({ failCreate: new Set(['tour']), failStart: new Set(['onboarding']) });
+      await rt.start();
+      const { n } = await propose(flow, [onboarding, { ...onboarding, name: 'tour', description: '둘러보기', paths: ['apps/web/src/tour/**'] }]);
+      expect(await flow.accept('o', `ns-master:${n}`, {})).toMatchObject({ status: 500 });
+      expect(await flow.accept('o', `ns-master:${n}`, {})).toMatchObject({ data: { state: 'accepted' } });
+      expect(startCalls).toEqual(['onboarding', 'onboarding', 'tour']);
+      await rt.stop();
+    });
+
+    it('sec-31 S31-4: two accepts at the same time plan the goal once (the other gets master.proposalBusy)', async () => {
+      const { rt, flow, plans } = setupRoles();
+      await rt.start();
+      const { n } = await propose(flow, []);
+      const [a, b] = await Promise.all([flow.accept('o', `ns-master:${n}`, {}), flow.accept('o', `ns-master:${n}`, {})]);
+      const results = [a, b].map((r) => ('status' in r ? r.status : (r as { data?: { state?: string } }).data?.state));
+      expect(results.sort()).toEqual([409, 'accepted'].sort());
+      expect([a, b].some((r) => 'errorMsg' in r && (r as { errorMsg?: { code: string } }).errorMsg?.code === 'master.proposalBusy')).toBe(true);
+      expect(plans()).toBe(1);
+      expect(await flow.dismiss('o', `ns-master:${n}`)).toMatchObject({ status: 409 });
+      await rt.stop();
     });
   });
 });
