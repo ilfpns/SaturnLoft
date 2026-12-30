@@ -90,7 +90,9 @@ describe('chat text checks (D99 / D102)', () => {
     expect(looksMixed(`${READY}> abcplease check the build\n`, 'please check the build')).toBe(true);
     expect(looksMixed('nothing here', 'please check the build')).toBe(false);
     const screen = `old stuff\n> please check the build\n\u001b[1m⏺ The build passes.\u001b[0m\n  All 12 tests ok.\n\n────────\n>\n────────\n  ? for shortcuts\n`;
-    expect(replyFromScreen(screen, 'please check the build')).toBe('⏺ The build passes.\n  All 12 tests ok.');
+    expect(replyFromScreen(screen, 'please check the build')).toBe('The build passes.\nAll 12 tests ok.');
+    // qa-28 C1: each "⏺" block loses its bullet and the two-space hang; other indents stay
+    expect(replyFromScreen('> hi\n⏺ First.\n    - nested\n\n⏺ Second.\n', 'hi')).toBe('First.\n  - nested\nSecond.');
     expect(replyFromScreen('no echo', 'please check the build')).toBe('');
     // multi-line echo shown in full, or collapsed as a paste — the reply is everything after it either way
     const sent = 'add coupons?\n\n(SaturnLoft: note line one\nnote last line.)';

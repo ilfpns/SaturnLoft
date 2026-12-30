@@ -3,7 +3,7 @@ import { useStore } from '../store.ts';
 import { t } from '../i18n/index.ts';
 import { HarnessDialog } from '../components/HarnessDialog.tsx';
 import { useNotRepo, type NotRepoInfo } from '../components/NotRepo.tsx';
-import { tRich } from '../i18n/rich.tsx';
+import { GitInitOffer } from '../components/GitInit.tsx';
 import { reconnectNow } from '../ws.ts';
 import { REMOTE } from '../remote/mode.ts';
 
@@ -16,12 +16,19 @@ export function gettingStartedSteps(s: { agents: number; teamMode: boolean; hand
   return [s.agents > 0, s.teamMode, s.handedOff];
 }
 
+/** step 2 done: the open project has its own team here (another SaturnLoft's lock doesn't count). No project open: any */
+export function teamOn(runtimes: Record<string, { state: string }>, officeId: string | null): boolean {
+  const own = (id: string) => !!runtimes[id] && runtimes[id].state !== 'locked';
+  return officeId ? own(officeId) : Object.keys(runtimes).some(own);
+}
+
 export function GettingStarted() {
   const hidden = useStore((s) => s.gettingStartedHidden);
   const officeId = useStore((s) => s.officeId);
   const agents = useStore((s) => Object.values(s.agents).filter((a) => a.status !== 'offline').length);
-  // qa-27 B4: per project at project level (another project's harness doesn't tick this one); Space level = any project
-  const teamMode = useStore((s) => (officeId ? !!s.runtimes[officeId] : Object.keys(s.runtimes).length > 0));
+  // qa-27 B4/U15: this project's own team (not any project's, not one another SaturnLoft holds) — step 3 waits for it
+  const teamMode = useStore((s) => teamOn(s.runtimes, officeId));
+  // per project like step 2 (another project's job doesn't tick this one, qa-27 B4)
   const handedOff = useStore((s) => s.tasks.some((x) => !!x.office && (!officeId || x.office === officeId)));
   // qa-27 B3: another SaturnLoft runs this project — it isn't a first run; the takeover banner says what's going on
   const heldElsewhere = useStore((s) => !!officeId && s.runtimes[officeId]?.state === 'locked');
@@ -65,7 +72,7 @@ export function GettingStarted() {
                 </button>
               </>
             ))}
-            {row(1, t('gs.s2'), t('gs.s2done'), <Step2Todo info={notRepo.info} checking={notRepo.checking} onRecheck={notRepo.recheck} disabled={!officeId || notRepo.loading} onTurnOn={() => setDialog('team')} />)}
+            {row(1, t('gs.s2'), t('gs.s2done'), <Step2Todo info={notRepo.info} officeId={officeId} disabled={!officeId || notRepo.loading} onTurnOn={() => setDialog('team')} />)}
             {row(2, t('gs.s3'), t('gs.s3done'), (
               <button type="button" className="btn sm" disabled={!officeId || !teamMode} onClick={() => officeId && useStore.getState().openAssign(officeId)}>
                 {t('gs.s3do')}
@@ -79,9 +86,12 @@ export function GettingStarted() {
   );
 }
 
-/** step 2's line: "Turn on", or for a folder that can't hold a harness the short reason + what to do + Check again (dev3-45) */
-export function Step2Todo({ info, checking, onRecheck, disabled, onTurnOn }: { info: NotRepoInfo | undefined; checking: boolean; onRecheck: () => void; disabled: boolean; onTurnOn: () => void }) {
-  if (!info)
+/**
+ * step 2's line: "Connect your agent team", or for a folder that isn't a repository yet the "Start a change history"
+ * offer (onb-3 U2 — the terminal hint lives under its "How does this work?"); a subfolder gets the short reason
+ */
+export function Step2Todo({ info, officeId, disabled, onTurnOn }: { info: NotRepoInfo | undefined; officeId: string | null; disabled: boolean; onTurnOn: () => void }) {
+  if (!info || !officeId)
     return (
       <>
         {t('gs.s2sub')}{' '}
@@ -90,25 +100,22 @@ export function Step2Todo({ info, checking, onRecheck, disabled, onTurnOn }: { i
         </button>
       </>
     );
-  const sub = info.notRepo === 'subfolder' && info.repoTop;
   return (
     <>
       <span className="gs-notrepo">{t(info.notRepo === 'subfolder' ? 'gs.s2subfolder' : 'gs.s2notRepo')}</span>
-      <span className="gs-hint">
-        {sub ? tRich('tg.subfolderHint', { top: info.repoTop ?? '' }) : tRich('tg.notRepoHint')}{' '}
-        <button type="button" className="link-btn" disabled={checking} onClick={onRecheck}>
-          {checking ? t('hd.checking') : t('hd.recheck')}
-        </button>
-      </span>
+      <GitInitOffer officeId={officeId} info={info} onNext={onTurnOn} />
     </>
   );
 }
+
+/** Claude Code's own install page (same link as Connections) */
+export const CLAUDE_INSTALL_URL = 'https://docs.anthropic.com/en/docs/claude-code/overview';
 
 /** No agents yet (brief-27 §3-3) — over the empty universe */
 export function UniverseEmpty() {
   return (
     <div className="empty-overlay">
-      <div className="empty-card u-empty" role="region" aria-labelledby="u-empty-title">
+      <div className="empty-card u-empty" role="region" aria-labelledby="u-empty-title" data-tour="u-empty">
         <h2 id="u-empty-title" className="empty-card-title">
           {t('u.emptyTitle')}
         </h2>
@@ -120,6 +127,10 @@ export function UniverseEmpty() {
           <button type="button" className="btn" onClick={() => useStore.getState().setView('connections')}>
             {t('u.emptyConnect')}
           </button>
+          {/* onb-3 U10: no terminal talk — where to get Claude Code (opens its own page) */}
+          <a className="btn" href={CLAUDE_INSTALL_URL} target="_blank" rel="noopener noreferrer">
+            {t('u.emptyInstall')} ↗
+          </a>
         </div>
       </div>
     </div>

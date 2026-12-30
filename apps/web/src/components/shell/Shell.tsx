@@ -142,19 +142,19 @@ export function Rail() {
             const tip = dim ? `${label} — ${t(universe ? 'u.teamModeOff' : 'shell.tasksOff')}` : label;
             return (
               <li key={item.view}>
-                <button type="button" className={`rail-item ${on ? 'on' : ''}${dim ? ' dim' : ''}`} aria-current={on ? 'page' : undefined} title={dim && universe ? `${tip}\n${t('tip.harness')}` : tip} aria-label={item.view === 'phone' ? markLabel(tip) : b && !(universe && item.view === 'office') ? `${tip} — ${b.label}` : tip} onClick={() => go(item.view)}>
+                <button type="button" data-tour={tourName(item.view, universe)} className={`rail-item ${on ? 'on' : ''}${dim ? ' dim' : ''}`} aria-current={on ? 'page' : undefined} title={dim && universe ? `${tip}\n${t('tip.harness')}` : tip} aria-label={item.view === 'phone' ? markLabel(tip) : b && !(universe && item.view === 'office') ? `${tip} — ${b.label}` : tip} onClick={() => go(item.view)}>
                   {universe && item.view === 'office' ? <SaturnIcon /> : <Icon name={item.icon} />}
                   <span className="rail-text">{label}</span>
                   {item.view === 'phone' && <PhoneMarkIcon mark={phoneMark} />}
                   {b && !(universe && item.view === 'office') && (
-                    <span className="rail-badge" aria-hidden="true">
+                    <span className="rail-badge" data-tour="waiting-badge" aria-hidden="true">
                       {b.n}
                     </span>
                   )}
                 </button>
                 {/* brief-30 §32–33: the waiting count is its own button — it opens the Waiting Agents popover */}
                 {b && universe && item.view === 'office' && !REMOTE && (
-                  <button type="button" className="rail-badge rail-badge-btn" aria-label={b.label} title={b.label} onClick={openWaiting}>
+                  <button type="button" className="rail-badge rail-badge-btn" data-tour="waiting-badge" aria-label={b.label} title={b.label} onClick={openWaiting}>
                     {b.n}
                   </button>
                 )}
@@ -173,7 +173,7 @@ export function Rail() {
             const b = badge(item.view);
             const label = item.label();
             return (
-              <button key={item.view} type="button" className={`tab-item ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} aria-label={item.view === 'phone' ? markLabel(label) : b ? `${label} — ${b.label}` : label} onClick={() => go(item.view)}>
+              <button key={item.view} type="button" data-tour={item.view === 'connections' || item.view === 'phone' ? 'nav-more' : undefined} className={`tab-item ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} aria-label={item.view === 'phone' ? markLabel(label) : b ? `${label} — ${b.label}` : label} onClick={() => go(item.view)}>
                 <span className="tab-ico">
                   {item.view === 'office' ? <SaturnIcon size={20} /> : <Icon name={item.icon} />}
                   {item.view === 'phone' && <PhoneMarkIcon mark={phoneMark} />}
@@ -303,6 +303,12 @@ function useHeadFit(ref: RefObject<HTMLElement | null>, on: boolean) {
   }, [ref, on]);
 }
 
+/** onb-4 tour hooks on the menu: the Universe item carries the waiting count, Connections + Mobile are one stop */
+function tourName(v: View, universe: boolean): string | undefined {
+  if (v === 'office' && universe) return 'waiting';
+  return v === 'connections' || v === 'phone' ? 'nav-more' : undefined;
+}
+
 export function Head() {
   const view = useStore((s) => s.view);
   const officeId = useStore((s) => s.officeId);
@@ -391,7 +397,7 @@ export function Head() {
         {universe && <FindButton onAssign={view === 'office' && officeId && !REMOTE ? () => s().openAssign(officeId) : null} />}
         {/* 주 버튼 1개: 프로젝트 = "일 맡기기" (하네스가 없으면 창이 "하네스 켜기" 안내를 보인다, brief-27 §3-1) */}
         {view === 'office' && officeId && !REMOTE && (
-          <button type="button" className="btn head-primary hb" disabled={!!assignOff} title={assignOff} onClick={() => s().openAssign(officeId)}>
+          <button type="button" className="btn head-primary hb" disabled={!!assignOff} title={assignOff} onClick={() => s().openAssign(officeId)} data-tour="handoff">
             <svg className="hb-plus" width="14" height="14" viewBox="0 0 14 14" aria-hidden>
               <path d="M7 2v10M2 7h10" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
             </svg>
@@ -462,7 +468,7 @@ function RailFoot() {
           <span className="foot-val">{selfName(lang)}</span>
         </button>
       </div>
-      <button type="button" className="foot-btn" onClick={() => useStore.getState().setHelpOpen(true)} title={t('shell.help')} aria-label={t('shell.help')} aria-keyshortcuts="?">
+      <button type="button" className="foot-btn" data-tour="help" onClick={() => useStore.getState().setHelpOpen(true)} title={t('shell.help')} aria-label={t('shell.help')} aria-keyshortcuts="?">
         <LucideIcon name="book-open" size={16} />
         <span className="foot-text">{t('u.help')}</span>
         <kbd className="foot-kbd" aria-hidden>

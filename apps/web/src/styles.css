@@ -12034,6 +12034,7 @@ pre.mc-out {
 }
 .mc-btns {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
@@ -12056,6 +12057,8 @@ pre.mc-out {
 .mc-card {
   list-style: none;
   display: grid;
+  /* a long line or a third button never widens the card past the panel (qa-28 M1 role block) */
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   padding: 10px 12px;
   border-radius: 12px;
@@ -12133,6 +12136,65 @@ pre.mc-out {
 }
 .mc-card-sum {
   min-width: 0;
+}
+.mc-card-sub {
+  margin: 0;
+  font-weight: 600;
+  color: #dfe3ee;
+}
+/* qa-28 M1: the new agents a proposal would add (brief-34 M1) — under a divider, one block per role */
+.mc-roles {
+  display: grid;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid #2a3045;
+  min-width: 0;
+}
+.mc-role-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.mc-role {
+  display: grid;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px #2b4a36;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mc-role-name {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #eef0f6;
+}
+.mc-role-name .mc-tag {
+  color: #9be0b3;
+  box-shadow: inset 0 0 0 1px #2b4a36;
+}
+/* qa-28 N3: Start Master right in the panel; the exact commands under Details */
+.mc-start {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  min-width: 0;
+  width: 100%;
+}
+.mc-start .mc-card-dev {
+  width: 100%;
+}
+/* a team card for an agent added from a proposal, until its first task ends (brief-34 §3-9) */
+.mp-row.new {
+  box-shadow: inset 0 0 0 1px #6fcf6a;
+}
+.mp-new {
+  margin-left: 6px;
+  color: #9be0b3;
 }
 .mc-cmd {
   margin: 0;
@@ -13184,6 +13246,78 @@ button.cx2-row-btn {
     top: calc(var(--content-top) + var(--offer-h, 0px));
     bottom: var(--content-bottom);
   }
+}
+
+/* onb-3 U2: "Start a change history" offer (GitInitOffer: Getting started, Assign, Tasks, Welcome) */
+/* git-init offer (shared with Getting started, Assign, Tasks) */
+.gi {
+  display: grid;
+  gap: 10px;
+  margin: 8px 0;
+}
+.gi:focus {
+  outline: none;
+}
+.gi:focus-visible {
+  outline: 2px solid #8fb4ff;
+  outline-offset: 4px;
+}
+.gi-shield {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0;
+  line-height: var(--lh-body);
+}
+.gi-shield-icon {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: #7fd3a8;
+}
+.gi-line {
+  margin: 0;
+}
+.gi-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.gi-card {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #141826;
+  box-shadow: inset 0 0 0 1px #2b3245;
+}
+.gi-title {
+  margin: 0;
+  font-size: 15px;
+}
+.gi-facts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+}
+.gi-k {
+  color: var(--meta-ink);
+}
+.gi-excluded {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #2a2412;
+  box-shadow: inset 0 0 0 1px #5a4a1d;
+}
+.gi-excluded p {
+  margin: 0 0 4px;
+  color: #e7c873;
+}
+.gi-excluded ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.gi-dev {
+  margin: 0;
+  padding-left: 18px;
 }
 
 /* ── dev3-47: agent role + compact facts (side panel), Tasks roster, role next to assignees ── */

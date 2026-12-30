@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { partOf, registerTourTarget } from '../tour/targets.ts';
+import { useTour } from '../tour/store.ts';
 import { useStore } from '../store.ts';
 import { agentsInOffice, buildOffices, isMasterSel, waitingFor } from '../offices.ts';
 import { resolveRole, roleSuffix } from '../agentRole.ts';
@@ -27,6 +29,7 @@ import { breakable } from '../components/breakable.tsx';
 import { useInboxItems } from '../inbox.ts';
 import { inboxEntries, openInboxItem } from '../views/InboxRow.tsx';
 import type { InboxItem } from '@oma/shared';
+import { fetchFeed, newAgents } from './masterFlow.ts';
 
 /**
  * Universe view (brief-25): replaces Lobby + Office + Block with one zoomable picture.
@@ -83,6 +86,21 @@ export function UniverseView({ active }: { active: boolean }) {
   const harness = !!(officeId && runtimes[officeId]);
   const officeRoles = useOfficeRoles(harness ? officeId : null);
   const gatesPending = officeId ? (runtimes[officeId]?.gatesPending ?? 0) : 0;
+  // qa-28 M1: agents added from a Master proposal keep a green border until their first task ends. The feed is read once
+  // per project with a team (the Master panel may never have been opened); ws `progress` keeps it current after that
+  const feed = useStore((s) => (officeId ? s.progress[officeId] : undefined));
+  useEffect(() => {
+    if (!harness || !officeId || REMOTE || useStore.getState().progress[officeId]) return;
+    let alive = true;
+    fetchFeed(officeId).then(
+      (ev) => alive && !useStore.getState().progress[officeId] && useStore.getState().setProgress(officeId, ev),
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [harness, officeId]);
+  const fresh = useMemo(() => newAgents(feed), [feed]);
   const sys: SystemModel | null = useMemo(
     () =>
       officeId
@@ -97,9 +115,10 @@ export function UniverseView({ active }: { active: boolean }) {
             now,
             dense: denseView,
             roleOf: (a) => roleSuffix(a.name, resolveRole(a, { ...(officeRoles?.prefix ? { prefix: officeRoles.prefix } : {}), roles: roleDefs(officeRoles), tasks })),
+            ...(fresh.size ? { isNew: (a) => fresh.has(a.name) } : {}),
           })
         : null,
-    [officeId, here, tasks, mainId, gatesPending, harness, firstSeen, now, denseView, officeRoles],
+    [officeId, here, tasks, mainId, gatesPending, harness, firstSeen, now, denseView, officeRoles, fresh],
   );
   // dev3-48: the selected agent left the picture (its pane closed → offline). If it was Master, keep the Master panel on the
   // center planet (the lead may be gone, the chat / cards stay); any other agent's close-up closes
@@ -127,7 +146,38 @@ export function UniverseView({ active }: { active: boolean }) {
       rRef.current = null;
     };
   }, []);
-  useEffect(() => rRef.current?.setOptions({ reduced, narrow, active }), [reduced, narrow, active]);
+  // onb-4/onb-5 tour: the sun (a circle hugging the disc) and the first planet (its circle + its own tag), viewport px
+  useEffect(() => {
+    if (!active) return;
+    const toView = (b: { cx: number; cy: number; r: number } | null) => {
+      const box = host.current?.getBoundingClientRect();
+      return b && box ? { cx: b.cx + box.left, cy: b.cy + box.top, r: b.r } : null;
+    };
+    const disc = (v: { cx: number; cy: number; r: number }, min: number) => {
+      const r = Math.max(v.r, min);
+      return { rect: { x: v.cx - r, y: v.cy - r, w: r * 2, h: r * 2 }, circle: true };
+    };
+    const offPlanet = registerTourTarget('@planet', () => {
+      const p = rRef.current?.tourBox('planet');
+      const v = toView(p ?? null);
+      if (!p || !v) return null;
+      const sun = toView(rRef.current?.tourBox('sun') ?? null);
+      const tagEl = p.id ? host.current?.parentElement?.querySelector(`[data-tag="p:${CSS.escape(p.id)}"]`) : null;
+      const tag = tagEl ? partOf(tagEl, true) : null;
+      return { parts: [disc(v, 8), ...(tag ? [tag] : [])], ...(sun ? { avoid: { x: sun.cx, y: sun.cy } } : {}) };
+    });
+    const offSun = registerTourTarget('@sun', () => {
+      const v = toView(rRef.current?.tourBox('sun') ?? null);
+      return v ? { parts: [disc(v, 18)] } : null;
+    });
+    return () => {
+      offPlanet();
+      offSun();
+    };
+  }, [active]);
+  // the orbit holds still while the tour runs, so the spotlight stays on its planet (prototype `hold`)
+  const touring = useTour((t) => t.active);
+  useEffect(() => rRef.current?.setOptions({ reduced: reduced || touring, narrow, active }), [reduced, touring, narrow, active]);
   useEffect(() => rRef.current?.setGalaxy(galaxy), [galaxy]);
   useEffect(() => rRef.current?.setSystem(sys), [sys]);
   useEffect(() => rRef.current?.setFocus(focus), [focus]);
@@ -408,7 +458,7 @@ function NeedsSheet({ officeId }: { officeId: string | null }) {
   const next: Record<SheetH, SheetH> = { min: 'half', half: 'full', full: 'min' };
   return (
     <section className={`u-sheet h-${h}`} aria-label={t('u.needsYou', { n })}>
-      <button type="button" className="u-sheet-head" aria-expanded={h !== 'min'} onClick={() => setH(next[h])}>
+      <button type="button" className="u-sheet-head" aria-expanded={h !== 'min'} onClick={() => setH(next[h])} data-tour="waiting">
         <span className="u-sheet-grip" aria-hidden />
         <StatusTile tone="wait" className="" />
         <b>{t('u.needsYou', { n })}</b>

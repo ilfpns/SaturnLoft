@@ -269,7 +269,7 @@ export function StatusChips() {
     return w.n - w.questions.length;
   });
   return (
-    <div className="hx-chips" role="group" aria-label={t('hx.chips')}>
+    <div className="hx-chips" role="group" aria-label={t('hx.chips')} data-tour="status-chips">
       {GROUPS.map((g) => {
         const n = by(g.key).length;
         const on = filter === g.key;

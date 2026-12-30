@@ -71,14 +71,12 @@ function AssignBox({ officeId, onClose, onSetup }: { officeId: string; onClose: 
     return (
       <Modal title={t('tg.notRepoTitle')} onClose={onClose} className="assign-dlg">
         <div className="not-repo">
-          <NotRepoText info={notRepo.info} />
+          {/* onb-3 U2: one button instead of "run git init" — then straight on to connecting the team */}
+          <NotRepoText info={notRepo.info} officeId={officeId} onNext={onSetup} />
         </div>
         <footer className="modal-foot">
           <button type="button" className="btn quiet" onClick={onClose}>
             {t('common.close')}
-          </button>
-          <button type="button" className="btn primary" disabled={notRepo.checking} onClick={notRepo.recheck}>
-            {notRepo.checking ? t('hd.checking') : t('hd.recheck')}
           </button>
         </footer>
       </Modal>
@@ -137,6 +135,8 @@ function AssignBox({ officeId, onClose, onSetup }: { officeId: string; onClose: 
         <textarea
           ref={input}
           className="input assign-input"
+          // onb-3 U11: coming back from the team setup lands here, ready to type
+          data-autofocus
           value={goal}
           placeholder={t(EXAMPLES[ex]!)}
           aria-label={t('as.title')}

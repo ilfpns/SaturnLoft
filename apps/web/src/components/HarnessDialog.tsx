@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HarnessInitResult, HarnessLang, HarnessRoleSet, HarnessStatus, PrefixCheck, RoleIssue } from '@oma/shared';
 import { checkHarnessPrefix, fetchHarness, initHarness } from '../api.ts';
-import { advancedSummary, DEFAULT_ROLE_SET, LANG_OPTIONS, parseBudget, permSummary, presetPreview, TEAM_PRESETS, WIZARD_STEPS } from '../harness.ts';
+import { advancedSummary, DEFAULT_ROLE_SET, LANG_OPTIONS, parseBudget, permSummary, presetPreview, teamLabels, TEAM_PRESETS, WIZARD_STEPS } from '../harness.ts';
 import { More } from './ui.tsx';
 import { Modal } from './RepoActions.tsx';
 import { getLang, msgText, t } from '../i18n/index.ts';
@@ -9,13 +9,14 @@ import { tRich } from '../i18n/rich.tsx';
 import { HerdrRequirement, herdrState, useHerdrCheck } from './HerdrStatus.tsx';
 import { useStore } from '../store.ts';
 import { noteHarnessStatus, NotRepoText } from './NotRepo.tsx';
+import { GitInitOffer } from './GitInit.tsx';
 import { useOfficeRoles } from '../officeRoles.ts';
 
 /**
  * 오피스 하네스 (H1): 아직 `.oma/`가 없으면 3단계 설정 (소개·herdr 확인 → 팀 고르기 → 확인, brief-10 §3-11) → 만든 파일 목록, 있으면 읽기 전용 역할 목록.
  * 역할 편집·pane 띄우기는 이후 단계(H6)에서.
  */
-export function HarnessDialog({ officeId, onClose }: { officeId: string; onClose: () => void }) {
+export function HarnessDialog({ officeId, onClose, onFirstTask }: { officeId: string; onClose: () => void; onFirstTask?: () => void }) {
   const [status, setStatus] = useState<HarnessStatus>();
   const [error, setError] = useState<string>();
   const [result, setResult] = useState<HarnessInitResult>();
@@ -58,7 +59,7 @@ export function HarnessDialog({ officeId, onClose }: { officeId: string; onClose
       <Modal title={t('rp.harness')} onClose={onClose}>
         <div className="not-repo">
           <h3>{t('tg.notRepoTitle')}</h3>
-          <NotRepoText info={status} />
+          <GitInitOffer officeId={officeId} info={status} onNext={() => setSeq((n) => n + 1)} />
         </div>
         <footer className="modal-foot">
           <button type="button" className="btn" onClick={onClose}>
@@ -78,7 +79,14 @@ export function HarnessDialog({ officeId, onClose }: { officeId: string; onClose
         </footer>
       </Modal>
     );
-  if (result) return <InitDone result={result} onRoles={() => (setStatus(result.status), setResult(undefined))} onClose={onClose} />;
+  // onb-3 U9/U11: the last screen ends with "Hand off the first job" — back to the hand-off the user started from (or open it)
+  const firstTask =
+    onFirstTask ??
+    (() => {
+      onClose();
+      useStore.getState().openAssign(officeId);
+    });
+  if (result) return <InitDone result={result} onRoles={() => (setStatus(result.status), setResult(undefined))} onClose={onClose} onFirstTask={firstTask} />;
   if (!status.initialized) return <Onboarding officeId={officeId} status={status} onDone={setResult} onClose={onClose} />;
   return <RoleList officeId={officeId} status={status} onClose={onClose} />;
 }
@@ -102,6 +110,8 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
   const herdr = useHerdrCheck();
   // not installed, or installed but its server isn't running (qa-23 M2): the check fails honestly → "Set up anyway" / "Check again"
   const herdrMissing = herdr.check?.installed === false || herdrState(herdr.check) === 'stopped';
+  // onb-3 U3: someone setting up their very first team doesn't get "continue without herdr" (it can't run anything yet)
+  const firstTeam = useStore((s) => Object.keys(s.runtimes).length === 0);
   // qa-22 N1: focus goes into the wizard on open (the step heading) and onto the new step's first control after each
   // step change — the button that was pressed unmounts, so focus would fall to <body>. Runs after Modal's own focus
   const body = useRef<HTMLDivElement>(null);
@@ -152,7 +162,7 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
 
   return (
     <Modal title={t('hx.startTitle')} onClose={onClose}>
-      <div className="hx-progress" aria-label={t('hx.steps')}>
+      <div className="hx-progress" aria-label={t('hx.steps')} data-tip="team-setup">
         <div className="hx-bars" aria-hidden>
           {WIZARD_STEPS.map((s, i) => (
             <span key={s} className={i <= step ? 'on' : ''} />
@@ -174,8 +184,11 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
               {t('hx.aboutTitle')}
             </h3>
             <p className="hx-about-body">{tRich('hx.aboutBody')}</p>
-            <p className="hx-about-dim">{tRich('hx.intro')}</p>
             <HerdrRequirement check={herdr.check} busy={herdr.busy} onRecheck={() => void herdr.recheck()} inlineRecheck={false} />
+            {/* onb-3 U9: file names and folders only for developers */}
+            <More screen="harness-about-details" title={t('gi.details')}>
+              <p className="note small">{tRich('hx.intro')}</p>
+            </More>
             <button
               type="button"
               className="link-btn hx-see-conn"
@@ -302,10 +315,8 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
           <>
             <h4 className="modal-sub">{t('hx.willCreate')}</h4>
             <ul className="hx-create">
-              <li>{tRich('hx.createFolder')}</li>
-              <li>
-                {team.length ? t('hx.createRoles', { list: team.map((r) => `${prefix}-${r.name}`).join(', ') }) : t('hx.createNoRoles')}
-              </li>
+              <li>{t('hx.createPlain')}</li>
+              <li>{team.length ? t('hx.createRoles', { list: teamLabels(team.map((r) => r.name)) }) : t('hx.createNoRoles')}</li>
               <li>{advancedSummary({ lang, prefix, testCommand, budget: budgetValue })}</li>
             </ul>
             <label className="hx-check">
@@ -314,8 +325,6 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
                 {tRich('hx.exclude')}
                 <br />
                 <span className="muted small">{t('hx.excludeNote')}</span>
-                <br />
-                <span className="hx-check-path mono-sm">.git/info/exclude</span>
               </span>
             </label>
             <label className="hx-check">
@@ -326,6 +335,18 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
                 <span className="muted small">{t('hx.hooksNote')}</span>
               </span>
             </label>
+            <More screen="harness-create-details" title={t('gi.details')}>
+              <ul className="hx-create small">
+                <li>{tRich('hx.createFolder')}</li>
+                {team.length > 0 && <li className="mono-sm">{team.map((r) => `${prefix}-${r.name}`).join(', ')}</li>}
+                <li>
+                  {t('hx.excludeDetail')} <span className="mono-sm">.git/info/exclude</span>
+                </li>
+                <li>
+                  {t('hx.hooksDetail')} <span className="mono-sm">.claude/settings.local.json</span>
+                </li>
+              </ul>
+            </More>
           </>
         )}
       </div>
@@ -333,7 +354,7 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
       {error && <p className="note err-text">{t('hx.createFailed', { error })}</p>}
       {/* 버튼 줄은 오른쪽 정렬, 모달이 길어지면 아래에 붙어 있다 (fix-2 P1-4) */}
       <footer className="modal-foot hx-foot">
-        {step === 0 && herdrMissing && <p className="hx-foot-note">{t('hx.setupAnywayNote')}</p>}
+        {step === 0 && herdrMissing && !firstTeam && <p className="hx-foot-note">{t('hx.setupAnywayNote')}</p>}
         <div className="hx-foot-btns">
           {step > 0 ? (
             <button type="button" className="btn ghost" onClick={() => setStep(step - 1)} disabled={busy}>
@@ -350,9 +371,11 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
             </button>
           ) : step === 0 && herdrMissing ? (
             <>
-              <button type="button" className="btn" onClick={() => setStep(1)}>
-                {t('hx.setupAnyway')}
-              </button>
+              {!firstTeam && (
+                <button type="button" className="btn" onClick={() => setStep(1)}>
+                  {t('hx.setupAnyway')}
+                </button>
+              )}
               <button type="button" className="btn primary" onClick={() => void herdr.recheck()} disabled={herdr.busy}>
                 {herdr.busy ? t('hd.checking') : t('hd.recheck')}
               </button>
@@ -368,31 +391,40 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
   );
 }
 
-function InitDone({ result, onRoles, onClose }: { result: HarnessInitResult; onRoles: () => void; onClose: () => void }) {
+function InitDone({ result, onRoles, onClose, onFirstTask }: { result: HarnessInitResult; onRoles: () => void; onClose: () => void; onFirstTask: () => void }) {
+  const go = useRef<HTMLButtonElement>(null);
+  useEffect(() => go.current?.focus(), []);
   return (
     <Modal title={t('hx.ready')} onClose={onClose}>
-      <p className="modal-summary">{t('hx.created')}</p>
-      <ul className="modal-list mono-sm">
-        {result.created.map((f) => (
-          <li key={f}>+ {f}</li>
-        ))}
-      </ul>
-      {result.skipped.length > 0 && (
-        <>
-          <h4 className="modal-sub">{t('hx.skipped')}</h4>
-          <ul className="modal-list mono-sm">
-            {result.skipped.map((f) => (
-              <li key={f}>= {f}</li>
-            ))}
-          </ul>
-        </>
-      )}
+      <p className="modal-summary">{t('hx.readyNext')}</p>
+      {/* onb-3 U9: the file list is for developers */}
+      <More screen="harness-done-details" title={t('gi.details')}>
+        <p className="note small">{t('hx.created')}</p>
+        <ul className="modal-list mono-sm">
+          {result.created.map((f) => (
+            <li key={f}>+ {f}</li>
+          ))}
+        </ul>
+        {result.skipped.length > 0 && (
+          <>
+            <h4 className="modal-sub">{t('hx.skipped')}</h4>
+            <ul className="modal-list mono-sm">
+              {result.skipped.map((f) => (
+                <li key={f}>= {f}</li>
+              ))}
+            </ul>
+          </>
+        )}
+      </More>
       <footer className="modal-foot">
         <button type="button" className="btn ghost" onClick={onClose}>
           {t('common.close')}
         </button>
-        <button type="button" className="btn primary" onClick={onRoles}>
+        <button type="button" className="btn" onClick={onRoles}>
           {t('hx.viewRoles')}
+        </button>
+        <button ref={go} type="button" className="btn primary" onClick={onFirstTask}>
+          {t('hx.firstTask')}
         </button>
       </footer>
     </Modal>

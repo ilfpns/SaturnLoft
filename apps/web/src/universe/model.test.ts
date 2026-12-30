@@ -88,6 +88,9 @@ describe('links (brief-31) and chip words (brief-30 §7)', () => {
     expect(by['a->b']!.live).toBe(true);
     expect(by[`b->${GATE_END}`]!.live).toBe(false);
     expect(by['lead->a']!.label).toMatch(/Master.*a/);
+    // qa-28 C1: the merge gate is a step, not an agent
+    expect(by[`c->${GATE_END}`]!.label).toMatch(/^c(가)? (is sending work for merge approval|작업을 합치기 승인으로 보내는 중)$/);
+    expect(by[`b->${GATE_END}`]!.label).toMatch(/^b(가)? (sends work for merge approval|작업을 합치기 승인으로 보내요)$/);
     // no task relation → no line (nothing invented); no gate without pending approvals
     expect(systemModel({ officeId: 'o1', agents, tasks: [], mainId: 'lead', gatesPending: 0, harness: true }).links).toEqual([]);
     expect(systemModel({ officeId: 'o1', agents, tasks, mainId: 'lead', gatesPending: 0, harness: true }).links.some((l) => l.to === GATE_END)).toBe(false);

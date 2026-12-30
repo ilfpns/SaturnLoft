@@ -13,17 +13,31 @@ const UI: Record<Lang, Record<string, string>> = { en, ko };
 const SRV: Record<Lang, Record<string, string>> = { en: enSrv, ko: koSrv };
 const STORAGE_KEY = 'oma.lang';
 
-/** 시작 언어: 사용자가 고른 언어(저장값)가 있으면 그것, 없으면 영어. 브라우저 언어는 따르지 않는다 (dev2-12) */
-export function pickLang(saved: string | null | undefined): Lang {
-  return saved === 'en' || saved === 'ko' ? saved : 'en';
+/**
+ * 시작 언어: 사용자가 고른 언어(저장값)가 있으면 그것. 없으면(처음 실행) 브라우저 언어 — 한국어 브라우저면 한국어,
+ * 그 밖에는 영어 (onb-3 U10, dev2-12의 "영어 고정"을 바꿈). 사용자가 한 번 고르면 그 뒤로는 저장값만 따른다
+ */
+export function pickLang(saved: string | null | undefined, browser: readonly string[] = []): Lang {
+  if (saved === 'en' || saved === 'ko') return saved;
+  for (const b of browser) {
+    const base = b.toLowerCase().split('-')[0];
+    if (base === 'ko') return 'ko';
+    if (base === 'en') return 'en';
+  }
+  return 'en';
+}
+
+function browserLangs(): string[] {
+  const nav = (globalThis as { navigator?: { languages?: readonly string[]; language?: string } }).navigator;
+  return nav?.languages?.length ? [...nav.languages] : nav?.language ? [nav.language] : [];
 }
 
 function initialLang(): Lang {
   try {
-    return pickLang(globalThis.localStorage?.getItem(STORAGE_KEY));
+    return pickLang(globalThis.localStorage?.getItem(STORAGE_KEY), browserLangs());
   } catch {
     // 저장소를 못 쓰는 환경
-    return 'en';
+    return pickLang(null, browserLangs());
   }
 }
 

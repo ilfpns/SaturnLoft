@@ -165,6 +165,8 @@ export interface Planet {
   label: string;
   /** stable seat order (initial phase spread) */
   seat: number;
+  /** added from a Master proposal and its first task isn't done yet: green border, flies in when it appears (brief-34) */
+  fresh?: boolean;
 }
 
 export interface Sun {
@@ -227,6 +229,8 @@ export interface SystemInput {
   dense?: boolean;
   /** dev3-47: the agent's role word for its tag (only when it adds something to the name) */
   roleOf?: (a: AgentState) => string | undefined;
+  /** qa-28 M1: an agent added from a Master proposal whose first task isn't done yet */
+  isNew?: (a: AgentState) => boolean;
 }
 
 /** Orbit radii (logical px): inner → outer */
@@ -366,8 +370,9 @@ export function systemModel(input: SystemInput): SystemModel {
       ...(line.detail ? { detail: line.detail } : {}),
       ...latestOf(a),
       ...(b.task ? { task: b.task } : {}),
-      label: [a.name, chipSr(line.chip), b.task ? `${b.task}${pct}` : pct.trim()].filter(Boolean).join(', '),
+      label: [a.name, input.isNew?.(a) ? t('u.newAgent') : '', chipSr(line.chip), b.task ? `${b.task}${pct}` : pct.trim()].filter(Boolean).join(', '),
       seat: seatOf.get(a.id) ?? 1e6 + i,
+      ...(input.isNew?.(a) ? { fresh: true } : {}),
     };
   });
   const leadBlock = blocks.find((b) => b.lead);
@@ -395,9 +400,10 @@ export function systemModel(input: SystemInput): SystemModel {
     .filter((w) => ids.has(w.from) && (ids.has(w.to) || (w.to === GATE_END && input.harness)))
     .map((w) => {
       const from = names.get(w.from)!;
-      const to = w.to === GATE_END ? t('blk.merge') : names.get(w.to)!;
       // brief-31 §3-4: the pulse travels only while the sending side is working / planning / waiting
-      return { id: `${w.from}->${w.to}`, from: w.from, to: w.to, tone: w.tone, live: w.live, label: t(w.live ? 'u.linkLive' : 'u.link', { a: from, b: to }) };
+      // qa-28 C1: the merge gate is a step, not an agent — its wire reads "sends work for merge approval"
+      const label = w.to === GATE_END ? t(w.live ? 'u.linkGateLive' : 'u.linkGate', { a: from }) : t(w.live ? 'u.linkLive' : 'u.link', { a: from, b: names.get(w.to)! });
+      return { id: `${w.from}->${w.to}`, from: w.from, to: w.to, tone: w.tone, live: w.live, label };
     });
   const ranked = [...(sun ? [{ id: sun.id, tone: sun.tone, seat: -1 }] : []), ...planets.map((p) => ({ id: p.id, tone: p.tone, seat: p.seat }))];
   ranked.sort((a, b) => RANK[a.tone] - RANK[b.tone] || a.seat - b.seat);

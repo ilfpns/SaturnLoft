@@ -77,9 +77,9 @@ describe('welcome card / disconnected banner copy', () => {
   });
 });
 
-describe('Tasks empty state for a folder that isn\'t a git repository root (qa-25 N2)', () => {
-  const render = (info: Parameters<typeof NotRepoCard>[0]['info']) => renderToStaticMarkup(createElement(NotRepoCard, { info, onRecheck: () => undefined }));
-  it('says so up front in EN/KO, shows the folder and git init, and offers no setup button', () => {
+describe('Tasks empty state for a folder that isn\'t a git repository root (qa-25 N2, onb-3 U2)', () => {
+  const render = (info: Parameters<typeof NotRepoCard>[0]['info']) => renderToStaticMarkup(createElement(NotRepoCard, { info, officeId: 'o1', onNext: () => undefined }));
+  it('says so up front in EN/KO and offers "Start a change history" — no setup button, no full path, no terminal command up front', () => {
     const before = getLang();
     try {
       for (const [lang, cat] of [['en', en], ['ko', ko]] as const) {
@@ -87,9 +87,9 @@ describe('Tasks empty state for a folder that isn\'t a git repository root (qa-2
         const html = render({ root: '/Users/me/notes', notRepo: 'none' });
         expect(html).toContain(cat['tg.notRepoTitle'].replace(/'/g, '&#x27;'));
         expect(html).toContain(cat['tg.notRepoBody'].replace(/'/g, '&#x27;'));
-        expect(html).toContain('<code>/Users/me/notes</code>');
-        expect(html).toContain('<code>git init</code>');
-        expect(html).toContain(cat['hd.recheck']);
+        expect(html).toContain(`>${cat['gi.make']}</button>`);
+        expect(html).not.toContain('/Users/me/notes');
+        expect(html).not.toContain('<code>git init</code>');
         expect(html).not.toContain(cat['tg.setupHarness']);
       }
       setLang('ko', false);
@@ -99,14 +99,13 @@ describe('Tasks empty state for a folder that isn\'t a git repository root (qa-2
       setLang(before, false);
     }
   });
-  it('a subfolder of a repository points at the top folder instead of git init', () => {
+  it('a subfolder of a repository: the reason, then the server short answer (no history button)', () => {
     const before = getLang();
     try {
       setLang('en', false);
       const html = render({ root: '/r/app/pkg', notRepo: 'subfolder', repoTop: '/r/app' });
       expect(html).toContain(en['tg.subfolderBody'].replace(/'/g, '&#x27;'));
-      expect(html).toContain('<code>/r/app</code>');
-      expect(html).not.toContain('git init');
+      expect(html).not.toContain(en['gi.make']);
     } finally {
       setLang(before, false);
     }

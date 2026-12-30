@@ -1,4 +1,6 @@
-import type { Msg } from '@oma/shared';
+import type { AgentCreatedData, Msg, NewRoleCard, ProposalCard } from '@oma/shared';
+
+export type { AgentCreatedData, NewRoleCard, ProposalCard };
 import { ApiError, guardedFetch } from '../api.ts';
 import { msgText } from '../i18n/index.ts';
 
@@ -58,17 +60,6 @@ export interface ProgressEvent {
   data?: Record<string, unknown>;
 }
 
-export interface ProposalCard {
-  proposalId: string;
-  goal: string;
-  criteria: string[];
-  roles: string[];
-  deferredRoles?: string[];
-  state: 'open' | 'accepted' | 'dismissed';
-  goalId?: string;
-  taskIds?: string[];
-}
-
 export interface MergeCard {
   gateId: string;
   status: 'pending' | 'approved' | 'rejected';
@@ -119,7 +110,8 @@ export async function fetchFeed(officeId: string): Promise<ProgressEvent[]> {
   return (await readJson<{ events: ProgressEvent[] }>(res)).events ?? [];
 }
 
-export const acceptProposal = async (officeId: string, pid: string, body: { goal?: string; criteria?: string[] } = {}) =>
+/** body.newRoles: [] = "give it to the current team" (the goal without the card's new roles) */
+export const acceptProposal = async (officeId: string, pid: string, body: { goal?: string; criteria?: string[]; newRoles?: [] } = {}) =>
   readJson<ProgressEvent>(await guardedFetch(url(officeId, `/proposals/${encodeURIComponent(pid)}/accept`), { method: 'POST', body }));
 export const dismissProposal = async (officeId: string, pid: string) => readJson<ProgressEvent>(await guardedFetch(url(officeId, `/proposals/${encodeURIComponent(pid)}/dismiss`), { method: 'POST', body: {} }));
 export const fetchMergeCard = async (officeId: string, gateId: string) => readJson<MergeCard>(await fetch(url(officeId, `/merge-card/${encodeURIComponent(gateId)}`)));
@@ -127,6 +119,16 @@ export const askRework = async (officeId: string, taskId: string, text: string) 
 export const answerPermission = async (officeId: string, agent: string, action: 'allow' | 'deny', fingerprint: string) =>
   readJson<unknown>(await guardedFetch(url(officeId, `/permissions/${encodeURIComponent(agent)}`), { method: 'POST', body: { action, fingerprint } }));
 export const fetchPermissions = async (officeId: string) => (await readJson<{ waits: PermissionWait[] }>(await fetch(url(officeId, '/permissions')))).waits ?? [];
+
+/**
+ * Agents added from a proposal that haven't finished their first task yet (brief-34 §3-9: green "new" border).
+ * The server flips `agent.created` data.new to false when that agent's first task is done (task.done firstForAgent).
+ */
+export function newAgents(events: readonly ProgressEvent[] | undefined): Set<string> {
+  const out = new Set<string>();
+  for (const e of events ?? []) if (e.kind === 'agent.created' && e.data?.new === true && typeof e.agent === 'string') out.add(e.agent);
+  return out;
+}
 
 /** merge a new / updated line into the list (same id = same line, order by firstAt) */
 export function upsertEvent(list: readonly ProgressEvent[], e: ProgressEvent): ProgressEvent[] {
