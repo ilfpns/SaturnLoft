@@ -203,6 +203,15 @@ describe('instruction files', () => {
     for (const h of ['## Objective', '## Boundaries', 'claimed-pass', 'ledger']) expect(text).not.toContain(h);
   });
 
+  it('plan-16 §0.5: write roles in a worktree are told not to run the test command (the gate does); others are not', () => {
+    const task: Task = { id: 't1', title: 'Hello', goal: 'g', deps: [], status: 'queued', branch: 'oma/t1' };
+    const line = "Don't run the project's test command yourself";
+    expect(renderInstruction({ task, role: role('w'), agentName: 'a-w', workdir: '/r.oma-wt/a-w', root: '/r', resultPath: 'r-result.md' })).toContain(line);
+    expect(renderInstruction({ task, role: role('w'), agentName: 'a-w', workdir: '/r', root: '/r', resultPath: 'r-result.md' })).not.toContain(line); // 직렬 (게이트 없음)
+    expect(renderInstruction({ task, role: role('rv', { permissions: { write: false, git: 'read', paths: [] } }), agentName: 'a-rv', workdir: '/r.oma-wt/a-rv', root: '/r', resultPath: 'r-result.md' })).not.toContain(line);
+    expect(renderInstruction({ task, role: role('w'), agentName: 'a-w', workdir: '/r.oma-wt/a-w', root: '/r', resultPath: 'r-result.md', reviewRange: 'oma/integration...oma/x' })).not.toContain(line);
+  });
+
   it('asks for summary values in the user app language, keys stay English (dev-70)', () => {
     const base = { task: { id: 't', title: 'T', deps: [], status: 'queued' as const }, role: role('w'), agentName: 'a-w', workdir: '/r', resultPath: '.oma/tasks/a-w--3-result.md' };
     const en = renderInstruction(base);

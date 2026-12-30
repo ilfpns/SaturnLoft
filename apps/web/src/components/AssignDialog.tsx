@@ -12,11 +12,6 @@ import { NotRepoText, useNotRepo } from './NotRepo.tsx';
 export const EXAMPLE_ROTATE_MS = 3000;
 
 const EXAMPLES = ['as.ex1', 'as.ex2', 'as.ex3'] as const;
-const CHIPS = [
-  { label: 'as.chipFeature', text: 'as.chipFeatureText' },
-  { label: 'as.chipBug', text: 'as.chipBugText' },
-  { label: 'as.chipDocs', text: 'as.chipDocsText' },
-] as const;
 
 const isMac = () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
@@ -59,7 +54,6 @@ function AssignBox({ officeId, onClose, onSetup }: { officeId: string; onClose: 
   const api = useStore((s) => officeHasApi(s.agents, officeId));
   const [goal, setGoal] = useState('');
   const [ex, setEx] = useState(0);
-  const [open, setOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
   const input = useRef<HTMLTextAreaElement>(null);
@@ -106,7 +100,6 @@ function AssignBox({ officeId, onClose, onSetup }: { officeId: string; onClose: 
 
   const off = !connected ? t('keys.noServer') : runtime.state === 'locked' ? t('tg.lockedBanner', { pid: runtime.lockedBy?.pid ?? '?', host: runtime.lockedBy?.host ?? '?' }) : undefined;
   const cap = costCap(runtime.budget);
-  const capText = cap === null ? t('as.costNone') : t('as.costMax', { usd: money(cap) });
 
   const submit = async () => {
     const text = goal.trim();
@@ -149,80 +142,36 @@ function AssignBox({ officeId, onClose, onSetup }: { officeId: string; onClose: 
           aria-label={t('as.title')}
           onChange={(e) => setGoal(e.target.value)}
         />
-        <div className="assign-ex" role="group" aria-label={t('as.examples')}>
-          <span className="assign-ex-label" aria-hidden>
-            {t('as.examples')}
-          </span>
-          {CHIPS.map((c) => (
-            <button
-              key={c.label}
-              type="button"
-              className="assign-chip"
-              onClick={() => {
-                setGoal(t(c.text));
-                input.current?.focus();
-              }}
-            >
-              {t(c.label)}
-            </button>
-          ))}
-        </div>
-        <p className="assign-next">
-          <span className="assign-next-tile" aria-hidden>
-            …
-          </span>
-          {runtime.planner === 'noop' ? (
-            <span>
-              {t('as.nextDirect')}
-              <b>{t('as.nextAsk')}</b>
-            </span>
-          ) : (
-            <span>
-              {t('as.nextA')}
-              <b>{t('as.nextLead')}</b>
-              {t('as.nextB')}
-              <b>{t('as.nextAsk')}</b>
-            </span>
+        {/* the settings are always shown (no "Settings ›" summary row to open first) */}
+        <dl id="assign-adv" className="assign-adv">
+          <div>
+            <dt>{t('as.who')}</dt>
+            <dd>
+              <span className="assign-val">{t('as.whoTeam')}</span>
+            </dd>
+          </div>
+          {api && (
+            <div>
+              <dt>{t('as.cost')}</dt>
+              <dd>
+                <span className="assign-val">{cap === null ? t('as.costNoneShort') : money(cap)}</span>
+                <span className="assign-help">{cap === null ? t('as.costNoneHelp') : t('as.costHelp', { usd: money(cap) })}</span>
+              </dd>
+            </div>
           )}
-        </p>
-        <button type="button" className="assign-sum" aria-expanded={open} aria-controls="assign-adv" onClick={() => setOpen((o) => !o)}>
-          <span className="assign-sum-label">{t('as.settings')}</span>
-          <span className="assign-sum-value">{api ? t('as.summary', { cost: capText }) : t('as.summaryNoCost')}</span>
-          <span className="assign-sum-chev" aria-hidden>
-            ›
-          </span>
-        </button>
-        {open && (
-          <dl id="assign-adv" className="assign-adv">
-            <div>
-              <dt>{t('as.who')}</dt>
-              <dd>
-                <span className="assign-val">{t('as.whoTeam')}</span>
-              </dd>
-            </div>
-            {api && (
-              <div>
-                <dt>{t('as.cost')}</dt>
-                <dd>
-                  <span className="assign-val">{cap === null ? t('as.costNoneShort') : money(cap)}</span>
-                  <span className="assign-help">{cap === null ? t('as.costNoneHelp') : t('as.costHelp', { usd: money(cap) })}</span>
-                </dd>
-              </div>
-            )}
-            <div>
-              <dt>{t('as.approve')}</dt>
-              <dd>
-                <span className="assign-val ro">
-                  <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" shapeRendering="crispEdges" aria-hidden>
-                    <path d="M5 2h6v1h1v4h1v7H3V7h1V3h1zm1 2v3h4V4zM7 9h2v3H7z" />
-                  </svg>
-                  merge · push
-                </span>
-                <span className="assign-help">{t('as.approveHelp')}</span>
-              </dd>
-            </div>
-          </dl>
-        )}
+          <div>
+            <dt>{t('as.approve')}</dt>
+            <dd>
+              <span className="assign-val ro">
+                <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" shapeRendering="crispEdges" aria-hidden>
+                  <path d="M5 2h6v1h1v4h1v7H3V7h1V3h1zm1 2v3h4V4zM7 9h2v3H7z" />
+                </svg>
+                merge · push
+              </span>
+              <span className="assign-help">{t('as.approveHelp')}</span>
+            </dd>
+          </div>
+        </dl>
         {(error || off) && (
           <p className="note err-text" role="alert">
             {error ?? off}

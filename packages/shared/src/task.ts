@@ -88,6 +88,8 @@ export interface Task {
   role?: string;
   /** 한 문장 목표 (없으면 title) */
   goal?: string;
+  /** 어디서 온 목표인지 (chat = Master 대화의 [목표로 보내기], plan-11 §3) */
+  origin?: 'chat';
   /** 이 Task를 만든 목표 하나 (runtime.plan 한 번 = 한 묶음; id = 그 묶음의 첫 Task id). 작업 화면 목표 판이 이걸로 묶는다 */
   goalBatch?: { id: string; goal: string };
   /** 건드릴 영역 / 건드리지 않을 영역 */

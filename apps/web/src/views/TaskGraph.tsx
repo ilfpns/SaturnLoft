@@ -1,3 +1,4 @@
+import { roleWord } from '../agentRole.ts';
 import { useEffect, useMemo, useState } from 'react';
 import { Background, Controls, Handle, Position, ReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -29,6 +30,7 @@ import { isTaskViewMode, TASK_VIEW_KEY, usePref, type TaskViewMode } from '../pr
 import { TaskBoard } from './TaskBoard.tsx';
 import { TaskLoader } from '../taskLoad.ts';
 import { TaskGoalPanel } from './TaskGoalPanel.tsx';
+import { TeamRoster } from './TeamRoster.tsx';
 import { goalPanel } from './taskGoal.ts';
 import { officeHasApi, pickMainAgent } from '../control.ts';
 import { agentsInOffice } from '../offices.ts';
@@ -76,6 +78,7 @@ function TaskNodeView({ data }: NodeProps<TaskNode>) {
         <div className="assignee" title={task.assignee}>
           {assigneeStar && <StarIcon agent={assigneeStar} size={16} />}
           {assigneeName}
+          {roleWord(assigneeName, task.role) && <span className="role-of"> · {task.role}</span>}
         </div>
       )}
       {task.branch && (
@@ -484,6 +487,8 @@ export function TaskGraph() {
       </header>
       {goalView && !classic && <TaskGoalPanel goal={goalView} direct={runtime?.planner === 'noop'} {...(leadName ? { lead: leadName } : {})} {...(budget ? { budget } : {})} />}
       {mode === 'harness' && (runtime?.herdrMissing ? <HerdrBanner /> : <HerdrDownBanner />)}
+      {/* dev3-47: the harness agents — role, state, Task + phase, numbers */}
+      {mode === 'harness' && officeId && <TeamRoster officeId={officeId} />}
       {mode === 'harness' && runtime?.roleErrors?.length ? (
         <div className="rt-warn" role="alert">
           {t('tg.roleErrors', { n: runtime.roleErrors.length, list: runtime.roleErrors.join(' · ') })}

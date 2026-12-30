@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useStore } from '../store.ts';
 import { t } from '../i18n/index.ts';
 import { formatUsd, officeHasApi } from '../control.ts';
@@ -9,7 +9,10 @@ import { ResizablePanel } from '../components/ResizablePanel.tsx';
 import { REMOTE } from '../remote/mode.ts';
 import { Ticks } from '../views/dashboard/Ticks.tsx';
 import { toneOf } from '../components/ui.tsx';
-import { officeOf } from '../offices.ts';
+import { agentsInOffice, isMasterSel, MASTER_SEL_PREFIX, officeOf } from '../offices.ts';
+import { sourceName } from '../easy.ts';
+import { MasterChatBox } from './MasterChat.tsx';
+import type { AgentState } from '@oma/shared';
 import { LucideIcon, StatusTile } from './icons.tsx';
 import { chipOf, chipWord } from './chips.ts';
 import { tokensToday, TONE_HEX } from './model.ts';
@@ -20,16 +23,24 @@ import { tokensToday, TONE_HEX } from './model.ts';
  * agents (row → zoom into that planet) and "View tasks". Tokens, not dollars (subscription CLIs don't pay per
  * token); the harness API cost / limit shows only when an API-key agent works on the goal.
  */
-export function MasterPanel({ agentId }: { agentId: string }) {
+export function MasterPanel({ agentId, officeId: here }: { agentId: string; officeId?: string | null }) {
   const agents = useStore((s) => s.agents);
   const tasks = useStore((s) => s.tasks);
   const runtimes = useStore((s) => s.runtimes);
   const gatesAll = useStore((s) => s.gates);
   const select = useStore((s) => s.select);
-  const master = agents[agentId];
-  const officeId = master ? officeOf(master).id : undefined;
+  // dev3-46: the center planet is selectable even without a lead agent (synthetic "master:<office>" selection)
+  const master: AgentState | undefined = agents[agentId];
+  const officeId = master ? officeOf(master).id : isMasterSel(agentId) ? agentId.slice(MASTER_SEL_PREFIX.length) : (here ?? undefined);
   const mine = useMemo(() => tasks.filter((x) => x.office === officeId), [tasks, officeId]);
-  if (!master || !officeId) return null;
+  const officeName = useStore((s) => (officeId ? Object.values(s.agents).find((a) => a.office?.id === officeId)?.office?.name : undefined));
+  // brief-34 §3-1: tabs chat · team · goal (chat first; "Talk to Master" / "Hand off work" land here)
+  const chatFocus = useStore((s) => s.chatFocus);
+  const [tab, setTab] = useState<'chat' | 'team' | 'goal'>('chat');
+  useEffect(() => {
+    if (chatFocus) setTab('chat');
+  }, [chatFocus]);
+  if (!officeId) return null;
   const goal = goalPanel(mine, { gates: gatesAll[officeId], gatesPending: runtimes[officeId]?.gatesPending });
   const title = blockGoal(mine)?.title;
   // qa-26 M1: a lead-planned goal is its goalBatch (each task's own goal is its objective)
@@ -37,11 +48,11 @@ export function MasterPanel({ agentId }: { agentId: string }) {
   const onGoal = batch ? batch.work : mine.filter((x) => !x.reviewOf && (!title || (x.goal ?? x.title) === title));
   const workers = [...new Set(onGoal.map((x) => x.assignee).filter((id): id is string => !!id && id !== agentId && !!agents[id]))];
   const now = Date.now();
-  const tokens = workers.reduce((n, id) => n + tokensToday(agents[id]!, now), tokensToday(master, now));
+  const tokens = workers.reduce((n, id) => n + tokensToday(agents[id]!, now), master ? tokensToday(master, now) : 0);
   // the budget counts API-key spend only (dev3-39): its line shows only when this project has an API-key agent
   const api = officeHasApi(agents, officeId);
   const budget = runtimes[officeId]?.budget;
-  const chip = chipOf(master.status, { lead: true });
+  const chip = master ? chipOf(master.status, { lead: true }) : undefined;
   const rows = workers.map((id) => {
     const a = agents[id]!;
     const task = onGoal.filter((x) => x.assignee === id).sort((x, y) => Number(y.status === 'running') - Number(x.status === 'running'))[0];
@@ -49,51 +60,69 @@ export function MasterPanel({ agentId }: { agentId: string }) {
   });
   const pending = runtimes[officeId]?.gatesPending ?? 0;
   const pct = goal ? Math.round(goal.progress * 100) : undefined;
+  // brief-34 §3-1 team tab: every agent of this project but Master (workers on the goal first)
+  const team = Object.values(agentsInOffice(agents, officeId))
+    .filter((a) => a.id !== agentId && a.status !== 'offline')
+    .sort((x, y) => Number(workers.includes(y.id)) - Number(workers.includes(x.id)) || x.name.localeCompare(y.name))
+    .map((a) => {
+      const r = rows.find((x) => x.id === a.id);
+      return r ?? { id: a.id, name: a.name, tone: toneOf(a.status), task: undefined as string | undefined, word: chipWord(chipOf(a.status)) };
+    });
+  const started = onGoal.reduce((m, x) => Math.min(m, x.createdAt ?? Infinity), Infinity);
+  const minutes = Number.isFinite(started) ? Math.max(0, Math.round((now - started) / 60_000)) : undefined;
+  const subtitle = [master ? sourceName(master.source) : undefined, t('mp.role')].filter(Boolean).join(' · ');
 
   return (
     <ResizablePanel kind="control" className="side ez-panel mp" label={t('mp.label')}>
-      <header className="ez-head">
+      <header className="ez-head mp-head">
         <StatusTile tone="think" className="mp-tile" />
         <div className="ez-grow">
-          <h2 className="ez-name">{t('u.lead')}</h2>
-          <div className="ez-dim">
-            {officeOf(master).name}
-            {' · '}
-            {chipWord(chip)}
+          <h2 className="ez-name">
+            {t('u.lead')} <span className="mp-badge">{t('mp.badge')}</span>
+          </h2>
+          <div className="ez-dim ez-ell" title={officeName}>
+            {subtitle}
           </div>
         </div>
+        {/* status chips stay English lowercase (brief-30 §7) */}
+        <span className="mp-chip">{chip ? chipWord(chip) : 'offline'}</span>
         <button type="button" className="icon-btn u-x" onClick={() => select(null)} aria-label={t('rp.closePanel')} title={t('rp.closeEsc')}>
           <LucideIcon name="x" size={16} />
         </button>
       </header>
-      <div className="mp-body">
-        <div className="mp-k">{t('mp.mainGoal')}</div>
-        <p className="mp-goal">{title ?? t('mp.noGoal')}</p>
-        {goal && pct !== undefined && (
-          <>
-            <div className="mp-mid">
-              <span className="mp-pct">{pct}%</span>
-              <span className="ez-dim">{t('tgp.count', { done: goal.done, n: goal.total, running: goal.running })}</span>
+      <div className="mp-tabs" role="tablist" aria-label={t('mp.label')}>
+        {(['chat', 'team', 'goal'] as const).map((k) => (
+          <button key={k} type="button" role="tab" id={`mp-tab-${k}`} aria-selected={tab === k} aria-controls={`mp-pane-${k}`} className={`mp-tab ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>
+            {k === 'chat' ? t('mp.tabChat') : k === 'team' ? t('mp.tabTeam', { n: team.length }) : t('mp.tabGoal')}
+            {k === 'chat' && pending > 0 && (
+              <span className="mp-tab-n" aria-label={t('u.gateWaiting', { n: pending })}>
+                {pending}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+      {tab === 'chat' && (
+        <div className="mp-body mp-chat" role="tabpanel" id="mp-pane-chat" aria-labelledby="mp-tab-chat">
+          {goal && title && (
+            <div className="mp-pills" aria-label={t('mp.mainGoal')}>
+              <span className="mp-pill ez-ell" title={title}>
+                {t('mp.pillGoal', { title: title.split('\n')[0]! })}
+              </span>
+              <span className="mp-pill">{t('mp.pillTasks', { done: goal.done, total: goal.total })}</span>
+              {minutes !== undefined && <span className="mp-pill">{t('mp.pillMin', { n: minutes })}</span>}
             </div>
-            <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={t('mp.mainGoal')}>
-              <Ticks n={40} ratio={goal.progress} height={26} />
-            </div>
-          </>
-        )}
-        <p className="ez-dim mp-use">
-          {t('mp.tokens', { n: compact(tokens) })}
-          {api && budget && budget.limitUsd !== null && (
-            <>
-              {' · '}
-              {t('mp.apiCost', { usd: formatUsd(budget.todayUsd), max: formatUsd(budget.limitUsd) })}
-            </>
           )}
-        </p>
-        {(rows.length > 0 || pending > 0) && (
-          <>
-            <div className="mp-k mp-k2">{t('mp.handed')}</div>
+          {REMOTE ? <p className="ez-dim">{t('mp.noGoal')}</p> : <MasterChatBox officeId={officeId} goalActive={!!goal && goal.done < goal.total} goals={title ? 1 : 0} />}
+        </div>
+      )}
+      {tab === 'team' && (
+        <div className="mp-body" role="tabpanel" id="mp-pane-team" aria-labelledby="mp-tab-team">
+          {team.length === 0 ? (
+            <p className="ez-dim">{t('mp.teamEmpty')}</p>
+          ) : (
             <ul className="mp-rows">
-              {rows.map((r) => (
+              {team.map((r) => (
                 <li key={r.id}>
                   <button type="button" className="mp-row" onClick={() => select(r.id)}>
                     <StatusTile tone={r.tone} />
@@ -105,27 +134,55 @@ export function MasterPanel({ agentId }: { agentId: string }) {
                   </button>
                 </li>
               ))}
-              {pending > 0 && (
-                <li>
-                  <button type="button" className="mp-row" onClick={() => useStore.getState().openTask(officeId, undefined, 'gates')}>
-                    <StatusTile tone="wait" />
-                    <b>merge</b>
-                    <span className="ez-ell ez-dim">{t('u.gateWaiting', { n: pending })}</span>
-                    <span className="mp-word" style={{ color: TONE_HEX.wait }}>
-                      {chipWord('approval')}
-                    </span>
-                  </button>
-                </li>
-              )}
             </ul>
-          </>
-        )}
-        {!REMOTE && (
-          <button type="button" className="btn mp-tasks" onClick={() => useStore.getState().openTask(officeId)}>
-            {t('dh.viewTasks')} ›
-          </button>
-        )}
-      </div>
+          )}
+        </div>
+      )}
+      {tab === 'goal' && (
+        <div className="mp-body" role="tabpanel" id="mp-pane-goal" aria-labelledby="mp-tab-goal">
+          <div className="mp-k">{t('mp.mainGoal')}</div>
+          <p className="mp-goal">{title ?? t('mp.noGoal')}</p>
+          {goal && pct !== undefined && (
+            <>
+              <div className="mp-mid">
+                <span className="mp-pct">{pct}%</span>
+                <span className="ez-dim">{t('tgp.count', { done: goal.done, n: goal.total, running: goal.running })}</span>
+              </div>
+              <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={t('mp.mainGoal')}>
+                <Ticks n={40} ratio={goal.progress} height={26} />
+              </div>
+            </>
+          )}
+          <p className="ez-dim mp-use">
+            {t('mp.tokens', { n: compact(tokens) })}
+            {api && budget && budget.limitUsd !== null && (
+              <>
+                {' · '}
+                {t('mp.apiCost', { usd: formatUsd(budget.todayUsd), max: formatUsd(budget.limitUsd) })}
+              </>
+            )}
+          </p>
+          {pending > 0 && (
+            <ul className="mp-rows">
+              <li>
+                <button type="button" className="mp-row" onClick={() => useStore.getState().openTask(officeId, undefined, 'gates')}>
+                  <StatusTile tone="wait" />
+                  <b>merge</b>
+                  <span className="ez-ell ez-dim">{t('u.gateWaiting', { n: pending })}</span>
+                  <span className="mp-word" style={{ color: TONE_HEX.wait }}>
+                    {chipWord('approval')}
+                  </span>
+                </button>
+              </li>
+            </ul>
+          )}
+          {!REMOTE && (
+            <button type="button" className="btn mp-tasks" onClick={() => useStore.getState().openTask(officeId)}>
+              {t('dh.viewTasks')} ›
+            </button>
+          )}
+        </div>
+      )}
     </ResizablePanel>
   );
 }

@@ -356,6 +356,19 @@ export class HarnessRuntimes {
     return this.opts.runtime?.now?.() ?? Date.now();
   }
 
+  /** Master 머리용: 넘겨주는 중 · 다른 SaturnLoft로 옮겨짐 (D115) */
+  takeoverPhase(officeId: string): 'handing-over' | 'moved' | undefined {
+    if (this.moved.has(officeId)) return 'moved';
+    return this.takeoverBusy(officeId) ? 'handing-over' : undefined;
+  }
+
+  /** 이어받기·넘겨주기가 진행 중 (NS1b: 그동안 새 역할을 만들지 않는다) */
+  takeoverBusy(officeId: string): boolean {
+    if (this.handing.has(officeId) || this.incoming.get(officeId)?.handingOver) return true;
+    const o = this.outgoing.get(officeId);
+    return !!o && (o.phase === 'waiting' || o.phase === 'handing-over');
+  }
+
   /** 화면에 보일 이어받기 상태 (없으면 undefined) */
   private view(officeId: string): HarnessTakeoverView | undefined {
     const v: HarnessTakeoverView = {};
@@ -723,11 +736,11 @@ export class HarnessRuntimes {
     return isOmaError(r) ? r : redactDeep(r.snapshot());
   }
 
-  async plan(officeId: string, goal: string): Promise<{ planner: string; tasks: Task[] } | OmaError> {
+  async plan(officeId: string, goal: string, opts?: { origin?: 'chat' }): Promise<{ planner: string; tasks: Task[] } | OmaError> {
     const r = await this.get(officeId);
     if (isOmaError(r)) return r;
     try {
-      return { planner: this.opts.planner.id, tasks: redactDeep(await r.plan(goal)) };
+      return { planner: this.opts.planner.id, tasks: redactDeep(await r.plan(goal, opts)) };
     } catch (err) {
       this.opts.log?.('harness.plan failed', { err: String(err), harness: this.opts.planner.id });
       return omaError(500, msg('harness.planFailed'));

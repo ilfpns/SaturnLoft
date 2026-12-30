@@ -563,9 +563,13 @@ describe('remote allowlist (M6)', () => {
         'GET /api/offices/:id/tasks',
         'GET /api/offices/:id/gates',
         'GET /api/offices/:id/conflicts',
+        'GET /api/inbox/count', // D109 badge counts only (dev2-41)
         'GET /ws',
       ].sort(),
     );
+    // Master chat (plan-11 D79) is laptop-only: neither its read nor its write is on the phone listener
+    expect(l.routes).not.toContain('GET /api/offices/:id/chat');
+    expect(l.routes).not.toContain('POST /api/offices/:id/chat');
   });
 
   it('non-listed GETs are 404 and mutations are 405 remotely, while still working locally', async () => {
@@ -712,6 +716,24 @@ describe('remote WebSocket (M5)', () => {
     await a.inject({ method: 'DELETE', url: `/api/remote/devices/${device.id}`, headers: UI });
     await vi.waitFor(() => expect(s.closed()).toBe(REMOTE_WS_REVOKED));
     expect(s.msgs.some((m) => m.type === 'remote')).toBe(false);
+  });
+
+  it('dev3-48: Master progress lines / permission cards never reach a phone, even through the shared stream', async () => {
+    const a = await build();
+    const l = await enable(a);
+    const { token } = await pairDevice(a, l);
+    const s = await open(l);
+    s.ws.send(JSON.stringify({ type: 'auth', token }));
+    await vi.waitFor(() => expect(s.msgs[0]?.type).toBe('snapshot'));
+    // push straight into the listener's broadcast (as if a caller used the tapped path by mistake)
+    const push = (l as unknown as { broadcast(m: unknown): void }).broadcast.bind(l);
+    push({ type: 'progress', officeId: 'o1', event: { id: 'perm:app-dev', kind: 'pane.waitingPermission', at: 1, firstAt: 1, data: { command: 'rm -rf build', state: 'waiting' } } });
+    push({ type: 'remote', status: { running: true } });
+    await a.inject({ method: 'POST', url: '/api/events', payload: { agentId: 'z', kind: 'idle' } });
+    await vi.waitFor(() => expect(s.msgs.some((m) => m.type === 'agent')).toBe(true));
+    expect(s.msgs.map((m) => m.type)).not.toContain('progress');
+    expect(s.msgs.map((m) => m.type)).not.toContain('remote');
+    expect(JSON.stringify(s.msgs)).not.toContain('rm -rf build');
   });
 
   it('kill switch: turning off drops sockets and closes the listener', async () => {

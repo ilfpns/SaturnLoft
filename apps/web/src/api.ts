@@ -1,4 +1,4 @@
-import type { AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff, Msg, HerdrCheck, IntegrationPreview, HarnessTakeoverStatus, HarnessUserSettings, HarnessOrchestration } from '@oma/shared';
+import type { ChatEntry, ChatView, AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff, Msg, HerdrCheck, IntegrationPreview, HarnessTakeoverStatus, HarnessUserSettings, HarnessOrchestration } from '@oma/shared';
 import { getLang, msgText, subscribeLang } from './i18n/index.ts';
 
 /** 오류 본문 → 지금 언어 문구 (서버가 코드를 보냈으면 번역) */
@@ -167,6 +167,32 @@ export function fetchOfficeTasks(officeId: string): Promise<OfficeTasks> {
 
 export function postOfficeGoal(officeId: string, goal: string): Promise<{ planner: string; tasks: Task[] }> {
   return postJson(officeUrl(officeId, '/goals'), { goal });
+}
+
+/** Master chat (plan-11 D79): history + whether [chat] can go to the lead pane now */
+export function fetchChat(officeId: string): Promise<ChatView> {
+  return getJson(officeUrl(officeId, '/chat'));
+}
+
+/** a refused chat post: the server's message + the `/ ! #` lines that need one more confirm */
+export class ChatPostError extends ApiError {
+  constructor(
+    message: string,
+    status: number,
+    code: string | undefined,
+    readonly lines: number[] | undefined,
+  ) {
+    super(message, status, code);
+  }
+}
+
+export async function postChat(officeId: string, body: { text: string; mode: 'chat' | 'goal'; confirmCommand?: boolean }): Promise<{ entry: ChatEntry; tasks?: Task[] }> {
+  const res = await guardedFetch(officeUrl(officeId, '/chat'), { method: 'POST', body });
+  const json = (await res.json().catch(() => ({}))) as { entry: ChatEntry; tasks?: Task[]; error?: string; errorMsg?: Msg; needConfirm?: boolean; lines?: number[]; reasonMsg?: Msg };
+  if (!res.ok) throw new ChatPostError(errorText(json, res.status), res.status, json.errorMsg?.code, undefined);
+  // nothing was sent: a line runs as a command → the UI asks once more (plan-13 D99)
+  if (json.needConfirm) throw new ChatPostError(msgText(json.reasonMsg, ''), 200, 'chat.confirmCommand', json.lines);
+  return json;
 }
 
 export function patchOfficeTask(officeId: string, taskId: string, patch: TaskPatch): Promise<Task> {

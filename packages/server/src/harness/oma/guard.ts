@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { RoleDef } from '@oma/shared';
 import { GATED_PATHS, PROTECTED_PATHS } from '@oma/harness-core';
-import type { GuardPolicy } from '@oma/harness-runtime';
+import { readRegularText, type GuardPolicy } from '@oma/harness-runtime';
 import { shellQuote } from './paneStart.ts';
 
 /**
@@ -226,6 +226,16 @@ export class GuardFiles {
   /** 정책 쓰기 (dispatch마다 Task owns로, 시작할 때 역할 기본값으로) */
   async writePolicy(root: string, agent: string, policy: GuardPolicy): Promise<void> {
     await writePrivate(this.policyPath(root, agent), `${JSON.stringify(policy)}\n`);
+  }
+
+  /** 지금 정책 (없거나 못 읽으면 undefined) — S28-5: 재시작 뒤에도 정책 주인(taskId)을 디스크에서 본다 */
+  async readPolicy(root: string, agent: string): Promise<GuardPolicy | undefined> {
+    try {
+      const j = JSON.parse(await readRegularText(this.policyPath(root, agent), 64 * 1024)) as GuardPolicy;
+      return typeof j === 'object' && j !== null && typeof j.taskId === 'string' ? j : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /** pane 시작 전: 스크립트 + 역할 기본 정책 + `--settings` 파일. 경로를 돌려준다 (실패하면 던진다 → 시작하지 않음) */

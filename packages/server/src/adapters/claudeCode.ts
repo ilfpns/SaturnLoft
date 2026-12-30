@@ -198,6 +198,8 @@ interface FileInfo {
   background: Set<string>;
   /** 마지막 줄의 permissionMode (default, plan, acceptEdits, auto, bypassPermissions …) */
   permissionMode?: string;
+  /** dev3-47: the git branch the session is on (transcript `gitBranch`, last value) — shown in the agent panel */
+  gitBranch?: string;
   /** 마지막 사용자 프롬프트 (충돌 점검) */
   lastPrompt?: { text: string; ts: number };
 }
@@ -364,6 +366,7 @@ export class ClaudeCodeAdapter implements Adapter {
       info.work.add(obj, { skipSidechain: !info.parent });
       trackBackground(obj, info.background);
       if (typeof obj.permissionMode === 'string' && obj.permissionMode) info.permissionMode = obj.permissionMode;
+      if (typeof obj.gitBranch === 'string' && obj.gitBranch && obj.gitBranch.length <= 200) info.gitBranch = obj.gitBranch;
       const prompt = info.parent ? undefined : promptText(obj);
       if (prompt) info.lastPrompt = { text: prompt, ts: lineTs(obj, this.now()) };
       const parsed = parseClaudeLine(obj, this.now());
@@ -381,6 +384,7 @@ export class ClaudeCodeAdapter implements Adapter {
       // 하네스: idle이어도 백그라운드 작업을 기다리는 중이면 턴이 끝난 게 아니다 (항상 실어서 비면 지운다)
       meta.background = [...info.background];
       if (info.permissionMode) meta.permissionMode = info.permissionMode;
+      if (info.gitBranch) meta.gitBranch = info.gitBranch;
       if (info.lastPrompt) meta.lastPrompt = info.lastPrompt;
       const limit = detectClaudeLimit(obj, parsed.ts);
       if (limit) meta.rateLimit = limit;
