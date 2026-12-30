@@ -5,9 +5,11 @@ import { t } from '../i18n/index.ts';
 import { useEscLayer } from '../escape.ts';
 import { usePresence } from '../presence.ts';
 
-/** [키 (공백으로 나눈 연속 키), 설명] */
-export const shortcuts = (): [string[], string][] => [
-  [['/'], t('keys.search')],
+/**
+ * [키 (공백으로 나눈 연속 키), 설명]. "/"(대시보드 검색)는 검색 칸이 있는 클래식 대시보드에서만 (qa-24 N2)
+ */
+export const shortcuts = (classic: boolean): [string[], string][] => [
+  ...(classic ? ([[['/'], t('keys.search')]] as [string[], string][]) : []),
   [['g', 'o'], t('tab.officeLevel')],
   [['g', 'l'], t('tab.lobby')],
   [['g', 'd'], t('tab.dashboard')],
@@ -21,6 +23,7 @@ export const shortcuts = (): [string[], string][] => [
 export function ShortcutHelp() {
   const open = useStore((s) => s.helpOpen);
   const setOpen = useStore((s) => s.setHelpOpen);
+  const classic = useStore((s) => s.classicView);
   useEscLayer(() => setOpen(false), { active: open });
   const box = useRef<HTMLDivElement>(null);
   const closeBtn = useRef<HTMLButtonElement>(null);
@@ -56,7 +59,7 @@ export function ShortcutHelp() {
           </button>
         </div>
         <dl>
-          {shortcuts().map(([k, d]) => (
+          {shortcuts(classic).map(([k, d]) => (
             <div key={k.join(' ')} style={{ display: 'contents' }}>
               <dt>
                 {k.map((part, i) => (

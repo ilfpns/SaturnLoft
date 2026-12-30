@@ -122,6 +122,7 @@ function AppMain() {
   const view = useStore((s) => s.view);
   const selected = useStore((s) => s.selectedAgentId);
   const officeId = useStore((s) => s.officeId);
+  const classicTitle = useStore((s) => (s.officeId ? Object.values(s.agents).find((a) => a.office?.id === s.officeId)?.office?.name : undefined));
   const repoOpen = useStore((s) => s.repoOpen);
   const officeMode = useStore((s) => shownMode(s.officeMode, s.classicView));
   const classic = useStore((s) => s.classicView);
@@ -238,7 +239,8 @@ function AppMain() {
       }
       // 단축키 도움말이 떠 있는 동안 뒤 화면 단축키는 쉰다 (qa-14 N2)
       if (s.helpOpen) return;
-      if (e.key === '/') {
+      // 검색 칸은 클래식 대시보드에만 있다. 우주 화면은 ⌘K 찾기를 쓴다 (qa-24 N2)
+      if (e.key === '/' && s.classicView) {
         e.preventDefault();
         if (s.view !== 'dashboard') {
           s.setView('dashboard');
@@ -299,6 +301,8 @@ function AppMain() {
       <main className="main" tabIndex={-1}>
         {/* 오피스는 다른 뷰로 가도 내리지 않는다 (Pixi 재초기화 방지). 블록·기록 보기 동안은 멈춘다 */}
         {classic && <OfficeView active={onOffice && officeMode === 'office'} />}
+        {/* classic project (station / block / log): the canvas is aria-hidden, so name the page (qa-24 C4, like the universe levels) */}
+        {classic && onOffice && <h1 className="sr-only">{classicTitle ?? t('tab.office')}</h1>}
         <RouteBoundary connected={connected} onRetry={retryRoutes} resetKey={`${view === 'lobby' && !classic ? 'office' : view}:${officeMode}`}>
           <Suspense fallback={<div className="view" />}>
             {/* stays mounted between lobby ⇄ office ⇄ activity so the zoom is one continuous flight; paused when not shown */}

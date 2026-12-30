@@ -172,6 +172,18 @@ export function AutoStartBar({ officeId, status, now, onOffer, onToast, onChange
   );
 }
 
+/**
+ * Where the terminals go (D26: the first pane on the left, the rest stacked on the right). Says "the Master on the left"
+ * only when the Master is really the first one started (qa-24 C2)
+ */
+export function layoutText(plan: Pick<AutoStartPlan, 'tab' | 'cwd' | 'items'>): string {
+  const args = { tab: plan.tab.label, cwd: plan.cwd };
+  if (plan.tab.exists) return t('auto.dlgSplit', args);
+  const [first] = plan.items;
+  if (!first || plan.items.length === 1) return t('auto.dlgNewTabOne', args);
+  return first.orchestrator ? t('auto.dlgNewTab', args) : t('auto.dlgNewTabFirst', { ...args, agent: first.agent });
+}
+
 /** 확인 창: 무엇을 만들고 무엇을 실행하는지 그대로 보여 준 뒤에만 띄운다 */
 export function AutoStartDialog({ officeId, onClose, onStarted, onToast }: { officeId: string; onClose: () => void; onStarted: (s: AutoStartStatus) => void; onToast: Toast }) {
   const [plan, setPlan] = useState<AutoStartPlan | null>(null);
@@ -208,7 +220,7 @@ export function AutoStartDialog({ officeId, onClose, onStarted, onToast }: { off
       {error && <p className="note err-text">{plan ? error : t('auto.planFailed', { error })}</p>}
       {plan && (
         <>
-          <p className="modal-summary small">{t(plan.tab.exists ? 'auto.dlgSplit' : 'auto.dlgNewTab', { tab: plan.tab.label, cwd: plan.cwd })}</p>
+          <p className="modal-summary small">{layoutText(plan)}</p>
           {plan.items.length === 0 ? (
             <p className="modal-summary">{t('auto.none')}</p>
           ) : (

@@ -7963,7 +7963,7 @@ button.tb-card:focus-visible {
 .shell .office-fit {
   left: var(--content-left);
   top: var(--content-top);
-  bottom: var(--content-bottom);
+  bottom: calc(var(--content-bottom) + var(--offer-h, 0px));
   right: calc(var(--gap) + var(--panel-inset, 0px) + min(var(--panel-inset, 0px), var(--gap)));
 }
 .shell .office-a11y {
@@ -8028,7 +8028,7 @@ button.tb-card:focus-visible {
   position: absolute;
   left: var(--content-left);
   top: calc(var(--content-top) + 44px);
-  bottom: var(--content-bottom);
+  bottom: calc(var(--content-bottom) + var(--offer-h, 0px));
   right: calc(var(--gap) + var(--panel-inset, 0px) + min(var(--panel-inset, 0px), var(--gap)));
   visibility: hidden;
   pointer-events: none;
@@ -8304,7 +8304,7 @@ button.tb-card:focus-visible {
   --status-bottom: calc(var(--hint-bottom) + var(--hint-h, 0px) + 8px);
 }
 .block-view.by-status .stage-fit {
-  bottom: var(--status-bottom);
+  bottom: calc(var(--status-bottom) + var(--offer-h, 0px));
 }
 .block-clip {
   position: absolute;
@@ -8579,7 +8579,7 @@ button.tb-card:focus-visible {
   }
   .block-view.vert .stage-fit {
     top: var(--tools-h, calc(var(--content-top) + 76px));
-    bottom: calc(var(--content-bottom) + var(--zoombar-h) + 10px);
+    bottom: calc(var(--content-bottom) + var(--zoombar-h) + 10px + var(--offer-h, 0px));
   }
 }
 
@@ -11575,6 +11575,11 @@ kbd,
     font-size: 11px;
     white-space: nowrap;
   }
+  /* other screens (Tasks, Dashboard, …) end above the tab bar, so their last control (the task panel's "Details") stays
+     reachable by touch (qa-24 M1) */
+  .shell.u-mode .view {
+    bottom: var(--content-bottom);
+  }
   /* universe: the zoom dial sits centred, 12 px above the tab bar */
   .shell.u-mode .u-dial {
     left: 50%;
@@ -12665,13 +12670,14 @@ button.cx2-row-btn {
   flex-wrap: wrap;
   margin-top: 6px;
 }
+/* qa-24 N3: docked bottom right, just above the activity bar; the fit boxes give up --offer-h (set by the card) so the
+   canvas / office is laid out above it. Under an open side panel (z 40) */
 .handoff-offer {
-  position: fixed;
-  left: 50%;
-  bottom: 72px;
-  transform: translateX(-50%);
-  z-index: 45;
-  width: min(560px, calc(100vw - 24px));
+  position: absolute;
+  right: var(--gap);
+  bottom: calc(var(--content-bottom) + 2px);
+  z-index: 35;
+  width: min(520px, calc(100% - var(--stage-left) - var(--gap)));
   padding: 10px 12px 4px;
   border-radius: 14px;
   background: var(--glass);
@@ -12712,8 +12718,17 @@ button.cx2-row-btn {
 .integ-commits li {
   overflow-wrap: anywhere;
 }
-@media (max-width: 560px) {
-  .handoff-offer {
-    bottom: 64px;
+/* < 760 (tab bar, centred zoom dial, waiting sheet at the bottom): full width under the head bar instead */
+@media (max-width: 759px) {
+  .shell.u-mode .handoff-offer {
+    left: var(--gap);
+    right: var(--gap);
+    top: var(--content-top);
+    bottom: auto;
+    width: auto;
+  }
+  .shell.u-mode .u-fit {
+    top: calc(var(--content-top) + var(--offer-h, 0px));
+    bottom: var(--content-bottom);
   }
 }

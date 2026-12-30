@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { interpolate } from '@oma/shared';
 import { WIZARD_STEPS, parseBudget, permSummary, presetPreview } from './harness.ts';
-import { HerdrBannerView, herdrAttentionKey, HerdrRequirement, herdrState, HERDR_URL } from './components/HerdrStatus.tsx';
+import { harnessChip, HerdrBannerView, herdrAttentionKey, HerdrRequirement, herdrState, HERDR_URL } from './components/HerdrStatus.tsx';
 import { EmptyCard, HARNESS_README_URL } from './components/EmptyState.tsx';
 import { en, enSrv } from './i18n/en.ts';
 import { ko, koSrv } from './i18n/ko.ts';
@@ -119,5 +119,15 @@ describe('harness onboarding without herdr / no-harness graph (qa-3 P1-4, P1-6)'
     }
     expect(en['tg.splitOne']).toBe('Split into 1 task');
     expect(interpolate(en['tg.split'], { n: 3 })).toBe('Split into 3 tasks');
+  });
+});
+
+describe('qa-24 N4: Tasks header chip', () => {
+  it('never "running" while a herdr banner says tasks cannot go out', () => {
+    expect(harnessChip(false, false, { installed: true, connected: true, started: true })).toBe('running');
+    expect(harnessChip(false, false, { installed: true, connected: false, started: true, down: 'not-running' })).toBe('noHerdr');
+    expect(harnessChip(false, true, undefined)).toBe('noHerdr');
+    expect(harnessChip(true, true, undefined)).toBe('paused');
+    expect(harnessChip(false, false, undefined)).toBe('running');
   });
 });

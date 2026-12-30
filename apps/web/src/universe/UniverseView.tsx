@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { useStore } from '../store.ts';
-import { agentsInOffice, buildOffices } from '../offices.ts';
+import { agentsInOffice, buildOffices, waitingFor } from '../offices.ts';
 import { pickMainAgent } from '../control.ts';
 import { useMedia, useNow } from '../hooks.ts';
 import { t, useLang } from '../i18n/index.ts';
@@ -352,20 +352,23 @@ type SheetH = 'min' | 'half' | 'full';
 /** Phone (≤599): "Needs you" sheet at the bottom — folded / half / full (brief-25 §3-6 + addendum) */
 function NeedsSheet({ officeId }: { officeId: string | null }) {
   const agents = useStore((s) => s.agents);
+  const runtimes = useStore((s) => s.runtimes);
   const [h, setH] = useState<SheetH>('min');
-  const list = useMemo(() => attentionItems(Object.values(agents)).filter((i) => i.kind !== 'context' && (!officeId || i.office.id === officeId)), [agents, officeId]);
+  // qa-24 N5: the same "waiting" as the rail count — questions + merge approvals; failing agents are not waiting
+  const list = useMemo(() => attentionItems(Object.values(agents)).filter((i) => i.kind === 'waiting' && (!officeId || i.office.id === officeId)), [agents, officeId]);
+  const { approvals, n } = useMemo(() => waitingFor(agents, runtimes, officeId), [agents, runtimes, officeId]);
   const now = useNow(15_000);
   const next: Record<SheetH, SheetH> = { min: 'half', half: 'full', full: 'min' };
   return (
-    <section className={`u-sheet h-${h}`} aria-label={t('u.needsYou', { n: list.length })}>
+    <section className={`u-sheet h-${h}`} aria-label={t('u.needsYou', { n })}>
       <button type="button" className="u-sheet-head" aria-expanded={h !== 'min'} onClick={() => setH(next[h])}>
         <span className="u-sheet-grip" aria-hidden />
         <StatusTile tone="wait" className="" />
-        <b>{t('u.needsYou', { n: list.length })}</b>
+        <b>{t('u.needsYou', { n })}</b>
       </button>
       {h !== 'min' && (
         <div className="u-sheet-body">
-          {list.length === 0 && <p className="muted">{t('u.nothing')}</p>}
+          {n === 0 && <p className="muted">{t('u.nothing')}</p>}
           {list.map((it) => {
             const tone = toneOf(it.agent.status);
             return (
@@ -389,6 +392,25 @@ function NeedsSheet({ officeId }: { officeId: string | null }) {
               </button>
             );
           })}
+          {approvals.map((r) => (
+            <button
+              key={`gate-${r.officeId}`}
+              type="button"
+              className="u-card wait"
+              disabled={REMOTE}
+              onClick={() => {
+                openMerge(r.officeId);
+                setH('min');
+              }}
+            >
+              <span className="u-card-h">
+                <StatusTile tone="wait" className="" />
+                <b>merge</b>
+                <span className="muted">{r.n > 1 ? t('dh.approvalN', { n: r.n }) : ''}</span>
+              </span>
+              <span className="u-card-q">{t('dh.kMerge')}</span>
+            </button>
+          ))}
         </div>
       )}
     </section>
