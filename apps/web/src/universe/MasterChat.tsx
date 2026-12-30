@@ -214,7 +214,7 @@ export function MasterChatBox({ officeId, goalActive = false, goals = 0 }: { off
       )}
       {chatOff && noHarness && notRepo.info ? (
         <div className="mc-next not-repo">
-          <NotRepoText info={notRepo.info} />
+          <NotRepoText info={notRepo.info} officeId={officeId} />
         </div>
       ) : (
         next && (

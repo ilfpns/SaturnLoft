@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { partOf, registerTourTarget } from '../tour/targets.ts';
+import { useTour } from '../tour/store.ts';
 import { useStore } from '../store.ts';
 import { agentsInOffice, buildOffices, isMasterSel, waitingFor } from '../offices.ts';
 import { resolveRole, roleSuffix } from '../agentRole.ts';
@@ -124,7 +126,38 @@ export function UniverseView({ active }: { active: boolean }) {
       rRef.current = null;
     };
   }, []);
-  useEffect(() => rRef.current?.setOptions({ reduced, narrow, active }), [reduced, narrow, active]);
+  // onb-4/onb-5 tour: the sun (a circle hugging the disc) and the first planet (its circle + its own tag), viewport px
+  useEffect(() => {
+    if (!active) return;
+    const toView = (b: { cx: number; cy: number; r: number } | null) => {
+      const box = host.current?.getBoundingClientRect();
+      return b && box ? { cx: b.cx + box.left, cy: b.cy + box.top, r: b.r } : null;
+    };
+    const disc = (v: { cx: number; cy: number; r: number }, min: number) => {
+      const r = Math.max(v.r, min);
+      return { rect: { x: v.cx - r, y: v.cy - r, w: r * 2, h: r * 2 }, circle: true };
+    };
+    const offPlanet = registerTourTarget('@planet', () => {
+      const p = rRef.current?.tourBox('planet');
+      const v = toView(p ?? null);
+      if (!p || !v) return null;
+      const sun = toView(rRef.current?.tourBox('sun') ?? null);
+      const tagEl = p.id ? host.current?.parentElement?.querySelector(`[data-tag="p:${CSS.escape(p.id)}"]`) : null;
+      const tag = tagEl ? partOf(tagEl, true) : null;
+      return { parts: [disc(v, 8), ...(tag ? [tag] : [])], ...(sun ? { avoid: { x: sun.cx, y: sun.cy } } : {}) };
+    });
+    const offSun = registerTourTarget('@sun', () => {
+      const v = toView(rRef.current?.tourBox('sun') ?? null);
+      return v ? { parts: [disc(v, 18)] } : null;
+    });
+    return () => {
+      offPlanet();
+      offSun();
+    };
+  }, [active]);
+  // the orbit holds still while the tour runs, so the spotlight stays on its planet (prototype `hold`)
+  const touring = useTour((t) => t.active);
+  useEffect(() => rRef.current?.setOptions({ reduced: reduced || touring, narrow, active }), [reduced, touring, narrow, active]);
   useEffect(() => rRef.current?.setGalaxy(galaxy), [galaxy]);
   useEffect(() => rRef.current?.setSystem(sys), [sys]);
   useEffect(() => rRef.current?.setFocus(focus), [focus]);
@@ -392,7 +425,7 @@ function NeedsSheet({ officeId }: { officeId: string | null }) {
   const next: Record<SheetH, SheetH> = { min: 'half', half: 'full', full: 'min' };
   return (
     <section className={`u-sheet h-${h}`} aria-label={t('u.needsYou', { n })}>
-      <button type="button" className="u-sheet-head" aria-expanded={h !== 'min'} onClick={() => setH(next[h])}>
+      <button type="button" className="u-sheet-head" aria-expanded={h !== 'min'} onClick={() => setH(next[h])} data-tour="waiting">
         <span className="u-sheet-grip" aria-hidden />
         <StatusTile tone="wait" className="" />
         <b>{t('u.needsYou', { n })}</b>

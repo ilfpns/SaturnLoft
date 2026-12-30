@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { AutoStartAgent, AutoStartPlace, AutoStartPlan, AutoStartStatus } from '@oma/shared';
 import { cancelAutoStart, confirmAgentReady, conflictAction, fetchAutoStart, focusAgentPane, planAutoStart, runAutoStart } from '../api.ts';
 import { Modal } from '../components/RepoActions.tsx';
-import { Notice } from '../components/ui.tsx';
+import { More, Notice } from '../components/ui.tsx';
 import { labels, msgText, t } from '../i18n/index.ts';
 import { barAgents, inProgress, shouldOffer } from './autoStartModel.ts';
 
@@ -220,32 +220,45 @@ export function AutoStartDialog({ officeId, onClose, onStarted, onToast }: { off
       {error && <p className="note err-text">{plan ? error : t('auto.planFailed', { error })}</p>}
       {plan && (
         <>
-          <p className="modal-summary small">{layoutText(plan)}</p>
           {plan.items.length === 0 ? (
             <p className="modal-summary">{t('auto.none')}</p>
           ) : (
-            <ul className="ez-stack autostart-plan">
-              {plan.items.map((i) => (
-                <li key={i.agent} className="ez-card">
-                  <div className="ez-row ez-wrap">
-                    <b className="mono-sm">{i.agent}</b>
-                    <span className="ez-chip">{i.kind === 'codex' ? 'Codex' : 'Claude'}</span>
-                    {i.orchestrator && <span className="ez-chip">{t('auto.lead')}</span>}
-                    <span className="ez-dim small">{PLACE_LABEL[i.place]}</span>
-                  </div>
-                  {i.permissionMode && (
-                    <div className="ez-dim small">
-                      {t('roles.permMode')} <code>{i.permissionMode}</code> — {t('auto.permNormal')}
+            <>
+              {/* onb-3 U8: plain words first — how many windows, and the one thing to press there */}
+              <p className="modal-summary">{t('auto.startLead', { n: plan.items.length })}</p>
+              <ul className="ez-stack autostart-plan">
+                {plan.items.map((i) => (
+                  <li key={i.agent} className="ez-card">
+                    <div className="ez-row ez-wrap">
+                      <b className="mono-sm">{i.agent}</b>
+                      <span className="ez-chip">{i.kind === 'codex' ? 'Codex' : 'Claude'}</span>
+                      {i.orchestrator && <span className="ez-chip">{t('auto.lead')}</span>}
                     </div>
-                  )}
-                  {i.kind === 'codex' && <div className="small warn-text">{t('auto.codexReady')}</div>}
-                  <pre className="modal-pre role-cmd">{msgText(i.commandMsg, i.command)}</pre>
-                </li>
-              ))}
-            </ul>
+                    {i.kind === 'codex' && <div className="small warn-text">{t('auto.codexReady')}</div>}
+                  </li>
+                ))}
+              </ul>
+              <More screen="autostart-details" title={t('gi.details')}>
+                <p className="note small">{layoutText(plan)}</p>
+                {plan.items.map((i) => (
+                  <div key={i.agent} className="autostart-detail">
+                    <div className="ez-dim small">
+                      <b className="mono-sm">{i.agent}</b> · {PLACE_LABEL[i.place]}
+                      {i.permissionMode && (
+                        <>
+                          {' '}
+                          · {t('roles.permMode')} <code>{i.permissionMode}</code> — {t('auto.permNormal')}
+                        </>
+                      )}
+                    </div>
+                    <pre className="modal-pre role-cmd">{msgText(i.commandMsg, i.command)}</pre>
+                  </div>
+                ))}
+                <p className="note small muted">{t('auto.trustNote')}</p>
+              </More>
+            </>
           )}
           {plan.deferred.length > 0 && <p className="note small muted">{t('auto.deferred', { max: plan.maxPanes, list: plan.deferred.join(', ') })}</p>}
-          <p className="note small muted">{t('auto.trustNote')}</p>
           {plan.blockers.length > 0 && (
             <div className="note err-text">
               {t('roles.blockers')}

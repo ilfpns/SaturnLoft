@@ -1,4 +1,4 @@
-import type { ChatEntry, ChatView, AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff, Msg, HerdrCheck, IntegrationPreview, HarnessTakeoverStatus, HarnessUserSettings, HarnessOrchestration } from '@oma/shared';
+import type { ChatEntry, ChatView, AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff, Msg, HerdrCheck, IntegrationPreview, HarnessTakeoverStatus, HarnessUserSettings, HarnessOrchestration, GitInitPreview, GitInitResult } from '@oma/shared';
 import { getLang, msgText, subscribeLang } from './i18n/index.ts';
 
 /** 오류 본문 → 지금 언어 문구 (서버가 코드를 보냈으면 번역) */
@@ -155,6 +155,20 @@ export function checkHarnessPrefix(officeId: string, prefix: string): Promise<Pr
 
 export function initHarness(officeId: string, req: HarnessInitRequest): Promise<HarnessInitResult> {
   return postJson(harnessUrl(officeId, '/init'), req);
+}
+
+// ─── "바뀐 내용 기록 만들기" (D119: git init + first commit, on the user's click only) ───
+
+export function fetchGitInit(officeId: string): Promise<GitInitPreview & { undoable?: boolean }> {
+  return getJson(`/api/offices/${encodeURIComponent(officeId)}/git-init`);
+}
+
+export function createGitInit(officeId: string): Promise<GitInitResult> {
+  return postJson(`/api/offices/${encodeURIComponent(officeId)}/git-init`, {});
+}
+
+export function undoGitInit(officeId: string): Promise<{ ok: true }> {
+  return postJson(`/api/offices/${encodeURIComponent(officeId)}/git-init/undo`, {});
 }
 
 // ─── 오피스 하네스 런타임 (Task 대기열) ──────────────────────

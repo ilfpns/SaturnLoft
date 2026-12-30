@@ -9,6 +9,8 @@ export interface RepoSource {
   diff(officeId: string, path: string, group?: string): Promise<RepoDiff | { error: string; status: number }>;
   commit(officeId: string, sha: string): Promise<RepoCommitDetail | { error: string; status: number }>;
   /** today / yesterday commit counts (missing = git couldn't tell) */
+  /** look at a folder again now (it just became a repository, D119) */
+  recheck?(officeId: string): void;
   commitCounts?(officeId: string, day0: number): Promise<{ today?: number; yesterday?: number } | { error: string; status: number }>;
 }
 

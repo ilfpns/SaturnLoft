@@ -79,6 +79,13 @@ describe('t / msgText / pickLang', () => {
     expect(pickLang('en')).toBe('en');
     expect(pickLang('ko-KR')).toBe('en');
     expect(pickLang('ja')).toBe('en');
+    // onb-3 U10: first launch (nothing saved) follows the browser; a saved choice always wins
+    expect(pickLang(null, ['ko-KR', 'en-US'])).toBe('ko');
+    expect(pickLang(null, ['ja-JP', 'ko'])).toBe('ko');
+    expect(pickLang(null, ['en-GB', 'ko-KR'])).toBe('en');
+    expect(pickLang(null, ['ja-JP'])).toBe('en');
+    expect(pickLang('en', ['ko-KR'])).toBe('en');
+    expect(pickLang('ko', ['en-US'])).toBe('ko');
   });
 
   it('switches language and interpolates', () => {

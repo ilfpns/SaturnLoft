@@ -51,31 +51,35 @@ describe('dev3-45: Getting started step 2 for a non-repo folder', () => {
   });
   afterEach(() => setLang(before, false));
   const html = (info: Parameters<typeof Step2Todo>[0]['info']) =>
-    renderToStaticMarkup(createElement(Step2Todo, { info, checking: false, onRecheck: () => undefined, disabled: false, onTurnOn: () => undefined }));
+    renderToStaticMarkup(createElement(Step2Todo, { info, officeId: 'o1', disabled: false, onTurnOn: () => undefined }));
 
-  it('shows the short reason, the git init hint and Check again instead of "Turn on" (EN/KO)', () => {
+  it('onb-3 U2: the short reason and one "Start a change history" button instead of a terminal command (EN/KO)', () => {
     for (const [lang, cat] of [['en', en], ['ko', ko]] as const) {
       setLang(lang, false);
-      const out = html({ root: '/n', notRepo: 'none' });
+      const out = html({ root: '/Users/me/notes', notRepo: 'none' });
       expect(out).toContain(cat['gs.s2notRepo'].replace(/'/g, '&#x27;'));
-      expect(out).toContain('<code>git init</code>');
-      expect(out).toContain(cat['hd.recheck']);
-      expect(out).not.toContain(cat['gs.s2do']);
+      expect(out).toContain(`>${cat['gi.make']}</button>`);
+      expect(out).toContain(cat['gi.shield'].replace(/'/g, '&#x27;'));
+      // the terminal hint is folded under "How does this work?" (closed), the full path isn't shown
+      expect(out).toContain(cat['gi.how']);
+      expect(out).not.toContain('/Users/me/notes');
+      expect(out).not.toContain(`>${cat['gs.s2do']}</button>`);
     }
     expect(ko['gs.s2notRepo']).toBe('git 저장소가 아니라 연결할 수 없어요');
     expect(en['gs.s2notRepo']).toBe("Not a git repository — can't connect a team");
     for (const k of ['gs.s2notRepo', 'gs.s2subfolder'] as const) expect(ko[k]).not.toMatch(/이\(가\)|을\(를\)|은\(는\)/);
   });
-  it('a repository folder keeps the Turn on button', () => {
+  it('a repository folder keeps the Connect button', () => {
     setLang('en', false);
     const out = html(undefined);
     expect(out).toContain(`>${en['gs.s2do']}</button>`);
-    expect(out).not.toContain('git init');
+    expect(out).not.toContain(en['gi.make']);
   });
-  it('a subfolder points at the top folder', () => {
+  it('a subfolder: the short reason, then the server answer (no history button)', () => {
     setLang('en', false);
     const out = html({ root: '/r/a', notRepo: 'subfolder', repoTop: '/r' });
     expect(out).toContain(en['gs.s2subfolder'].replace(/'/g, '&#x27;'));
-    expect(out).toContain('<code>/r</code>');
+    expect(out).toContain(en['gi.loading']);
+    expect(out).not.toContain(en['gi.make']);
   });
 });

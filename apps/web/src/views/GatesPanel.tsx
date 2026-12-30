@@ -156,7 +156,7 @@ function GateCard({
     s.setRepoOpen(true, { tab: 'commits' });
   };
   return (
-    <li className={`gate-card ez-gate ${gate.status}`}>
+    <li className={`gate-card ez-gate ${gate.status}`} data-tip={pending && gate.kind === 'merge-main' ? 'merge' : undefined}>
       <div className="ez-row">
         <StatusDot tone={pending ? 'wait' : gate.status === 'approved' ? 'done' : 'err'} glyph={pending ? 'wait' : gate.status === 'approved' ? 'done' : 'x'} />
         <b className="ez-grow ez-gate-q">{GATE_QUESTION[gate.kind]}</b>

@@ -29,7 +29,17 @@ const GIT_RULES: Record<string, Rule> = {
   remote: (r) => r.length === 1 && r[0] === '-v',
   worktree: (r) => r[0] === 'list',
   stash: (r) => r[0] === 'list',
+  // "바뀐 내용 기록 만들기" (D119): is there a git name / email? (read only)
+  config: (r) => isIdentityGet(r),
 };
+
+/** `config --get user.name|user.email` */
+function isIdentityGet(r: readonly string[]): boolean {
+  return r.length === 2 && r[0] === '--get' && (r[1] === 'user.name' || r[1] === 'user.email');
+}
+
+/** the folder-only fallback author for the first commit (D119) — these exact values only, never --global */
+export const GIT_INIT_AUTHOR = { name: 'SaturnLoft', email: 'saturnloft@local' } as const;
 
 /** 어떤 명령에서든 금지: 파일을 쓰거나 외부 프로그램을 실행시키는 옵션 */
 const FORBIDDEN_ARG = [/^--output(=|$)/, /^--ext-diff$/, /^--textconv$/, /^--exec(=|$)/, /^--upload-pack/, /^--receive-pack/, /^--git-dir/, /^--work-tree/, /^--edit$/, /^--web$/];
@@ -128,7 +138,15 @@ const GIT_WRITE_RULES: Record<string, Rule> = {
   // 그 worktree가 그 Task의 것이고 `oma/<task>`에 있는지는 런타임이 확인한다
   // 출처는 Task 브랜치가 갈라진 커밋(merge-base SHA) — 런타임이 `merge-base oma/integration oma/<task>`로 구한다
   checkout: (r, cwd) => isOmaWorktreePath(cwd) && r.length >= 3 && /^[0-9a-f]{40}$/.test(r[0] ?? '') && r[1] === '--' && r.slice(2).every(literalPath),
-  rm: (r, cwd) => isOmaWorktreePath(cwd) && r.length >= 3 && r[0] === '--quiet' && r[1] === '--' && r.slice(2).every(literalPath),
+  // D119 "바뀐 내용 기록 만들기": a new repository on branch main (nothing else — no template, no separate git dir)
+  init: (r) => r.length === 2 && r[0] === '--quiet' && r[1] === '--initial-branch=main',
+  // D119: read the identity, or set the folder-only fallback author (exact values, local config only)
+  config: (r) =>
+    isIdentityGet(r) || (r.length === 2 && ((r[0] === 'user.name' && r[1] === GIT_INIT_AUTHOR.name) || (r[0] === 'user.email' && r[1] === GIT_INIT_AUTHOR.email))),
+  // D119: take a staged secret-looking file out of the first snapshot (index only — the file stays; no -r, no -f)
+  rm: (r, cwd) =>
+    (isOmaWorktreePath(cwd) && r.length >= 3 && r[0] === '--quiet' && r[1] === '--' && r.slice(2).every(literalPath)) ||
+    (r.length > 3 && r[0] === '--cached' && r[1] === '--quiet' && r[2] === '--' && r.slice(3).every(safePath)),
   push: (r) => {
     const rest = r[0] === '-u' ? r.slice(1) : r;
     return rest.length === 2 && safeName(rest[0]) && safeRefspec(rest[1]);
