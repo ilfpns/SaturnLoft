@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest';
+import type { Gate, RoleDef, Task } from '@oma/shared';
+import { failureInfo } from './failure.ts';
+
+const role = (name: string, write: boolean, paths: string[] = []): RoleDef => ({ name, kind: 'claude', orchestrator: false, permissions: { write, git: 'none', paths }, context: { clearAt: 50, keepForFollowUp: true }, lang: 'en', extra: {}, body: '' });
+const roles = [role('master', false), role('docs', true, ['docs/**']), role('dev', true)];
+const t = (over: Partial<Task>): Task => ({ id: 't1', title: 'T', deps: [], status: 'failed', attempts: 2, role: 'docs', ...over });
+const ctx = (gates: Gate[] = []) => ({ officeId: 'o', roles, gates });
+const ids = (x: ReturnType<typeof failureInfo>) => x.actions.map((a) => a.id);
+
+describe('failure standard (D113, brief-34 §3-5)', () => {
+  it('one of six causes, a plain reason, what Master already tried, ordered actions with the recommendation first (why) and stop last', () => {
+    const test = failureInfo(t({ reasonMsg: { code: 'task.testFailed', params: { code: 1 } } as never, test: { ok: false, command: 'npm test', code: 1, tail: 'x', ms: 1 } }), ctx());
+    expect(test).toMatchObject({ cause: 'test', reason: { code: 'fail.reason.test', params: { command: 'npm test' } }, detail: { code: 'task.testFailed' }, tried: { attempts: 2 } });
+    expect(ids(test)).toEqual(['retry', 'stop']);
+    expect(test.actions[0]).toMatchObject({ why: { code: 'fail.why.test' }, method: 'PATCH', url: '/api/offices/o/tasks/t1', body: { status: 'queued' } });
+    expect(test.actions[1]!.why).toBeUndefined();
+    expect(ids(failureInfo(t({ attention: 'needs-human' }), ctx()))).toEqual(['retry', 'stop']);
+    // 권한: 그 파일을 고칠 수 있는 다른 쓰기 역할에게 (paths가 좁은 docs → 넓은 dev)
+    const perm = failureInfo(t({ reasonMsg: { code: 'task.ownsViolation' } as never }), ctx());
+    expect(perm.cause).toBe('permission');
+    expect(perm.actions[0]).toMatchObject({ id: 'hand-to', label: { code: 'fail.btnHandTo', params: { role: 'dev' } }, body: { role: 'dev', status: 'queued' }, why: { code: 'fail.why.permission' } });
+    // 충돌: 최신 내용 위에서 다시 (+ 브랜치 처음부터)
+    expect(ids(failureInfo(t({ attention: 'merge-conflict', branch: 'oma/t1' }), ctx()))).toEqual(['retry-latest', 'restart', 'stop']);
+    // 예산: 화면 열기 (API 아님)
+    expect(failureInfo(t({ attention: 'budget-stop' }), ctx()).actions[0]).toMatchObject({ id: 'open-budget', open: { kind: 'budget' } });
+    // 환경: 그 담당 터미널 → 다시 → 그만두기
+    const env = failureInfo(t({ attention: 'herdr-missing', assigneeName: 'ns-dev' }), ctx());
+    expect(ids(env)).toEqual(['open-terminal', 'retry', 'stop']);
+    expect(env.actions[0]).toMatchObject({ open: { kind: 'terminal', id: 'ns-dev' } });
+    // 되돌리기 실패 (D106) → 처음부터가 추천
+    expect(failureInfo(t({ revertFailed: true, attention: 'gate-failed' }), ctx()).actions[0]).toMatchObject({ id: 'restart', url: '/api/offices/o/tasks/t1/restart-branch' });
+    for (const f of [test, perm, env]) expect(f.actions.length).toBeLessThanOrEqual(4);
+  });
+
+  it('"nothing merged yet" is only said when true (integration and main)', () => {
+    expect(failureInfo(t({}), ctx())).toMatchObject({ nothingMerged: true, projectUnchanged: true, guarantee: { code: 'fail.nothingMerged' } });
+    // 통합 브랜치에는 합쳐졌지만 main은 그대로 (예: 다시 고쳐 달라고 한 뒤 실패)
+    expect(failureInfo(t({ mergedAs: 'abc' }), ctx())).toMatchObject({ nothingMerged: false, projectUnchanged: true, guarantee: { code: 'fail.projectUnchanged' } });
+    const approved: Gate = { id: 'g', office: 'o', kind: 'merge-main', taskIds: ['t1'], summary: '', status: 'approved', createdAt: 0 };
+    const both = failureInfo(t({ mergedAs: 'abc' }), ctx([approved]));
+    expect(both).toMatchObject({ nothingMerged: false, projectUnchanged: false });
+    expect(both.guarantee).toBeUndefined();
+    // 목표의 재계획 횟수도 "이미 한 것"에
+    expect(failureInfo(t({ planGoalId: 'g-1' }), { ...ctx(), goal: { goalId: 'g-1', goal: 'g', planTaskId: 'p', state: 'running', rev: 2, replans: 1, createdAt: 0 } }).tried).toEqual({ attempts: 2, replans: 1 });
+  });
+});

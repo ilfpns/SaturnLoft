@@ -5,6 +5,7 @@ import { useStore } from '../store.ts';
 import { msgText, t } from '../i18n/index.ts';
 import { HarnessDialog } from '../components/HarnessDialog.tsx';
 import { useNotRepo } from '../components/NotRepo.tsx';
+import { GitInitOffer } from '../components/GitInit.tsx';
 import { relTime } from '../time.ts';
 import { LucideIcon } from './icons.tsx';
 import { askRework, fetchFeed, type ProgressEvent } from './masterFlow.ts';
@@ -286,9 +287,13 @@ export function MasterChatBox({ officeId, goalActive = false, goals = 0 }: { off
         </p>
       )}
       {cantHold ? (
-        <p className="mc-status warn" role="status">
-          {t(notRepo.info!.notRepo === 'subfolder' ? 'tg.subfolderBody' : 'tg.notRepoBody')}
-        </p>
+        <>
+          <p className="mc-status warn" role="status">
+            {t(notRepo.info!.notRepo === 'subfolder' ? 'tg.subfolderBody' : 'tg.notRepoBody')}
+          </p>
+          {/* onb-3 U2: the one-click change history (D119) under the one-line state */}
+          <GitInitOffer officeId={officeId} info={notRepo.info!} />
+        </>
       ) : (
         next && (
           <div className="mc-next">

@@ -52,6 +52,11 @@ export class RepoWatcher {
   /** 저장소가 아닌 오피스 → 마지막 확인 시각 */
   private readonly notRepo = new Map<string, number>();
   private readonly pending = new Set<string>();
+
+  /** a folder that just became a repository (D119): don't wait for the 5-minute not-a-repo recheck */
+  recheck(officeId: string): void {
+    this.notRepo.delete(officeId);
+  }
   private readonly localMs: number;
   private readonly githubMs: number;
   private readonly now: () => number;

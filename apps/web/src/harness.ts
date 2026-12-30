@@ -1,5 +1,5 @@
 import { isOpenConflict, type Conflict, type HarnessLang, type HarnessRoleSet, type RoleDef, type RoleGitPerm } from '@oma/shared';
-import { labelList, labels, selfName, t } from './i18n/index.ts';
+import { labelList, labels, selfName, t, type Key } from './i18n/index.ts';
 
 /** 하네스 온보딩 (순수 함수) */
 
@@ -37,6 +37,12 @@ export function presetPreview(lang: HarnessLang, set: HarnessRoleSet = 'preset')
     { name: 'git', kind: 'claude', orchestrator: false, write: false, git: 'write', lang: lang.worker, duty: t('hx.dutyGit') },
   ];
   return set === 'small' ? all.filter((r) => r.name !== 'git') : all;
+}
+
+/** onb-3 U9: the team in plain words — "리더(Master) · 개발 · Git 담당", not oma-master, oma-dev, oma-git */
+export function teamLabels(names: readonly string[]): string {
+  const key: Record<string, Key> = { master: 'hx.roleLead', dev: 'hx.roleDev', git: 'hx.roleGit' };
+  return names.map((n) => (key[n] ? t(key[n]) : n)).join(' · ');
 }
 
 // ─── 3단계 설정 (brief-10 §3-11): 소개·herdr 확인 → 팀 고르기 → 확인 ───

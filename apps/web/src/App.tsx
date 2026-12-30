@@ -31,6 +31,11 @@ import { allowedView, REMOTE } from './remote/mode.ts';
 import { AddHomeHint, RemoteGate, RemoteTabs, RemoteUnreachable } from './remote/RemoteChrome.tsx';
 import { watchPhoneStatus } from './remote/status.ts';
 import { watchUiLang } from './api.ts';
+import { shouldAutoTour, resumeStep } from './tour/engine.ts';
+import { TourLayer } from './tour/Tour.tsx';
+import { TipLayer } from './tour/Tips.tsx';
+import { TOUR_STEPS } from './tour/steps.ts';
+import { isTourActive, useTour } from './tour/store.ts';
 // 오피스 외 뷰는 열 때 불러온다 (작업 그래프의 xyflow 등으로 첫 화면이 무거워지지 않게).
 // 첫 연결 뒤 한가할 때 미리 받아 둔다: 조각도 같은 서버가 주므로, 끊긴 뒤 처음 여는 뷰가 오류 화면이 되지 않게
 const routes = {
@@ -44,6 +49,8 @@ const routes = {
   home: retryableLazy(() => import('./remote/RemoteHome.tsx').then((m) => ({ default: m.RemoteHome }))),
 };
 const PRELOAD_DELAY_MS = 1500;
+/** onb-4: the hash the page was opened with (#/tour starts the guided tour) */
+const BOOT_HASH = typeof location === 'undefined' ? '' : location.hash;
 
 const isTyping = (t: EventTarget | null) => {
   const el = t as HTMLElement | null;
@@ -178,6 +185,38 @@ function AppMain() {
     };
   }, []);
 
+  // onb-4: the guided tour starts by itself on a real first launch (onb-1 rules), resumes after a reload, and
+  // #/tour (or the old #/welcome) starts it on purpose
+  useEffect(() => {
+    if (REMOTE) return;
+    let store: Storage | undefined;
+    try {
+      store = localStorage;
+    } catch {
+      store = undefined;
+    }
+    // the hash this page was opened with (StrictMode runs effects twice; the first run already rewrote #/tour)
+    const asked = /^#\/?(tour|welcome)\/?$/.test(BOOT_HASH);
+    if (asked && /^#\/?(tour|welcome)\/?$/.test(location.hash)) history.replaceState(null, '', '#/office');
+    const resume = resumeStep(store, TOUR_STEPS.length);
+    const at = asked ? 0 : resume !== null ? resume : shouldAutoTour(store, BOOT_HASH, REMOTE) ? 0 : null;
+    if (at === null) return;
+    // wait for the first snapshot (stop 1 points at the planets), at most a few seconds
+    const go = () => !isTourActive() && useTour.getState().start(at);
+    if (useStore.getState().loaded) return void go();
+    const timer = setTimeout(() => (unsub(), go()), 4000);
+    const unsub = useStore.subscribe((st) => {
+      if (!st.loaded) return;
+      clearTimeout(timer);
+      unsub();
+      setTimeout(go, 600);
+    });
+    return () => {
+      clearTimeout(timer);
+      unsub();
+    };
+  }, []);
+
   // 시작 오피스: 해시에 없으면 마지막으로 본 오피스 → 일하는 에이전트가 가장 많은 오피스 (하나뿐이면 그 오피스).
   // #/graph로 새로고침해도 같은 규칙으로 오피스를 되살린다 — 보기는 그대로 (qa-10 N7: "오피스를 고르세요"로 떨어지지 않게)
   useEffect(() => {
@@ -243,6 +282,8 @@ function AppMain() {
       }
       // 단축키 도움말이 떠 있는 동안 뒤 화면 단축키는 쉰다 (qa-14 N2)
       if (s.helpOpen) return;
+      // the guided tour owns the keyboard while it runs (Esc = skip through its Esc layer)
+      if (isTourActive()) return;
       // 검색 칸은 클래식 대시보드에만 있다. 우주 화면은 ⌘K 찾기를 쓴다 (qa-24 N2)
       if (e.key === '/' && s.classicView) {
         e.preventDefault();
@@ -345,6 +386,8 @@ function AppMain() {
       <VersionBanner />
       {!classic && !REMOTE && <WaitingPop />}
       <Notice />
+      {!REMOTE && <TourLayer />}
+      {!REMOTE && <TipLayer />}
     </div>
   );
 }

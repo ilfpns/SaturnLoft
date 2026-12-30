@@ -476,6 +476,23 @@ export class UniverseRenderer {
     return null;
   }
 
+  /**
+   * onb-4 tour: where a body is drawn (host CSS px, the same space as hitTest) at the system level — the sun, or a planet
+   * (the first in Tab order when no id) with its tag. null at other levels or before the first frame.
+   */
+  tourBox(which: 'sun' | 'planet', id?: string): { cx: number; cy: number; r: number; id?: string; tag?: { x: number; y: number; w: number; h: number } } | null {
+    if (this.d < 0.5 || this.d >= 1.5) return null;
+    if (which === 'sun') {
+      const s = this.hits.sun;
+      return s ? { cx: s.x, cy: s.y, r: s.r } : null;
+    }
+    const pid = id ?? this.sys?.order.find((x) => x !== this.sys?.sun?.id && this.hits.planets.has(x));
+    const p = pid ? this.hits.planets.get(pid) : undefined;
+    if (!pid || !p) return null;
+    const tag = this.hits.tagRects.get(`p:${pid}`);
+    return { cx: p.x, cy: p.y, r: p.r, id: pid, ...(tag ? { tag } : {}) };
+  }
+
   /** office nearest to (x, y) CSS px at the galaxy level */
   nearestOffice(x: number, y: number): string | null {
     let best: { id: string; d: number } | null = null;
@@ -864,6 +881,8 @@ export class UniverseRenderer {
     if (!tg) {
       const el = document.createElement('div');
       el.className = 'u-tag';
+      // onb-5 tour: the spotlight finds a planet's own tag (and its real corner radius) by key
+      el.dataset.tag = key;
       group.appendChild(el);
       let line: SVGGElement | null = null;
       if (key !== 'focus') {

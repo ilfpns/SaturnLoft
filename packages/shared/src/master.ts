@@ -119,8 +119,10 @@ export interface PermissionWait {
   taskId?: string;
   /** Bash · Edit · Write … (화면 제목에서) */
   tool: string;
-  /** 명령·대상 (제어 문자 뺌, 4 KB) */
+  /** 명령·대상 (제어 문자 뺌, 4 KB) — Bash는 설명 줄을 뺀 명령만 */
   command: string;
+  /** "무엇을 하려는지" 한 줄 (Claude가 붙인 설명, 에이전트 글 — 신뢰 안 함). 없을 수 있다 */
+  description?: string;
   /** 파일을 바꾸나 (파일 도구는 true, Bash는 명령으로 추정) */
   writes: boolean;
   /** [이번 한 번 실행하기]를 줄 수 있나 — 아니면 [터미널에서 보기]만 */
@@ -216,6 +218,8 @@ export interface InboxItem {
   goalId?: string;
   /** 진행 줄·대화 카드와 같은 id (한쪽에서 답하면 양쪽에서 닫힌다) */
   feedId?: string;
+  /** task-failed (하나일 때): 실패 표준 데이터 (D113) — actions가 버튼 전부 (primary/secondary는 그 앞 두 API 버튼) */
+  failure?: FailureInfo;
   /** team-settings: 역할 파일 변경과 설정 대기는 한 항목, 버튼은 따로 (design 합의) */
   roles?: string[];
   settingsPending?: boolean;
@@ -240,4 +244,37 @@ export interface OfficeInbox {
   /** 배지 숫자 (묶음은 1개로) */
   count: number;
   head: MasterHead;
+}
+
+// ─── 실패·복구 표준 (plan-16 §5.2 D113, brief-34 §3-5) ───────────────────
+
+/** 실패 카드·함 항목의 버튼 (API를 부르거나 화면을 연다). 첫 번째가 Master 추천 (why 한 줄) */
+export interface FailureAction {
+  id: 'retry' | 'retry-latest' | 'hand-to' | 'restart' | 'open-budget' | 'open-terminal' | 'stop';
+  label: Msg;
+  /** 추천 이유 한 줄 (첫 번째 버튼에만) */
+  why?: Msg;
+  method?: 'POST' | 'PATCH';
+  url?: string;
+  body?: Record<string, unknown>;
+  /** API 대신 화면 열기: budget = 한도 설정, terminal = 그 담당 pane */
+  open?: { kind: 'budget' | 'terminal'; id?: string };
+}
+
+export interface FailureInfo {
+  cause: FailCause;
+  /** 사람 말 한 줄 (지금 언어) */
+  reason: Msg;
+  /** 원래 사유 (자세히, 개발자용) */
+  detail?: Msg | string;
+  /** Master가 이미 한 것: 시도 횟수, 목표의 재계획 횟수 */
+  tried: { attempts: number; replans?: number };
+  /** 이 작업의 결과가 아직 어디에도 합쳐지지 않음 (통합 브랜치에도) */
+  nothingMerged: boolean;
+  /** 프로젝트(main)는 그대로 — 승인된 main 합치기에 이 작업이 없음 */
+  projectUnchanged: boolean;
+  /** 보장 문구 ("아직 아무것도 합치지 않았어요. 프로젝트는 그대로예요") — 사실일 때만 */
+  guarantee?: Msg;
+  /** 순서대로 최대 3개 + 그만두기 (첫 번째 = Master 추천) */
+  actions: FailureAction[];
 }

@@ -1,0 +1,282 @@
+/* Guided tour — .herdr/design/tour-notes.md + the approved prototype .herdr/design/tour/proto.html (onb-5) */
+.tour {
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+}
+/* one dim: an SVG mask with one hole (the hole is tweened in JS) */
+.tour-dim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+/* each hole's edge + glow, drawn as strokes on the same shape (design update); the glow breathes twice per stop */
+.tour-rings {
+  pointer-events: none;
+}
+.tour-rings .edge {
+  fill: none;
+  stroke: rgb(238 240 246 / 90%);
+  stroke-width: 1.5;
+}
+.tour-rings .glow {
+  fill: none;
+  stroke: rgb(111 207 106 / 22%);
+  stroke-width: 6;
+}
+.tour-rings.pulse .glow {
+  animation: tour-pulse 1.6s ease-in-out 2;
+}
+@keyframes tour-pulse {
+  50% {
+    stroke: rgb(111 207 106 / 30%);
+    stroke-width: 12;
+  }
+}
+
+/* speech bubble */
+.tour-bubble {
+  position: absolute;
+  width: 300px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-1);
+  box-shadow: 0 18px 50px rgb(0 0 0 / 50%);
+  color: var(--text);
+  word-break: keep-all;
+  opacity: 0;
+  transform: translateY(6px);
+}
+.tour-bubble.in {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.22s var(--ease),
+    transform 0.22s var(--ease);
+}
+.tour-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tour-glyph {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: #141a2e;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--accent);
+}
+.tour-glyph svg {
+  width: 14px;
+  height: 14px;
+}
+.tour-h h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  outline: none;
+}
+.tour-n {
+  margin-left: auto;
+  color: var(--dim);
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11px;
+}
+.tour-body {
+  margin: 8px 0 10px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.tour-body em {
+  color: var(--text);
+  font-style: normal;
+  font-weight: 600;
+}
+.tour-chip {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #141a2e;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text);
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+}
+/* square pixels, not circles */
+.tour-dots {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.tour-dots i {
+  width: 4px;
+  height: 4px;
+  background: var(--line);
+}
+.tour-dots i.done {
+  background: var(--primary);
+}
+.tour-dots i.on {
+  background: var(--text);
+}
+.tour-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tour-grow {
+  flex: 1;
+}
+/* the prototype's buttons: 32 px, radius 10; primary green; Skip a quiet text button */
+.tour .tour-btn,
+.tip-bubble .tour-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: #141a2e;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tour .tour-btn.p,
+.tip-bubble .tour-btn.p {
+  background: var(--primary);
+  box-shadow: none;
+  color: var(--primary-ink);
+}
+.tour .tour-btn.gh {
+  padding: 0 4px;
+  background: none;
+  box-shadow: none;
+  color: var(--muted);
+}
+.tour .tour-btn:focus-visible,
+.tip-bubble .tour-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.tour-h h2:focus-visible {
+  text-decoration: underline 2px var(--accent);
+  text-underline-offset: 4px;
+}
+
+/* pixel arrow (18×12) on the bubble edge that faces the target */
+.tour-arrow {
+  position: absolute;
+  width: 18px;
+  height: 12px;
+  pointer-events: none;
+}
+.tour-arrow-fill {
+  fill: var(--surface-1);
+}
+.tour-arrow-edge {
+  fill: var(--line);
+}
+
+/* ≤ 720 px: a docked sheet, bottom (or top when the target is in the lower half) */
+.tour-bubble.k-sheet-bottom,
+.tour-bubble.k-sheet-top {
+  padding-bottom: calc(14px + env(safe-area-inset-bottom));
+}
+.tour-bubble.k-sheet-bottom {
+  border-radius: 16px 16px 12px 12px;
+}
+.tour-bubble.k-sheet-top {
+  border-radius: 12px 12px 16px 16px;
+}
+.tour-bubble.k-sheet-bottom .tour-btn,
+.tour-bubble.k-sheet-top .tour-btn {
+  flex: 1;
+  height: 44px;
+}
+.tour-bubble.k-sheet-bottom .tour-btn.gh,
+.tour-bubble.k-sheet-top .tour-btn.gh {
+  flex: 0 0 auto;
+}
+
+/* reduced motion: no morph, no rise, no pulse; a 150 ms cross-fade */
+.tour-reduced .tour-rings.pulse .glow {
+  animation: none;
+}
+.tour-reduced .tour-bubble,
+.tour-reduced .tour-bubble.in {
+  transform: none;
+  transition: opacity 0.15s linear;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tour-rings.pulse .glow {
+    animation: none;
+  }
+  .tour-bubble,
+  .tour-bubble.in {
+    transform: none;
+    transition: opacity 0.15s linear;
+  }
+}
+
+/* first-time tips: no dim; a 3 s --accent ring and a small bubble with "Got it" (prototype "처음 팁") */
+.tip-bubble {
+  position: fixed;
+  z-index: 2900;
+  width: 260px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-1);
+  box-shadow: 0 18px 50px rgb(0 0 0 / 50%);
+  color: var(--text);
+  word-break: keep-all;
+}
+.tip-bubble.k-sheet-bottom,
+.tip-bubble.k-sheet-top {
+  width: auto;
+}
+.tip-bubble p {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.tip-bubble p b,
+.tip-bubble p em {
+  color: var(--text);
+  font-style: normal;
+  font-weight: 600;
+}
+.tip-foot {
+  display: flex;
+}
+.tip-foot .sp {
+  flex: 1;
+}
+.tip-ring {
+  position: fixed;
+  z-index: 2899;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1.5px var(--accent);
+  pointer-events: none;
+  transition: opacity 0.4s;
+}
+.tip-ring.gone {
+  opacity: 0;
+}

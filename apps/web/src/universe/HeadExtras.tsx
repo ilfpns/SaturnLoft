@@ -261,7 +261,7 @@ export function StatusChips() {
   const by = (k: StatusGroup) => list.filter((a) => groupOf(toneOf(a.status)) === k && !(k === 'rest' && a.status === 'done'));
   const doneN = list.filter((a) => a.status === 'done').length;
   return (
-    <div className="hx-chips" role="group" aria-label={t('hx.chips')}>
+    <div className="hx-chips" role="group" aria-label={t('hx.chips')} data-tour="status-chips">
       {GROUPS.map((g) => {
         const n = by(g.key).length;
         const on = filter === g.key;

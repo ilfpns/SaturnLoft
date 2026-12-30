@@ -4,6 +4,8 @@ import { pushTrap, trapTab } from '../focusTrap.ts';
 import { t } from '../i18n/index.ts';
 import { useEscLayer } from '../escape.ts';
 import { usePresence } from '../presence.ts';
+import { REMOTE } from '../remote/mode.ts';
+import { useTour } from '../tour/store.ts';
 
 /**
  * [키 (공백으로 나눈 연속 키), 설명]. "/"(대시보드 검색)는 검색 칸이 있는 클래식 대시보드에서만 (qa-24 N2)
@@ -73,6 +75,21 @@ export function ShortcutHelp() {
             </div>
           ))}
         </dl>
+        {/* onb-4: the guided tour again, from Help (laptop only) */}
+        {!REMOTE && (
+          <p className="help-foot">
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => {
+                setOpen(false);
+                useTour.getState().start(0);
+              }}
+            >
+              {t('tour.again')}
+            </button>
+          </p>
+        )}
       </div>
     </div>
   );
