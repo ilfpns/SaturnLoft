@@ -256,6 +256,11 @@ export class ConflictScanner {
     return undefined;
   }
 
+  /** The office a conflict belongs to (sec-26: the server's lock guard needs it for /api/conflicts/:id/actions) */
+  officeOf(conflictId: string): string | undefined {
+    return this.find(conflictId)?.officeId;
+  }
+
   /**
    * 해결 조치 (앱 권한 안의 것만):
    * accept · change-prefix · grant-git:<역할> · revoke-git:<역할> · revoke-write:<역할> · role-to-claude:<역할>

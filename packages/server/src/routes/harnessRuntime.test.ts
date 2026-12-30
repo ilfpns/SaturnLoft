@@ -331,4 +331,25 @@ describe('conflicts API', () => {
     expect(act.statusCode).toBe(200);
     expect((act.json() as { conflict: { resolvedAt?: number } }).conflict.resolvedAt).toBeTypeOf('number');
   });
+
+  it('sec-26 S26-1: a non-holder cannot run conflict actions (they rewrite .oma/roles) while another live server holds the lock', async () => {
+    const { hostname } = await import('node:os');
+    const { readFile } = await import('node:fs/promises');
+    await initEmpty();
+    await writeFile(join(root, 'CLAUDE.md'), '- Always commit directly after each change.\n');
+    const scan = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/conflicts/scan`, headers: H });
+    const u2 = (scan.json() as { conflicts: { id: string; code?: string }[] }).conflicts.find((c) => c.code === 'U2')!;
+    const lock = join(root, '.oma', 'lock');
+    await rm(lock, { force: true });
+    await writeFile(lock, JSON.stringify({ harness: 'oh-my-agents', pid: process.ppid, startedAt: '', host: hostname() }));
+    const roleFile = join(root, '.oma', 'roles', 'worker.md');
+    const before = await readFile(roleFile, 'utf8');
+    // CSRF still comes first
+    expect((await app!.inject({ method: 'POST', url: `/api/conflicts/${u2.id}/actions/grant-git:worker` })).statusCode).toBe(403);
+    const res = await app!.inject({ method: 'POST', url: `/api/conflicts/${u2.id}/actions/${encodeURIComponent('grant-git:worker')}`, headers: H });
+    expect([res.statusCode, res.json().errorMsg?.code]).toEqual([409, 'lock.heldBy']);
+    expect(await readFile(roleFile, 'utf8')).toBe(before);
+    // unknown conflict ids keep the route's own 404
+    expect((await app!.inject({ method: 'POST', url: `/api/conflicts/nope/actions/accept`, headers: H })).statusCode).toBe(404);
+  });
 });

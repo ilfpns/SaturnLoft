@@ -337,7 +337,18 @@ export async function buildApp(
     officeGuard,
   );
   registerRuntimeRoutes(app, runtimes, guard);
-  registerConflictRoutes(app, scanner, guard);
+  // sec-26 S26-1: conflict actions rewrite `.oma/roles/*.md` and `.oma/conflicts.json` — same M4 rule as the other `.oma/` writers.
+  // The route's :id is a conflict id, so look up its office first (unknown conflict → the route's own 404)
+  const conflictGuard: CsrfGuard = async (req, reply) => {
+    const r = await guard(req, reply);
+    if (reply.sent) return r;
+    const id = (req.params as { id?: unknown } | undefined)?.id;
+    const officeId = typeof id === 'string' ? scanner.officeOf(id) : undefined;
+    if (!officeId) return;
+    const held = await runtimes.heldElsewhere(officeId);
+    if (held) return reply.code(409).send(errBody(omaError(409, msg('lock.heldBy', { pid: held.pid, host: held.host }))));
+  };
+  registerConflictRoutes(app, scanner, guard, conflictGuard);
   const roleService = new RoleService({
     status: (id) => oma.status(id),
     ...(opts.herdrPanes ? { panes: opts.herdrPanes } : {}),
