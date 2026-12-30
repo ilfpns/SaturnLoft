@@ -92,6 +92,10 @@ describe('chat text checks (D99 / D102)', () => {
     const screen = `old stuff\n> please check the build\n\u001b[1m⏺ The build passes.\u001b[0m\n  All 12 tests ok.\n\n────────\n>\n────────\n  ? for shortcuts\n`;
     expect(replyFromScreen(screen, 'please check the build')).toBe('⏺ The build passes.\n  All 12 tests ok.');
     expect(replyFromScreen('no echo', 'please check the build')).toBe('');
+    // multi-line echo shown in full, or collapsed as a paste — the reply is everything after it either way
+    const sent = 'add coupons?\n\n(SaturnLoft: note line one\nnote last line.)';
+    expect(replyFromScreen(`> add coupons?\n\n(SaturnLoft: note line one\nnote last line.)\nSure — wrote a proposal.\n`, sent)).toBe('Sure — wrote a proposal.');
+    expect(replyFromScreen(`> add coupons? [Pasted text #1 +3 lines]\nSure — wrote a proposal.\nSecond line.\n`, sent)).toBe('Sure — wrote a proposal.\nSecond line.');
   });
   it('herdr read output may be JSON — the screen text is unwrapped', async () => {
     const { screenText } = await import('./chat.ts');

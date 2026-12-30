@@ -94,4 +94,14 @@ describe('NS1a cards render plain text with the right buttons', () => {
     expect(out).toMatch(/f-A.*\+.*a\.ts/);
     expect(out).toMatch(/f-D.*−.*c\.ts/);
   });
+  it('dev3-48: a two-layer summary shows as labelled rows; a goal title carrying criteria shows its first line', () => {
+    setLang('en', false);
+    const out = html(ev('merge:g2', 'merge.done', 1, { gateId: 'g2', files: [], summaries: [{ taskId: 't1', title: 'Coupons\n\nAcceptance criteria the user confirmed in chat:\n- x', text: 'status: done — added it\nchanged: coupon.ts\nrisks: none\ndetail: none' }] }));
+    expect(out).toContain('<dt>Status</dt>');
+    expect(out).toContain('<dt>Changed</dt>');
+    expect(out).not.toContain('<dt>Details</dt>');
+    expect(out).toContain('>Coupons<');
+    expect(out).not.toContain('>Acceptance criteria');
+    expect(eventText(ev('t', 'task.working', 1, { title: 'Coupons\n\nAcceptance criteria …' }, { agent: 'app-dev' }))).toBe('app-dev is working on it — Coupons');
+  });
 });

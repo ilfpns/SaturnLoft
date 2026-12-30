@@ -13600,3 +13600,18 @@ button.cx2-row-btn {
   border-color: #6b2a20;
   box-shadow: inset 0 0 0 1px #6b2a20;
 }
+
+/* dev3-48: the Master panel's columns may shrink — a long goal or command never pushes cards and buttons out of view */
+.mp-body > *,
+.mc,
+.mc > *,
+.mc-list > *,
+.mc-foot > * {
+  min-width: 0;
+}
+.mp-pill.ez-ell {
+  display: inline-block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

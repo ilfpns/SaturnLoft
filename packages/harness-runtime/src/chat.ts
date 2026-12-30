@@ -134,9 +134,21 @@ export function replyFromScreen(screen: string, sent: string): string {
   const lines = stripTerminal(screen).split('\n');
   const i = mark ? lastLineWith(lines, mark) : -1;
   if (i < 0) return '';
-  const sentLines = sent.split('\n').length;
+  // where the echo of what we sent ends: the line with the end of its last line (a long paste may be shown collapsed as
+  // "[Pasted text #1 +5 lines]", so never skip a fixed count — that could eat the reply)
+  const sentLines = sent.split('\n');
+  const tail = sentLines[sentLines.length - 1]!.trim().slice(-30);
+  let start = i + 1;
+  if (sentLines.length > 1 && tail.length >= 3) {
+    for (let k = i + 1; k < Math.min(lines.length, i + sentLines.length + 3); k++)
+      if (lines[k]!.includes(tail)) {
+        start = k + 1;
+        break;
+      }
+  }
   const body = lines
-    .slice(i + sentLines)
+    .slice(start)
+    .filter((l) => !/^\s*\[Pasted text[^\]]*\]\s*$/i.test(l))
     .filter((l) => !CHROME_LINE.some((re) => re.test(l)))
     .map((l) => l.replace(/\s+$/, ''));
   while (body.length && !body[0]!.trim()) body.shift();

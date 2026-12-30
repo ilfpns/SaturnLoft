@@ -429,7 +429,17 @@ export async function buildApp(
   });
   registerAutoStartRoutes(app, autoStarter, officeGuard);
   // Master chat (plan-11 D79): laptop only, CSRF + office lock guard
-  const chat = new ChatService({ runtimes, ...opts.chatOptions, log: (m, extra) => app.log.info(extra ?? {}, m) });
+  // NS1a turn hooks (dev2-38): before a chat line goes to the lead the flow numbers the turn and adds its note (where a goal
+  // proposal may be written); after the reply it turns that proposal into a card. Tests can replace them via chatOptions.turns
+  const chat = new ChatService({
+    runtimes,
+    turns: (id) => ({
+      begin: (lead) => master.chatTurn(id, lead).then((r) => (isOmaError(r) ? undefined : r)),
+      done: (lead, n) => master.afterChatTurn(id, lead, n).then(() => undefined),
+    }),
+    ...opts.chatOptions,
+    log: (m, extra) => app.log.info(extra ?? {}, m),
+  });
   chat.start();
   app.addHook('onClose', async () => chat.stop());
   registerChatRoutes(app, chat, officeGuard);

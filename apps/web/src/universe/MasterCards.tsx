@@ -4,6 +4,7 @@ import { approveGate, focusAgentPane } from '../api.ts';
 import { useStore } from '../store.ts';
 import { msgText, t } from '../i18n/index.ts';
 import { relTime } from '../time.ts';
+import { ResultSummary } from '../views/ResultSummary.tsx';
 import { acceptProposal, answerPermission, dismissProposal, fetchMergeCard, type MergeCard, type MergeDoneData, type PermissionWait, type ProgressEvent, type ProgressKind, type ProposalCard } from './masterFlow.ts';
 
 /**
@@ -46,7 +47,9 @@ export const dotOf = (e: ProgressEvent): ChatDot => DOT[e.kind] ?? 'done';
 /** one line of text for an event (brief-34 M2 table; no 이(가)-style particles) */
 export function eventText(e: ProgressEvent): string {
   const d = e.data ?? {};
-  const title = str(d.title);
+  // a goal text may carry the confirmed criteria on later lines (dev3-48) — the line shows its first line
+  const first = (v: unknown) => str(v).split('\n')[0]!.trim();
+  const title = first(d.title);
   const who = e.agent ?? e.role ?? '';
   switch (e.kind) {
     case 'chat.proposal.invalid':
@@ -64,7 +67,7 @@ export function eventText(e: ProgressEvent): string {
     case 'pane.waitingPermission':
       return t(str(d.state) === 'waiting' ? 'ev.permWaiting' : 'ev.permDone', { agent: who });
     case 'goal.created':
-      return t('ev.goalCreated', { goal: str(d.goal) || title });
+      return t('ev.goalCreated', { goal: first(d.goal) || title });
     case 'plan.ready':
       return t('ev.planReady', { n: num(d.tasks) });
     case 'task.dispatched':
@@ -268,10 +271,13 @@ function MergeDoneView({ e, now }: { e: ProgressEvent; now: number }) {
       {d?.summaries?.map((s) => (
         <div key={s.taskId} className="mc-card-sum">
           <div className="mc-meta">
-            <span className="mc-who">{s.title}</span>
+            <span className="mc-who ez-ell" title={s.title}>
+              {s.title.split('\n')[0]}
+            </span>
             <span className="mc-tag">{t('mc.agentOutput')}</span>
           </div>
-          <pre className="mc-text mc-out">{s.text}</pre>
+          {/* the two-layer summary as labelled rows (plain text; free-form text stays as written) */}
+          <ResultSummary text={s.text} />
         </div>
       ))}
       {d?.files && d.files.length > 0 && (

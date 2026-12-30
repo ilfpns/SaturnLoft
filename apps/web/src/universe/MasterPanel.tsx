@@ -103,7 +103,9 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
         <div className="mp-body mp-chat" role="tabpanel" id="mp-pane-chat" aria-labelledby="mp-tab-chat">
           {goal && title && (
             <div className="mp-pills" aria-label={t('mp.mainGoal')}>
-              <span className="mp-pill ez-ell">{t('mp.pillGoal', { title })}</span>
+              <span className="mp-pill ez-ell" title={title}>
+                {t('mp.pillGoal', { title: title.split('\n')[0]! })}
+              </span>
               <span className="mp-pill">{t('mp.pillTasks', { done: goal.done, total: goal.total })}</span>
               {minutes !== undefined && <span className="mp-pill">{t('mp.pillMin', { n: minutes })}</span>}
             </div>

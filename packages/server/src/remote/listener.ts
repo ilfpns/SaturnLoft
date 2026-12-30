@@ -136,6 +136,13 @@ class Limiter {
   }
 }
 
+/**
+ * Messages for the laptop UI only (dev3-48): Master progress lines / permission cards carry command text and agent output
+ * (plan-16, NS1a), `remote` is the laptop's own phone-access indicator. The phone gets neither.
+ */
+export const LOCAL_ONLY_TYPES: ReadonlySet<string> = new Set(['progress', 'remote']);
+export const isLocalOnly = (msg: { type: string }): boolean => LOCAL_ONLY_TYPES.has(msg.type);
+
 export class RemoteListener {
   readonly app: FastifyInstance;
   /** Registered remote routes "METHOD url" (golden test) */
@@ -337,6 +344,8 @@ export class RemoteListener {
 
   /** Every frame re-checks the device (revoke/expiry take effect on the next message at the latest) */
   private broadcast(msg: ServerMessage): void {
+    // second gate (dev3-48): local-only messages never reach a phone, even if a caller used the tapped broadcast by mistake
+    if (isLocalOnly(msg)) return;
     for (const [ws, id] of this.clients) {
       if (this.opts.devices.valid(id)) this.send(ws, msg);
       else this.drop(ws, REMOTE_WS_UNAUTHORIZED);

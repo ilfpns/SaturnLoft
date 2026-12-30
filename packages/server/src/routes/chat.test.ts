@@ -103,12 +103,14 @@ describe('Master chat routes', () => {
     const sent = await post({ text: 'how is it going?' });
     expect(sent.statusCode).toBe(200);
     expect(sent.json().entry).toMatchObject({ state: 'sent', mode: 'chat' });
-    expect(prompts).toEqual(['how is it going?']);
+    // NS1a: the lead gets the user text, a blank line, then the turn note (where a goal proposal may go)
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]!.startsWith('how is it going?\n\n(SaturnLoft: ')).toBe(true);
     // the lead works, answers, goes idle → the reply is collected
     leadStatus = 'working';
     await chatTick();
     leadStatus = 'idle';
-    screen = `> how is it going?\nAll good — 2 tasks left.\n────────\n>\n────────\n`;
+    screen = `> ${prompts[0]}\nAll good — 2 tasks left.\n────────\n>\n────────\n`;
     await chatTick();
     let v = await view();
     expect(v.entries.map((e) => `${e.from}:${e.text}`)).toEqual(['user:how is it going?', 'master:All good — 2 tasks left.']);
@@ -137,7 +139,7 @@ describe('Master chat routes', () => {
     expect(r.json()).toMatchObject({ needConfirm: true, reasonMsg: { code: 'chat.confirmCommand' }, lines: [2] });
     expect(prompts).toEqual([]);
     expect((await post({ text: 'please\n/compact', confirmCommand: true })).statusCode).toBe(200);
-    expect(prompts).toEqual(['please\n/compact']);
+    expect(prompts[0]!.startsWith('please\n/compact\n\n(SaturnLoft: ')).toBe(true);
     expect((await post({ text: '   ' })).statusCode).toBe(400);
     expect((await post({ text: 'y' })).json()).toMatchObject({ errorMsg: { code: 'chat.bareAnswer' } });
   });
@@ -155,6 +157,31 @@ describe('Master chat routes', () => {
     expect(body.tasks.length).toBeGreaterThan(0);
     expect(body.tasks.every((t) => t.origin === 'chat')).toBe(true);
     expect(body.entry.taskIds).toEqual(body.tasks.map((t) => t.id));
+  });
+
+  it('NS1a: a chat turn whose lead wrote a proposal becomes a card in the feed; [make the goal] plans it (origin chat)', async () => {
+    await init();
+    expect((await post({ text: 'could you add coupons to checkout?' })).statusCode).toBe(200);
+    const note = prompts[0]!;
+    const path = /write (\S+-proposal\.json) as JSON/.exec(note)?.[1];
+    expect(path).toBeTruthy();
+    await writeFile(path!, JSON.stringify({ goal: 'Add a coupon field to checkout', criteria: ['the total drops with a valid coupon'], roles: ['dev'] }));
+    leadStatus = 'working';
+    await chatTick();
+    leadStatus = 'idle';
+    screen = `> ${note}\nSure — I wrote a proposal.\n`;
+    await chatTick();
+    const feed = (await app!.inject(`/api/offices/${OFFICE}/master/feed`)).json() as { events: { id: string; kind: string; data?: { proposalId?: string; state?: string } }[] };
+    const card = feed.events.find((e) => e.kind === 'chat.proposal');
+    expect(card?.data).toMatchObject({ proposalId: 'hc-master:1', state: 'open' });
+    const acc = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/master/proposals/hc-master:1/accept`, headers: H, payload: {} });
+    expect(acc.statusCode).toBe(200);
+    expect(acc.json()).toMatchObject({ kind: 'chat.proposal', data: { state: 'accepted' } });
+    const tasks = (await app!.inject(`/api/offices/${OFFICE}/tasks`)).json() as { tasks: { origin?: string }[] };
+    expect(tasks.tasks.some((t) => t.origin === 'chat')).toBe(true);
+    // the reply itself is in the chat history, without the note
+    const v = await view();
+    expect(v.entries.map((e) => e.text)).toEqual(['could you add coupons to checkout?', 'Sure — I wrote a proposal.']);
   });
 
   it('headless lead → chat off, only [send as goal]', async () => {

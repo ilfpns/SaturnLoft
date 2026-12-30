@@ -97,6 +97,15 @@ export function UniverseView({ active }: { active: boolean }) {
         : null,
     [officeId, here, tasks, mainId, gatesPending, harness, firstSeen, now, denseView, officeRoles],
   );
+  // dev3-48: the selected agent left the picture (its pane closed → offline). If it was Master, keep the Master panel on the
+  // center planet (the lead may be gone, the chat / cards stay); any other agent's close-up closes
+  const prevSun = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (sys && selected && view === 'office' && !isMasterSel(selected) && !sys.order.includes(selected) && agents[selected]?.status === 'offline') {
+      useStore.getState().select(selected === prevSun.current ? (sys.sun?.id ?? null) : null);
+    }
+    if (sys?.sun) prevSun.current = sys.sun.id;
+  }, [sys, selected, view, agents]);
   const level = levelOf(view, selected, mainId);
   const focusAgent = level === 2 && selected ? agents[selected] : undefined;
   const focus = useMemo(() => (focusAgent ? focusModel(focusAgent, tasks, now) : null), [focusAgent, tasks, now]);

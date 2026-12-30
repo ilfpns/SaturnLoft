@@ -180,7 +180,7 @@ export class MasterFlow {
     if (!check.ok) return omaError(400, msg('master.proposalInvalid', { reason: check.reason }));
     const rt = await this.opts.runtime(officeId);
     if (isOmaError(rt)) return rt;
-    const tasks = await rt.plan(proposalGoalText(check.value));
+    const tasks = await rt.plan(proposalGoalText(check.value), { origin: 'chat' });
     const goalId = tasks.find((t) => t.planGoalId)?.planGoalId;
     const taskIds = tasks.map((t) => t.id);
     const created = s.tracker.goalCreated(goalId, goalId ? [] : taskIds, { goal: check.value.goal, ...(check.value.tierHint ? { tier: check.value.tierHint } : {}), proposalId });

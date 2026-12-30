@@ -1903,7 +1903,7 @@ export const en = {
   'mc.mergeTitle': "Add the changes to your project?",
   'mc.mergeBy': "Made by {by}",
   'mc.mergeByReviewed': "Made by {by}, checked by {rev}",
-  'mc.mergeFiles': "{n} files changed (new {a} · edited {m} · deleted {d})",
+  'mc.mergeFiles': "{n, plural, one {# file} other {# files}} changed (new {a} · edited {m} · deleted {d})",
   'mc.mergeTests': "tests {n}/{total} passed",
   'mc.mergeReviewed': "review passed",
   'mc.mergeNoChecks': "no checks ran",
