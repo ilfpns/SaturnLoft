@@ -5,6 +5,7 @@ import { statusSvg } from './icons.tsx';
 import { chipWord, type ChipKey } from './chips.ts';
 import { t as tr } from '../i18n/index.ts';
 import { HOP, hopAt, hopColor, hopDuration, hopTurn, type HopPath } from './hop.ts';
+import { avoidPass, PROTECTED_PRI, pushApart, TAG_PRI, tonePri, type TagBox } from './tagAvoid.ts';
 
 /**
  * Universe renderer (brief-25 §3-4, from the cosmos3 mock): three stacked canvases —
@@ -107,6 +108,12 @@ interface Tag {
   placed: boolean;
   shown: boolean;
   dirty: boolean;
+  /** qa-25 N1: faded this frame because it crosses a higher-priority tag; when it last overlapped (ms) */
+  faded?: boolean;
+  fadeT?: number;
+  /** the position last written to the DOM transform */
+  wx?: number;
+  wy?: number;
 }
 
 interface Placed {
@@ -867,7 +874,7 @@ export class UniverseRenderer {
     if (tg.key === content) return;
     tg.key = content;
     tg.dirty = true;
-    const keep = ['on', 'hov', 'kbd', 'dimmed', 'mini', 'u-swap'].filter((c) => tg!.el.classList.contains(c));
+    const keep = ['on', 'hov', 'kbd', 'dimmed', 'mini', 'u-swap', 'faded'].filter((c) => tg!.el.classList.contains(c));
     tg.el.className = `u-tag t-${tone}${tone === 'wait' ? ' wait' : tone === 'err' ? ' err' : ''}${key.startsWith('s:') ? ' sun' : ''}${keep.map((c) => ` ${c}`).join('')}`;
     const line2 = o.chip ? `<em class="c-${o.chip}">${escapeHtml(chipWord(o.chip))}</em>${sub ? `\u00a0· ${escapeHtml(sub)}` : ''}` : escapeHtml(sub);
     const more = o.latest ? `<span class="u-more">${escapeHtml(tr('u.latest', { text: o.latest }))}</span>` : '';
@@ -918,7 +925,12 @@ export class UniverseRenderer {
     const k = snap || !tg.placed || this.reduced ? 1 : TAG_LERP;
     const nx = tg.x + (x - tg.x) * k;
     const ny = tg.y + (y - tg.y) * k;
-    if (!tg.placed || Math.abs(nx - tg.x) > 0.05 || Math.abs(ny - tg.y) > 0.05) tg.el.style.transform = `translate(${nx.toFixed(1)}px, ${ny.toFixed(1)}px)`;
+    // compare with what was last written: many sub-0.05 px steps used to add up to a tag painted px away from x/y (qa-25 N1)
+    if (!tg.placed || Math.abs(nx - (tg.wx ?? nx)) > 0.05 || Math.abs(ny - (tg.wy ?? ny)) > 0.05 || tg.wx === undefined) {
+      tg.el.style.transform = `translate(${nx.toFixed(1)}px, ${ny.toFixed(1)}px)`;
+      tg.wx = nx;
+      tg.wy = ny;
+    }
     tg.x = nx;
     tg.y = ny;
     tg.placed = true;
@@ -1217,8 +1229,10 @@ export class UniverseRenderer {
           if (B.fixed && ox < mv) A.x += (A.x + A.w / 2 < B.x + B.w / 2 ? -1 : 1) * (ox + 2);
           else if (B.fixed) A.y += sgn * (mv + 2);
           else {
-            A.y += sgn * (mv / 2 + 1);
-            B.y -= sgn * (mv / 2 + 1);
+            // qa-25 N1: the lower-priority tag gives way (Master, waiting, failing keep their spot)
+            const [da, db] = pushApart(A.pri ?? 0, B.pri ?? 0, sgn, mv);
+            A.y += da;
+            B.y += db;
           }
           moved = true;
         }
@@ -1242,7 +1256,8 @@ export class UniverseRenderer {
       }
       return area;
     };
-    for (const A of movable) {
+    // lowest priority first, so the tag that gives way is the less important one
+    for (const A of [...movable].sort((a, b) => (a.pri ?? 0) - (b.pri ?? 0))) {
       if (!A.key || cover(A, A.x, A.y) === 0) continue;
       const B = tags.find((b) => b !== A && Math.min(A.x + A.w, b.x + b.w) > Math.max(A.x, b.x) && Math.min(A.y + A.h, b.y + b.h) > Math.max(A.y, b.y))!;
       const spots = [
@@ -1545,7 +1560,7 @@ export class UniverseRenderer {
     const sunR = 17 * q * K;
     const hotKey = (key: string) => this.hoverKey === key || (key.startsWith('p:') || key.startsWith('s:') ? this.kbdKey === key.slice(2) : this.kbdKey === key);
     const add = (tg: Tag, r: TagRect) => {
-      const hot = r.pri! >= 6;
+      const hot = r.pri! >= TAG_PRI.hot;
       this.cls(tg, 'mini', !hot && tg.level === 1);
       if (!hot && tg.level === 2) {
         this.show(tg, false);
@@ -1564,7 +1579,7 @@ export class UniverseRenderer {
         this.cls(sunTag, 'on', hotKey(key));
         // §40-4: centred right under the sun (kept inside the safe area)
         const x = Math.max(sa.l, Math.min(sa.r - sunTag.w, sx - sunTag.w / 2));
-        add(sunTag, { x, y: sy + 58 * q * K * 0.62 + 14, w: sunTag.w, h: sunTag.h, fixed: true, key, ax: sx, ay: sy, ar: sunR, pri: hotKey(key) ? 6 : 3 });
+        add(sunTag, { x, y: sy + 58 * q * K * 0.62 + 14, w: sunTag.w, h: sunTag.h, fixed: true, key, ax: sx, ay: sy, ar: sunR, pri: hotKey(key) ? TAG_PRI.hot : TAG_PRI.master });
       }
     }
     // the sun body and the zoom switch are fixed obstacles
@@ -1576,7 +1591,7 @@ export class UniverseRenderer {
         gateTag.el.classList.toggle('kbd', this.kbdKey === 'gate');
         gateTag.el.classList.toggle('hov', this.hoverKey === 'gate');
         this.cls(gateTag, 'on', hotKey('gate'));
-        add(gateTag, { x: gate.x * K + 16, y: gate.y * K - 60, w: gateTag.w, h: gateTag.h, key: 'gate', ax: gate.x * K, ay: gate.y * K, ar: 8, pri: hotKey('gate') ? 6 : sys.gate!.pending > 0 ? 4 : 1 });
+        add(gateTag, { x: gate.x * K + 16, y: gate.y * K - 60, w: gateTag.w, h: gateTag.h, key: 'gate', ax: gate.x * K, ay: gate.y * K, ar: 8, pri: hotKey('gate') ? TAG_PRI.hot : sys.gate!.pending > 0 ? TAG_PRI.gate : TAG_PRI.rest });
       }
     }
     for (const p of sys.planets) {
@@ -1594,7 +1609,7 @@ export class UniverseRenderer {
       this.cls(tg, 'on', hot);
       const dim = !!this.filter && groupOf(p.tone) !== this.filter;
       tg.el.classList.toggle('dimmed', dim);
-      if (tg.line) tg.line.style.opacity = dim ? '0.2' : '';
+      if (tg.line) tg.line.style.opacity = tg.faded ? '0.15' : dim ? '0.2' : '';
       const px = pos.x * K;
       const py = pos.y * K;
       let dx = pos.x - O.x;
@@ -1603,8 +1618,8 @@ export class UniverseRenderer {
       dx /= len;
       dy /= len;
       const dist = (p.r + 16) * K;
-      // §40-5 priority: hover / focus > waiting · failing > merge approval > Master > working > sleeping / queued
-      const pri = hot ? 6 : p.tone === 'wait' || p.tone === 'err' ? 5 : p.tone === 'work' || p.tone === 'think' ? 2 : 1;
+      // qa-25 N1 priority: hover / focus > Master > waiting > failing > merge approval > working > sleeping / done
+      const pri = tonePri(p.tone, hot);
       add(tg, { x: px + dx * dist + (dx < 0 ? -tg.w : 0), y: py + dy * dist * 0.6 - tg.h / 2 + (dy < 0 ? -16 : 16), w: tg.w, h: tg.h, key: `p:${p.id}`, ax: px, ay: py, ar: (p.r + 2) * K, pri });
       // dense: too many bodies to dodge — tags only avoid each other and the sun
       if (!sys.dense) rects.push({ x: px - (p.r + 3) * K, y: py - (p.r + 3) * K, w: (p.r + 3) * 2 * K, h: (p.r + 3) * 2 * K, fixed: true });
@@ -1615,13 +1630,48 @@ export class UniverseRenderer {
     this.crowd(rects, parked);
     for (const r of rects) {
       if (!r.key) continue;
+      this.moveTag(this.tags.get(r.key)!, r.x, r.y, !!r.fixed);
+    }
+    if (!this.reduced) this.avoid(rects);
+    for (const r of rects) {
+      if (!r.key) continue;
       const tg = this.tags.get(r.key)!;
-      this.moveTag(tg, r.x, r.y, !!r.fixed);
       if (r.key.startsWith('s:')) this.leaderDown(tg, r.ax!, r.ay!, r.ar!);
       else this.leader(tg, r.ax!, r.ay!, r.ar!);
       this.hits.tagRects.set(r.key, { x: tg.x, y: tg.y, w: tg.w, h: tg.h });
       // hovered / focused tag comes to the front
       tg.el.style.zIndex = tg.el.classList.contains('on') ? '2' : '';
+    }
+  }
+
+  /**
+   * qa-25 N1: tags ease towards their spots, so two can still cross while the planets orbit. Check where they are now
+   * (no DOM reads — kept x/y/w/h): a protected tag (Master, waiting, failing) that is crossed snaps to its spot, a lower
+   * one fades at once (its planet stays) and comes back 300 ms after it is clear. Opacity / transform writes only.
+   */
+  private avoid(rects: TagRect[]) {
+    const now = performance.now();
+    const live = rects.filter((r) => r.key && this.tags.get(r.key)?.shown);
+    const boxes = (): TagBox[] =>
+      live.map((r) => {
+        const tg = this.tags.get(r.key!)!;
+        return { key: r.key!, x: tg.x, y: tg.y, w: tg.w, h: tg.h, pri: r.pri ?? 0 };
+      });
+    let { fade, snap } = avoidPass(boxes());
+    if (snap.size) {
+      // a snapped tag can land on a lower one: check again where everything is now
+      for (const r of live) if (snap.has(r.key!)) this.moveTag(this.tags.get(r.key!)!, r.x, r.y, true);
+      ({ fade, snap } = avoidPass(boxes()));
+    }
+    for (const r of live) {
+      const tg = this.tags.get(r.key!)!;
+      const hit = fade.has(r.key!) && (r.pri ?? 0) < PROTECTED_PRI;
+      if (hit) tg.fadeT = now;
+      const faded = hit || (!!tg.faded && now - (tg.fadeT ?? 0) < 300);
+      if (faded === !!tg.faded) continue;
+      tg.faded = faded;
+      tg.el.classList.toggle('faded', faded);
+      if (tg.line) tg.line.style.opacity = faded ? '0.15' : tg.el.classList.contains('dimmed') ? '0.2' : '';
     }
   }
 
@@ -1641,7 +1691,8 @@ export class UniverseRenderer {
         const B = live[j]!;
         if (!hit(A, B)) continue;
         const lo = (A.pri ?? 0) < (B.pri ?? 0) ? A : (B.pri ?? 0) < (A.pri ?? 0) ? B : B;
-        if ((lo.pri ?? 0) < 6) down.add(lo);
+        // Master, waiting and failing tags never shrink (qa-25 N1)
+        if ((lo.pri ?? 0) < PROTECTED_PRI) down.add(lo);
       }
     const step = (tg: Tag, d: 1 | -1) => {
       tg.level = (tg.level + d) as 0 | 1 | 2;

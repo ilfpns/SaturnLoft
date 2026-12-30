@@ -724,3 +724,13 @@
 .u-tag.dimmed {
   opacity: 0.2;
 }
+/* qa-25 N1: a lower-priority tag crossing a more important one while the planets orbit fades out (its planet stays) */
+.u-tag.faded {
+  opacity: 0.12;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .u-tag {
+    transition: opacity 120ms ease-out;
+  }
+}

@@ -48,7 +48,8 @@ export function columnCount(board: Board, col: BoardColumn): number {
 // ─── 작업 상세: 진행 단계 ────────────────────────────────────
 
 export type StepId = 'assigned' | 'work' | 'test' | 'review' | 'merge';
-export type StepState = 'done' | 'failed' | 'current' | 'todo';
+/** skipped: nothing to do for this step (merge of a task that changed nothing, qa-25 C1) */
+export type StepState = 'done' | 'failed' | 'current' | 'todo' | 'skipped';
 
 export interface TimelineStep {
   id: StepId;
@@ -90,7 +91,10 @@ export function taskTimeline(task: Task): TimelineStep[] {
   // 끝났는데 합친 기록이 없는 쓰기 Task (건너뜀 등) → 합치기는 아직
   if (at === ids.length && task.branch && !task.mergedAs) at = ids.length - 1;
   const doneAll = task.status === 'done' || task.status === 'skipped';
+  // finished with no commits ahead: there is nothing to merge, so the merge step is skipped, not "not yet"
+  const nothingToMerge = task.status === 'done' && task.reasonMsg?.code === 'task.noChanges' && !task.mergedAs;
   return ids.map((id, i): TimelineStep => {
+    if (id === 'merge' && nothingToMerge) return { id, state: 'skipped' };
     const state: StepState = i < at ? 'done' : i === at ? (failed ? 'failed' : doneAll ? 'todo' : 'current') : 'todo';
     // 시각: 맡김 = 보낸(없으면 만든) 시각, 실패한 단계·마지막으로 끝난 단계 = 끝난 시각
     const ts = id === 'assigned' ? (task.startedAt ?? task.createdAt) : state === 'failed' || (state === 'done' && i === at - 1 && doneAll) ? task.endedAt : undefined;
