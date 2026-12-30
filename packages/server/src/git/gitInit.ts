@@ -12,7 +12,7 @@ import { GIT_INIT_AUTHOR, type GitRunner } from './exec.ts';
  *   (listed in `.git/info/exclude`, and unstaged again if a `.gitignore` rule re-included them).
  * - Author: the user's own git name if set, otherwise "SaturnLoft <saturnloft@local>" in this repository only.
  * - Branch main. No remote, no push. Undo = remove `.git` (+ our `.gitignore`) while that first commit is the only one.
- * Every git call goes through GitRunner's allowlist (init / config / add / commit / restore --staged in fixed forms).
+ * Every git call goes through GitRunner's allowlist (init / config / add / commit / rm --cached with literal pathspecs, in fixed forms).
  */
 
 /** secret-looking names (D119): .env*, keys and certificates, ssh keys, credentials*.json, sqlite files */
@@ -278,8 +278,11 @@ export class GitInitService {
         const leaked = staged.filter(isSecretPath);
         if (leaked.length > MAX_SECRET_PATHS) throw new Error('too many secret-looking files');
         if (leaked.length) {
-          await run.gitWrite(['rm', '--cached', '--quiet', '--', ...leaked], { cwd: root });
-          staged = staged.filter((p) => !isSecretPath(p));
+          // literal pathspecs: a name like ":(icase)x.pem" must not be read as pathspec magic (sec-34 S34-1)
+          await run.gitWrite(['rm', '--cached', '--quiet', '--', ...leaked.map((p) => `:(literal)${p}`)], { cwd: root });
+          // belt and braces: re-read the index; nothing secret-looking may still be staged (a throw rolls back via madeGit)
+          staged = (await run.git(['diff', '--cached', '--name-only', '-z'], { cwd: root, maxBuffer: 64 * 1024 * 1024 })).split('\0').filter(Boolean);
+          if (staged.some(isSecretPath)) throw new Error('a secret-looking file is still staged');
         }
         if (staged.length === 0) throw new Error('nothing to record');
         await run.gitWrite(['commit', '-m', COMMIT_MESSAGE], { cwd: root });
