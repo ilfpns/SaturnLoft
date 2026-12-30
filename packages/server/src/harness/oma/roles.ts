@@ -1,7 +1,7 @@
-import { unlink, writeFile } from 'node:fs/promises';
+import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { koText, msg, type HarnessStatus, type OfficeRoles, type PaneStartPlan, type PaneStartResult, type RoleDef, type RolePane, type RolePreview, type RoleRow } from '@oma/shared';
-import { isRoleAgent, OMA_DIR, previewRole, ROLE_NAME_RE } from '@oma/harness-core';
+import { isRoleAgent, OMA_DIR, parseRole, previewRole, ROLE_NAME_RE } from '@oma/harness-core';
 import type { ScanPane } from '@oma/conflict-scanner';
 import { herdrErrorMsg, type PaneStarter } from './paneStart.ts';
 import { isOmaError, omaError, type OmaError } from './service.ts';
@@ -82,6 +82,30 @@ export class RoleService {
     await this.opts.onRoleWritten?.(r.status.root, file.replace(/\.md$/, ''), p.text);
     this.opts.onChange?.(officeId);
     return { ...out, file: `${OMA_DIR}/roles/${file}`, exists: true };
+  }
+
+  /**
+   * 서버가 만든 역할 파일 (NS1b D116 — Master 제안에서, 카탈로그 base로): 새 파일만(`wx`), 역할 검사를 통과해야 한다.
+   * 앱이 쓴 것이라 역할 지문에 기록한다 (밖에서 바뀐 것으로 보류되지 않게)
+   */
+  async createFromText(officeId: string, name: string, text: string): Promise<{ file: string } | OmaError> {
+    const r = await this.ready(officeId);
+    if (isOmaError(r)) return r;
+    if (!ROLE_NAME_RE.test(name)) return omaError(400, msg('role.missing', { name }));
+    if (r.status.roles.some((f) => f.role?.name === name || f.file === `${name}.md`)) return omaError(409, msg('role.fileExists', { file: `${name}.md` }));
+    const parsed = parseRole(text, { file: `${name}.md`, defaultLang: r.status.config.lang.worker });
+    if (!parsed.role || parsed.issues.some((i) => i.severity === 'error')) return omaError(400, msg('role.cantSave'));
+    const file = `${name}.md`;
+    try {
+      await mkdir(join(r.status.root, OMA_DIR, 'roles'), { recursive: true });
+      await writeFile(join(r.status.root, OMA_DIR, 'roles', file), text, { flag: 'wx' });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') return omaError(409, msg('role.fileExists', { file }));
+      throw e;
+    }
+    await this.opts.onRoleWritten?.(r.status.root, name, text);
+    this.opts.onChange?.(officeId);
+    return { file: `${OMA_DIR}/roles/${file}` };
   }
 
   async remove(officeId: string, name: string): Promise<{ removed: string } | OmaError> {

@@ -1,7 +1,7 @@
 import { readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { msg, type Gate, type MergeCard, type MergeDoneData, type Msg, type PermissionWait, type ProgressEvent, type ProposalCard, type QuestionData, type RoleDef, type Task } from '@oma/shared';
-import { isRoleAgent, masterQuestionText, parseMasterAnswer, proposalGoalText, proposalRel, routeQuestion, validateChatProposal, chatTurnNote, PROPOSAL_FILE_MAX } from '@oma/harness-core';
+import { msg, type Gate, type MergeCard, type MergeDoneData, type Msg, type NewRoleCard, type AgentCreatedData, type MasterHead, type OfficeInbox, type PaneStartResult, type PermissionWait, type ProgressEvent, type ProposalCard, type QuestionData, type RoleDef, type Task } from '@oma/shared';
+import { catalogRoles, isRoleAgent, masterQuestionText, roleFromProposal, type ChatProposal, parseMasterAnswer, proposalGoalText, proposalRel, routeQuestion, validateChatProposal, chatTurnNote, PROPOSAL_FILE_MAX } from '@oma/harness-core';
 import {
   INTEGRATION_BRANCH,
   judgeScreen,
@@ -19,6 +19,7 @@ import {
   type HerdrExec,
 } from '@oma/harness-runtime';
 import { isOmaError, omaError, type OmaError } from '../oma/service.ts';
+import { buildInbox, masterHead } from './inbox.ts';
 
 /**
  * NS1a (plan-16 §0.5 · D108 · D117 · D118, brief-34 M1–M3·§3-4) — Master 대화의 서버 쪽:
@@ -33,6 +34,14 @@ export interface MasterOffice {
   root: string;
   prefix: string;
   roles: () => Promise<RoleDef[]>;
+  /** 작업자 언어 (새 역할 파일의 lang) */
+  lang?: string;
+}
+
+/** 새 역할 파일 쓰기·pane 띄우기 (NS1b, RoleService) */
+export interface MasterRolePort {
+  create(officeId: string, name: string, text: string): Promise<{ file: string } | OmaError>;
+  start(officeId: string, name: string): Promise<PaneStartResult | OmaError>;
 }
 
 export interface MasterFlowOptions {
@@ -46,6 +55,14 @@ export interface MasterFlowOptions {
   /** 대화 턴의 lead 정책 (D104 outputs = 그 턴의 제안 파일 하나) */
   guard?: { write(root: string, agent: string, policy: GuardPolicy): Promise<void> } | undefined;
   broadcast: (officeId: string, event: ProgressEvent) => void;
+  /** 새 역할 만들기 (없으면 제안의 새 역할을 받지 않는다) */
+  roles?: MasterRolePort | undefined;
+  /** 이어받기·넘겨주기 중 (그동안 새 역할 없음) */
+  takeoverBusy?: (officeId: string) => boolean;
+  /** 함·머리 (S2): 띄우지 않고 지금 도는 런타임만 · 넘겨주기 상태 · 개수가 바뀌면 알림 */
+  peekRuntime?: (officeId: string) => HarnessRuntime | undefined;
+  takeoverPhase?: (officeId: string) => 'handing-over' | 'moved' | undefined;
+  onInbox?: (officeId: string, count: number, head: MasterHead) => void;
   now?: () => number;
   log?: (msg: string, extra?: Record<string, unknown>) => void;
 }
@@ -69,6 +86,8 @@ const AGENT_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 export class MasterFlow {
   private readonly offices = new Map<string, Promise<OfficeState | OmaError>>();
+  /** 수락 중인 카드 (sec-31 S31-4) */
+  private readonly accepting = new Set<string>();
   private readonly now: () => number;
 
   constructor(private readonly opts: MasterFlowOptions) {
@@ -99,6 +118,7 @@ export class MasterFlow {
       await s.store.put(e, () => s.tracker.events()).catch((err: unknown) => this.opts.log?.('master progress save failed', { office: officeId, err: String(err) }));
       this.opts.broadcast(officeId, e);
     }
+    if (events.length) void this.refreshInbox(officeId);
   }
 
   /** GET …/master/feed — 지금 줄들 (시각 순) */
@@ -154,17 +174,50 @@ export class MasterFlow {
       return undefined; // 그냥 대화
     }
     const roles = (await o.roles()).map((r) => r.name);
-    const check = validateChatProposal(text, roles);
+    const catalog = catalogRoles(o.lang ?? 'en');
+    const check = validateChatProposal(text, roles, this.opts.roles ? catalog : undefined);
     const id = `proposal:${lead}:${n}`;
     const e = check.ok
-      ? s.tracker.put(id, { kind: 'chat.proposal', agent: lead, data: { proposalId: `${lead}:${n}`, ...check.value, state: 'open' } satisfies ProposalCard as unknown as Record<string, unknown> })
+      ? s.tracker.put(id, { kind: 'chat.proposal', agent: lead, data: this.card(`${lead}:${n}`, check.value, o, catalog) as unknown as Record<string, unknown> })
       : s.tracker.put(id, { kind: 'chat.proposal.invalid', agent: lead, data: { reason: check.reason } });
     if (e) await this.emit(officeId, s, [e]);
     return e ?? s.tracker.get(id);
   }
 
-  /** [목표 만들기] — 사용자가 고친 목표·기준 (다시 검사) → 계획 (origin chat) */
+  /** 검사된 제안 → 카드 (새 역할 블록 포함) */
+  private card(proposalId: string, v: ChatProposal, o: MasterOffice, catalog: readonly RoleDef[], over: Partial<ProposalCard> = {}): ProposalCard {
+    const { newRoles, deferredRoles, ...rest } = v;
+    const blocks: NewRoleCard[] = newRoles.map((r) => {
+      const base = catalog.find((c) => c.name === r.base)!;
+      return { name: r.name, agent: `${o.prefix}-${r.name}`, base: r.base, description: r.description, paths: r.paths.length ? r.paths : [...base.permissions.paths], kind: r.kind, write: base.permissions.write, git: base.permissions.git };
+    });
+    return { proposalId, ...rest, ...(deferredRoles.length ? { deferredRoles } : {}), ...(blocks.length ? { newRoles: blocks } : {}), state: 'open', ...over };
+  }
+
+  /** 새 행성 색 씨앗 (0–359) */
+  private colorSeed(agent: string): number {
+    let h = 2166136261;
+    for (const ch of agent) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+    return h % 360;
+  }
+
+  /**
+   * [목표 만들기] — 사용자가 고친 목표·기준·새 역할 (다시 검사) → (새 역할 파일 + pane) → 계획 (origin chat).
+   * 새 역할 거절: 2개 넘음·이미 있는 이름·예산 다 됐는데 쓰기 역할·이어받기 중
+   */
   async accept(officeId: string, proposalId: string, body: unknown): Promise<ProgressEvent | OmaError> {
+    // sec-31 S31-4: 카드마다 한 번에 하나 — 동시에 두 번 누르면 계획이 두 번 생기지 않게
+    const key = `${officeId}\u0000${proposalId}`;
+    if (this.accepting.has(key)) return omaError(409, msg('master.proposalBusy'));
+    this.accepting.add(key);
+    try {
+      return await this.acceptNow(officeId, proposalId, body);
+    } finally {
+      this.accepting.delete(key);
+    }
+  }
+
+  private async acceptNow(officeId: string, proposalId: string, body: unknown): Promise<ProgressEvent | OmaError> {
     const s = await this.state(officeId);
     if (isOmaError(s)) return s;
     const o = await this.opts.office(officeId);
@@ -173,18 +226,76 @@ export class MasterFlow {
     const cur = s.tracker.get(id);
     if (!cur || cur.kind !== 'chat.proposal') return omaError(404, msg('master.noProposal'));
     const card = cur.data as unknown as ProposalCard;
-    if (card.state !== 'open') return omaError(409, msg('master.proposalDecided'));
-    const b = (typeof body === 'object' && body !== null ? body : {}) as { goal?: unknown; criteria?: unknown };
-    const edited = { goal: b.goal ?? card.goal, criteria: b.criteria ?? card.criteria, roles: card.roles, ...(card.tierHint ? { tierHint: card.tierHint } : {}) };
-    const check = validateChatProposal(JSON.stringify(edited), (await o.roles()).map((r) => r.name));
+    if (card.state !== 'open' && card.state !== 'partial') return omaError(409, msg('master.proposalDecided'));
+    // sec-31 S31-3: 이 카드가 이미 만든 역할은 "이미 있음"으로 보지 않고 이어서 (파일은 다시 쓰지 않는다)
+    const createdRoles = new Set(card.createdRoles ?? []);
+    const b = (typeof body === 'object' && body !== null ? body : {}) as { goal?: unknown; criteria?: unknown; newRoles?: unknown };
+    // "고칠 곳 바꾸기": 새 역할 편집(name·description·base·paths·runner)도 처음부터 다시 검사한다. [지금 팀에게 맡기기] = newRoles: []
+    const cardRoles = (card.newRoles ?? []).map((r) => ({ name: r.name, base: r.base, description: r.description, paths: r.paths, runner: r.kind }));
+    const edited = {
+      goal: b.goal ?? card.goal,
+      criteria: b.criteria ?? card.criteria,
+      roles: card.roles,
+      ...(card.tierHint ? { tierHint: card.tierHint } : {}),
+      ...((b.newRoles ?? cardRoles) instanceof Array && ((b.newRoles ?? cardRoles) as unknown[]).length ? { newRoles: b.newRoles ?? cardRoles } : {}),
+    };
+    const officeRoles = await o.roles();
+    const catalog = catalogRoles(o.lang ?? 'en');
+    const check = validateChatProposal(
+      JSON.stringify(edited),
+      officeRoles.map((r) => r.name).filter((n) => !createdRoles.has(n)),
+      this.opts.roles ? catalog : undefined,
+    );
     if (!check.ok) return omaError(400, msg('master.proposalInvalid', { reason: check.reason }));
+    if (check.value.deferredRoles.length) return omaError(409, msg('master.rolesUnavailable'));
     const rt = await this.opts.runtime(officeId);
     if (isOmaError(rt)) return rt;
+    const newRoles = check.value.newRoles;
+    const toCreate = newRoles.filter((r) => !createdRoles.has(r.name));
+    if (toCreate.length) {
+      if (this.opts.takeoverBusy?.(officeId)) return omaError(409, msg('master.takeoverBusy'));
+      const writes = toCreate.filter((r) => catalog.find((c) => c.name === r.base)?.permissions.write);
+      if (writes.length && rt.runtimeState().budget?.state === 'stop') return omaError(409, msg('master.budgetStop', { roles: writes.map((r) => r.name).join(', ') }));
+    }
+    // 새 역할: 파일 (앱이 씀 → 역할 지문 기록) → pane (보호 설정, 일반 권한 모드, 폴더 신뢰 질문은 사용자가) → 줄
+    const roleEvents: ProgressEvent[] = [];
+    const partial = async (): Promise<void> => {
+      const e = s.tracker.put(id, { kind: 'chat.proposal', data: { ...card, state: 'partial', createdRoles: [...createdRoles] } as unknown as Record<string, unknown> });
+      if (e) roleEvents.push(e);
+      await this.emit(officeId, s, roleEvents.splice(0));
+    };
+    for (const nr of newRoles) {
+      const agent = `${o.prefix}-${nr.name}`;
+      if (!createdRoles.has(nr.name)) {
+        const { text } = roleFromProposal(nr, catalog, o.lang ?? 'en');
+        const made = await this.opts.roles!.create(officeId, nr.name, text);
+        if (isOmaError(made)) {
+          if (createdRoles.size) await partial();
+          return made;
+        }
+        createdRoles.add(nr.name);
+        const data: AgentCreatedData = { agent, role: nr.name, base: nr.base, kind: nr.kind, colorSeed: this.colorSeed(agent), new: true };
+        const ev = s.tracker.put(`agent:${agent}`, { kind: 'agent.created', agent, role: nr.name, link: { kind: 'agent', id: agent }, data: data as unknown as Record<string, unknown> });
+        if (ev) roleEvents.push(ev);
+        await partial();
+      } else if (['ready', 'trust-pending'].includes(String(s.tracker.get(`pane:${agent}`)?.data?.state))) continue; // 이미 떠 있음 → pane은 다시 띄우지 않는다
+      const started = await this.opts.roles!.start(officeId, nr.name);
+      const pe = isOmaError(started)
+        ? s.tracker.put(`pane:${agent}`, { kind: 'pane.started', agent, role: nr.name, link: { kind: 'agent', id: agent }, data: { state: 'failed', reason: started.errorMsg ?? started.error } })
+        : s.tracker.put(`pane:${agent}`, { kind: 'pane.started', agent, role: nr.name, link: { kind: 'agent', id: agent }, data: { state: started.state, paneId: started.paneId } });
+      if (pe) roleEvents.push(pe);
+      this.opts.log?.('master role created', { office: officeId, role: nr.name, base: nr.base, pane: isOmaError(started) ? 'failed' : started.state });
+    }
+    await this.emit(officeId, s, roleEvents);
     const tasks = await rt.plan(proposalGoalText(check.value), { origin: 'chat' });
     const goalId = tasks.find((t) => t.planGoalId)?.planGoalId;
     const taskIds = tasks.map((t) => t.id);
+    // 리더 계획이 없으면 (Task 하나) 새 쓰기 역할 하나에 맡긴다 — 리더 계획이면 planner가 오피스 역할에서 고른다
+    const writer = newRoles.filter((r) => catalog.find((c) => c.name === r.base)?.permissions.write);
+    if (!goalId && writer.length === 1) for (const t of tasks) await rt.patch(t.id, { role: writer[0]!.name });
     const created = s.tracker.goalCreated(goalId, goalId ? [] : taskIds, { goal: check.value.goal, ...(check.value.tierHint ? { tier: check.value.tierHint } : {}), proposalId });
-    const done = s.tracker.put(id, { kind: 'chat.proposal', data: { ...card, goal: check.value.goal, criteria: check.value.criteria, state: 'accepted', ...(goalId ? { goalId } : {}), taskIds } });
+    const accepted = this.card(proposalId, check.value, o, catalog, { state: 'accepted', ...(goalId ? { goalId } : {}), taskIds, ...(createdRoles.size ? { createdRoles: [...createdRoles] } : {}) });
+    const done = s.tracker.put(id, { kind: 'chat.proposal', data: accepted as unknown as Record<string, unknown> });
     await this.emit(officeId, s, [...(done ? [done] : []), ...created]);
     // 이미 만들어진 Task들 (리더 계획이 없으면 바로 대기열) → 줄
     await this.syncTasks(officeId, s, rt);
@@ -200,7 +311,8 @@ export class MasterFlow {
     const cur = s.tracker.get(id);
     if (!cur || cur.kind !== 'chat.proposal') return omaError(404, msg('master.noProposal'));
     const card = cur.data as unknown as ProposalCard;
-    if (card.state !== 'open') return omaError(409, msg('master.proposalDecided'));
+    if (this.accepting.has(`${officeId}\u0000${proposalId}`)) return omaError(409, msg('master.proposalBusy'));
+    if (card.state !== 'open' && card.state !== 'partial') return omaError(409, msg('master.proposalDecided'));
     const e = s.tracker.put(id, { kind: 'chat.proposal', data: { ...card, state: 'dismissed' } });
     if (e) await this.emit(officeId, s, [e]);
     return s.tracker.get(id)!;
@@ -230,6 +342,7 @@ export class MasterFlow {
       if (task.status === 'running' && (task.attention === 'approval-waiting' || task.attention === 'agent-blocked')) await this.notePermission(officeId, s, task.assigneeName, task);
       else await this.clearPermission(officeId, s, task.assigneeName);
     }
+    void this.refreshInbox(officeId);
   }
 
   /** 런타임 게이트 알림 (app의 onGates) */
@@ -261,6 +374,7 @@ export class MasterFlow {
     }
     out.push(...s.tracker.onGoals(rt.goals(), tasks));
     await this.emit(officeId, s, out);
+    void this.refreshInbox(officeId);
   }
 
   /** 합치기 대상 파일 상태 (`to...from`, 이름 바꾸기 없이) */
@@ -397,6 +511,66 @@ export class MasterFlow {
       if (t?.planGoalId) await rt.recordDecision(t.planGoalId, `${d.taskId} asked: ${d.text} → user: ${text} (by: user)`);
     }
     return s.tracker.get(e.id)!;
+  }
+
+  // ─── "지금 확인할 것" 함 + Master 머리 (plan-16 §5.1 D109, D115) ──────────────
+
+  /** GET …/inbox — 하네스가 없으면 빈 함 + no-harness 머리 (설정 시작) */
+  async inbox(officeId: string, opts: { start?: boolean } = { start: true }): Promise<OfficeInbox | OmaError> {
+    const o = await this.opts.office(officeId);
+    if (isOmaError(o)) {
+      if (o.status === 409 && (o.errorMsg?.code === 'harness.none' || o.errorMsg?.code === 'oma.notInit')) return { officeId, items: [], count: 0, head: { chip: 'idle', phase: 'no-harness', next: 'setup' } };
+      return o;
+    }
+    const s = await this.state(officeId);
+    if (isOmaError(s)) return s;
+    const takeover = this.opts.takeoverPhase?.(officeId);
+    const rt = opts.start === false ? this.opts.peekRuntime?.(officeId) : await this.opts.runtime(officeId);
+    if (!rt || isOmaError(rt)) {
+      const locked = !!rt && isOmaError(rt) && rt.status === 409;
+      return { officeId, items: [], count: 0, head: masterHead({ hasHarness: true, runtime: locked ? { officeId, state: 'locked', prefix: o.prefix, planner: '' } : undefined, tasks: [], goals: [], items: [], leadLive: undefined, takeover }) };
+    }
+    const tasks = rt.tasks();
+    const goals = rt.goals();
+    const runtime = rt.runtimeState();
+    const items = buildInbox({ officeId, tasks, goals, gates: rt.gates(), runtime, feed: s.tracker.events(), now: this.now() });
+    const head = masterHead({ hasHarness: true, runtime, tasks, goals, items, leadLive: await this.leadLive(o), takeover });
+    return { officeId, items, count: items.length, head };
+  }
+
+  /** lead pane이 herdr에 있나 (herdr 없으면 모름) */
+  private async leadLive(o: MasterOffice): Promise<boolean | undefined> {
+    const lead = await this.leadOf(o);
+    if (!lead) return false;
+    if (!this.opts.herdr) return undefined;
+    try {
+      const out = JSON.parse(await this.opts.herdr(['agent', 'list'], HERDR_MS)) as { result?: { agents?: { name?: string }[] } };
+      return (out.result?.agents ?? []).some((a) => a.name === lead);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** 레일·대시보드·폰 배지: 오피스마다 개수 (런타임을 새로 띄우지 않는다) */
+  async inboxCounts(officeIds: readonly string[]): Promise<{ total: number; offices: Record<string, number> }> {
+    const offices: Record<string, number> = {};
+    for (const id of officeIds) {
+      const r = await this.inbox(id, { start: false }).catch(() => undefined);
+      offices[id] = r && !isOmaError(r) ? r.count : 0;
+    }
+    return { total: Object.values(offices).reduce((a, b) => a + b, 0), offices };
+  }
+
+  private readonly lastInbox = new Map<string, string>();
+  /** 개수·머리가 바뀌면 알린다 (진행 줄·Task·게이트가 바뀔 때마다 부른다) */
+  private async refreshInbox(officeId: string): Promise<void> {
+    if (!this.opts.onInbox) return;
+    const r = await this.inbox(officeId, { start: false }).catch(() => undefined);
+    if (!r || isOmaError(r)) return;
+    const key = JSON.stringify([r.count, r.head]);
+    if (this.lastInbox.get(officeId) === key) return;
+    this.lastInbox.set(officeId, key);
+    this.opts.onInbox(officeId, r.count, r.head);
   }
 
   // ─── main 합치기 카드 (D108: 항상 묻는다) ──────────────────

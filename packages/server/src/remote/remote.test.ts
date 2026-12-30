@@ -563,6 +563,7 @@ describe('remote allowlist (M6)', () => {
         'GET /api/offices/:id/tasks',
         'GET /api/offices/:id/gates',
         'GET /api/offices/:id/conflicts',
+        'GET /api/inbox/count', // D109 badge counts only (dev2-41)
         'GET /ws',
       ].sort(),
     );

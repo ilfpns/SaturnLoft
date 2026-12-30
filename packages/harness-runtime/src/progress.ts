@@ -102,7 +102,16 @@ export class ProgressTracker {
     const line = this.taskLine(t);
     if (!line) return [];
     const e = this.put(`task:${t.id}`, { ...line, taskId: t.id, goalId: t.planGoalId, agent: t.assigneeName, role: t.role, link: { kind: 'task', id: t.id } });
-    return e ? [e] : [];
+    const out = e ? [e] : [];
+    // 새 에이전트 표시(초록 테두리)는 그 에이전트의 첫 Task가 끝날 때까지 — done이든 failed든 (addendum, brief-34 §3-9)
+    if ((e?.kind === 'task.done' || e?.kind === 'task.failed') && t.assigneeName) {
+      const a = this.last.get(`agent:${t.assigneeName}`);
+      if (a?.kind === 'agent.created' && a.data?.new === true) {
+        const off = this.put(a.id, { kind: 'agent.created', data: { ...a.data, new: false } });
+        if (off) out.push(off);
+      }
+    }
+    return out;
   }
 
   private taskLine(t: Task): Line | undefined {

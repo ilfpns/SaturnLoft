@@ -1,4 +1,5 @@
-import { mkdir, readdir, realpath } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { mkdir, readdir, realpath, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { koText, msg, type Msg } from '@oma/shared';
 import { CommandFailed } from '@oma/harness-core';
@@ -354,6 +355,18 @@ export class Worktrees {
     return { ok: true, commit: (await this.git(['rev-parse', 'HEAD'], cwd)).trim() };
   }
 
+  /** 등록 안 된 `<repo>.oma-wt/_fix-*` 폴더 지우기 (링크는 링크만, 다른 이름은 건드리지 않는다) */
+  private async removeStaleFix(wts: readonly { path: string }[]): Promise<void> {
+    const dir = worktreesRoot(this.root);
+    const registered = new Set(wts.map((w) => w.path));
+    for (const name of await readdir(dir).catch(() => [] as string[])) {
+      if (!name.startsWith('_fix-')) continue;
+      const path = join(dir, name);
+      if (registered.has(path)) continue;
+      await rm(path, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
   /**
    * 그 Task 브랜치가 체크아웃된 하네스 worktree에서 fn (D106). 없으면 임시 worktree(`<repo>.oma-wt/_fix-<브랜치>`)를 만들고 끝나면 지운다.
    * 작업 경로는 하네스 worktree만 (사용자 트리·다른 하네스 브랜치는 건드리지 않는다)
@@ -367,9 +380,11 @@ export class Worktrees {
       await this.assertOn(here.path, branch);
       return fn(here.path);
     }
-    const tmp = join(worktreesRoot(this.root), `_fix-${branch.slice(4).replace(/[^\w.-]/g, '-')}`);
+    // S28-6: 이름마다 새 꼬리 (남은 폴더와 겹치지 않게) + 등록 안 된 지난 `_fix-*` 폴더는 지운다 (충돌·수동 복사로 남은 것)
+    const tmp = join(worktreesRoot(this.root), `_fix-${branch.slice(4).replace(/[^\w.-]/g, '-')}-${randomBytes(4).toString('hex')}`);
     await mkdir(worktreesRoot(this.root), { recursive: true });
     await this.write(['worktree', 'prune']);
+    await this.removeStaleFix(wts);
     await this.write(['worktree', 'add', tmp, branch]);
     try {
       await this.assertOn(tmp, branch);

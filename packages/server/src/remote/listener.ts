@@ -56,6 +56,8 @@ export const REMOTE_READ_ROUTES: readonly string[] = [
   '/api/offices/:id/tasks',
   '/api/offices/:id/gates',
   '/api/offices/:id/conflicts',
+  // "지금 확인할 것" 개수만 (D109 배지 — 글·명령 없음, 목록 GET /api/offices/:id/inbox는 로컬 전용)
+  '/api/inbox/count',
 ];
 
 export const REMOTE_PAIR = '/api/remote/pair';

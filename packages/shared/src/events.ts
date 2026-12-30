@@ -2,7 +2,7 @@ import type { Gate, HarnessRuntimeState, Task } from './task.ts';
 import type { Conflict } from './conflicts.ts';
 import type { AgentWork, RepoState } from './git.ts';
 import type { RemoteStatus } from './remote.ts';
-import type { ProgressEvent } from './master.ts';
+import type { MasterHead, ProgressEvent } from './master.ts';
 
 export type AgentSource = 'claude-code' | 'codex' | 'gemini-cli' | 'api' | 'ollama' | 'webhook' | 'mcp';
 
@@ -218,6 +218,8 @@ export type ServerMessage =
   | { type: 'gates'; officeId: string; gates: Gate[] }
   /** Master 대화 진행 줄·카드 하나 (NS1a D118, 같은 id는 제자리 갱신) */
   | { type: 'progress'; officeId: string; event: ProgressEvent }
+  /** "지금 확인할 것" 개수·Master 머리가 바뀜 (목록은 GET …/inbox) */
+  | { type: 'inbox'; officeId: string; count: number; head: MasterHead }
   /** 오피스 충돌 목록 (검사할 때마다 전체: 해결 필요 + 자동 처리 기록) */
   | { type: 'conflicts'; officeId: string; conflicts: Conflict[] }
   /** Phone access status changed (local /ws only — never sent to phones): header "Phone access ON" indicator */

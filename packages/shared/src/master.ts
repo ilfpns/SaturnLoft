@@ -72,9 +72,14 @@ export interface ProposalCard {
   /** 오피스에 이미 있는 역할 중 제안이 고른 것 (NS1a: 새 역할 없음) */
   roles: string[];
   tierHint?: EffortTier;
-  /** 제안이 새 역할을 원했지만 NS1a에서는 만들지 않음 (NS1b) */
+  /** 제안이 새 역할을 원했지만 만들지 않음 (카탈로그 없이 검사했을 때) */
   deferredRoles?: string[];
-  state: 'open' | 'accepted' | 'dismissed';
+  /** 새 역할 블록 0..2 (D116, 서버가 검사해 다시 쓴 값) */
+  newRoles?: NewRoleCard[];
+  /** partial: 수락 중 새 역할 일부만 만들어짐 (sec-31 S31-3) — 다시 수락하면 이어서 한다 */
+  state: 'open' | 'partial' | 'accepted' | 'dismissed';
+  /** 이 카드가 이미 만든 새 역할 (다시 수락할 때 건너뛴다) */
+  createdRoles?: string[];
   /** 수락해서 생긴 목표 (리더 계획이 없으면 Task id) */
   goalId?: string;
   taskIds?: string[];
@@ -138,4 +143,101 @@ export interface QuestionData {
   state: 'queued' | 'asked' | 'open' | 'answered';
   answer?: string;
   by?: 'master' | 'user';
+}
+
+/** 제안 카드의 새 역할 블록 (brief-34 M1): 편집 가능 = name·description·base·paths(좁히기만)·kind */
+export interface NewRoleCard {
+  name: string;
+  /** herdr 이름 (`<prefix>-<name>`) */
+  agent: string;
+  base: string;
+  description: string;
+  /** 고칠 수 있는 곳 (비면 읽기 전용) */
+  paths: string[];
+  kind: 'claude' | 'codex';
+  /** base에서 온 권한 (보여 주기만) */
+  write: boolean;
+  git: 'none' | 'read' | 'write';
+}
+
+/** agent.created data — 새 행성 도착 연출 (brief-30 §44) */
+export interface AgentCreatedData {
+  agent: string;
+  role: string;
+  base: string;
+  kind: 'claude' | 'codex';
+  /** 행성 색 씨앗 (0–359, 이름 해시) */
+  colorSeed: number;
+  /** 첫 Task가 끝날 때까지 true (초록 테두리, 사용자 결정) */
+  new: boolean;
+}
+
+// ─── "지금 확인할 것" 함 (plan-16 §5.1 D109, brief-34 §3-1 내 차례 띠) ───────────────
+
+export type InboxKind =
+  | 'merge-main'
+  | 'gate'
+  | 'protected-review'
+  | 'permission'
+  | 'question'
+  | 'team-settings'
+  | 'plan-preview'
+  | 'contract-review'
+  | 'goal-escalated'
+  | 'task-failed';
+
+/** 항목의 버튼 하나: 이 API를 부르면 답이 된다 (웹은 label만 그린다) */
+export interface InboxAction {
+  id: string;
+  label: Msg;
+  method: 'POST' | 'PATCH';
+  url: string;
+  body?: Record<string, unknown>;
+}
+
+export interface InboxItem {
+  /** 안정 id: `gate:<id>` · `protected:<task>` · `perm:<agent>` · `question:<qid>` · `team-settings` · `preview:<goal>` · `contract:<task>` · `escalated:<goal>` · `failed:<cause>` */
+  id: string;
+  kind: InboxKind;
+  risk: 'low' | 'medium' | 'high';
+  /** 기다리기 시작한 시각 */
+  since: number;
+  /** 무엇 (한 줄) · 왜 묻는지 · 무시하면 (항상 "이 목표만 멈춰 있어요" 류) */
+  what: Msg;
+  why?: Msg;
+  ifIgnored: Msg;
+  /** 추천 버튼 하나 + 다른 선택 하나 (없을 수 있음). [자세히]는 link로 */
+  primary?: InboxAction;
+  secondary?: InboxAction;
+  link?: ProgressLink;
+  /** 같은 원인 묶음 (테스트 실패 3건) */
+  count?: number;
+  taskIds?: string[];
+  goalId?: string;
+  /** 진행 줄·대화 카드와 같은 id (한쪽에서 답하면 양쪽에서 닫힌다) */
+  feedId?: string;
+  /** team-settings: 역할 파일 변경과 설정 대기는 한 항목, 버튼은 따로 (design 합의) */
+  roles?: string[];
+  settingsPending?: boolean;
+}
+
+/** Master 머리 상태 칩 (서버가 정한다, 영어 소문자 그대로) */
+export type MasterChip = 'idle' | 'planning' | 'working' | 'waiting' | 'blocked';
+
+/** Master 머리 (D115 7상태 → 머리 다음 행동 1개) */
+export interface MasterHead {
+  chip: MasterChip;
+  /** D115: no-harness · lead-off · idle · working · waiting · handing-over · moved */
+  phase: 'no-harness' | 'lead-off' | 'idle' | 'working' | 'waiting' | 'handing-over' | 'moved';
+  /** 머리 다음 행동 (없으면 버튼 숨김) */
+  next?: 'setup' | 'start-lead' | 'take-over-here' | 'open-inbox';
+}
+
+/** GET /api/offices/:id/inbox */
+export interface OfficeInbox {
+  officeId: string;
+  items: InboxItem[];
+  /** 배지 숫자 (묶음은 1개로) */
+  count: number;
+  head: MasterHead;
 }
