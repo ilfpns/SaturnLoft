@@ -245,20 +245,14 @@ function RoleCard({ row, herdr, prefix, busy, auto, onEdit, onStart, onDelete }:
   );
 }
 
-/** pane 띄우기 확인: 실행할 명령을 그대로 보여 준다 */
+/**
+ * pane 띄우기 확인 (onb-3 U8): 먼저 쉬운 말 한 줄("에이전트 창 1개를 열어요 · 처음엔 '믿기'"),
+ * 실행할 명령·폴더·권한 모드는 "자세히 (개발자용)" 안에 그대로 보여 준다
+ */
 function StartConfirm({ plan, busy, onClose, onConfirm }: { plan: PaneStartPlan; busy: boolean; onClose: () => void; onConfirm: () => void }) {
   return (
     <Modal title={`${t('roles.start')} — ${plan.agent}`} onClose={onClose}>
-      <p className="modal-summary small">
-        {tRich(plan.tab.exists ? 'roles.startSplit' : 'roles.startNew', { tab: plan.tab.label })} {t('roles.cwd')} <span className="mono-sm">{plan.cwd}</span>
-      </p>
-      <pre className="modal-pre role-cmd">{(plan.commandsMsg?.map((m) => msgText(m)) ?? plan.commands).join('\n')}</pre>
-      {plan.permissionMode && (
-        <p className="note small">
-          {t('roles.permMode')} <code>{plan.permissionMode}</code> — {plan.permissionMode === 'auto' ? t('roles.permAuto') : t('auto.permNormal')}
-        </p>
-      )}
-      <p className="note small muted">{t('roles.trustNote')}</p>
+      <p className="modal-summary">{t('roles.startLead')}</p>
       {plan.blockers.length > 0 && (
         <div className="note err-text">
           {t('roles.blockers')}
@@ -269,12 +263,24 @@ function StartConfirm({ plan, busy, onClose, onConfirm }: { plan: PaneStartPlan;
           </ul>
         </div>
       )}
+      <More screen="pane-start-details" title={t('gi.details')}>
+        <p className="note small">
+          {tRich(plan.tab.exists ? 'roles.startSplit' : 'roles.startNew', { tab: plan.tab.label })} {t('roles.cwd')} <span className="mono-sm">{plan.cwd}</span>
+        </p>
+        <pre className="modal-pre role-cmd">{(plan.commandsMsg?.map((m) => msgText(m)) ?? plan.commands).join('\n')}</pre>
+        {plan.permissionMode && (
+          <p className="note small">
+            {t('roles.permMode')} <code>{plan.permissionMode}</code> — {plan.permissionMode === 'auto' ? t('roles.permAuto') : t('auto.permNormal')}
+          </p>
+        )}
+        <p className="note small muted">{t('roles.trustNote')}</p>
+      </More>
       <footer className="modal-foot">
         <button type="button" className="btn ghost" onClick={onClose} disabled={busy}>
           {t('common.cancel')}
         </button>
         <button type="button" className="btn primary" onClick={onConfirm} disabled={busy || plan.blockers.length > 0}>
-          {busy ? t('roles.starting') : t('ra.run')}
+          {busy ? t('roles.starting') : t('roles.startGo')}
         </button>
       </footer>
     </Modal>

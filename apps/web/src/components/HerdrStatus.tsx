@@ -69,6 +69,12 @@ export function harnessChip(paused: boolean, herdrMissing: boolean | undefined, 
   return 'running';
 }
 
+/**
+ * One install line to copy (onb-3 U3). Not set: there is no documented one-liner in this repo yet, and the app must not
+ * guess a `curl | sh` URL — until the user/master decides it, the guide link is the way (open question in onb-3-result)
+ */
+export const HERDR_INSTALL_CMD: string | null = null;
+
 /** The command that starts herdr (copy button) */
 export const HERDR_START_CMD = 'herdr';
 
@@ -137,6 +143,18 @@ export function HerdrRequirement({ check, busy, onRecheck, inlineRecheck = true 
         </span>
         {!check.installed && <HerdrButtons busy={busy} onRecheck={onRecheck} recheck={inlineRecheck} />}
       </div>
+      {/* onb-3 U3: what to do, in order — SaturnLoft doesn't install herdr itself (master decision) */}
+      {!check.installed && (
+        <p className="note small herdr-steps">
+          {t('hd.installSteps')}
+          {HERDR_INSTALL_CMD && (
+            <span className="herdr-start">
+              <code>{HERDR_INSTALL_CMD}</code>
+              <CopyButton text={HERDR_INSTALL_CMD} />
+            </span>
+          )}
+        </p>
+      )}
       {check.installed && !check.connected && <p className="note small">{t('hd.restart')}</p>}
       {check.connected && check.down === 'no-workspace' && <p className="note small">{t('hd.noWorkspace')}</p>}
     </>

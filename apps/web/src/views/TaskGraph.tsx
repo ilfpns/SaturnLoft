@@ -512,10 +512,17 @@ export function TaskGraph() {
 
       {classic && (mode === 'harness' || mode === 'locked' || mode === 'unreachable') && tasks.length > 0 && <GoalPanel tasks={tasks} budget={budget} />}
       <div className="graph-wrap">
-        <div className="graph-area">
+        <div className="graph-area" data-tour="tasks">
           {noHarness ? (
             officeId && notRepo ? (
-              <NotRepoCard info={notRepo} onRecheck={() => setCommittedSeq((n) => n + 1)} />
+              <NotRepoCard
+                info={notRepo}
+                officeId={officeId}
+                onNext={() => {
+                  setCommittedSeq((n) => n + 1);
+                  setHarnessOpen(true);
+                }}
+              />
             ) : officeId && committed ? (
               <CommittedOmaCard onRecheck={() => setCommittedSeq((n) => n + 1)} />
             ) : officeId ? (

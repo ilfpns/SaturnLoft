@@ -12751,3 +12751,76 @@ button.cx2-row-btn {
     bottom: var(--content-bottom);
   }
 }
+
+/* onb-3 U2: "Start a change history" offer (GitInitOffer: Getting started, Assign, Tasks, Welcome) */
+/* git-init offer (shared with Getting started, Assign, Tasks) */
+.gi {
+  display: grid;
+  gap: 10px;
+  margin: 8px 0;
+}
+.gi:focus {
+  outline: none;
+}
+.gi:focus-visible {
+  outline: 2px solid #8fb4ff;
+  outline-offset: 4px;
+}
+.gi-shield {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0;
+  line-height: var(--lh-body);
+}
+.gi-shield-icon {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: #7fd3a8;
+}
+.gi-line {
+  margin: 0;
+}
+.gi-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.gi-card {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #141826;
+  box-shadow: inset 0 0 0 1px #2b3245;
+}
+.gi-title {
+  margin: 0;
+  font-size: 15px;
+}
+.gi-facts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+}
+.gi-k {
+  color: var(--meta-ink);
+}
+.gi-excluded {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #2a2412;
+  box-shadow: inset 0 0 0 1px #5a4a1d;
+}
+.gi-excluded p {
+  margin: 0 0 4px;
+  color: #e7c873;
+}
+.gi-excluded ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.gi-dev {
+  margin: 0;
+  padding-left: 18px;
+}
+
