@@ -454,8 +454,12 @@ export class HarnessRuntime {
   // ─── 조작 ───────────────────────────────────────────
 
   /** 목표 → Harness.plan() → 대기열. 리더 planner면 계획 Task 하나 (H7b) */
-  async plan(goal: string, opts: { origin?: 'chat' } = {}): Promise<Task[]> {
-    const out = this.opts.planner.id === LEAD_PLANNER_ID ? await this.planWithLead(goal) : await this.enqueue(await this.opts.planner.plan(goal, this.opts.ctx), goal);
+  /**
+   * opts.role (NS1b): 리더 계획이 아닐 때(Task를 바로 넣을 때) 모든 Task를 이 역할에 — 대기열에 넣기 전에 정한다 (dispatch와 경합 없음).
+   * 리더 계획이면 무시 (planner가 오피스 역할에서 고른다 — 새 역할도 이미 파일로 있다)
+   */
+  async plan(goal: string, opts: { origin?: 'chat'; role?: string } = {}): Promise<Task[]> {
+    const out = this.opts.planner.id === LEAD_PLANNER_ID ? await this.planWithLead(goal, opts.role) : await this.enqueue(await this.opts.planner.plan(goal, this.opts.ctx), goal, undefined, opts.role);
     if (opts.origin) {
       // Master 대화의 [목표로 보내기] (plan-11 §3): 출처를 남긴다
       for (const t of out) {
@@ -480,10 +484,10 @@ export class HarnessRuntime {
    * 리더 계획 (plan-12 §3.1, D56 순서): 살아 있는 orchestrator pane → 오피스의 read-only `planner` 역할 → 나누지 않음(noop, 그렇다고 알림).
    * API/Ollama planner는 아직 없다
    */
-  private async planWithLead(goal: string): Promise<Task[]> {
-    if (!this.orchestration.acceptanceList) return this.enqueue(await noopHarness.plan(goal, this.opts.ctx), goal, msg('task.notSplitOff'));
+  private async planWithLead(goal: string, roleHint?: string): Promise<Task[]> {
+    if (!this.orchestration.acceptanceList) return this.enqueue(await noopHarness.plan(goal, this.opts.ctx), goal, msg('task.notSplitOff'), roleHint);
     const planner = await this.plannerRole();
-    if (!planner) return this.enqueue(await noopHarness.plan(goal, this.opts.ctx), goal, msg('task.notSplit'));
+    if (!planner) return this.enqueue(await noopHarness.plan(goal, this.opts.ctx), goal, msg('task.notSplit'), roleHint);
     const ids = new Set(this.state.tasks.map((t) => t.id));
     const goals = new Set(this.state.goals.map((g) => g.goalId));
     let goalId = newGoalId();
@@ -525,10 +529,11 @@ export class HarnessRuntime {
   }
 
   /** Harness가 돌려준 Task들 → 대기열 (note: 모든 Task에 붙일 사유, 예: 나누지 않았음) */
-  private async enqueue(planned: Task[], goal: string, note?: Msg): Promise<Task[]> {
+  private async enqueue(planned: Task[], goal: string, note?: Msg, roleHint?: string): Promise<Task[]> {
     const roles = await this.opts.roles();
     const names = new Set(roles.map((r) => r.name));
     const fallback = defaultRole(roles);
+    if (roleHint && names.has(roleHint)) planned = planned.map((t) => ({ ...t, role: roleHint }));
     const ids = new Set(this.state.tasks.map((t) => t.id));
     const rename = new Map<string, string>();
     for (const t of planned) {

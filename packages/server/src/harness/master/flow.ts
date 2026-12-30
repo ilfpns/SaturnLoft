@@ -287,12 +287,12 @@ export class MasterFlow {
       this.opts.log?.('master role created', { office: officeId, role: nr.name, base: nr.base, pane: isOmaError(started) ? 'failed' : started.state });
     }
     await this.emit(officeId, s, roleEvents);
-    const tasks = await rt.plan(proposalGoalText(check.value), { origin: 'chat' });
+    // 리더 계획이 없으면 (Task를 바로 넣음) 새 쓰기 역할 하나에 맡긴다 — 대기열에 넣기 전에 정해서 다른 담당에게 먼저 가지 않는다.
+    // 리더 계획이면 무시 (planner가 오피스 역할에서 고른다 — 새 역할 파일은 이미 있다)
+    const writer = newRoles.filter((r) => catalog.find((c) => c.name === r.base)?.permissions.write);
+    const tasks = await rt.plan(proposalGoalText(check.value), { origin: 'chat', ...(writer.length === 1 ? { role: writer[0]!.name } : {}) });
     const goalId = tasks.find((t) => t.planGoalId)?.planGoalId;
     const taskIds = tasks.map((t) => t.id);
-    // 리더 계획이 없으면 (Task 하나) 새 쓰기 역할 하나에 맡긴다 — 리더 계획이면 planner가 오피스 역할에서 고른다
-    const writer = newRoles.filter((r) => catalog.find((c) => c.name === r.base)?.permissions.write);
-    if (!goalId && writer.length === 1) for (const t of tasks) await rt.patch(t.id, { role: writer[0]!.name });
     const created = s.tracker.goalCreated(goalId, goalId ? [] : taskIds, { goal: check.value.goal, ...(check.value.tierHint ? { tier: check.value.tierHint } : {}), proposalId });
     const accepted = this.card(proposalId, check.value, o, catalog, { state: 'accepted', ...(goalId ? { goalId } : {}), taskIds, ...(createdRoles.size ? { createdRoles: [...createdRoles] } : {}) });
     const done = s.tracker.put(id, { kind: 'chat.proposal', data: accepted as unknown as Record<string, unknown> });
