@@ -405,9 +405,26 @@ export class HarnessRuntime {
   // ─── 조작 ───────────────────────────────────────────
 
   /** 목표 → Harness.plan() → 대기열. 리더 planner면 계획 Task 하나 (H7b) */
-  async plan(goal: string): Promise<Task[]> {
-    if (this.opts.planner.id === LEAD_PLANNER_ID) return this.planWithLead(goal);
-    return this.enqueue(await this.opts.planner.plan(goal, this.opts.ctx), goal);
+  async plan(goal: string, opts: { origin?: 'chat' } = {}): Promise<Task[]> {
+    const out = this.opts.planner.id === LEAD_PLANNER_ID ? await this.planWithLead(goal) : await this.enqueue(await this.opts.planner.plan(goal, this.opts.ctx), goal);
+    if (opts.origin) {
+      // Master 대화의 [목표로 보내기] (plan-11 §3): 출처를 남긴다
+      for (const t of out) {
+        const have = this.state.tasks.find((x) => x.id === t.id);
+        if (!have) continue;
+        have.origin = opts.origin;
+        t.origin = opts.origin;
+        this.emit(have);
+      }
+      await this.persist();
+    }
+    return out;
+  }
+
+  /** Master 대화 (plan-11 D79): orchestrator 역할과 herdr 러너 (없으면 undefined) */
+  async chatTarget(): Promise<{ lead: RoleDef | undefined; herdr: HerdrRunner | undefined; prefix: string; planner: string }> {
+    const roles = await this.opts.roles().catch(() => [] as RoleDef[]);
+    return { lead: roles.find((r) => r.orchestrator), herdr: this.herdr, prefix: this.prefix, planner: this.opts.planner.id };
   }
 
   /**

@@ -1,0 +1,332 @@
+import { createContext, useContext, useEffect, useState } from 'react';
+import type { Msg } from '@oma/shared';
+import { approveGate, focusAgentPane } from '../api.ts';
+import { useStore } from '../store.ts';
+import { msgText, t } from '../i18n/index.ts';
+import { relTime } from '../time.ts';
+import { acceptProposal, answerPermission, dismissProposal, fetchMergeCard, type MergeCard, type MergeDoneData, type PermissionWait, type ProgressEvent, type ProgressKind, type ProposalCard } from './masterFlow.ts';
+
+/**
+ * NS1a cards and progress lines in the Master chat (brief-34 §3-2–§3-4, dev2-38 API notes). Lines are server events
+ * (not agent text); card values that come from agents (goal text, criteria, summaries) are shown as plain text.
+ */
+
+export type ChatDot = 'done' | 'now' | 'wait' | 'next' | 'fail';
+
+/** what the chat input can be asked to do from a card */
+export interface ChatActions {
+  /** merge card "ask for changes": prefill the input with "Changes:" and send it as a rework for one of these Tasks */
+  rework(taskIds: string[]): void;
+}
+export const ChatActionsContext = createContext<ChatActions>({ rework: () => undefined });
+
+const str = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
+const num = (v: unknown): number => (typeof v === 'number' ? v : 0);
+const isMsg = (v: unknown): v is Msg => typeof v === 'object' && v !== null && typeof (v as { code?: unknown }).code === 'string';
+const reasonOf = (v: unknown): string => (isMsg(v) ? msgText(v, '') : str(v));
+
+const DOT: Partial<Record<ProgressKind, ChatDot>> = {
+  'chat.proposal.invalid': 'fail',
+  'role.rejected': 'next',
+  'task.working': 'now',
+  'task.dispatched': 'now',
+  'test.failed': 'fail',
+  'review.failed': 'fail',
+  'task.failed': 'fail',
+  'goal.escalated': 'fail',
+  'protected.waiting': 'wait',
+  held: 'wait',
+  'merge.waiting': 'wait',
+  'pane.waitingPermission': 'wait',
+  'question.asked': 'wait',
+  'role.proposed': 'wait',
+};
+export const dotOf = (e: ProgressEvent): ChatDot => DOT[e.kind] ?? 'done';
+
+/** one line of text for an event (brief-34 M2 table; no 이(가)-style particles) */
+export function eventText(e: ProgressEvent): string {
+  const d = e.data ?? {};
+  const title = str(d.title);
+  const who = e.agent ?? e.role ?? '';
+  switch (e.kind) {
+    case 'chat.proposal.invalid':
+      return t('ev.proposalInvalid', { reason: reasonOf(d.reason) });
+    case 'role.proposed':
+      return t('ev.roleProposed', { role: e.role ?? str(d.role) });
+    case 'role.accepted':
+      return t('ev.roleAccepted', { role: e.role ?? str(d.role) });
+    case 'role.rejected':
+      return t('ev.roleRejected', { role: e.role ?? str(d.role) });
+    case 'agent.created':
+      return t('ev.agentCreated', { agent: who });
+    case 'pane.started':
+      return t('ev.paneStarted', { agent: who });
+    case 'pane.waitingPermission':
+      return t(str(d.state) === 'waiting' ? 'ev.permWaiting' : 'ev.permDone', { agent: who });
+    case 'goal.created':
+      return t('ev.goalCreated', { goal: str(d.goal) || title });
+    case 'plan.ready':
+      return t('ev.planReady', { n: num(d.tasks) });
+    case 'task.dispatched':
+      return t('ev.taskDispatched', { title });
+    case 'task.working':
+      return who ? t('ev.taskWorking', { agent: who, title }) : t('ev.taskWorkingNoAgent', { title });
+    case 'test.passed':
+      return t('ev.testPassed', { title });
+    case 'test.failed':
+      return t('ev.testFailed', { title, n: num(d.tried) });
+    case 'review.passed':
+      return t('ev.reviewPassed', { title });
+    case 'review.failed':
+      return t('ev.reviewFailed', { title, n: num(d.blocking) });
+    case 'protected.waiting':
+      return t('ev.protected', { title });
+    case 'replan.done':
+      return t('ev.replan');
+    case 'goal.escalated':
+      return t('ev.escalated');
+    case 'task.failed':
+      return t('ev.taskFailed', { title });
+    case 'task.done':
+      return t('ev.taskDone', { title });
+    case 'held':
+      return t('ev.held', { reason: reasonOf(d.reason) || title });
+    case 'merge.waiting':
+      return t('ev.mergeWaiting');
+    case 'merge.done':
+      return t('ev.mergeDone');
+    case 'goal.done':
+      return t('ev.goalDone', { done: num(d.criteriaPassed), total: num(d.criteria) });
+    case 'question.asked':
+      return t('ev.question', { text: str(d.text) });
+    case 'question.answered':
+      return t('ev.answered', { text: str(d.answer) || str(d.text) });
+    case 'chat.proposal':
+      return t('ev.proposal');
+  }
+}
+
+/** which events become a card instead of a line */
+export function cardKind(e: ProgressEvent): 'proposal' | 'merge' | 'merge-done' | 'permission' | undefined {
+  if (e.kind === 'chat.proposal') return 'proposal';
+  if (e.kind === 'merge.waiting') return 'merge';
+  if (e.kind === 'merge.done') return 'merge-done';
+  if (e.kind === 'pane.waitingPermission' && str(e.data?.state) === 'waiting') return 'permission';
+  return undefined;
+}
+
+/** a progress line's link → the screen it opens */
+export function openLink(officeId: string, e: ProgressEvent): (() => void) | undefined {
+  const l = e.link;
+  if (!l) return undefined;
+  const s = () => useStore.getState();
+  if (l.kind === 'task') return () => s().openTask(officeId, l.id);
+  if (l.kind === 'goal' || l.kind === 'plan') return () => s().openTask(officeId, undefined, 'goal');
+  if (l.kind === 'gate') return () => s().openTask(officeId, undefined, 'gates');
+  return undefined;
+}
+
+function useBusy(): [boolean, string | undefined, (fn: () => Promise<unknown>) => Promise<void>] {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await fn();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return [busy, error, run];
+}
+
+const setLine = (officeId: string, e: unknown) => {
+  if (e && typeof e === 'object' && typeof (e as ProgressEvent).id === 'string') {
+    const s = useStore.getState();
+    s.setProgress(officeId, [...(s.progress[officeId] ?? []).filter((x) => x.id !== (e as ProgressEvent).id), e as ProgressEvent]);
+  }
+};
+
+/** "이걸 목표로 만들까요?" (D117). Decided → one folded line */
+function ProposalView({ officeId, e, now }: { officeId: string; e: ProgressEvent; now: number }) {
+  const card = e.data as unknown as ProposalCard;
+  const [busy, error, run] = useBusy();
+  if (!card || typeof card.goal !== 'string') return null;
+  if (card.state !== 'open')
+    return (
+      <li className="mc-card folded">
+        <span className="mc-card-ok" aria-hidden>
+          ✓
+        </span>
+        <span className="ez-ell">{card.state === 'accepted' ? t('mc.propAccepted', { goal: card.goal }) : t('mc.propDismissed')}</span>
+        <span className="mc-time">{relTime(e.at, now)}</span>
+      </li>
+    );
+  return (
+    <li className="mc-card" aria-label={t('mc.propTitle')}>
+      <p className="mc-card-title">{t('mc.propTitle')}</p>
+      <p className="mc-card-goal">{card.goal}</p>
+      {card.criteria.length > 0 && (
+        <ul className="mc-card-list">
+          {card.criteria.slice(0, 8).map((c, i) => (
+            <li key={i}>{c}</li>
+          ))}
+        </ul>
+      )}
+      {card.deferredRoles && card.deferredRoles.length > 0 && <p className="mc-card-note">{t('mc.propRolesLater', { roles: card.deferredRoles.join(', ') })}</p>}
+      {error && (
+        <p className="mc-err err-text" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="mc-btns">
+        <button type="button" className="btn sm quiet" disabled={busy} onClick={() => void run(async () => setLine(officeId, await dismissProposal(officeId, card.proposalId)))}>
+          {t('mc.propDismiss')}
+        </button>
+        <button type="button" className="btn sm primary" disabled={busy} onClick={() => void run(async () => setLine(officeId, await acceptProposal(officeId, card.proposalId)))}>
+          {t('mc.propAccept')}
+        </button>
+      </div>
+    </li>
+  );
+}
+
+/** "바뀐 내용을 프로젝트에 합칠까요?" (brief-34 M3) — main merges always ask (D108) */
+function MergeView({ officeId, e }: { officeId: string; e: ProgressEvent }) {
+  const gateId = str(e.data?.gateId) || e.link?.id || '';
+  const [card, setCard] = useState<MergeCard>();
+  const [busy, error, run] = useBusy();
+  const { rework } = useContext(ChatActionsContext);
+  useEffect(() => {
+    let alive = true;
+    if (gateId) fetchMergeCard(officeId, gateId).then((c) => alive && setCard(c), () => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [officeId, gateId, e.at]);
+  if (!card) return <li className="mc-card">{t('ev.mergeWaiting')}</li>;
+  const tests = card.tests.filter((x) => x.ok).length;
+  const reviewed = card.reviews.length > 0 && card.reviews.every((r) => r.blocking === 0);
+  return (
+    <li className="mc-card" aria-label={t('mc.mergeTitle')}>
+      <p className="mc-card-title">{t('mc.mergeTitle')}</p>
+      <p className="mc-card-note">{card.reviewedBy.length ? t('mc.mergeByReviewed', { by: card.by.join(', '), rev: card.reviewedBy.join(', ') }) : t('mc.mergeBy', { by: card.by.join(', ') })}</p>
+      <ul className="mc-card-list plain">
+        <li>{t('mc.mergeFiles', { n: card.files.total, a: card.files.added, m: card.files.changed, d: card.files.deleted })}</li>
+        <li>{[card.tests.length ? t('mc.mergeTests', { n: tests, total: card.tests.length }) : '', reviewed ? t('mc.mergeReviewed') : ''].filter(Boolean).join(' · ') || t('mc.mergeNoChecks')}</li>
+        {card.revertible && <li className="mc-card-strong">{t('mc.mergeRevert')}</li>}
+      </ul>
+      <details className="mc-card-dev">
+        <summary>{t('mc.mergeDev')}</summary>
+        <p className="mono-sm">
+          {card.from} → {card.to}
+        </p>
+        <ul className="mc-card-list plain mono-sm">
+          {card.commits.slice(0, 10).map((c) => (
+            <li key={c.short}>
+              {c.short} {c.subject}
+            </li>
+          ))}
+        </ul>
+      </details>
+      {error && (
+        <p className="mc-err err-text" role="alert">
+          {error}
+        </p>
+      )}
+      {card.status === 'pending' ? (
+        <div className="mc-btns">
+          <button type="button" className="btn sm quiet" onClick={() => rework(card.taskIds)}>
+            {t('mc.mergeRework')}
+          </button>
+          <button type="button" className="btn sm" onClick={() => useStore.getState().openTask(officeId, undefined, 'gates')}>
+            {t('mc.mergeView')}
+          </button>
+          <button type="button" className="btn sm primary" disabled={busy} onClick={() => void run(() => approveGate(officeId, card.gateId))}>
+            {t('mc.mergeGo')}
+          </button>
+        </div>
+      ) : (
+        <p className="mc-card-note">{card.status === 'approved' ? t('ev.mergeDone') : t('mc.mergeRejected')}</p>
+      )}
+    </li>
+  );
+}
+
+/** after the main merge: the summaries (agent output) and the files */
+function MergeDoneView({ e, now }: { e: ProgressEvent; now: number }) {
+  const d = e.data as unknown as MergeDoneData | undefined;
+  const sym = { A: '+', M: '~', D: '−' } as const;
+  return (
+    <li className="mc-card done">
+      <p className="mc-card-title">
+        {t('ev.mergeDone')} <span className="mc-time">{relTime(e.at, now)}</span>
+      </p>
+      {d?.summaries?.map((s) => (
+        <div key={s.taskId} className="mc-card-sum">
+          <div className="mc-meta">
+            <span className="mc-who">{s.title}</span>
+            <span className="mc-tag">{t('mc.agentOutput')}</span>
+          </div>
+          <pre className="mc-text mc-out">{s.text}</pre>
+        </div>
+      ))}
+      {d?.files && d.files.length > 0 && (
+        <ul className="mc-files mono-sm">
+          {d.files.slice(0, 40).map((f) => (
+            <li key={f.path} className={`f-${f.status}`}>
+              <span aria-hidden>{sym[f.status]}</span> {f.path}
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+/** "이 명령을 실행해도 될까요?" — one-time allow only (M9); "always" lives in team settings */
+function PermissionView({ officeId, e }: { officeId: string; e: ProgressEvent }) {
+  const w = e.data as unknown as PermissionWait;
+  const [busy, error, run] = useBusy();
+  if (!w || typeof w.command !== 'string') return null;
+  const agent = w.agent ?? e.agent ?? '';
+  return (
+    <li className="mc-card perm" aria-label={t('mc.permTitle')}>
+      <p className="mc-card-title">{t('mc.permTitle')}</p>
+      <p className="mc-card-note">
+        {agent} · {w.tool} · {w.writes ? t('mc.permWrites') : t('mc.permReads')}
+      </p>
+      <pre className="mc-cmd">{w.command}</pre>
+      {!w.oneTimeAllowed && w.refusal && <p className="mc-card-note warn">{msgText(w.refusal, '')}</p>}
+      {error && (
+        <p className="mc-err err-text" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="mc-btns">
+        <button type="button" className="btn sm quiet" onClick={() => void focusAgentPane(officeId, agent).catch(() => undefined)}>
+          {t('mc.permTerminal')}
+        </button>
+        <button type="button" className="btn sm" disabled={busy} onClick={() => void run(() => answerPermission(officeId, agent, 'deny', w.fingerprint))}>
+          {t('mc.permDeny')}
+        </button>
+        {w.oneTimeAllowed && (
+          <button type="button" className="btn sm primary" disabled={busy} onClick={() => void run(() => answerPermission(officeId, agent, 'allow', w.fingerprint))}>
+            {t('mc.permOnce')}
+          </button>
+        )}
+      </div>
+      <p className="mc-card-small">{t('mc.permAlways')}</p>
+    </li>
+  );
+}
+
+export function EventCard({ kind, officeId, e, now }: { kind: NonNullable<ReturnType<typeof cardKind>>; officeId: string; e: ProgressEvent; now: number }) {
+  if (kind === 'proposal') return <ProposalView officeId={officeId} e={e} now={now} />;
+  if (kind === 'merge') return <MergeView officeId={officeId} e={e} />;
+  if (kind === 'merge-done') return <MergeDoneView e={e} now={now} />;
+  return <PermissionView officeId={officeId} e={e} />;
+}

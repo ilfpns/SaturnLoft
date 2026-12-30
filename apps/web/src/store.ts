@@ -1,5 +1,8 @@
 import { create } from 'zustand';
 import { allowedView, REMOTE } from './remote/mode.ts';
+import { agentsInOffice, masterSelection } from './offices.ts';
+import { pickMainAgent } from './control.ts';
+import { isProgressMessage, upsertEvent, type ProgressEvent } from './universe/masterFlow.ts';
 import type { AgentEvent, AgentState, Conflict, Gate, HarnessRuntimeState, RepoState, ServerMessage, Task } from '@oma/shared';
 
 /** home = phone home (remote mode only, "needs you" first) · phone = Settings > Phone access (laptop only) */
@@ -222,6 +225,13 @@ export interface Store extends Data {
   setConnected: (on: boolean) => void;
   setView: (view: View) => void;
   select: (id: string | null) => void;
+  /** NS1a Master progress lines per office (feed + ws `progress`, same id = same line) */
+  progress: Record<string, ProgressEvent[]>;
+  setProgress: (officeId: string, events: ProgressEvent[]) => void;
+  /** "Talk to Master" (dev3-46): bumps when the Master panel's chat input should take focus */
+  chatFocus: number;
+  /** select this project's Master (lead agent or the synthetic one) with the chat input focused */
+  talkToMaster: (masterId: string) => void;
   /** 저장소 패널 (지금 오피스) — 에이전트 패널과 번갈아 연다 */
   repoOpen: boolean;
   repoFocus: RepoFocus | null;
@@ -295,7 +305,15 @@ export const useStore = create<Store>((set) => ({
   helpOpen: false,
   setHelpOpen: (helpOpen) => set({ helpOpen }),
   assignFor: null,
-  openAssign: (assignFor) => set({ assignFor }),
+  // brief-34 §3-1: in the universe, "Hand off work" (head button, Getting started, Tasks) opens the Master panel's chat with
+  // the input focused — one place to hand off work. Classic keeps the Assign dialog
+  openAssign: (assignFor) =>
+    set((s) => {
+      if (s.classicView || REMOTE) return { assignFor };
+      if (s.officeId !== assignFor) storageSet(LAST_OFFICE_KEY, assignFor);
+      const master = masterSelection(pickMainAgent(agentsInOffice(s.agents, assignFor), s.mainPinned), assignFor);
+      return { assignFor: null, view: 'office', officeId: assignFor, selectedAgentId: master, repoOpen: false, waitingOpen: false, chatFocus: Date.now() };
+    }),
   closeAssign: () => set({ assignFor: null }),
   firstRunHidden: storageGet(FIRST_RUN_KEY) === '1',
   setFirstRunHidden: (hidden) => {
@@ -342,6 +360,9 @@ export const useStore = create<Store>((set) => ({
         next.snapshotSeq = s.snapshotSeq + 1;
         next.synced = s.connected;
       }
+      // NS1a: a Master progress line (wt/ns1 server) — update that office's list in place
+      const pm: unknown = msg;
+      if (isProgressMessage(pm)) next.progress = { ...s.progress, [pm.officeId]: upsertEvent(s.progress[pm.officeId] ?? [], pm.event) };
       // 열어 둔 에이전트가 지워지면 패널도 닫는다
       if (msg.type === 'agent-removed' && s.selectedAgentId === msg.id) next.selectedAgentId = null;
       return next;
@@ -353,6 +374,10 @@ export const useStore = create<Store>((set) => ({
     set((s) => ({ view: allowedView(view, REMOTE), waitingOpen: false, ...(view === 'lobby' && !s.classicView ? { selectedAgentId: null, repoOpen: false, waitingAfterZoom: false } : {}) })),
   select: (selectedAgentId) =>
     set((s) => (selectedAgentId && s.view === 'lobby' && !s.classicView ? {} : { selectedAgentId, repoOpen: selectedAgentId ? false : s.repoOpen, ...(s.selectedAgentId !== selectedAgentId ? { waitingOpen: false } : {}) })),
+  progress: {},
+  setProgress: (officeId, events) => set((s) => ({ progress: { ...s.progress, [officeId]: [...events].sort((a, b) => a.firstAt - b.firstAt) } })),
+  chatFocus: 0,
+  talkToMaster: (masterId) => set({ selectedAgentId: masterId, repoOpen: false, waitingOpen: false, chatFocus: Date.now() }),
   repoOpen: false,
   repoFocus: null,
   setRepoOpen: (repoOpen, focus) => set((s) => ({ repoOpen, repoFocus: focus ?? null, selectedAgentId: repoOpen ? null : s.selectedAgentId })),

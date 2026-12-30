@@ -25,6 +25,8 @@ import { registerHarnessSecurityRoutes } from './routes/harnessSecurity.ts';
 import { registerRuntimeRoutes } from './routes/harnessRuntime.ts';
 import { registerConflictRoutes } from './routes/conflicts.ts';
 import { registerAutoStartRoutes, registerRoleRoutes } from './routes/roles.ts';
+import { registerChatRoutes } from './routes/chat.ts';
+import { ChatService, type ChatServiceOptions } from './harness/chat/service.ts';
 import { RoleService } from './harness/oma/roles.ts';
 import { herdrNotRunning, noWorkspace, PaneStarter } from './harness/oma/paneStart.ts';
 import { AutoStarter, type AutoStarterOptions, type AutoStartRuntimeView } from './harness/oma/autoStart.ts';
@@ -87,6 +89,8 @@ export interface AppOptions {
   runtimeOptions?: Pick<HarnessRuntimesOptions, 'runtime' | 'scanMs'>;
   /** 빠진 역할 자동 시작 옵션 덮어쓰기 (테스트: 주기·시계·한도) */
   autoStartOptions?: Pick<AutoStarterOptions, 'pollMs' | 'settleMs' | 'retryMs' | 'maxPanes' | 'now'>;
+  /** Master chat timing (tests: tickMs 0, echoDelayMs 0) */
+  chatOptions?: Pick<ChatServiceOptions, 'tickMs' | 'echoDelayMs' | 'now' | 'turns'>;
   /** 하네스 worktree·통합 머지·게이트용 git (기본: 쓰기 화이트리스트 GitRunner). false = worktree 없이 직렬 */
   runtimeGit?: GitPort | false;
   /** GET /api/info·snapshot.version 덮어쓰기 (기본: OMA_PORT 또는 4317, serverVersion(), defaultActionLog()) */
@@ -125,7 +129,7 @@ const WEBHOOK_SOURCE: SourceStatus = { id: 'webhook', detected: true, running: t
 /** Fastify 앱을 만든다. listen은 호출하지 않는다 (테스트에서 inject로 쓴다). */
 export async function buildApp(
   opts: AppOptions = {},
-): Promise<{ app: FastifyInstance; bus: Bus; llm: LlmClient; harness: Harness; runtimes: HarnessRuntimes; conflicts: ConflictScanner; remote: RemoteManager }> {
+): Promise<{ app: FastifyInstance; bus: Bus; llm: LlmClient; harness: Harness; runtimes: HarnessRuntimes; conflicts: ConflictScanner; remote: RemoteManager; chat: ChatService }> {
   const bus = opts.bus ?? new Bus();
   const app = Fastify({ logger: opts.logger ?? false });
   // 홈 경로는 ~로 줄여 보여 준다
@@ -398,6 +402,11 @@ export async function buildApp(
     ...(onRoleWritten ? { onRoleWritten } : {}),
   });
   registerAutoStartRoutes(app, autoStarter, officeGuard);
+  // Master chat (plan-11 D79): laptop only, CSRF + office lock guard
+  const chat = new ChatService({ runtimes, ...opts.chatOptions, log: (m, extra) => app.log.info(extra ?? {}, m) });
+  chat.start();
+  app.addHook('onClose', async () => chat.stop());
+  registerChatRoutes(app, chat, officeGuard);
   const skillOpts: SkillOptions = { home: opts.skillOptions?.home ?? home, ...(opts.skillOptions?.source ? { source: opts.skillOptions.source } : {}) };
   registerRoleRoutes(app, roleService, { status: () => skillStatus(skillOpts), install: (body) => installSkill(skillOpts, body) }, officeGuard);
 
@@ -484,5 +493,5 @@ export async function buildApp(
     clients.clear();
   });
 
-  return { app, bus, llm, harness, runtimes, conflicts: scanner, remote };
+  return { app, bus, llm, harness, runtimes, conflicts: scanner, remote, chat };
 }

@@ -23,6 +23,13 @@ export function projectStatusLine(o: Pick<OfficeSummary, 'total' | 'working' | '
   return t('proj.line', { word, n: o.total });
 }
 
+/** the Master selection when the project has no lead agent — the center planet is still selectable (dev3-46) */
+export const MASTER_SEL_PREFIX = 'master:';
+export const masterSel = (officeId: string): string => `${MASTER_SEL_PREFIX}${officeId}`;
+export const isMasterSel = (id: string | null | undefined): boolean => !!id && id.startsWith(MASTER_SEL_PREFIX);
+/** what "Master" selects in a project: its lead (main) agent, else the synthetic Master */
+export const masterSelection = (mainId: string | undefined, officeId: string): string => mainId ?? masterSel(officeId);
+
 export function officeOf(a: AgentState): AgentOffice {
   const o = a.office ?? LOUNGE_OFFICE;
   // 공용 라운지 이름은 지금 언어로 (서버는 한국어 이름을 보낸다)

@@ -304,11 +304,11 @@ export class HarnessRuntimes {
     return isOmaError(r) ? r : redactDeep(r.snapshot());
   }
 
-  async plan(officeId: string, goal: string): Promise<{ planner: string; tasks: Task[] } | OmaError> {
+  async plan(officeId: string, goal: string, opts?: { origin?: 'chat' }): Promise<{ planner: string; tasks: Task[] } | OmaError> {
     const r = await this.get(officeId);
     if (isOmaError(r)) return r;
     try {
-      return { planner: this.opts.planner.id, tasks: redactDeep(await r.plan(goal)) };
+      return { planner: this.opts.planner.id, tasks: redactDeep(await r.plan(goal, opts)) };
     } catch (err) {
       this.opts.log?.('harness.plan failed', { err: String(err), harness: this.opts.planner.id });
       return omaError(500, msg('harness.planFailed'));

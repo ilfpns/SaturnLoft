@@ -1,3 +1,4 @@
+import { roleWord } from '../agentRole.ts';
 import { useMemo } from 'react';
 import type { AgentState, Gate, Task } from '@oma/shared';
 import { StarIcon } from '../components/StarIcon.tsx';
@@ -45,6 +46,8 @@ function Assignee({ task, agents }: { task: Task; agents: Record<string, AgentSt
     <span className="tb-who">
       {star ? <StarIcon agent={star} size={14} /> : <span aria-hidden>☆</span>}
       {name}
+      {/* dev3-47: the role next to the agent ("oma-dev · backend") */}
+      {roleWord(name, task.role) && <span className="role-of"> · {task.role}</span>}
     </span>
   );
 }

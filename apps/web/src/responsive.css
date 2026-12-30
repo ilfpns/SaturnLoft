@@ -572,6 +572,11 @@
     border-radius: 20px 20px 0 0;
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 6%), 0 -20px 40px rgb(0 0 0 / 55%);
   }
+  /* universe (< 760 has the bottom tab bar): the sheet ends above it, so its bottom row (Master chat input) stays reachable */
+  .shell.u-mode .side {
+    inset: 8vh 0 var(--tabbar-h, 64px) 0 !important;
+    max-height: none;
+  }
   /* grabber at the top of the sheet */
   .shell .side::after {
     content: '';
@@ -769,15 +774,12 @@
 @media (max-width: 1023px) {
   .first-run-n,
   .first-run-text,
-  .assign-ex-label,
-  .assign-sum-label,
   .assign-help,
   .gp-label {
     font-size: var(--fs-meta);
   }
   .first-run-steps .btn,
-  .first-run-head .close,
-  .assign-chip {
+  .first-run-head .close {
     min-height: var(--tap);
     min-width: var(--tap);
   }

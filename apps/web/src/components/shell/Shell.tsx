@@ -444,8 +444,11 @@ function RailFoot() {
           <div className="foot-menu" role="menu" aria-label={t('lang.toggle')} ref={menu} onKeyDown={onMenuKey}>
             {LANGS.map((l) => (
               <button key={l} type="button" role="menuitemradio" aria-checked={lang === l} className="foot-menu-item" lang={l} onClick={() => pick(l)}>
-                <span className="ez-grow">{selfName(l)}</span>
-                {lang === l && <LucideIcon name="check" size={14} />}
+                <span className="foot-menu-label">{selfName(l)}</span>
+                {/* the check column is kept on every row, so the names line up */}
+                <span className="foot-menu-check" aria-hidden>
+                  {lang === l && <LucideIcon name="check" size={14} />}
+                </span>
               </button>
             ))}
           </div>

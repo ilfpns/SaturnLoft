@@ -566,6 +566,9 @@ describe('remote allowlist (M6)', () => {
         'GET /ws',
       ].sort(),
     );
+    // Master chat (plan-11 D79) is laptop-only: neither its read nor its write is on the phone listener
+    expect(l.routes).not.toContain('GET /api/offices/:id/chat');
+    expect(l.routes).not.toContain('POST /api/offices/:id/chat');
   });
 
   it('non-listed GETs are 404 and mutations are 405 remotely, while still working locally', async () => {
