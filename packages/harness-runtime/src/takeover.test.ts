@@ -121,6 +121,14 @@ describe('lock v2 fields for takeover', () => {
     expect(await releaseLock(dir, env(100, A.instanceId))).toBe(true);
   });
 
+  it('qa-27 U4: the lock records the holder\'s web port (valid ports only)', async () => {
+    expect(await acquireLock(dir, { ...env(100, A.instanceId), port: 4427 })).toMatchObject({ ok: true, lock: { port: 4427 } });
+    expect(await readLock(dir)).toMatchObject({ port: 4427 });
+    await releaseLock(dir, env(100, A.instanceId));
+    expect((await acquireLock(dir, { ...env(100, A.instanceId), port: 70000 })).ok).toBe(true);
+    expect((await readLock(dir))?.port).toBeUndefined();
+  });
+
   it('cleans the host read from the file (control/bidi, 64 chars) and refuses a non-integer pid', async () => {
     expect(cleanHost(`a\u0000b‮c${'x'.repeat(100)}`)).toHaveLength(64);
     await writeFile(join(dir, '.oma/lock'), JSON.stringify({ harness: 'oh-my-agents', pid: 1.5, host: 'x', startedAt: '' }));

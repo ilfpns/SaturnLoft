@@ -34,9 +34,9 @@ const NAV: { view: View; icon: IconName; label: () => string }[] = [
 
 /** Phone (view only, slice 1): home first; no task graph (goal box, harness controls) and no connections (settings) */
 const REMOTE_NAV: typeof NAV = [{ view: 'home', icon: 'home', label: () => t('rm.home') }, ...NAV.filter((n) => n.view === 'lobby' || n.view === 'office' || n.view === 'dashboard')];
-/** brief-27 §3-4: one "Universe" item (lobby + office are its levels) · Dashboard · Tasks · Connections */
-// brief-27 §3-8: no "Tasks" item — Tasks opens from a dashboard project row or "···" › Tasks
-const UNIVERSE_NAV: typeof NAV = [{ view: 'office', icon: 'office', label: () => t('u.tab') }, ...NAV.filter((n) => n.view !== 'lobby' && n.view !== 'office' && n.view !== 'graph')];
+/** brief-27 §3-4: one "Universe" item (lobby + office are its levels) · Dashboard · Tasks · Connections · Mobile */
+// qa-27 U6: Tasks (results and approvals) is a menu item again — it was only under "···" and the dashboard project rows
+const UNIVERSE_NAV: typeof NAV = [{ view: 'office', icon: 'office', label: () => t('u.tab') }, ...NAV.filter((n) => n.view !== 'lobby' && n.view !== 'office')];
 const navItems = (universe = false) => (REMOTE ? REMOTE_NAV : universe ? UNIVERSE_NAV : NAV);
 /** 위쪽 경로에서 로고 글씨로 쓰는 화면 이름 (brief-30 §12) */
 const WORDMARK: Partial<Record<View, 'wm.space' | 'wm.dashboard' | 'wm.connections' | 'wm.mobile'>> = { lobby: 'wm.space', dashboard: 'wm.dashboard', connections: 'wm.connections', phone: 'wm.mobile' };

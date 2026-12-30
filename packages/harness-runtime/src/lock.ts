@@ -33,6 +33,8 @@ export interface LockEnv {
   pid?: number;
   /** 이 서버의 instanceId (테스트용). 기본: pid를 주지 않았으면 INSTANCE_ID */
   instanceId?: string;
+  /** this server's local web port, written into the lock so another SaturnLoft can say where the holder is (qa-27 U4) */
+  port?: number;
   host?: string;
   /** 이 컴퓨터의 고정 id (테스트용). 기본: machineId() */
   hostId?: string | null;
@@ -147,6 +149,7 @@ function parseLock(text: string): HarnessLock | undefined {
     for (const k of ['hostId', 'pidStartedAt', 'heartbeatAt'] as const) if (typeof v[k] === 'string' && v[k]) lock[k] = v[k].slice(0, 64);
     if (typeof v.instanceId === 'string' && /^[0-9a-f]{8,64}$/.test(v.instanceId)) lock.instanceId = v.instanceId;
     if (v.state === 'handing-over') lock.state = 'handing-over';
+    if (Number.isInteger(v.port) && v.port! > 0 && v.port! < 65536) lock.port = v.port!;
     return lock;
   } catch {
     return undefined;
@@ -208,6 +211,7 @@ async function myLock(env: LockEnv): Promise<HarnessLock> {
     host: m.host,
     ...(m.hostId ? { hostId: m.hostId } : {}),
     ...(m.instanceId ? { instanceId: m.instanceId } : {}),
+    ...(env.port && Number.isInteger(env.port) && env.port > 0 && env.port < 65536 ? { port: env.port } : {}),
     ...(started !== undefined ? { pidStartedAt: new Date(started).toISOString() } : {}),
     heartbeatAt: now,
   };

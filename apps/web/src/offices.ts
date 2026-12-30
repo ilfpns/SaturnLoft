@@ -11,6 +11,8 @@ export interface OfficeSummary extends AgentOffice {
   working: number;
   waiting: number;
   errors: number;
+  /** finished agents (qa-27 U14: done, not "sleeping") */
+  done?: number;
   mainId?: string;
 }
 
@@ -18,8 +20,9 @@ export interface OfficeSummary extends AgentOffice {
  * 프로젝트 보조 줄 (brief-30 §7 correction): "<가장 급한 상태> · N agents".
  * 급한 순서 waiting > failing > working > sleeping. 한국어 화면에서도 같은 영어 (칩 단어와 같다). 앞에 기호는 없다 (타일이 이미 보여 준다)
  */
-export function projectStatusLine(o: Pick<OfficeSummary, 'total' | 'working' | 'waiting' | 'errors'>): string {
-  const word = o.waiting > 0 ? t('st.waiting') : o.errors > 0 ? t('status.errorShort') : o.working > 0 ? t('st.tool') : t('st.idle');
+export function projectStatusLine(o: Pick<OfficeSummary, 'total' | 'working' | 'waiting' | 'errors' | 'done'>): string {
+  // qa-27 U14: a project whose agents all finished is "done", not "sleeping"
+  const word = o.waiting > 0 ? t('st.waiting') : o.errors > 0 ? t('status.errorShort') : o.working > 0 ? t('st.tool') : o.total > 0 && (o.done ?? 0) >= o.total ? t('st.done') : t('st.idle');
   return t('proj.line', { word, n: o.total });
 }
 
@@ -47,7 +50,7 @@ export function buildOffices(agents: Record<string, AgentState>, now: number, pi
     const o = officeOf(a);
     let s = map.get(o.id);
     if (!s) {
-      s = { ...o, agentIds: [], total: 0, working: 0, waiting: 0, errors: 0 };
+      s = { ...o, agentIds: [], total: 0, working: 0, waiting: 0, errors: 0, done: 0 };
       map.set(o.id, s);
     }
     s.agentIds.push(a.id);
@@ -55,6 +58,7 @@ export function buildOffices(agents: Record<string, AgentState>, now: number, pi
     if (WORKING_KINDS.has(a.status)) s.working++;
     if (a.status === 'waiting-user') s.waiting++;
     if (a.status === 'error') s.errors++;
+    if (a.status === 'done') s.done = (s.done ?? 0) + 1;
   }
   const list = [...map.values()];
   for (const s of list) {

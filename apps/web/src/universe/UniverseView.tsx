@@ -18,6 +18,7 @@ import { escLayerCount } from '../escape.ts';
 import './universe.css';
 import { StatusTile } from './icons.tsx';
 import { GettingStarted, UniverseEmpty } from './GettingStarted.tsx';
+import { ProjectHeldBanner } from '../views/Takeover.tsx';
 import { useStationEmpty } from '../hooks.ts';
 import { openMerge } from './WaitingPop.tsx';
 import { breakable } from '../components/breakable.tsx';
@@ -316,6 +317,8 @@ export function UniverseView({ active }: { active: boolean }) {
       </p>
       {level === 0 && active && !empty && <p className="u-hint muted">{t('u.hint')}</p>}
       {active && !empty && <GettingStarted />}
+      {/* qa-27 U4: another SaturnLoft runs this project — say so here, not only on Tasks */}
+      {active && !empty && !REMOTE && level > 0 && officeId && <ProjectHeldBanner officeId={officeId} className="u-held" />}
       {active && empty && !REMOTE && <UniverseEmpty />}
       {question && anchor && (
         <div className="u-bubble" style={bubbleAt(anchor, narrow ? 0 : panelInset)} role="status">

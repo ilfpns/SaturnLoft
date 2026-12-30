@@ -8,7 +8,9 @@ import { compact } from '../../views/dashboardModel.ts';
 import { relTime } from '../../time.ts';
 import { tokenShares } from '../../panelLayout.ts';
 import { costTip } from '../Usage.tsx';
-import { harnessTaskTitle } from '../../meta.ts';
+import { harnessTaskRef, harnessTaskTitle } from '../../meta.ts';
+import { useStore } from '../../store.ts';
+import { REMOTE } from '../../remote/mode.ts';
 import { detailText, locale, t } from '../../i18n/index.ts';
 
 /** 상태 배지 = 쉬운 화면 상태 알약 (색 + 글리프 + 단어, brief-10 §3-1). sm = 표·목록용 낮은 알약 */
@@ -49,9 +51,19 @@ export function CopyText({ text, label }: { text: string; label: string }) {
 export function HarnessTaskLine({ meta }: { meta: Record<string, unknown> | undefined }) {
   const title = harnessTaskTitle(meta?.harnessTask);
   if (!title) return null;
+  // qa-27 U6: the worker's task opens in Tasks (where its result and approvals are) — laptop only
+  const ref = REMOTE ? undefined : harnessTaskRef(meta?.harnessTask);
   return (
     <p className="doing-harness" title={title}>
       <span className="ph-chip">{t('parts.harnessTask')}</span> {title}
+      {ref && (
+        <>
+          {' '}
+          <button type="button" className="link-btn" onClick={() => useStore.getState().openTask(ref.officeId, ref.taskId)}>
+            {t('dh.viewTasks')} ›
+          </button>
+        </>
+      )}
     </p>
   );
 }

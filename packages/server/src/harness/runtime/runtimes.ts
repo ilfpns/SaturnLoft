@@ -491,6 +491,7 @@ export class HarnessRuntimes {
         stale: lock.stale,
         ...(Number.isFinite(beat) ? { lastBeatMs: Math.max(0, this.now() - beat) } : {}),
         ...(lock.instanceId ? {} : { oldVersion: true }),
+        ...(lock.port ? { port: lock.port } : {}),
       };
     }
     const v = this.view(officeId);

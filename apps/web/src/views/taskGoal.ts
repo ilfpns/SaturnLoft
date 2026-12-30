@@ -20,6 +20,8 @@ export interface GoalPanel {
   cells: number;
   /** the lead is still planning (only the plan task exists so far) */
   planning?: boolean;
+  /** a lead (plan task) actually split this goal — else it went as it is (qa-27 B2: no "Master split it") */
+  split: boolean;
   /** what comes next: the work is done but waits for the user's merge into main */
   next?: 'merge-approval';
 }
@@ -74,6 +76,7 @@ export function goalPanel(tasks: readonly Task[], g: GoalGates = {}): GoalPanel 
     running: list.filter((x) => x.status === 'running').length,
     progress,
     cells: Math.round(progress * GOAL_CELLS),
+    split: batch ? batch.all.some((x) => x.kind === 'plan' || x.kind === 'replan') : list.length > 1,
     ...(planning ? { planning: true } : {}),
     ...(!planning && !onMain && done === list.length ? { next: 'merge-approval' as const } : {}),
   };

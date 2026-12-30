@@ -20,13 +20,16 @@ export function GettingStarted() {
   const hidden = useStore((s) => s.gettingStartedHidden);
   const officeId = useStore((s) => s.officeId);
   const agents = useStore((s) => Object.values(s.agents).filter((a) => a.status !== 'offline').length);
-  const teamMode = useStore((s) => Object.keys(s.runtimes).length > 0);
-  const handedOff = useStore((s) => s.tasks.some((x) => !!x.office));
+  // qa-27 B4: per project at project level (another project's harness doesn't tick this one); Space level = any project
+  const teamMode = useStore((s) => (officeId ? !!s.runtimes[officeId] : Object.keys(s.runtimes).length > 0));
+  const handedOff = useStore((s) => s.tasks.some((x) => !!x.office && (!officeId || x.office === officeId)));
+  // qa-27 B3: another SaturnLoft runs this project — it isn't a first run; the takeover banner says what's going on
+  const heldElsewhere = useStore((s) => !!officeId && s.runtimes[officeId]?.state === 'locked');
   const [dialog, setDialog] = useState<'team' | null>(null);
   const steps = gettingStartedSteps({ agents, teamMode, handedOff });
   // step 2 for a folder that can't hold a harness: the reason instead of a "Turn on" that dead-ends (dev3-45)
   const notRepo = useNotRepo(officeId, !REMOTE && !hidden && !steps[1]);
-  if (REMOTE || (hidden && !dialog)) return null;
+  if (REMOTE || heldElsewhere || (hidden && !dialog)) return null;
   const allDone = steps.every(Boolean);
   // done: the card goes away (the dialog it opened can still finish)
   if (allDone && !dialog) return null;

@@ -13084,3 +13084,47 @@ button.cx2-row-btn {
   font-size: 12.5px;
   color: var(--muted);
 }
+/* qa-27 U4: held-elsewhere banner (Universe / Dashboard) — same frame as the Tasks takeover banner */
+.held-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  border-radius: 10px;
+}
+.held-banner .tk-text {
+  flex: 1 1 260px;
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.held-banner .tk-sub {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.dh-held {
+  margin: 0 0 12px;
+}
+/* qa-27 U5: "<goal> — done [See the result]" — bottom right, above the activity bar (the takeover notice sits top right) */
+.goal-done-stack {
+  top: auto;
+  bottom: calc(var(--content-bottom, 16px) + 12px);
+}
+.goal-done {
+  border-color: #2d5a30;
+}
+/* qa-27 U12: the "add to home screen" hint is a note at the end of the phone home list, not a sheet over it */
+.rm-addhome-note {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+}
+.rm-addhome-note p {
+  margin: 0;
+}
+.rm-sheet-warn {
+  color: var(--accent, #f2c14e);
+}
