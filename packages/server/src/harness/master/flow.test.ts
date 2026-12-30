@@ -236,8 +236,23 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
     const mc = (await flow.mergeCard('o', gate.id)) as MergeCard;
     expect(mc).toMatchObject({ gateId: gate.id, status: 'pending', by: ['ns-dev'], files: { total: 2, added: 1, changed: 1, deleted: 0 }, tests: [{ taskId: 'readme', ok: true }], revertible: true, taskIds: ['readme'] });
     expect(await flow.mergeCard('o', 'nope')).toMatchObject({ status: 404 });
-    // [합치기] = 기존 게이트 승인
-    expect(await rt.approveGate(gate.id, {})).toMatchObject({ status: 'approved' });
+    // qa-30 A1: [합치기] is bound to what the card showed — the integration branch moves (another task's commit) → 409, nothing merged
+    expect(mc.rev).toMatch(/^[0-9a-f]{16}$/);
+    const head = (await git(root, 'rev-parse', 'oma/integration')).trim();
+    const tree = (await git(root, 'rev-parse', `${head}^{tree}`)).trim();
+    const extra = (await git(root, 'commit-tree', tree, '-p', head, '-m', 'another task')).trim();
+    await git(root, 'update-ref', 'refs/heads/oma/integration', extra);
+    const moved = (await flow.mergeCard('o', gate.id)) as MergeCard;
+    expect(moved.rev).not.toBe(mc.rev);
+    expect(await flow.approveMerge('o', gate.id, { rev: mc.rev })).toMatchObject({ status: 409, errorMsg: { code: 'master.mergeChanged' } });
+    expect(await flow.approveMerge('o', gate.id, {})).toMatchObject({ status: 409, errorMsg: { code: 'master.mergeChanged' } });
+    expect(rt.gates().find((g) => g.id === gate.id)!.status).toBe('pending');
+    expect(await git(root, 'show', 'main:README.md')).not.toContain('Usage:');
+    await git(root, 'update-ref', 'refs/heads/oma/integration', head);
+    expect(((await flow.mergeCard('o', gate.id)) as MergeCard).rev).toBe(mc.rev);
+    // [합치기] with the shown rev = the gate approval
+    expect(await flow.approveMerge('o', gate.id, { rev: mc.rev })).toMatchObject({ status: 'approved' });
+    expect(await flow.approveMerge('o', gate.id, { rev: mc.rev })).toMatchObject({ status: 409 });
     await drain(rt);
     const done = events.filter((e) => e.id === `merge:${gate.id}`).at(-1)!;
     expect(done.kind).toBe('merge.done');

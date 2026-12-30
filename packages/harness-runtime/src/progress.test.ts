@@ -154,6 +154,16 @@ describe('progress tracker (D118)', () => {
     expect(failCause(task({ status: 'failed', attention: 'needs-human' }))).toBe('agent');
   });
 
+  it('qa-30 A2: a failed planner task gets a line (goal title, plan mark, failure data); a running one still has none', () => {
+    const tr = new ProgressTracker(() => 1);
+    tr.failureOf = (t) => failureInfo(t, { officeId: 'o', roles: [], gates: [] });
+    tr.goalCreated('g-1', [], { goal: 'g' });
+    const plan = (status: Task['status']) => task({ kind: 'plan', id: 'plan-g-1', title: 'Plan: g', goalBatch: { id: 'plan-g-1', goal: 'g', title: 'Greet helper' }, status, attention: status === 'failed' ? 'needs-human' : undefined, attempts: 2 });
+    expect(tr.onTask(plan('running'))).toEqual([]);
+    const [e] = tr.onTask(plan('failed'));
+    expect(e).toMatchObject({ id: 'task:plan-g-1', kind: 'task.failed', data: { title: 'Greet helper', plan: 'plan', cause: 'agent', tried: 2, failure: { cause: 'agent', actions: [{ id: 'retry' }, { id: 'stop' }] } } });
+  });
+
   it('goals without a lead plan track their tasks directly; merge gate lines only with chat tasks', () => {
     const tr = new ProgressTracker(() => 1);
     tr.goalCreated(undefined, ['t9'], { goal: 'g' });
@@ -163,6 +173,14 @@ describe('progress tracker (D118)', () => {
     expect(tr.onGates([gate('pending', ['other'])], tasks)).toEqual([]);
     expect(tr.onGates([gate('pending', ['t9', 'other'])], tasks)).toMatchObject([{ id: 'merge:gate-1', kind: 'merge.waiting', data: { taskIds: ['t9'] } }]);
     expect(tr.onGates([gate('pending', ['t9'])], tasks)).toEqual([]);
+    // qa-30 A1: another chat task joins the pending gate (or its commits change) → the waiting line updates, so the card refetches
+    tr.goalCreated(undefined, ['t10'], { goal: 'g2' });
+    const more = [...tasks, task({ id: 't10', planGoalId: undefined })];
+    const det = (shorts: string[]) => ({ from: 'oma/integration', to: 'main', commits: shorts.map((short) => ({ short, subject: short })), files: [], tests: [], reviews: [] });
+    expect(tr.onGates([gate('pending', ['t9', 't10'])], more)).toMatchObject([{ id: 'merge:gate-1', kind: 'merge.waiting', data: { taskIds: ['t9', 't10'] } }]);
+    expect(tr.onGates([gate('pending', ['t9', 't10'])], more)).toEqual([]);
+    expect(tr.onGates([{ ...gate('pending', ['t9', 't10']), detail: det(['abc1']) }], more)).toMatchObject([{ kind: 'merge.waiting', data: { commits: ['abc1'] } }]);
+    expect(tr.onGates([{ ...gate('pending', ['t9', 't10']), detail: det(['abc1']) }], more)).toEqual([]);
     expect(tr.onGates([gate('approved', ['t9'])], tasks)).toMatchObject([{ id: 'merge:gate-1', kind: 'merge.done' }]);
     // 목표 끝·막힘
     tr.goalCreated('g-1', [], {});

@@ -8,7 +8,13 @@ import { doneGoals, type GoalDone } from './goalDone.ts';
  * qa-27 U5: when a goal finishes while the app is open, a small card says so with [See the result] (opens the task panel).
  * Goals that were already done when the app loaded aren't announced. × or opening it dismisses it.
  */
-export function GoalDoneNotice() {
+/**
+ * qa-30 A3: which notes show — a "waiting for approval" note is hidden while that project's Master panel is open (its chat
+ * merge card is the same question, and on a phone the note would sit over that card's buttons). It comes back when the panel closes
+ */
+export const shownGoalCards = (cards: readonly GoalDone[], masterOpen: string | null | undefined): GoalDone[] => cards.filter((d) => !(d.waiting && masterOpen && d.officeId === masterOpen));
+
+export function GoalDoneNotice({ masterOpen }: { masterOpen?: string | null } = {}) {
   const tasks = useStore((s) => s.tasks);
   const gates = useStore((s) => s.gates);
   const loaded = useStore((s) => s.loaded);
@@ -48,13 +54,14 @@ export function GoalDoneNotice() {
     for (const d of fresh) seen.current.add(d.key);
     setCards((c) => [...c.filter((x) => !fresh.some((f) => f.officeId === x.officeId)), ...fresh]);
   }, [tasks, gates, loaded, gatesReady]);
-  if (!cards.length) return null;
+  const shown = shownGoalCards(cards, masterOpen);
+  if (!shown.length) return null;
   const close = (key: string) => setCards((c) => c.filter((x) => x.key !== key));
   return (
     <div className="takeover-notice-stack goal-done-stack">
-      {cards.map((d) => (
+      {shown.map((d) => (
         <div key={d.key} className="takeover-notice goal-done" role="status">
-          <p>{t(d.waiting ? 'gd.waiting' : 'gd.done', { goal: d.goal })}</p>
+          <p title={t(d.waiting ? 'gd.waiting' : 'gd.done', { goal: d.goal })}>{t(d.waiting ? 'gd.waiting' : 'gd.done', { goal: d.goal })}</p>
           <button
             type="button"
             className="btn sm primary"

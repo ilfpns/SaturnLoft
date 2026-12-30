@@ -83,7 +83,7 @@ describe('Master NS1a API', () => {
   it('local only: not on the phone read list; writes need CSRF; 409 before init', async () => {
     expect(REMOTE_READ_ROUTES.some((r) => r.includes('/master') || r === '/api/offices/:id/inbox')).toBe(false);
     expect((await app!.inject(`/api/offices/${OFFICE}/master/feed`)).statusCode).toBe(409);
-    for (const url of ['turns', 'turns/1/done', 'proposals/x:1/accept', 'proposals/x:1/dismiss', 'rework', 'permissions/hdemo-worker', 'questions/t:1:0/answer'])
+    for (const url of ['turns', 'turns/1/done', 'proposals/x:1/accept', 'proposals/x:1/dismiss', 'rework', 'permissions/hdemo-worker', 'questions/t:1:0/answer', 'merge-card/g1/approve'])
       expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/master/${url}`, payload: {} })).statusCode, url).toBe(403);
   });
 
@@ -110,6 +110,8 @@ describe('Master NS1a API', () => {
     expect(tasks.tasks.some((t) => t.goal?.startsWith('README에 사용법 한 줄 추가'))).toBe(true);
     // 합치기 카드·다시 고치기·권한 질문
     expect((await app!.inject(`/api/offices/${OFFICE}/master/merge-card/nope`)).statusCode).toBe(404);
+    // qa-30 A1: the card's [합치기] route (CSRF; unknown gate 404)
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/master/merge-card/nope/approve?soft=1`, headers: H, payload: { rev: 'x' } })).statusCode).toBe(404);
     expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/master/rework`, headers: H, payload: {} })).statusCode).toBe(400);
     expect((await app!.inject(`/api/offices/${OFFICE}/master/permissions`)).json()).toEqual({ waits: [] });
     const ans = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/master/permissions/hdemo-worker`, headers: H, payload: { action: 'allow', fingerprint: 'x' } });
