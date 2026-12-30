@@ -1,11 +1,11 @@
 import { createContext, useContext, useEffect, useState } from 'react';
-import type { Msg } from '@oma/shared';
+import type { FailureAction, FailureInfo, Msg, TaskStatus } from '@oma/shared';
 import { approveGate, focusAgentPane } from '../api.ts';
 import { useStore } from '../store.ts';
 import { msgText, t } from '../i18n/index.ts';
 import { relTime } from '../time.ts';
 import { ResultSummary } from '../views/ResultSummary.tsx';
-import { acceptProposal, answerPermission, dismissProposal, fetchMergeCard, type MergeCard, type MergeDoneData, type PermissionWait, type ProgressEvent, type NewRoleCard, type ProgressKind, type ProposalCard } from './masterFlow.ts';
+import { acceptProposal, answerPermission, dismissProposal, fetchMergeCard, runFailureAction, type MergeCard, type MergeDoneData, type PermissionWait, type ProgressEvent, type NewRoleCard, type ProgressKind, type ProposalCard } from './masterFlow.ts';
 
 /**
  * NS1a cards and progress lines in the Master chat (brief-34 §3-2–§3-4, dev2-38 API notes). Lines are server events
@@ -109,9 +109,16 @@ export function eventText(e: ProgressEvent): string {
   }
 }
 
+/** the S5 failure data on a task.failed line (dev2-42), when the server sent it */
+export function failureOf(e: ProgressEvent): FailureInfo | undefined {
+  const f = e.kind === 'task.failed' ? (e.data?.failure as FailureInfo | undefined) : undefined;
+  return f && typeof f === 'object' && isMsg(f.reason) && Array.isArray(f.actions) ? f : undefined;
+}
+
 /** which events become a card instead of a line */
-export function cardKind(e: ProgressEvent): 'proposal' | 'merge' | 'merge-done' | 'permission' | undefined {
+export function cardKind(e: ProgressEvent): 'proposal' | 'merge' | 'merge-done' | 'permission' | 'failure' | undefined {
   if (e.kind === 'chat.proposal') return 'proposal';
+  if (failureOf(e)) return 'failure';
   if (e.kind === 'merge.waiting') return 'merge';
   if (e.kind === 'merge.done') return 'merge-done';
   if (e.kind === 'pane.waitingPermission' && str(e.data?.state) === 'waiting') return 'permission';
@@ -355,6 +362,16 @@ function PermissionView({ officeId, e }: { officeId: string; e: ProgressEvent })
       <p className="mc-card-note">
         {agent} · {w.tool} · {w.writes ? t('mc.permWrites') : t('mc.permReads')}
       </p>
+      {/* qa-29 N3: "what it wants to do" — Claude's own words, so it carries the agent-text tag */}
+      {w.description && (
+        <div className="mc-perm-what">
+          <div className="mc-meta">
+            <span className="mc-who">{t('mc.permWhat')}</span>
+            <span className="mc-tag">{t('mc.agentOutput')}</span>
+          </div>
+          <p className="mc-card-goal">{w.description}</p>
+        </div>
+      )}
       <pre className="mc-cmd">{w.command}</pre>
       {!w.oneTimeAllowed && w.refusal && <p className="mc-card-note warn">{msgText(w.refusal, '')}</p>}
       {error && (
@@ -380,9 +397,88 @@ function PermissionView({ officeId, e }: { officeId: string; e: ProgressEvent })
   );
 }
 
+/** "tried once and re-planned once" — what Master already did before asking */
+export function triedText(f: FailureInfo): string {
+  const n = Math.max(1, f.tried.attempts);
+  return f.tried.replans ? t('mc.failTriedReplan', { n, r: f.tried.replans }) : t('mc.failTried', { n });
+}
+
+/** the failure card folds once its task moved on (skipped → "Stopped", queued / running again → "Back in the queue") */
+export const failSettled = (status: TaskStatus | undefined): 'mc.failStopped' | 'mc.failRetrying' | undefined =>
+  !status || status === 'failed' ? undefined : status === 'skipped' ? 'mc.failStopped' : 'mc.failRetrying';
+
+/**
+ * S5 failure card (plan-16 §5.2 D113, brief-34 §3-5; qa-29 B1): plain reason, the "nothing merged" guarantee when true,
+ * what Master already tried, then the server's actions in order — the first is Master's pick with its why. Budget /
+ * terminal actions open a screen; the rest call their API. The original reason (developer text) sits under Details.
+ */
+function FailureView({ officeId, e, now }: { officeId: string; e: ProgressEvent; now: number }) {
+  const f = failureOf(e)!;
+  const [busy, error, run] = useBusy();
+  const title = str(e.data?.title).split('\n')[0]!.trim();
+  // the server writes no new line for a skipped task, so the card settles on the task's own status (store / ws)
+  const status = useStore((s) => (e.taskId ? s.tasks.find((x) => x.id === e.taskId && x.office === officeId)?.status : undefined));
+  const settled = failSettled(status);
+  if (settled)
+    return (
+      <li className="mc-card folded">
+        <span className="mc-card-ok" aria-hidden>
+          ✓
+        </span>
+        <span className="ez-ell">{t(settled, { title })}</span>
+        <span className="mc-time">{relTime(e.at, now)}</span>
+      </li>
+    );
+  const press = (a: FailureAction) => {
+    if (a.open?.kind === 'budget') return useStore.getState().openTask(officeId, undefined, 'goal');
+    if (a.open?.kind === 'terminal') return void run(() => focusAgentPane(officeId, a.open?.id ?? e.agent ?? ''));
+    void run(() => runFailureAction(officeId, a));
+  };
+  const [pick, ...rest] = f.actions;
+  const detail = f.detail === undefined ? '' : reasonOf(f.detail);
+  return (
+    <li className="mc-card fail" aria-label={t('ev.taskFailed', { title })}>
+      <p className="mc-card-title">
+        <span className="ez-ell" title={title}>
+          {t('ev.taskFailed', { title })}
+        </span>
+        <span className="mc-time">{relTime(e.at, now)}</span>
+      </p>
+      <p className="mc-card-goal">{msgText(f.reason, '')}</p>
+      {f.guarantee && <p className="mc-card-note warn mc-guarantee">{msgText(f.guarantee, '')}</p>}
+      <p className="mc-card-note">{triedText(f)}</p>
+      {error && (
+        <p className="mc-err err-text" role="alert">
+          {error}
+        </p>
+      )}
+      {pick && (
+        <div className="mc-btns">
+          <button type="button" className="btn sm primary" disabled={busy} onClick={() => press(pick)}>
+            {msgText(pick.label, '')}
+          </button>
+          {rest.map((a) => (
+            <button key={a.id} type="button" className={`btn sm${a.id === 'stop' ? ' quiet' : ''}`} disabled={busy} onClick={() => press(a)}>
+              {msgText(a.label, '')}
+            </button>
+          ))}
+        </div>
+      )}
+      {pick?.why && <p className="mc-card-small">{t('mc.failPick', { why: msgText(pick.why, '') })}</p>}
+      {detail && (
+        <details className="mc-card-dev">
+          <summary>{t('mc.mergeDev')}</summary>
+          <p className="mono-sm mc-fail-detail">{detail}</p>
+        </details>
+      )}
+    </li>
+  );
+}
+
 export function EventCard({ kind, officeId, e, now }: { kind: NonNullable<ReturnType<typeof cardKind>>; officeId: string; e: ProgressEvent; now: number }) {
   if (kind === 'proposal') return <ProposalView officeId={officeId} e={e} now={now} />;
   if (kind === 'merge') return <MergeView officeId={officeId} e={e} />;
   if (kind === 'merge-done') return <MergeDoneView e={e} now={now} />;
+  if (kind === 'failure') return <FailureView officeId={officeId} e={e} now={now} />;
   return <PermissionView officeId={officeId} e={e} />;
 }

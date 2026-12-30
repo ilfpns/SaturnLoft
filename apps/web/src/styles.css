@@ -12084,6 +12084,21 @@ pre.mc-out {
 .mc-card.done {
   box-shadow: inset 0 0 0 1px #2b4a36;
 }
+/* qa-29 B1: S5 failure card — red edge; the guarantee line is the yellow note */
+.mc-card.fail {
+  box-shadow: inset 0 0 0 1px #6b2e34;
+}
+.mc-fail-detail {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--muted);
+}
+/* qa-29 N3: the permission card's "what it wants to do" (agent text) above the command */
+.mc-perm-what {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
 .mc-card-title {
   margin: 0;
   display: flex;
