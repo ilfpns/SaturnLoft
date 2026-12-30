@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HarnessInitResult, HarnessLang, HarnessRoleSet, HarnessStatus, PrefixCheck, RoleIssue } from '@oma/shared';
 import { checkHarnessPrefix, fetchHarness, initHarness } from '../api.ts';
-import { advancedSummary, LANG_OPTIONS, parseBudget, permSummary, presetPreview, TEAM_PRESETS, WIZARD_STEPS } from '../harness.ts';
+import { advancedSummary, DEFAULT_ROLE_SET, LANG_OPTIONS, parseBudget, permSummary, presetPreview, TEAM_PRESETS, WIZARD_STEPS } from '../harness.ts';
 import { More } from './ui.tsx';
 import { Modal } from './RepoActions.tsx';
 import { getLang, msgText, t } from '../i18n/index.ts';
@@ -94,7 +94,7 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
   const [check, setCheck] = useState<PrefixCheck & { for: string }>();
   const [testCommand, setTestCommand] = useState(status.suggestedTestCommand);
   const [budget, setBudget] = useState('');
-  const [roleSet, setRoleSet] = useState<HarnessRoleSet>('preset');
+  const [roleSet, setRoleSet] = useState<HarnessRoleSet>(DEFAULT_ROLE_SET);
   const [addExclude, setAddExclude] = useState(true);
   const [hooksConsent, setHooksConsent] = useState(false);
   const [busy, setBusy] = useState(false);

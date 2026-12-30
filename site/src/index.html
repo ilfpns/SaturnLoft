@@ -176,6 +176,11 @@
   <section class="end" id="start" aria-labelledby="c-end"><div class="in">
     <p class="idx" data-i18n="end.idx">free for now</p>
     <h2 id="c-end" data-i18n="end.t"><span class="br">your universe</span> <span class="br">starts here.</span></h2>
+    <!-- qa-27 U1/U10: the two things a non-developer needs before the line below (the Node link is a plain link, no resource) -->
+    <ol class="inst">
+      <li data-i18n="inst.1">Open the <b>Terminal</b> app on your Mac and paste the line below.</li>
+      <li data-i18n="inst.2">It needs <a href="https://nodejs.org/en/download" target="_blank" rel="noopener noreferrer">Node.js 20.19 or newer</a> — install that first if you don’t have it.</li>
+    </ol>
     <button class="cmdbox" id="copy2" type="button"><code id="cmd2">npx {{NPM_PACKAGE}}</code><span class="cp" data-i18n="hero.copy" aria-live="polite">copy</span></button>
     <div class="tiers">
       <a href="#pricing"><b data-i18n="end.n.p">personal</b><span data-i18n="end.personal">free · AGPL-3.0</span></a>
@@ -239,69 +244,54 @@
     </ul>
   </div></section>
 
-  <!-- WHY (brief-29): one bento of small app-screen slices. Demo data, decoration only; icons are Lucide (ISC). Not in 0.6.0 → .soon badge -->
+  <!-- WHY (brief-35): three alternating rows (one moment card each — motion.js plays it while on screen) + a 4-item strip.
+       Cards are decoration (aria-hidden); the row text says it all. Icons are Lucide (ISC). Row 01 is not released yet → .soon -->
   <section id="why" class="sec" aria-labelledby="h-why"><div class="wrap">
-    <p class="eye" data-i18n="why.eye">why {{NAME}}</p>
-    <h2 id="h-why" data-i18n="why.title"><span class="br">Not just</span> <span class="br">for the terminal.</span></h2>
-    <p class="sub" data-i18n="why.sub">See what your agents and Git are doing in plain words and pictures. Nothing changes until you say so.</p>
-    <div class="bento">
-      <article class="cell wa">
-        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
-        <h3 data-i18n="why.a.t">Git, made visible.</h3>
-        <p data-i18n="why.a.p">Changed files, commits and how far you are ahead of the remote, at a glance. {{NAME}} suggests the next step, and every write (stage, commit, push, PR) opens a preview you confirm first.</p>
-        <div class="vis repo" aria-hidden="true">
-          <div class="rp"><div class="rh">feat/coupons<span data-i18n="why.a.ahead">↑2 ahead</span></div>
-            <div class="fr"><i class="add"></i><span>src/checkout/coupon.ts</span><span class="n"><b>+48</b> <em>−6</em></span></div>
-            <div class="fr"><i class="mod"></i><span>src/checkout/total.ts</span><span class="n"><b>+12</b> <em>−3</em></span></div>
-            <div class="fr"><i class="add"></i><span>tests/coupon.spec.ts</span><span class="n"><b>+31</b></span></div>
+    <p class="eye rv" data-i18n="why.eye">why {{NAME}}</p>
+    <h2 id="h-why" class="rv d1" data-i18n="why.title"><span class="br">Not just</span> <span class="br">for the terminal.</span></h2>
+    <p class="sub rv d2" data-i18n="why.sub">See what your agents and Git are doing in plain words and pictures. Nothing changes until you say so.</p>
+    <div class="rows">
+      <div class="row">
+        <div class="txt rv"><span class="num">01</span><h3><span data-i18n="r1.t">Say it, and Master splits the work</span> <span class="soon" data-i18n="r1.soon">soon</span></h3>
+          <p data-i18n="r1.p">Tell Master in one line. It splits the work, brings in the agent it needs and reports progress line by line. It always asks before adding anything to your project.</p></div>
+        <div class="vis r1 rv d1"><canvas class="orb" width="560" height="340" aria-hidden="true"></canvas>
+          <div class="card chat" data-moment="chat" aria-hidden="true">
+            <div class="me"><span class="me-size"></span><span class="me-type"><span class="typed"></span></span></div>
+            <div class="pl" data-at><i></i><span data-i18n="r1.l1">Brought in the <b>onboarding</b> agent</span><span class="t">13:02</span></div>
+            <div class="pl" data-at><i></i><span data-i18n="r1.l2">Built the page · 4 files</span><span class="t">13:11</span></div>
+            <div class="pl" data-at><i></i><span data-i18n="r1.l3">Tests passed · review passed</span><span class="t">13:14</span></div>
+            <div class="pl" data-at><i></i><span data-i18n="r1.l4">Waiting for <b>your approval</b></span><span class="t">now</span></div>
+          </div></div>
+      </div>
+      <div class="row">
+        <div class="txt rv"><span class="num">02</span><h3 data-i18n="why.b.t">Risky steps ask first</h3>
+          <p data-i18n="why.b.p">Running commands, adding changes to your project, uploading — anything hard to undo stops and waits. See what it wants to do and answer with one button.</p>
+          <div class="meta"><span class="chip" data-i18n="r2.c1">shown on top</span><span class="chip" data-i18n="r2.c2">check from your phone</span></div></div>
+        <div class="vis rv d1"><div class="card ask" data-moment="ask" aria-hidden="true">
+          <div class="at"><i class="tile sm s-wait"><svg><use href="#g-wait"/></svg></i><span data-i18n="why.b.ask">db-migration asks to run a command</span></div>
+          <code data-break>pnpm db:migrate --apply 0042_orders</code>
+          <div class="btns"><span data-i18n="why.b.deny">Don’t</span><span class="p go-ok" data-i18n="why.b.allow">Run it once</span></div>
+          <div class="res"><div><i class="tile sm s-work"><svg><use href="#g-ok"/></svg></i><span data-i18n="r2.done">Done · it carries on</span></div></div>
+        </div></div>
+      </div>
+      <div class="row">
+        <div class="txt rv"><span class="num">03</span><h3 data-i18n="why.a.t">Git, made visible</h3>
+          <p data-i18n="why.a.p">Changed files and the next step, in plain words. Before anything goes to GitHub, you preview exactly what goes up.</p></div>
+        <div class="vis rv d1"><div class="card" data-moment="push" aria-hidden="true">
+          <div class="rh">feat/coupons<span data-i18n="why.a.ahead">↑2 ahead</span></div>
+          <div class="nx"><div><span data-i18n="why.a.next">Next: upload 2 saved changes to GitHub</span><small data-i18n="why.a.nextw">tests passed · no conflicts</small></div><span class="go" data-i18n="why.a.prev">Preview</span></div>
+          <div class="stack">
+            <div class="pv" data-at><div class="pt" data-i18n="why.a.pvt">This is what goes up</div><code data-break>git push origin feat/coupons</code><div class="btns"><span data-i18n="why.a.cancel">Cancel</span><span class="p go-ok" data-i18n="why.a.ok">Upload to GitHub</span></div></div>
+            <div class="ok-line" data-at><i class="tile sm s-work"><svg><use href="#g-ok"/></svg></i><div><span data-i18n="r3.done">Uploaded</span><small data-i18n="r3.dones">matches GitHub · just now</small></div></div>
           </div>
-          <div>
-            <div class="nx"><div><span data-i18n="why.a.next">Next: push 2 commits</span><small data-i18n="why.a.nextw">tests passed · no conflicts</small></div><span class="go" data-i18n="why.a.prev">Preview</span></div>
-            <div class="pv"><div class="pt" data-i18n="why.a.pvt">Push 2 commits to origin</div><code data-break>git push origin feat/coupons</code><div class="btns"><span data-i18n="why.a.cancel">Cancel</span><span class="p" data-i18n="why.a.ok">Push</span></div></div>
-          </div>
-        </div>
-      </article>
-      <article class="cell wb">
-        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-        <h3 data-i18n="why.b.t">Easy for people who don’t code.</h3>
-        <p data-i18n="why.b.p">Status in plain sentences, not logs. Hand off a task in one line, then approve merge and push with one button. Risky steps always ask first.</p>
-        <div class="vis stack">
-          <div class="say" aria-hidden="true" data-i18n="why.b.say"><b>checkout-api</b> is adding a coupon field.<small>3 of 6 tasks done · 2 min ago</small></div>
-          <div class="ask" aria-hidden="true"><div class="at"><i class="tile sm s-wait"><svg><use href="#g-wait"/></svg></i><span data-i18n="why.b.ask">db-migration agent is waiting for your answer</span></div><code data-break>pnpm db:migrate --apply 0042_orders</code><div class="btns"><span data-i18n="why.b.deny">Deny</span><span class="p" data-i18n="why.b.allow">Accept</span></div></div>
-          <div class="ask ok" aria-hidden="true"><div class="at"><i class="tile sm s-work"><svg><use href="#g-ok"/></svg></i><span data-i18n="why.b.merge">Merge feat/coupons into main</span></div><div class="chk"><span data-i18n="why.b.tests">tests</span><span data-i18n="why.b.review">review</span></div><div class="btns"><span data-i18n="why.b.diff">Changes</span><span class="p" data-i18n="why.b.approve">Approve</span></div></div>
-          <p class="wfoot" data-i18n="why.b.foot">Team plan: approver seats are free <span class="soon">soon</span></p>
-        </div>
-      </article>
-      <article class="cell">
-        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
-        <h3 data-i18n="why.c.t">Zero setup</h3>
-        <p data-i18n="why.c.p">Finds Claude Code, Codex, herdr, Ollama, API keys and webhooks on its own. Your config files stay untouched.</p>
-        <ul class="vis srcs" aria-hidden="true"><li>Claude Code</li><li>Codex</li><li>herdr</li><li>Ollama</li><li>API keys</li><li>webhook</li></ul>
-      </article>
-      <article class="cell">
-        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg>
-        <h3 data-i18n="why.d.t">What needs you comes first</h3>
-        <p data-i18n="why.d.p">Questions, permission requests and approvals rise to the top, with a count on the side bar.</p>
-        <div class="vis rail" aria-hidden="true"><div class="rl on"><span data-i18n="why.d.r1">Waiting for you</span><span class="c">2</span></div><div class="rl"><span>db-migration</span><small data-i18n="why.d.r2">answer</small></div><div class="rl"><span>main ← feat/coupons</span><small data-i18n="why.d.r3">approval</small></div></div>
-      </article>
-      <article class="cell">
-        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
-        <h3 data-i18n="why.e.t">Usage and cost, readable</h3>
-        <p data-i18n="why.e.p">Today’s cost, tokens by the hour and finished work, in plain words. Costs are estimated from public prices.</p>
-        <div class="vis" aria-hidden="true"><div class="big">$4.20<small data-i18n="why.e.of">of $10 today</small></div><div class="ticks" id="why-ticks"></div></div>
-      </article>
-      <article class="cell">
-        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>
-        <h3><span data-i18n="why.f.t">Check from your phone</span> <span class="soon" data-i18n="why.f.soon">control soon</span></h3>
-        <p data-i18n="why.f.p">Scan a QR code and watch over Wi-Fi or Tailscale, with no outside server in between. View-only for now.</p>
-        <div class="vis qrw" aria-hidden="true"><img src="assets/qr-demo.svg" alt="" width="88" height="88"><ol class="steps"><li data-i18n="hud.4.1">Open camera</li><li data-i18n="hud.4.2">Scan QR</li><li data-i18n="hud.4.3">Accept on laptop</li><li data-i18n="hud.4.4">Connected :)</li></ol></div>
-      </article>
-      <article class="cell">
-        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>
-        <h3 data-i18n="why.g.t">In your language</h3>
-        <p data-i18n="why.g.p">The app speaks English and Korean. This site also reads in Chinese and Japanese.</p>
-        <div class="vis langs" aria-hidden="true"><span class="app" lang="en">English</span><span class="app" lang="ko">한국어</span><span lang="zh-Hans">中文</span><span lang="ja">日本語</span><small data-i18n="why.g.legend">outlined = in the app · all four on this site</small></div>
-      </article>
+        </div></div>
+      </div>
+    </div>
+    <div class="strip">
+      <div class="rv"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg><h3 data-i18n="s1.t">Finds your AI tools</h3><p data-i18n="s1.p">Shows the AI tools already on your computer. Your config files stay untouched.</p><div class="d">Claude Code · Codex · Ollama · +3</div></div>
+      <div class="rv d1"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg><h3 data-i18n="s2.t">Usage and cost</h3><p data-i18n="s2.p">Today’s cost and tokens, in plain words. Costs are estimated from public prices.</p><div class="d" data-i18n="s2.d">$4.20 of $10 today</div></div>
+      <div class="rv d2"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg><h3 data-i18n="s3.t">Watch from your phone</h3><p data-i18n="s3.p">Scan a QR code to connect over Wi-Fi or Tailscale, with no outside server in between. View-only for now.</p><div class="d" data-i18n="s3.d">approvals soon</div></div>
+      <div class="rv d3"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg><h3 data-i18n="s4.t">In your language</h3><p data-i18n="s4.p">The app speaks English and Korean; this site also reads in Chinese and Japanese.</p><div class="d">한국어 · English · 中文 · 日本語</div></div>
     </div>
   </div></section>
 

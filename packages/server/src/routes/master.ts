@@ -1,0 +1,45 @@
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import { errBody, isOmaError, type OmaError } from '../harness/oma/service.ts';
+import type { MasterFlow } from '../harness/master/flow.ts';
+import type { CsrfGuard } from './actions.ts';
+
+const send = <T extends object>(reply: FastifyReply, r: T | OmaError | undefined) => (r === undefined ? reply.code(204).send() : isOmaError(r) ? reply.code(r.status).send(errBody(r)) : r);
+
+/**
+ * NS1a — Master 대화 카드·진행 줄 (plan-16 D108/D117/D118). 모두 로컬 전용 (폰 읽기 목록에 없음), 쓰기는 CSRF.
+ * GET  /api/offices/:id/master/feed                         → { events: ProgressEvent[] } (진행 줄·카드, 시각 순; 실시간은 ws `progress`)
+ * POST /api/offices/:id/master/turns { lead }               → { n, note, proposalPath } 대화 턴 준비 (dev3-46: lead에게 보낼 글 끝에 note)
+ * POST /api/offices/:id/master/turns/:n/done { lead }       → 제안 카드 이벤트 (chat.proposal / chat.proposal.invalid) · 204 = 그냥 대화
+ * POST /api/offices/:id/master/proposals/:pid/accept { goal?, criteria? } → 목표 만들기 (origin chat) → 갱신된 카드 이벤트
+ * POST /api/offices/:id/master/proposals/:pid/dismiss       → [대화만]
+ * GET  /api/offices/:id/master/merge-card/:gateId           → MergeCard ([합치기]는 기존 POST …/gates/:gateId/approve)
+ * POST /api/offices/:id/master/rework { taskId, text }      → "다시 고쳐 달라고 하기" (같은 Task에 새 지시)
+ * GET  /api/offices/:id/master/permissions                  → { waits: PermissionWait[] } (권한 질문에서 멈춘 pane)
+ * POST /api/offices/:id/master/permissions/:agent { action: allow|deny, fingerprint } → 화면을 다시 읽고 키 하나 (1회 허용 / esc)
+ * POST /api/offices/:id/master/questions/:qid/answer { text } → 사용자에게 온 작업자 질문에 답 (D111, 원장 Decisions에 남는다)
+ */
+export function registerMasterRoutes(app: FastifyInstance, flow: MasterFlow, guard: CsrfGuard): void {
+  type P = { Params: { id: string } };
+  const lead = (body: unknown) => (typeof body === 'object' && body !== null && typeof (body as { lead?: unknown }).lead === 'string' ? (body as { lead: string }).lead : '');
+
+  app.get<P>('/api/offices/:id/master/feed', async (req, reply) => send(reply, await flow.feed(req.params.id)));
+  app.post<P>('/api/offices/:id/master/turns', { preHandler: guard }, async (req, reply) => send(reply, await flow.chatTurn(req.params.id, lead(req.body))));
+  app.post<{ Params: { id: string; n: string } }>('/api/offices/:id/master/turns/:n/done', { preHandler: guard }, async (req, reply) =>
+    send(reply, await flow.afterChatTurn(req.params.id, lead(req.body), Number(req.params.n))),
+  );
+  app.post<{ Params: { id: string; pid: string } }>('/api/offices/:id/master/proposals/:pid/accept', { preHandler: guard }, async (req, reply) =>
+    send(reply, await flow.accept(req.params.id, req.params.pid, req.body)),
+  );
+  app.post<{ Params: { id: string; pid: string } }>('/api/offices/:id/master/proposals/:pid/dismiss', { preHandler: guard }, async (req, reply) =>
+    send(reply, await flow.dismiss(req.params.id, req.params.pid)),
+  );
+  app.get<{ Params: { id: string; gateId: string } }>('/api/offices/:id/master/merge-card/:gateId', async (req, reply) => send(reply, await flow.mergeCard(req.params.id, req.params.gateId)));
+  app.post<P>('/api/offices/:id/master/rework', { preHandler: guard }, async (req, reply) => send(reply, await flow.rework(req.params.id, req.body)));
+  app.post<{ Params: { id: string; qid: string } }>('/api/offices/:id/master/questions/:qid/answer', { preHandler: guard }, async (req, reply) =>
+    send(reply, await flow.answerQuestion(req.params.id, req.params.qid, req.body)),
+  );
+  app.get<P>('/api/offices/:id/master/permissions', async (req, reply) => send(reply, await flow.permissions(req.params.id)));
+  app.post<{ Params: { id: string; agent: string } }>('/api/offices/:id/master/permissions/:agent', { preHandler: guard }, async (req, reply) =>
+    send(reply, await flow.answer(req.params.id, req.params.agent, req.body)),
+  );
+}

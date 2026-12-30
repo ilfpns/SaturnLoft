@@ -22,6 +22,11 @@ interface ConfigFile {
    * so a repository can never turn it on for itself.
    */
   autoStart?: unknown;
+  /**
+   * Offices (key = repo root) where a takeover once didn't complete (sec-29 S29-2 c): from then on this server never hands the
+   * office over by itself — only on [Hand over] from an open screen. Here, not in `.oma/`, so the repository can't clear it
+   */
+  takeoverConfirm?: unknown;
   /** Phone access (B40): { enabled, bind, port }. Off unless the user turns it on in the local UI */
   remote?: unknown;
   /** The web app's language (dev-70): result summaries are written in it. Only the local UI sets it */
@@ -174,6 +179,25 @@ export class ConnectionStore {
     for (const [k, v] of Object.entries(prev)) if (v === true && k !== root) next[k] = true;
     if (on) next[root] = true;
     await this.save({ ...cfg, autoStart: next });
+  }
+
+  /** 이 오피스는 이어받기를 넘겨줄 때 사람의 [넘겨주기]가 필요한가 (S29-2 c). 읽지 못하면 true (안전한 쪽) */
+  async takeoverConfirm(root: string): Promise<boolean> {
+    try {
+      const m = (await this.load()).takeoverConfirm;
+      return typeof m === 'object' && m !== null && (m as Record<string, unknown>)[root] === true;
+    } catch {
+      return true;
+    }
+  }
+
+  async setTakeoverConfirm(root: string, on: boolean): Promise<void> {
+    const cfg = await this.load();
+    const prev = typeof cfg.takeoverConfirm === 'object' && cfg.takeoverConfirm !== null ? (cfg.takeoverConfirm as Record<string, unknown>) : {};
+    const next: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(prev)) if (v === true && k !== root) next[k] = true;
+    if (on) next[root] = true;
+    await this.save({ ...cfg, takeoverConfirm: next });
   }
 
   /** 하네스 사용자 설정 (저장소 최상위마다). 읽지 못하면 기본값 */

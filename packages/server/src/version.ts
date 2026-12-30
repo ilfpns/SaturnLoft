@@ -11,7 +11,7 @@ declare const __OMA_VERSION__: string | undefined;
 const bundled = typeof __OMA_VERSION__ === 'string' ? __OMA_VERSION__ : undefined;
 
 /**
- * 서버 빌드 버전: `<package.json version>+<git short hash>` (git이 없으면 버전만).
+ * 서버 빌드 버전: `<앱 버전>+<git short hash>` (git이 없으면 버전만). 앱 버전 = packages/cli(saturnloft)의 package.json.
  * 웹은 재연결 때 이 값이 처음 받은 값과 다르면 "새 버전" 배너를 띄운다. 시작할 때 한 번만 계산한다.
  */
 export function serverVersion(dir: string = here): string {
@@ -24,13 +24,22 @@ export function serverVersion(dir: string = here): string {
 
 let cached: string | undefined;
 
-function computeVersion(dir: string): string {
-  let version = '0.0.0';
+const versionOf = (file: string): string | undefined => {
   try {
-    version = (JSON.parse(readFileSync(join(dir, '..', 'package.json'), 'utf8')) as { version?: string }).version ?? version;
+    const v = (JSON.parse(readFileSync(file, 'utf8')) as { version?: unknown }).version;
+    return typeof v === 'string' && v ? v : undefined;
   } catch {
-    // package.json을 못 읽어도 hash만으로 구분된다
+    return undefined;
   }
+};
+
+/**
+ * 소스에서 돌 때(개발): 앱 버전은 배포 패키지(`packages/cli`, npm `saturnloft`)의 버전 — 번들의 __OMA_VERSION__, /api/info와 같은 값.
+ * 서버 패키지 자체의 package.json 버전(내부용)은 쓰지 않는다 (dev-74 리뷰: About에 0.4.0이 보였음). cli가 없으면 그 package.json
+ */
+function computeVersion(dir: string): string {
+  // package.json을 못 읽어도 hash만으로 구분된다
+  const version = versionOf(join(dir, '..', '..', 'cli', 'package.json')) ?? versionOf(join(dir, '..', 'package.json')) ?? '0.0.0';
   try {
     const hash = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 }).trim();
     if (/^[0-9a-f]{4,40}$/.test(hash)) return `${version}+${hash}`;

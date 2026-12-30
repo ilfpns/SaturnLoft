@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AgentSource, HerdrCheck, Task, TaskAttention, TaskFiles, TaskPatch, TaskPhase, TaskStatus } from '@oma/shared';
-import { decideProtected, fetchHarness, fetchProtectedDiff, fetchTaskFiles, patchOfficeTask, roleChangeAction } from '../api.ts';
+import { decideProtected, fetchHarness, fetchProtectedDiff, fetchTaskFiles, patchOfficeTask, restartTaskBranch, roleChangeAction } from '../api.ts';
 import { useStore } from '../store.ts';
 import { useEscLayer } from '../escape.ts';
 import { labels, msgText, t } from '../i18n/index.ts';
@@ -166,6 +166,21 @@ function HoldActions({ officeId, task, onToast }: { officeId: string; task: Task
       </div>
     );
   }
+  // D106: 보호 파일 되돌리기 실패 → 브랜치를 integration에서 새로 + 대기열
+  if (task.revertFailed)
+    return (
+      <div className="ts-btns">
+        <button
+          className="btn primary ez-grow"
+          type="button"
+          disabled={busy}
+          title={t('ts.restartBranchTip')}
+          onClick={() => void run(async () => apply({ type: 'task', officeId, task: await restartTaskBranch(officeId, task.id) }), t('ts.restartBranchDone'))}
+        >
+          {t('ts.restartBranch')}
+        </button>
+      </div>
+    );
   if (task.attention !== 'protected-review') return null;
   const decide = (approve: boolean) =>
     run(
@@ -337,7 +352,7 @@ export function TaskSide({
           <ResultSummary text={task.summary} {...(task.resultPath ? { onDetail: () => onFiles('detail') } : {})} />
         </div>
       )}
-      {(task.attention === 'role-changed' || task.attention === 'protected-review') && <HoldActions officeId={officeId} task={task} onToast={onToast} />}
+      {(task.attention === 'role-changed' || task.attention === 'protected-review' || task.revertFailed) && <HoldActions officeId={officeId} task={task} onToast={onToast} />}
 
       {(failed || assignee) && (
         <div className="ts-btns">

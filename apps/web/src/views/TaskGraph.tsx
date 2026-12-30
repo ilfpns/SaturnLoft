@@ -38,6 +38,7 @@ import { GOAL_CELLS, goalSummary } from './goalPanel.ts';
 import { termTip } from '../components/Term.tsx';
 import { breakable } from '../components/breakable.tsx';
 import { noteHarnessStatus, NotRepoCard, type NotRepoInfo } from '../components/NotRepo.tsx';
+import { takeOver, TakeoverBanner } from './Takeover.tsx';
 
 export const TASK_COLORS: Record<TaskStatus, number> = {
   pending: 0x8d8a83,
@@ -435,9 +436,10 @@ export function TaskGraph() {
         {!classic && officeName && <span className="tasks-project">{officeName}</span>}
         <h1 className="view-title">{t('tab.graph')}</h1>
         {mode === 'locked' && runtime ? (
-          <StatusPill tone="wait" title={t('hx.chipPrefix', { p: runtime.prefix })}>
-            {t('tg.lockedChip')}
-          </StatusPill>
+          // the chip does what the banner's [Take over here] does (dev-73)
+          <button type="button" className="chip-btn" title={`${t('tk.chipTip')} · ${t('hx.chipPrefix', { p: runtime.prefix })}`} onClick={() => officeId && void takeOver(officeId)}>
+            <StatusPill tone="wait">{runtime.takeover?.moved ? t('tk.movedChip') : t('tg.lockedChip')}</StatusPill>
+          </button>
         ) : mode === 'harness' && runtime ? (
           <>
             <StatusPill tone={chip === 'paused' ? 'rest' : chip === 'noHerdr' ? 'wait' : 'work'} title={t('tg.rtTip', { p: runtime.prefix })}>
@@ -509,11 +511,8 @@ export function TaskGraph() {
         </div>
       ) : null}
       {mode === 'harness' && officeId && <AutoStartBar officeId={officeId} status={autoStatus} now={now} onOffer={() => setAutoOpen(true)} onToast={(text, kind) => setToast({ text, kind })} onChanged={reloadAuto} />}
-      {mode === 'locked' && runtime?.lockedBy && (
-        <div className="rt-warn" role="status">
-          {t('tg.lockedBanner', { pid: runtime.lockedBy.pid, host: runtime.lockedBy.host })}
-        </div>
-      )}
+      {/* dev-73: who holds it · last signal · [Take over here] (plan-11 D77) */}
+      {mode === 'locked' && runtime && officeId && <TakeoverBanner officeId={officeId} runtime={runtime} />}
 
       {classic && (mode === 'harness' || mode === 'locked' || mode === 'unreachable') && tasks.length > 0 && <GoalPanel tasks={tasks} budget={budget} />}
       <div className="graph-wrap">
