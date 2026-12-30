@@ -146,7 +146,8 @@ const GIT_WRITE_RULES: Record<string, Rule> = {
   // D119: take a staged secret-looking file out of the first snapshot (index only — the file stays; no -r, no -f)
   rm: (r, cwd) =>
     (isOmaWorktreePath(cwd) && r.length >= 3 && r[0] === '--quiet' && r[1] === '--' && r.slice(2).every(literalPath)) ||
-    (r.length > 3 && r[0] === '--cached' && r[1] === '--quiet' && r[2] === '--' && r.slice(3).every(safePath)),
+    // D119 (gitInit): index only, literal pathspecs only (no :(magic), no globs; sec-34 S34-1)
+    (r.length > 3 && r[0] === '--cached' && r[1] === '--quiet' && r[2] === '--' && r.slice(3).every(literalPath)),
   push: (r) => {
     const rest = r[0] === '-u' ? r.slice(1) : r;
     return rest.length === 2 && safeName(rest[0]) && safeRefspec(rest[1]);

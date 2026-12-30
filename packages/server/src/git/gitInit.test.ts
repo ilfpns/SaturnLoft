@@ -68,7 +68,10 @@ describe('D119 git allowlist', () => {
     expect(checkGitWriteArgs(['config', '--global', 'user.name', 'SaturnLoft'])).toBeDefined();
     expect(checkGitWriteArgs(['config', 'core.hooksPath', '/tmp/x'])).toBeDefined();
     // index-only removal of named files (no -r / -f, no option-looking paths)
-    expect(checkGitWriteArgs(['rm', '--cached', '--quiet', '--', '.env', 'a/key.pem'])).toBeUndefined();
+    expect(checkGitWriteArgs(['rm', '--cached', '--quiet', '--', ':(literal).env', ':(literal)a/key.pem'])).toBeUndefined();
+    // sec-34 S34-1: literal pathspecs only — no bare names, globs, :/ or other pathspec magic, no escape from the repo
+    for (const p of ['.env', '*', ':/', ':(icase)x.pem', ':(exclude)a.pem', ':(glob)*.pem', ':(literal)../x', ':(literal)/x', ':(literal)-r'])
+      expect(checkGitWriteArgs(['rm', '--cached', '--quiet', '--', p]), p).toBeDefined();
     expect(checkGitWriteArgs(['rm', '--', '.env'])).toBeDefined();
     expect(checkGitWriteArgs(['rm', '--cached', '--quiet', '--', '-r'])).toBeDefined();
     expect(checkGitWriteArgs(['rm', '-r', '--cached', '--quiet', '--', 'x'])).toBeDefined();
@@ -143,6 +146,35 @@ describe('GitInitService (real git, temp folders)', () => {
     // undo keeps the user's own .gitignore
     await svc.undo('o1');
     expect(await readFile(join(root, '.gitignore'), 'utf8')).toBe('!.env.example\n');
+  });
+
+  it('sec-34 S34-1: a secret-looking name that looks like pathspec magic is still kept out of the first snapshot', async () => {
+    const root = join(fakeHome, 'magic');
+    await mkdir(root);
+    await writeFile(join(root, '.gitignore'), '!*.pem\n');
+    await writeFile(join(root, ':(icase)x.pem'), 'k1');
+    await writeFile(join(root, 'x.pem'), 'k2');
+    await writeFile(join(root, 'a.txt'), 'a');
+    expect(await make(root).create('o1')).toMatchObject({ ok: true, files: 2 });
+    expect(sh(root, 'ls-tree', '-r', '--name-only', 'HEAD').trim().split('\n').sort()).toEqual(['.gitignore', 'a.txt']);
+    // the files themselves stay
+    expect(await readFile(join(root, ':(icase)x.pem'), 'utf8')).toBe('k1');
+    expect(await readFile(join(root, 'x.pem'), 'utf8')).toBe('k2');
+  });
+
+  it('sec-34 S34-1: if a secret-looking file is still staged after the removal, nothing is recorded and our .git is rolled back', async () => {
+    const root = join(fakeHome, 'stuck');
+    await mkdir(root);
+    await writeFile(join(root, '.gitignore'), '!*.pem\n');
+    await writeFile(join(root, 'x.pem'), 'k');
+    await writeFile(join(root, 'a.txt'), 'a');
+    // a git whose "rm --cached" quietly does nothing
+    const noRm: RawExec = (cmd, args, opts) => (args.includes('rm') && args.includes('--cached') ? Promise.resolve('') : isolated(cmd, args, opts));
+    const svc = new GitInitService({ runner: new GitRunner(noRm, undefined), offices: () => [{ id: 'o1', name: 'stuck', path: root }], home: fakeHome, logFile: join(dir, 'log.jsonl') });
+    expect(await svc.create('o1')).not.toMatchObject({ ok: true });
+    expect(await exists(join(root, '.git'))).toBe(false);
+    expect(await readFile(join(root, '.gitignore'), 'utf8')).toBe('!*.pem\n');
+    expect(await readFile(join(root, 'x.pem'), 'utf8')).toBe('k');
   });
 
   it('undo goes away once there is another commit', async () => {

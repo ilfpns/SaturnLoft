@@ -225,3 +225,25 @@ describe('git write whitelist (phase 2 safe actions)', () => {
     expect(calls[0]!.env.GIT_TERMINAL_PROMPT).toBe('0');
   });
 });
+
+describe('sec-34 S34-2: the merged rm rule (D106 worktree delete || D119 index-only) never mixes its two forms', () => {
+  const wt = '/r/repo.oma-wt/t1';
+  it('each form alone is allowed where it belongs', () => {
+    expect(checkGitWriteArgs(['rm', '--quiet', '--', ':(literal)a'], wt)).toBeUndefined(); // D106 in an oma worktree
+    expect(checkGitWriteArgs(['rm', '--cached', '--quiet', '--', ':(literal)a'], wt)).toBeUndefined(); // D119 form in a worktree: index only
+    expect(checkGitWriteArgs(['rm', '--cached', '--quiet', '--', ':(literal)a'], '/r/repo')).toBeUndefined(); // D119 in a user folder: index only
+  });
+  it('cross cases are refused', () => {
+    for (const [a, cwd] of [
+      [['rm', '--quiet', '--cached', '--', ':(literal)a'], wt], // mixed order
+      [['rm', '--quiet', '--', '--cached', ':(literal)a'], wt], // flag after --
+      [['rm', '--cached', '--', ':(literal)a'], '/r/repo'], // D119 without --quiet
+      [['rm', '--quiet', '--', ':(literal)a'], '/r/repo'], // a work-tree delete outside an oma worktree
+      [['rm', '--quiet', '--', ':(literal)a'], '/r/repo.oma-wt/../evil'],
+      [['rm', '--cached', '--quiet', '--'], '/r/repo'], // no path
+      [['rm', '--cached', '--quiet', '--', 'a'], '/r/repo'], // D119 needs :(literal) (S34-1)
+      [['rm', '--cached', '--quiet', '--', ':/'], wt], // whole-tree pathspec
+    ] as [string[], string][])
+      expect(checkGitWriteArgs(a, cwd), `${a.join(' ')} @ ${cwd}`).toBeDefined();
+  });
+});
