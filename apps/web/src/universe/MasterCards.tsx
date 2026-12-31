@@ -31,6 +31,7 @@ const reasonOf = (v: unknown): string => (isMsg(v) ? msgText(v, '') : str(v));
 const DOT: Partial<Record<ProgressKind, ChatDot>> = {
   'chat.proposal.invalid': 'fail',
   'role.rejected': 'next',
+  'goal.stopped': 'next',
   'task.working': 'now',
   'task.dispatched': 'now',
   'test.failed': 'fail',
@@ -104,6 +105,8 @@ export function eventText(e: ProgressEvent): string {
     case 'goal.done':
       // qa-29 N7: not "finished" until the merge into the project is approved
       return t(d.mergeWaiting ? 'ev.goalDoneWaiting' : 'ev.goalDone', { done: num(d.criteriaPassed), total: num(d.criteria) });
+    case 'goal.stopped':
+      return t('ev.goalStopped', { done: num(d.done), total: num(d.total) });
     case 'question.asked':
       return t('ev.question', { text: str(d.text) });
     case 'question.answered':

@@ -481,6 +481,40 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
     await rt.stop();
   });
 
+  it('dev2-54: single-task chat goal — dropping the refused task stops the goal; the chat gets a short "stopped" note, no merge card, no stuck line', async () => {
+    // a planned goal (the lead planner's), seeded like the D111 test
+    const goalId = 'g-stop';
+    await writeFile(join(root, '.oma', 'tasks', 'state.json'), JSON.stringify({ version: 1, paused: false, counters: {}, tasks: [], goals: [{ goalId, goal: 'Deploy the docs', planTaskId: 'plan-x', state: 'running', rev: 1, replans: 0, createdAt: 0 }] }));
+    const { h, rt, flow, events } = setup();
+    (rt as unknown as { opts: { planner: Harness } }).opts.planner = { id: 'fake', plan: async (goal) => [{ id: 'readme', title: 'README usage line', goal, deps: [], status: 'queued', role: 'dev', planGoalId: goalId } as Task] };
+    await rt.start();
+    const turn = await flow.chatTurn('o', 'ns-master');
+    if (isOmaError(turn)) throw new Error('turn');
+    await writeFile(join(root, proposalRel('ns-master', turn.n)), JSON.stringify({ goal: 'Deploy the docs', criteria: ['Docs are live'], roles: ['dev'], tierHint: 'XS' }));
+    await flow.afterChatTurn('o', 'ns-master', turn.n);
+    await flow.accept('o', `ns-master:${turn.n}`, {});
+    await rt.tick();
+    await drain(rt);
+    h.status.set('ns-dev', 'blocked');
+    h.screens.set('ns-dev', permScreen('npm run deploy'));
+    await rt.tick();
+    await drain(rt);
+    const perm = events.filter((e) => e.id === 'perm:ns-dev').at(-1)!;
+    await flow.answer('o', 'ns-dev', { action: 'deny', fingerprint: (perm.data as unknown as PermissionWait).fingerprint });
+    h.status.set('ns-dev', 'idle');
+    await rt.tick();
+    await drain(rt);
+    expect(await rt.patch('readme', { status: 'skipped' })).toMatchObject({ status: 'skipped', reasonMsg: { code: 'task.goalStopped' } });
+    for (let i = 0; i < 4; i++) await rt.tick();
+    await drain(rt);
+    expect(rt.goals().find((g) => g.goalId === goalId)).toMatchObject({ state: 'stopped', replans: 0 });
+    expect(events.filter((e) => e.id === `goal:${goalId}`).at(-1)).toMatchObject({ kind: 'goal.stopped', data: { done: 0, total: 1 } });
+    expect(events.some((e) => e.kind === 'goal.escalated' || e.kind === 'goal.done' || e.kind === 'merge.waiting' || e.kind === 'replan.done')).toBe(false);
+    expect(rt.tasks().some((t) => t.kind === 'replan')).toBe(false);
+    expect(h.keys).toEqual([['ns-dev', 'esc']]);
+    await rt.stop();
+  });
+
   it('dev2-52: "답하지 않고 닫기 (Esc)" on a choice keeps today\'s behaviour (esc only, the task is not held)', async () => {
     const { h, rt, flow } = setup();
     await rt.start();

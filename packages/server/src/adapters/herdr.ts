@@ -36,7 +36,8 @@ export const BLOCKED_DETAIL = ADAPTER_DETAIL.herdrBlocked;
 /**
  * 이전 폴링과 이번 폴링을 비교해 바뀐 pane만 이벤트로 (순수 함수).
  * - blocked → waiting-user
- * - working → thinking (약한 이벤트: 트랜스크립트·훅이 보낸 tool/writing을 덮지 않음)
+ * - working → thinking (약한 이벤트: 트랜스크립트·훅이 보낸 tool/writing을 덮지 않음. 직전이 blocked였으면 일반 thinking으로 풀어 줌 —
+ *   dev2-54 (qa-37 O2): 답한 뒤 같은 폴링 안에 다음 일을 받으면 blocked → working이라, 약한 이벤트로는 "기다려요" 줄이 남았다)
  * - idle/done/unknown → idle (약한 이벤트: pane에 에이전트가 살아 있으면 항상 캐릭터를 만든다. 직전이 blocked였으면 일반 idle로 풀어 줌)
  * - 상태는 그대로고 이름·위치만 바뀜 → name/meta만
  * - 목록에서 사라진 pane → offline
@@ -59,7 +60,7 @@ export function diffHerdrAgents(prev: ReadonlyMap<string, HerdrPane>, next: read
     if (statusChanged && p.status === 'blocked') {
       out.push({ ...base(p, ts), kind: 'waiting-user', detail: BLOCKED_DETAIL });
     } else if (statusChanged && p.status === 'working') {
-      out.push({ ...base(p, ts), kind: 'thinking', mode: 'weak' });
+      out.push({ ...base(p, ts), kind: 'thinking', ...(same && old.status === 'blocked' ? {} : { mode: 'weak' as const }) });
     } else if (statusChanged && same && old.status === 'blocked') {
       out.push({ ...base(p, ts), kind: 'idle' });
     } else if (statusChanged) {

@@ -290,11 +290,79 @@ describe('H7c goal loop', () => {
     expect(rt.goals()[0]).toMatchObject({ state: 'running', replans: 0 });
     expect(rt.goals()[0]!.progress?.rounds ?? 0).toBe(0);
     // the user drops one: the other is still the user's to decide → still no end-state check / replan
-    expect(await rt.patch('d1', { status: 'skipped' })).toMatchObject({ status: 'skipped' });
+    expect(await rt.patch('d1', { status: 'skipped' })).toMatchObject({ status: 'skipped', reasonMsg: { code: 'task.skippedByUser' } });
     await idle(rt);
     expect(held(get(rt, 'd2'))).toBe(true);
     expect(rt.tasks().some((t) => t.kind === 'replan')).toBe(false);
     expect(tests.runs).toBe(0);
+    // dev2-54: dropping a task that isn't the last keeps today's path (the goal keeps running)
+    expect(rt.goals()[0]).toMatchObject({ state: 'running', replans: 0 });
+    // …and dropping the last one stops the goal
+    expect(await rt.patch('d2', { status: 'skipped' })).toMatchObject({ status: 'skipped', reasonMsg: { code: 'task.goalStopped' } });
+    await idle(rt);
+    expect(rt.goals()[0]).toMatchObject({ state: 'stopped', replans: 0 });
+    expect(rt.tasks().some((t) => t.kind === 'replan')).toBe(false);
+    expect(tests.runs).toBe(0);
+    await rt.stop();
+  });
+
+  // dev2-54 (qa-37 O1, user decision): dropping the goal's last open task (a refused one) stops the goal
+  it('dev2-54: single-task goal — dropping the refused task stops the goal: no end-state check, no replan, no escalation, no round; re-queueing it runs the goal again', async () => {
+    const h = fakeHerdr(['hdemo-master', 'hdemo-dev']);
+    const rt = make(h, [master, role('dev')]);
+    await rt.start();
+    const [p] = await rt.plan('Deploy the docs');
+    const goalId = p!.planGoalId!;
+    await drive(rt, h, (t) => (t.kind === 'plan' ? { result: 'master done\n', ...tinyPlan(goalId, 'e1') } : undefined), () => get(rt, 'e1')?.status === 'running');
+    await rt.userDenied('e1', 'npm run deploy');
+    h.status.set('hdemo-dev', 'idle');
+    await idle(rt, 3);
+    expect(await rt.patch('e1', { status: 'skipped' })).toMatchObject({ status: 'skipped', reasonMsg: { code: 'task.goalStopped' } });
+    await idle(rt);
+    const goal = rt.goals()[0]!;
+    expect(goal).toMatchObject({ state: 'stopped', replans: 0 });
+    expect(goal.escalation).toBeUndefined();
+    expect(goal.progress?.rounds ?? 0).toBe(0);
+    expect(rt.tasks().some((t) => t.kind === 'replan')).toBe(false);
+    expect(rt.tasks().some((t) => t.attention === 'goal-escalated')).toBe(false);
+    expect(tests.runs).toBe(0);
+    expect(get(rt, 'e1').attempts).toBe(1);
+    const ledger = JSON.parse(await readFile(join(root, ledgerRel(goalId, 'progress.json')), 'utf8')) as { state: string; rounds: number };
+    expect(ledger).toMatchObject({ state: 'stopped', rounds: 0 });
+    // the user changes their mind: back in the queue → the goal runs again
+    expect(await rt.patch('e1', { status: 'queued' })).toMatchObject({ status: 'queued' });
+    expect(rt.goals()[0]!.state).toBe('running');
+    await rt.tick();
+    expect(get(rt, 'e1')).toMatchObject({ status: 'running', attempts: 2 });
+    await rt.stop();
+  });
+
+  it('dev2-54: replan cap already used — dropping the last (refused) task stops the goal instead of "막혔어요"', async () => {
+    const h = fakeHerdr(['hdemo-master', 'hdemo-dev']);
+    const rt = make(h, [master, role('dev')]);
+    await rt.start();
+    const [p] = await rt.plan('Fix it');
+    const goalId = p!.planGoalId!;
+    await drive(
+      rt,
+      h,
+      (t) => {
+        if (t.kind === 'plan') return { result: 'master done\n', ...tinyPlan(goalId, 'fix-a') };
+        if (t.kind === 'replan') return { result: 'master done\n', ...tinyPlan(goalId, 'fix-b', 2) };
+        return t.id === 'fix-a' ? { result: 'status: failed\ndev failed\n' } : undefined;
+      },
+      () => get(rt, 'fix-b')?.status === 'running',
+    );
+    expect(rt.goals()[0]).toMatchObject({ replans: 1, state: 'running' });
+    await rt.userDenied('fix-b', 'rm -rf build');
+    h.status.set('hdemo-dev', 'idle');
+    await idle(rt, 3);
+    await rt.patch('fix-b', { status: 'skipped' });
+    await idle(rt);
+    expect(rt.goals()[0]).toMatchObject({ state: 'stopped', replans: 1 });
+    expect(rt.goals()[0]!.escalation).toBeUndefined();
+    expect(rt.tasks().filter((t) => t.kind === 'replan')).toHaveLength(1);
+    expect(rt.tasks().some((t) => t.attention === 'goal-escalated')).toBe(false);
     await rt.stop();
   });
 

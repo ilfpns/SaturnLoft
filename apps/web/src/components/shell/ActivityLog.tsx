@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ke
 import type { AgentState } from '@oma/shared';
 import { useStore } from '../../store.ts';
 import { agentsInOffice } from '../../offices.ts';
-import { filterActivity, officeActivity, type ActivityGroup, type ActivityRow } from '../../activity.ts';
+import { filterActivity, latestLine, officeActivity, type ActivityGroup, type ActivityRow } from '../../activity.ts';
 import { teamTotals, formatUsd } from '../../control.ts';
 import { compact } from '../../views/dashboardModel.ts';
 import { relTime } from '../../time.ts';
@@ -66,7 +66,7 @@ export function ActivityBar() {
   const selected = useStore((s) => s.selectedAgentId);
   const [open, setOpen] = usePref(LOG_OPEN_KEY, false, isBool);
   const now = useNow(15_000);
-  const latest = rows[0];
+  const latest = latestLine(rows, scoped);
   return (
     <section
       className={`logs glass-rim ${open ? 'open' : ''}`}

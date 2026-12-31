@@ -4,6 +4,7 @@ import { getLang, t } from '../i18n/index.ts';
 import { formatUsd, officeHasApi, pickMainAgent } from '../control.ts';
 import { compact } from '../views/dashboardModel.ts';
 import { goalPanel } from '../views/taskGoal.ts';
+import { stoppedByUser } from '../views/goalDone.ts';
 import { blockGoal, currentBatch } from '../views/blockModel.ts';
 import { ResizablePanel } from '../components/ResizablePanel.tsx';
 import { REMOTE } from '../remote/mode.ts';
@@ -165,7 +166,7 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
                 {t('mp.pillGoal', { title: title.split('\n')[0]! })}
               </span>
               <span className="mp-pill">{t('mp.pillTasks', { done: goal.done, total: goal.total })}</span>
-              {age && <span className="mp-pill">{age}</span>}
+              {stoppedByUser(onGoal) ? <span className="mp-pill">{t('mp.pillStopped')}</span> : age && <span className="mp-pill">{age}</span>}
             </div>
           )}
           {REMOTE ? <p className="ez-dim">{t('mp.noGoal')}</p> : <MasterChatBox officeId={officeId} goalActive={!!goal && goal.done < goal.total} goals={title ? 1 : 0} />}
