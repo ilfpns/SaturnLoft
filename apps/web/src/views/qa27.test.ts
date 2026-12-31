@@ -53,7 +53,7 @@ describe('qa-27 U5: goal finished → one card per goal', () => {
     expect(doneGoals(running)).toEqual([]);
     const done = running.map((x) => (x.id === 'b' ? { ...x, status: 'done' as const, endedAt: 12 } : x));
     expect(doneGoals(done)).toEqual([{ officeId: 'o1', key: 'o1:g1:2', goal: 'Write the onboarding page', taskId: 'b' }]);
-    expect(withLang('ko', () => ko['gd.done'].replace('{goal}', 'x'))).toBe('x — 끝났어요');
+    expect(withLang('ko', () => ko['gd.done'].replace('{goal}', 'x'))).toBe('끝났어요: x');
   });
 });
 

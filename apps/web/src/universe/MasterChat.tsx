@@ -317,7 +317,8 @@ export function MasterChatBox({ officeId, goalActive = false, goals = 0 }: { off
         )
       )}
       <ol ref={list} className="mc-list" aria-live="polite">
-        {view && items.length === 0 && !cantHold && <li className="mc-empty ez-dim">{t('mc.empty')}</li>}
+        {/* dev3-56: the chat follows only goals made here — a goal from the Tasks page has no lines, so say where its progress is */}
+        {view && items.length === 0 && !cantHold && <li className="mc-empty ez-dim">{t(goalActive ? 'mc.emptyGoal' : 'mc.empty')}</li>}
         {items.map((it) => (
           <ChatItemView key={it.key} item={it} now={now} officeId={officeId} />
         ))}
