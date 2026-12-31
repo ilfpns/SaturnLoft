@@ -226,6 +226,111 @@ describe('H7c goal loop', () => {
     await rt.stop();
   });
 
+  // dev2-53 (qa-36 M1): a user "no" never reaches goal progress, the end-state check, replan or escalation
+  const twoPlan = (goalId: string): { acc: AcceptanceList; plan: TaskGraph } => ({
+    acc: { goalId, goal: 'Ship it', tier: 'M', criteria: [{ id: 'c1', text: 'A works', verify: 'test', passes: false }, { id: 'c2', text: 'B works', verify: 'test', passes: false }] },
+    plan: {
+      goalId,
+      tier: 'M',
+      rev: 1,
+      tasks: ['d1', 'd2'].map((id, i) => ({ id, title: id, role: 'dev', covers: [`c${i + 1}`], owns: [`src/${id}/**`], size: 'S' as const, deps: [], objective: 'Do it.', boundaries: 'src only.', doneCriteria: 'Tests pass.' })),
+    },
+  });
+  /** a few loop rounds with nothing answering work tasks (the agent waits on the user) */
+  const idle = async (rt: HarnessRuntime, n = 8) => {
+    for (let i = 0; i < n; i++) {
+      await rt.tick();
+      await rt.settle();
+    }
+  };
+  const held = (t: Task) => t.status === 'failed' && t.reasonMsg?.code === 'task.userDenied';
+
+  it('dev2-53: single-task goal — the refused task stays held; no end-state check, no replan, no rounds counted', async () => {
+    const h = fakeHerdr(['hdemo-master', 'hdemo-dev']);
+    const rt = make(h, [master, role('dev')]);
+    await rt.start();
+    const [p] = await rt.plan('Deploy the docs');
+    const goalId = p!.planGoalId!;
+    await drive(rt, h, (t) => (t.kind === 'plan' ? { result: 'master done\n', ...tinyPlan(goalId, 'e1') } : undefined), () => get(rt, 'e1')?.status === 'running');
+    expect(await rt.userDenied('e1', 'npm run deploy')).toMatchObject({ status: 'failed' });
+    h.status.set('hdemo-dev', 'idle');
+    await idle(rt);
+    expect(held(get(rt, 'e1'))).toBe(true);
+    expect(get(rt, 'e1').attempts).toBe(1);
+    expect(rt.tasks().some((t) => t.kind === 'replan')).toBe(false);
+    const goal = rt.goals()[0]!;
+    expect(goal).toMatchObject({ state: 'running', replans: 0 });
+    expect(goal.progress ?? { rounds: 0, failuresByCriterion: {} }).toMatchObject({ rounds: 0, failuresByCriterion: {} });
+    expect(tests.runs).toBe(0); // the end-state check (integration tests) never ran
+    // the user's answer moves it on: rework → back in the queue on the same pane
+    expect(await rt.rework('e1', 'Do it another way: npm run deploy')).toMatchObject({ status: 'queued' });
+    await rt.tick();
+    expect(get(rt, 'e1')).toMatchObject({ status: 'running', assigneeName: 'hdemo-dev', attempts: 2 });
+    await rt.stop();
+  });
+
+  it('dev2-53: two-task goal, two refusals — both stay held (no replan drops them); dropping one still leaves the goal waiting on the other', async () => {
+    const h = fakeHerdr(['hdemo-master', 'hdemo-dev']);
+    const rt = make(h, [master, role('dev')]);
+    await rt.start();
+    const [p] = await rt.plan('Ship the site');
+    const goalId = p!.planGoalId!;
+    await drive(rt, h, (t) => (t.kind === 'plan' ? { result: 'master done\n', ...twoPlan(goalId) } : undefined), () => rt.tasks().some((t) => !t.kind && t.status === 'running'));
+    const first = rt.tasks().find((t) => !t.kind && t.status === 'running')!.id;
+    await rt.userDenied(first, 'npm run deploy');
+    h.status.set('hdemo-dev', 'idle');
+    await idle(rt, 3);
+    const second = rt.tasks().find((t) => !t.kind && t.status === 'running')!.id;
+    expect(second).not.toBe(first);
+    await rt.userDenied(second, 'npm run deploy -- --prod');
+    h.status.set('hdemo-dev', 'idle');
+    await idle(rt);
+    expect([held(get(rt, 'd1')), held(get(rt, 'd2'))]).toEqual([true, true]);
+    expect(rt.tasks().some((t) => t.kind === 'replan')).toBe(false);
+    expect(rt.goals()[0]).toMatchObject({ state: 'running', replans: 0 });
+    expect(rt.goals()[0]!.progress?.rounds ?? 0).toBe(0);
+    // the user drops one: the other is still the user's to decide → still no end-state check / replan
+    expect(await rt.patch('d1', { status: 'skipped' })).toMatchObject({ status: 'skipped' });
+    await idle(rt);
+    expect(held(get(rt, 'd2'))).toBe(true);
+    expect(rt.tasks().some((t) => t.kind === 'replan')).toBe(false);
+    expect(tests.runs).toBe(0);
+    await rt.stop();
+  });
+
+  it('dev2-53: with the replan cap already used, a refusal keeps the goal running (not "막혔어요"); a replan never revives or drops a held task', async () => {
+    const h = fakeHerdr(['hdemo-master', 'hdemo-dev']);
+    const rt = make(h, [master, role('dev')]);
+    await rt.start();
+    const [p] = await rt.plan('Fix it');
+    const goalId = p!.planGoalId!;
+    let plans = 0;
+    // fix-a fails twice → replan (S tier: cap 1) → fix-b, which the user then refuses
+    await drive(
+      rt,
+      h,
+      (t) => {
+        if (t.kind === 'plan') return { result: 'master done\n', ...tinyPlan(goalId, 'fix-a') };
+        if (t.kind === 'replan') {
+          plans++;
+          return { result: 'master done\n', ...tinyPlan(goalId, 'fix-b', 2) };
+        }
+        return t.id === 'fix-a' ? { result: 'status: failed\ndev failed\n' } : undefined;
+      },
+      () => get(rt, 'fix-b')?.status === 'running',
+    );
+    expect(plans).toBe(1);
+    expect(rt.goals()[0]).toMatchObject({ replans: 1, state: 'running' });
+    await rt.userDenied('fix-b', 'rm -rf build');
+    h.status.set('hdemo-dev', 'idle');
+    await idle(rt);
+    expect(held(get(rt, 'fix-b'))).toBe(true);
+    expect(rt.goals()[0]).toMatchObject({ state: 'running', replans: 1 });
+    expect(rt.goals()[0]!.escalation).toBeUndefined();
+    expect(rt.tasks().filter((t) => t.kind === 'replan')).toHaveLength(1);
+    await rt.stop();
+  });
+
   it('qa-28 N1: a chat goal with criteria → plan / replan titles, goal and batch titles are its first line; the criteria stay in the goal', async () => {
     const chat = 'Fix it\n\nAcceptance criteria the user confirmed in chat:\n- npm test passes';
     const h = fakeHerdr(['hdemo-master', 'hdemo-dev']);

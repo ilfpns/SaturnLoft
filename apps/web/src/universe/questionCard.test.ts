@@ -137,3 +137,34 @@ describe('dev2-52: "내가 거절한 명령" card', () => {
     expect(row).toContain('다른 방법으로 해 보라고 하기');
   });
 });
+
+describe('dev2-53: the Master chat shows the denied card for a refused chat-goal task', () => {
+  it('the task.failed line of a held task renders "내가 거절한 명령" with both buttons, not the failure actions', async () => {
+    const { useStore } = await import('../store.ts');
+    const { EventCard, cardKind } = await import('./MasterCards.tsx');
+    // SSR reads the store's first state: put the held task there for this render only
+    const init = useStore.getInitialState();
+    const task = { id: 't1', title: 'Deploy', deps: [], status: 'failed', office: 'o1', reasonMsg: { code: 'task.userDenied', params: { command: 'npm run deploy' } }, deniedCommand: 'npm run deploy' } as unknown as (typeof init.tasks)[number];
+    const before = init.tasks;
+    (init as { tasks: unknown[] }).tasks = [task];
+    try {
+      const e: ProgressEvent = { id: 'task:t1', kind: 'task.failed', at: 1, firstAt: 1, taskId: 't1', data: { title: 'Deploy', failure: { cause: 'other', reason: { code: 'task.userDenied' }, tried: { attempts: 1, replans: 0 }, nothingMerged: true, projectUnchanged: true, actions: [{ id: 'retry', label: { code: 'fail.btnRetry' }, method: 'PATCH', url: '/api/offices/o1/tasks/t1', body: { status: 'queued' } }] } } };
+      const out = withLang('ko', () => renderToStaticMarkup(createElement(EventCard, { kind: cardKind(e)!, officeId: 'o1', e, now: 100 })));
+      expect(out).toContain('내가 거절한 명령');
+      expect(out).toContain('<pre class="mc-cmd">npm run deploy</pre>');
+      expect(out).toContain('다른 방법으로 해 보라고 하기');
+      expect(out).toContain('작업 빼기');
+      expect(out).not.toContain('다시 해 보기');
+    } finally {
+      (init as { tasks: unknown[] }).tasks = before;
+    }
+  });
+});
+
+describe('dev2-53 qa-36 cosmetics', () => {
+  it('KO "Waiting Agents" is Korean; a refused task header says "내가 거절했어요"', async () => {
+    const { ko } = await import('../i18n/ko.ts');
+    expect([ko['cp.attention'], ko['shell.needsYou'], ko['u.needsYou']]).toEqual(['기다리는 에이전트', '기다리는 에이전트', '기다리는 에이전트 · {n}']);
+    expect(ko['dn.header']).toBe('내가 거절했어요');
+  });
+});

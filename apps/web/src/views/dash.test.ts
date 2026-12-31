@@ -75,7 +75,7 @@ describe('attention strip cap (B12)', () => {
     expect(html.match(/class="att-card/g)).toHaveLength(ATTENTION_CAP);
     expect(html.match(/class="att-card harness/g)).toHaveLength(3);
     expect(html).toContain(`나머지 ${8 - ATTENTION_CAP}개 보기`);
-    expect(html).toContain('Waiting Agents · 8</span></p>');
+    expect(html).toContain('기다리는 에이전트 · 8</span></p>'); // dev2-53 (qa-36): Korean on KO screens
   });
 });
 

@@ -89,7 +89,7 @@ export function ActivityBar() {
       )}
       <div className="logs-bar">
         <b>{t('shell.activity')}</b>
-        <span className="logs-latest ez-ell">{latest ? `${relTime(latest.ts, now)} · ${latest.name} — ${latest.text}` : t('shell.logEmpty')}</span>
+        <span className="logs-latest ez-ell">{latest ? `${relTime(latest.ts, now)} · ${latest.name}: ${latest.text}` : t('shell.logEmpty')}</span>
         <span className="logs-tokens ez-ell">{tokenLine(scoped, now)}</span>
         <button type="button" className="icon-btn logs-toggle" aria-expanded={open} aria-label={open ? t('shell.logCollapse') : t('shell.logExpand')} title={open ? t('shell.logCollapse') : t('shell.logExpand')} onClick={() => setOpen(!open)}>
           <Icon name={open ? 'chevronDown' : 'chevronUp'} size={16} />

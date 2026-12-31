@@ -166,6 +166,12 @@ const sameOrchestration = (a: Partial<HarnessOrchestration>, b: Partial<HarnessO
 
 /** the user rejected the task's protected change (P2): a decision, not a failure (qa-26 N3) */
 const USER_REJECT_CODES: ReadonlySet<string> = new Set(['task.protectedRejected', 'task.protectedReverted', 'task.protectedRevertFailed', 'task.userDenied']);
+/**
+ * dev2-53 (qa-36 M1): a task the user said no to waits for the user ("try another way" / "drop the task"). Until then its goal
+ * waits too: no end-state check (it would count the unpassed criteria as a failed round → replan) and a replan never revives
+ * or drops it
+ */
+export const userHeld = (t: Pick<Task, 'status' | 'reasonMsg'>): boolean => t.status === 'failed' && t.reasonMsg?.code === 'task.userDenied';
 
 /** 목표 이벤트: 계획에서 온 Task 하나가 끝남(성공·실패·재시도) */
 interface GoalEvent {
@@ -1401,7 +1407,7 @@ export class HarnessRuntime {
     const fallback = defaultRole(roles);
     const mine = new Map(this.state.tasks.filter((t) => t.planGoalId === goal.goalId && !t.kind && !t.contractOf).map((t) => [t.id, t]));
     const dropped = this.droppedReviews(graph, names);
-    const keep = (t: Task) => t.status === 'done' || t.status === 'running' || t.status === 'skipped' || t.pinnedByUser || t.attention === 'contract-review' || t.attention === 'protected-review';
+    const keep = (t: Task) => t.status === 'done' || t.status === 'running' || t.status === 'skipped' || t.pinnedByUser || t.attention === 'contract-review' || t.attention === 'protected-review' || userHeld(t);
     const now = this.now();
     const batch = { id: goal.planTaskId, goal: goal.goal, title: goalTitle(goal.goal) };
     const ids = new Set(this.state.tasks.map((t) => t.id));
@@ -1948,7 +1954,7 @@ export class HarnessRuntime {
   private maybeVerify(goal: HarnessGoal, acc: AcceptanceList): boolean {
     if (this.verifying.has(goal.goalId)) return false;
     const mine = this.state.tasks.filter((t) => t.planGoalId === goal.goalId && !t.kind);
-    if (!mine.length || mine.some((t) => t.status === 'queued' || t.status === 'running' || t.status === 'pending')) return false;
+    if (!mine.length || mine.some((t) => t.status === 'queued' || t.status === 'running' || t.status === 'pending' || userHeld(t))) return false;
     if (acc.criteria.some((c) => !c.passes && c.verify !== 'test')) return false;
     Object.assign(goal, { state: 'verifying', updatedAt: this.now() });
     this.verifying.add(goal.goalId);
