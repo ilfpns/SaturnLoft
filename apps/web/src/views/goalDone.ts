@@ -1,5 +1,7 @@
 import { awaitingMainMerge, goalTitle, type Gate, type Task } from '@oma/shared';
-import { blockGoal, currentBatch } from './blockModel.ts';
+import { blockGoal, currentBatch, stoppedByUser } from './blockModel.ts';
+
+export { stoppedByUser };
 
 /**
  * qa-27 U5: "Done: <goal> [See the result]". A project's current goal is done when every counted task finished
@@ -19,8 +21,6 @@ export interface GoalDone {
 
 const finished = (x: Task) => x.status === 'done' || x.status === 'skipped';
 
-/** dev2-54: a goal the user stopped (dropped its last task) — every task finished and one carries the server's stop reason */
-export const stoppedByUser = (work: readonly Task[]): boolean => work.length > 0 && work.every(finished) && work.some((x) => x.reasonMsg?.code === 'task.goalStopped');
 
 /** gates per office (when known): a goal whose work is merged but not yet approved into the project is `waiting`, not done (qa-29 N7) */
 export function doneGoals(tasks: readonly Task[], gates: Readonly<Record<string, readonly Gate[]>> = {}): GoalDone[] {

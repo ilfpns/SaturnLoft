@@ -26,7 +26,7 @@ export function TaskGoalPanel({ goal, lead, budget, direct = false }: { goal: Go
       </header>
       <div className="tgp-mid">
         <span className="tgp-pct">{pct}%</span>
-        <span className="tgp-count">{t('tgp.count', { done: goal.done, n: goal.total, running: goal.running })}</span>
+        <span className="tgp-count">{goal.stopped ? t('goal.stoppedCount', { done: goal.done, n: goal.total }) : t('tgp.count', { done: goal.done, n: goal.total, running: goal.running })}</span>
       </div>
       {/* brief-34 §3-7: done work that still waits for the user's merge into main stays below 100% */}
       {goal.next === 'merge-approval' && <p className="tgp-next">{t('tgp.nextMerge')}</p>}

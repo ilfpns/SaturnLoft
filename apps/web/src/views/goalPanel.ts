@@ -1,4 +1,5 @@
 import { goalTitle, type Task, type TaskPhase } from '@oma/shared';
+import { stoppedByUser } from './blockModel.ts';
 
 /** 같은 목표에서 나온 작업으로 묶는 간격: 마지막 작업이 생긴 때부터 이 안에 생긴 작업 */
 export const GOAL_BATCH_MS = 60_000;
@@ -20,6 +21,8 @@ export interface GoalSummary {
   filled: number;
   /** 아직 안 끝난 다른 목표들 (오래된 것 → 최신). 둘 이상 동시에 돌 때 판 아래에 적는다 (qa-18 C3) */
   others: string[];
+  /** dev2-55: the user stopped this goal (dropped its last open task) */
+  stopped?: true;
 }
 
 export function taskProgress(task: Task): number {
@@ -46,7 +49,9 @@ export function goalSummary(tasks: readonly Task[], cells = GOAL_CELLS): GoalSum
   const first = batch[0]!;
   const done = batch.filter((t) => t.status === 'done').length;
   const running = batch.filter((t) => t.status === 'running').length;
-  const avg = batch.reduce((n, t) => n + taskProgress(t), 0) / batch.length;
+  const stopped = stoppedByUser(batch.filter((t) => !t.kind));
+  // a stopped goal's dropped tasks aren't progress (dev2-55)
+  const avg = batch.reduce((n, t) => n + (stopped && t.status === 'skipped' ? 0 : taskProgress(t)), 0) / batch.length;
   const pct = Math.round(avg * 100);
   // 다른 목표 중 아직 하는 중인 것 (같은 묶음은 한 번만)
   const seen = new Map<string, { goal: string; at: number }>();
@@ -64,5 +69,6 @@ export function goalSummary(tasks: readonly Task[], cells = GOAL_CELLS): GoalSum
     pct,
     filled: Math.round((pct / 100) * cells),
     others: [...seen.values()].sort((a, b) => a.at - b.at).map((o) => o.goal),
+    ...(stopped ? { stopped: true as const } : {}),
   };
 }

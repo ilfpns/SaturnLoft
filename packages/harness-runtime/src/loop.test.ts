@@ -337,6 +337,65 @@ describe('H7c goal loop', () => {
     await rt.stop();
   });
 
+  // dev2-55 (user decision): ANY user skip of the goal's last open task stops it (queued, failed, task panel edit): same rules
+  it('dev2-55: the last task still queued (its agent busy) — the user drops it → stopped; nothing is sent, no end-state check', async () => {
+    const h = fakeHerdr(['hdemo-master', 'hdemo-dev']);
+    const rt = make(h, [master, role('dev')]);
+    await rt.start();
+    const [p] = await rt.plan('Deploy the docs');
+    const goalId = p!.planGoalId!;
+    h.status.set('hdemo-dev', 'working'); // busy in its own terminal → the task waits in the queue
+    await drive(rt, h, (t) => (t.kind === 'plan' ? { result: 'master done\n', ...tinyPlan(goalId, 'e1') } : undefined), () => get(rt, 'e1')?.status === 'queued');
+    expect(await rt.patch('e1', { status: 'skipped' })).toMatchObject({ status: 'skipped', reasonMsg: { code: 'task.goalStopped' } });
+    h.status.set('hdemo-dev', 'idle');
+    await idle(rt);
+    expect(rt.goals()[0]).toMatchObject({ state: 'stopped', replans: 0 });
+    expect(get(rt, 'e1')).toMatchObject({ status: 'skipped', attempts: 0 });
+    expect(rt.tasks().some((t) => t.kind === 'replan')).toBe(false);
+    expect(tests.runs).toBe(0);
+    await rt.stop();
+  });
+
+  it('dev2-55: an escalated goal whose last task failed for real — the user drops it → stopped, "막혔어요" cleared; the replan\'s own drop kept today\'s path', async () => {
+    const h = fakeHerdr(['hdemo-master', 'hdemo-dev']);
+    const rt = make(h, [master, role('dev')]);
+    await rt.start();
+    const [p] = await rt.plan('Fix it');
+    const goalId = p!.planGoalId!;
+    const answer = (t: Task): Answer => {
+      if (t.kind === 'plan') return { result: 'master done\n', ...tinyPlan(goalId, 'fix-a') };
+      if (t.kind === 'replan') return { result: 'master done\n', ...tinyPlan(goalId, 'fix-b', 2) };
+      return { result: 'status: failed\nrisks: cannot reproduce\ndev failed\n' };
+    };
+    await drive(rt, h, answer, () => rt.goals()[0]?.state === 'escalated');
+    // the harness dropped fix-a while replanning: a harness skip, not the user's → the goal kept going (then escalated)
+    expect(get(rt, 'fix-a')).toMatchObject({ status: 'skipped', reasonMsg: { code: 'task.replanDropped' } });
+    expect(get(rt, 'fix-b').status).toBe('failed');
+    expect(rt.tasks().some((t) => t.attention === 'goal-escalated')).toBe(true);
+    expect(await rt.patch('fix-b', { status: 'skipped' })).toMatchObject({ status: 'skipped', reasonMsg: { code: 'task.goalStopped' } });
+    await idle(rt);
+    const goal = rt.goals()[0]!;
+    expect(goal).toMatchObject({ state: 'stopped', replans: 1 });
+    expect(goal.escalation).toBeUndefined();
+    expect(rt.tasks().some((t) => t.attention === 'goal-escalated')).toBe(false);
+    expect(rt.tasks().filter((t) => t.kind === 'replan')).toHaveLength(1);
+    await rt.stop();
+  });
+
+  it('dev2-55: a plan task the user skips never stops the goal (only work tasks do)', async () => {
+    const h = fakeHerdr(['hdemo-master', 'hdemo-dev']);
+    const rt = make(h, [master, role('dev')]);
+    await rt.start();
+    await drive(rt, h, (t) => (t.kind === 'plan' ? { result: 'master done\n', ...tinyPlan(t.planGoalId!, 'e1') } : undefined), () => get(rt, 'e1')?.status === 'running');
+    // e1 still runs; a second goal's plan, queued (the lead is busy), skipped by the user
+    h.status.set('hdemo-master', 'working');
+    const [p2] = await rt.plan('Another goal');
+    await rt.tick();
+    expect(await rt.patch(p2!.id, { status: 'skipped' })).toMatchObject({ status: 'skipped', reasonMsg: { code: 'task.skippedByUser' } });
+    expect(rt.goals().some((g) => g.state === 'stopped')).toBe(false);
+    await rt.stop();
+  });
+
   it('dev2-54: replan cap already used — dropping the last (refused) task stops the goal instead of "막혔어요"', async () => {
     const h = fakeHerdr(['hdemo-master', 'hdemo-dev']);
     const rt = make(h, [master, role('dev')]);

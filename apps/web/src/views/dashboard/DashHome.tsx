@@ -549,7 +549,7 @@ export function DashHome() {
                   <b className="ez-ell">{p.name}</b>
                   <span className="dh-proj ez-ell">{[p.goal, t('u.gAgents', { n: p.total })].filter(Boolean).join('\u00a0· ')}</span>
                 </button>
-                <span className="dh-pct">{p.progress !== undefined ? <Count text={`${Math.round(p.progress * 100)}%`} /> : '—'}</span>
+                <span className="dh-pct">{p.stopped ? t('goal.stopped') : p.progress !== undefined ? <Count text={`${Math.round(p.progress * 100)}%`} /> : '—'}</span>
                 <Ticks n={60} ratio={p.progress} height={22} />
                 {!REMOTE && (
                   <button type="button" className="link-btn dh-tasks-link" onClick={() => s().openTask(p.id)}>
