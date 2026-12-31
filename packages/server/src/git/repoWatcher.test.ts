@@ -78,6 +78,11 @@ describe('RepoWatcher (real git, read-only)', () => {
       const cc = await app.inject(`/api/repos/o-test/commit-counts?day0=${midnight.getTime()}`);
       expect(cc.statusCode).toBe(200);
       expect(cc.json()).toMatchObject({ today: 2, yesterday: 0 });
+      // dev-85: this week so far (today included) for the Done card's week / daily average
+      const monday = new Date(midnight); monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+      const wk = await app.inject(`/api/repos/o-test/commit-counts?day0=${midnight.getTime()}&week0=${monday.getTime()}`);
+      expect(wk.json()).toMatchObject({ today: 2, yesterday: 0, week: 2 });
+      expect((await app.inject(`/api/repos/o-test/commit-counts?day0=${midnight.getTime()}&week0=${midnight.getTime() + 1}`)).statusCode).toBe(400);
       expect((await app.inject('/api/repos/o-test/commit-counts?day0=abc')).statusCode).toBe(400);
       expect((await app.inject(`/api/repos/nope/commit-counts?day0=${midnight.getTime()}`)).statusCode).toBe(404);
       const d = (await app.inject(`/api/repos/o-test/diff?path=a.txt`)).json() as RepoDiff;

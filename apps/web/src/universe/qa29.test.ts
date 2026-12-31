@@ -63,7 +63,7 @@ describe('qa-29 B1: the S5 failure card in the Master chat', () => {
         }),
       ),
     );
-    expect(out).toContain('막혔어요 — Add greet() helper');
+    expect(out).toContain('막혔어요: Add greet() helper');
     expect(out).toContain('오늘 예산이나 사용 한도에 닿았어요');
     expect(out).not.toContain('mc-guarantee');
     expect(out).toContain('1번 해 봤어요');

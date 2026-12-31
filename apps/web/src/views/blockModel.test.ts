@@ -51,11 +51,11 @@ describe('buildBlocks', () => {
     for (const b of g.blocks) expect(b.sub).not.toContain('Webhook');
     setLang('ko', false);
     const ko = Object.fromEntries(buildBlocks({ agents, tasks, mainId: 'lead', gatesPending: 0 }).blocks.map((b) => [b.id, b.sub]));
-    expect(ko.lead).toBe('planning · Master');
-    expect(ko.api).toBe('working · Apply coupon');
-    expect(ko.db).toBe('waiting · Orders migration');
-    expect(ko.test).toBe('failing · Checks');
-    expect(ko.rev).toBe('queued · Review');
+    expect(ko.lead).toBe('계획 중 · Master');
+    expect(ko.api).toBe('일하는 중 · Apply coupon');
+    expect(ko.db).toBe('기다리는 중 · Orders migration');
+    expect(ko.test).toBe('막힘 · Checks');
+    expect(ko.rev).toBe('순서 대기 · Review');
   });
 
   it('line word rules: busy lead splits work, a resting member with a queued task waits', () => {
@@ -131,7 +131,7 @@ describe('buildBlocks', () => {
 
   it('status words and aria text', () => {
     const g = buildBlocks({ agents: team(), tasks: [], mainId: undefined, gatesPending: 0 });
-    expect(g.blocks.find((b) => b.id === 'db')!.word).toBe('waiting');
+    expect(g.blocks.find((b) => b.id === 'db')!.word).toBe('기다리는 중');
     expect(g.wires).toEqual([]);
     expect(g.goal).toBeUndefined();
   });

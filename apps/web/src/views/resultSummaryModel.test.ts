@@ -72,11 +72,11 @@ describe('summary values', () => {
 describe('ResultSummary view', () => {
   const html = (text: string, onDetail?: () => void) => renderToStaticMarkup(createElement(ResultSummary, { text, ...(onDetail ? { onDetail } : {}) }));
 
-  it('KO screen: localized labels, English chip word, values as written (old English summary is not translated)', () => {
+  it('KO screen: localized labels, Korean chip word (dev-85), values as written (old English summary is not translated)', () => {
     setLang('ko', false);
     const out = html(EN, () => undefined);
     for (const l of ['상태', '바뀐 것', '확인', '위험', '결정 필요', '자세히']) expect(out).toContain(`<dt>${l}</dt>`);
-    expect(out).toContain('>done</span>');
+    expect(out).toContain('>끝</span>');
     expect(out).toContain('aria-label="끝냈어요"');
     expect(out).toContain('all tests pass');
     expect(out).toContain('class="rs-link"');

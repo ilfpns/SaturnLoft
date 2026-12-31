@@ -3,8 +3,8 @@ import { t, type Key } from '../i18n/index.ts';
 import type { StatusGroup } from '../store.ts';
 
 /**
- * Status chip words (brief-30 §7): one lowercase English word on KO and EN screens alike — chips, cells, tag status lines.
- * Sentences around them stay in the UI language; screen-reader labels use the UI language (`chipSr`).
+ * Status chip words (brief-30 §7): one short state word for chips, cells, tag status lines. dev-85: in the UI language
+ * (KO 일하는 중 / 기다리는 중 / 막힘 / 쉬는 중 / 계획 중 / 끝; EN stays lowercase English). Screen-reader labels: `chipSr`.
  */
 export type ChipKey = 'working' | 'planning' | 'waiting' | 'approval' | 'failing' | 'sleeping' | 'queued' | 'done';
 
@@ -52,5 +52,5 @@ export const chipWord = (k: ChipKey): string => t(WORD[k]);
 export const chipSr = (k: ChipKey): string => t(SR[k]);
 /** UI-language label with a count ("응답 대기 2명" / "2 waiting for reply") */
 export const chipSrCount = (k: ChipKey, n: number): string => t('chipSr.n', { word: chipSr(k), n });
-/** "N agents" in English on every screen (project sub-labels, brief-30 §7 correction) */
+/** "N agents" / "에이전트 N명" (project sub-labels; dev-85: the UI language) */
 export const agentsEn = (n: number): string => t(n === 1 ? 'chip.agent1' : 'chip.agentN', { n });

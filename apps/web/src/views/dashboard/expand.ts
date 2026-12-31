@@ -21,6 +21,18 @@ export function foldSleeping<T>(rows: readonly T[], isSleeping: (r: T) => boolea
   return { rows: rows.filter((r) => !isSleeping(r)), folded: sleeping.length };
 }
 
+/** dev-85: waiting items older than this many days fold under "old questions n" (still counted, never dropped) */
+export const OLD_WAIT_DAYS = 3;
+
+/** split waiting entries by age; an entry without a time is never old */
+export function splitOld<T extends { since?: number }>(items: readonly T[], now: number, days: number = OLD_WAIT_DAYS): { fresh: T[]; old: T[] } {
+  const cut = now - days * 86_400_000;
+  const fresh: T[] = [];
+  const old: T[] = [];
+  for (const x of items) (x.since !== undefined && x.since < cut ? old : fresh).push(x);
+  return { fresh, old };
+}
+
 const KEY = 'u.dash.expand.';
 type KV = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 const kv = (): KV | undefined => {

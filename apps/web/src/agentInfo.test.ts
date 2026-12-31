@@ -70,8 +70,17 @@ describe('dev3-47: facts — rows with no data are hidden; paths shortened', () 
     expect(f.map((x) => x.key)).toEqual(['task', 'result', 'reason', 'model', 'uptime', 'mode', 'folder', 'branch', 'files', 'tools']);
     expect(f.find((x) => x.key === 'task')).toMatchObject({ value: 'Coupons · test', taskId: 't1' });
     expect(f.find((x) => x.key === 'result')).toMatchObject({ value: 'done — tests pass', taskId: 't0' });
-    expect(f.find((x) => x.key === 'folder')).toMatchObject({ value: '~/app', title: '/Users/me/app' });
-    expect(f.find((x) => x.key === 'branch')!.value).toBe('oma/app-dev-1 · ~/app.oma-wt/app-dev');
+    // dev-85: the running task's worktree and branch (the pane's cwd is the main repo)
+    expect(f.find((x) => x.key === 'folder')).toMatchObject({ value: '~/app.oma-wt/app-dev', title: '/Users/me/app.oma-wt/app-dev' });
+    expect(f.find((x) => x.key === 'branch')!.value).toBe('oma/app-dev-1');
+    // no running task: the pane's own folder and branch
+    const idle = agentFacts({ ...a, meta: { ...a.meta, gitBranch: 'main' } }, { tasks: [tasks[1]!], now: NOW, api: false }, L);
+    expect(idle.find((x) => x.key === 'folder')).toMatchObject({ value: '~/app', title: '/Users/me/app' });
+    expect(idle.find((x) => x.key === 'branch')!.value).toBe('main');
+    // the task names the herdr pane (assigneeName), the agent is its Claude session with another id
+    const viaPane = agentFacts(agent({ id: 'claude:s1', meta: { cwd: '/Users/me/app', gitBranch: 'main', herdr: { name: 'app-dev' } } }), { tasks: [{ ...tasks[0]!, assignee: 'herdr:w1:p2', assigneeName: 'app-dev' }], now: NOW, api: false }, L);
+    expect(viaPane.find((x) => x.key === 'folder')!.value).toBe('~/app.oma-wt/app-dev');
+    expect(viaPane.find((x) => x.key === 'branch')!.value).toBe('oma/app-dev-1');
     expect(f.find((x) => x.key === 'reason')!.value).toBe('failed: cannot write ~/app/x.ts');
     expect(f.find((x) => x.key === 'tools')!.value).toBe('1 calls');
     expect(f.some((x) => x.key === 'cost')).toBe(false);
@@ -106,7 +115,8 @@ describe('dev3-47: Tasks roster rows', () => {
     const dev = agent({ id: 'd', name: 'app-dev', status: 'tool', ...herdr('app-dev'), usage: undefined });
     const tasks: Task[] = [{ id: 't1', title: 'Coupons', deps: [], status: 'running', phase: 'review', assigneeName: 'app-dev', startedAt: NOW - 120_000, branch: 'oma/app-dev-1' }];
     const rows = rosterRows(roles, { d: dev }, tasks, NOW);
-    expect(rows.map((r) => `${r.role}:${r.lead}:${r.chip}`)).toEqual(['master:true:sleeping', 'dev:false:working']);
+    // dev-85: the roster chip is the UI-language word (KO here), also for a pane with no agent yet
+    expect(rows.map((r) => `${r.role}:${r.lead}:${r.chip}`)).toEqual(['master:true:쉬는 중', 'dev:false:일하는 중']);
     expect(rows[1]).toMatchObject({ agentId: 'd', runner: 'claude', task: { id: 't1', phase: 'review', since: NOW - 120_000, branch: 'oma/app-dev-1' } });
     const held = rosterRows(roles, { d: dev }, [{ ...tasks[0]!, attention: 'protected-review', reason: 'package.json changed' }], NOW);
     expect(held[1]!.task).toMatchObject({ phase: 'hold', held: 'package.json changed' });

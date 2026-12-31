@@ -10,19 +10,19 @@ import { formatUsd } from '../../control.ts';
 import { compact } from '../dashboardModel.ts';
 import { relTime } from '../../time.ts';
 import { resumeCommand } from '../../easy.ts';
-import { locale, t } from '../../i18n/index.ts';
+import { getLang, locale, t } from '../../i18n/index.ts';
 import { CopyButton } from '../../components/CopyButton.tsx';
 import { REMOTE } from '../../remote/mode.ts';
 import { chipOf, chipWord } from '../../universe/chips.ts';
 import { TONE_HEX } from '../../universe/model.ts';
 import { StatusTile } from '../../universe/icons.tsx';
 import type { Tone } from '../../components/ui.tsx';
-import { ACCEPT_RE, homeModel, localDay0, type DidKind } from './homeModel.ts';
+import { ACCEPT_RE, homeModel, localDay0, localWeek0, type DidKind } from './homeModel.ts';
 import { fetchCommitCounts, fetchGates } from '../../api.ts';
 import { noTestCommand, ranTests, type Gate } from '@oma/shared';
 import { LucideIcon } from '../../universe/icons.tsx';
 import { Ticks } from './Ticks.tsx';
-import { DASH_N, expandSlice, foldSleeping, SLEEP_FOLD } from './expand.ts';
+import { DASH_N, expandSlice, foldSleeping, OLD_WAIT_DAYS, splitOld, SLEEP_FOLD } from './expand.ts';
 import { MoreRow, useExpanded } from './ExpandList.tsx';
 import { Count } from './entrance.tsx';
 import { CardMin, ResizeRow } from './ResizeRow.tsx';
@@ -150,7 +150,7 @@ export function DashHome() {
   const offices = useMemo(() => buildOffices(agents, now, pinned), [agents, now, pinned]);
   const repos = useStore((s) => s.repos);
   // projects without a harness: today / yesterday commit counts from git (read-only), refreshed each minute
-  const [counts, setCounts] = useState<Record<string, { today?: number; yesterday?: number }>>({});
+  const [counts, setCounts] = useState<Record<string, { today?: number; yesterday?: number; week?: number }>>({});
   const commitOffices = offices.filter((o) => !runtimes[o.id] && repos[o.id]).map((o) => o.id).join('\n');
   useEffect(() => {
     // phone: /api/repos/:id/commit-counts is not on the remote allowlist (sec-22 S22-1)
@@ -158,8 +158,9 @@ export function DashHome() {
     let alive = true;
     const load = () => {
       const day0 = localDay0(Date.now());
+      const week0 = localWeek0(Date.now());
       for (const id of commitOffices.split('\n'))
-        fetchCommitCounts(id, day0).then(
+        fetchCommitCounts(id, day0, week0).then(
           (c) => alive && setCounts((prev) => ({ ...prev, [id]: c })),
           () => alive && setCounts((prev) => ({ ...prev, [id]: {} })),
         );
@@ -203,6 +204,7 @@ export function DashHome() {
   const [nowOpen, setNowOpen] = useExpanded('now');
   const [sleepOpen, setSleepOpen] = useExpanded('sleeping');
   const [waitOpen, setWaitOpen] = useExpanded('waiting');
+  const [oldOpen, setOldOpen] = useExpanded('waitingOld');
   const [doneOpen, setDoneOpen] = useExpanded('activity');
   const m = useMemo(() => homeModel({ agents, tasks, runtimes, offices, now, repos, commitCounts: counts, gates }), [agents, tasks, runtimes, offices, now, repos, counts, gates]);
   const s = useStore.getState;
@@ -257,11 +259,12 @@ export function DashHome() {
   );
   const projectName = (id: string) => offices.find((o) => o.id === id)?.name;
 
-  // §45 ②: questions, then merges/approvals, then the rest of each project's inbox — one list, first DASH_N.waiting shown
-  const waitItems: ReactNode[] = [
+  // §45 ②: questions, then merges/approvals, then the rest of each project's inbox — one list, first DASH_N.waiting shown.
+  // dev-85: each entry keeps its age; anything older than OLD_WAIT_DAYS folds under "old questions n" (never dropped)
+  const waitEntries: { node: ReactNode; since?: number }[] = [
     ...m.waiting.questions.filter((q) => asked.has(q.agent.id)).map((q) => {
             const cmd = !REMOTE ? resumeCommand(q.agent) : undefined;
-            return (
+            return { since: q.since, node: (
               <div key={q.agent.id} className="dh-item">
                 <div className="dh-item-h">
                   <Tile tone="wait" />
@@ -278,20 +281,21 @@ export function DashHome() {
                   {cmd && <CopyButton text={cmd} className="btn primary" label={t('ez.answerCopy')} />}
                 </div>
               </div>
-            );
+            ) };
           }),
     // projects whose inbox isn't known yet: the client tally (approvals with their gate details, needs-a-human tasks)
-    ...m.waiting.gates.filter((g) => fallback.has(g.officeId)).map(gateRow),
-    ...m.waiting.approvals.filter((ap) => fallback.has(ap.officeId) && !m.waiting.gates.some((g) => g.officeId === ap.officeId)).map(approvalRow),
-    ...w.humans.map((x) => <HumanItem key={`${x.office}:${x.id}`} task={x} now={now} />),
+    ...m.waiting.gates.filter((g) => fallback.has(g.officeId)).map((g) => ({ since: g.gate.createdAt, node: gateRow(g) })),
+    ...m.waiting.approvals.filter((ap) => fallback.has(ap.officeId) && !m.waiting.gates.some((g) => g.officeId === ap.officeId)).map((ap) => ({ node: approvalRow(ap) })),
+    ...w.humans.map((x) => ({ since: x.endedAt, node: <HumanItem key={`${x.office}:${x.id}`} task={x} now={now} /> })),
     // the server inbox: a merge approval keeps its gate details (files, tests); everything else is an inbox row
     ...inboxEntries(w.inbox, inboxItems).map((e) => {
-      if (!('item' in e)) return <InboxCountRow key={e.key} officeId={e.officeId} n={e.n} project={projectName(e.officeId)} />;
+      if (!('item' in e)) return { node: <InboxCountRow key={e.key} officeId={e.officeId} n={e.n} project={projectName(e.officeId)} /> };
       const gate = e.item.link?.kind === 'gate' ? m.waiting.gates.find((g) => g.officeId === e.officeId && g.gate.id === e.item.link!.id) : undefined;
-      return gate ? gateRow(gate) : <InboxRow key={e.key} item={e.item} officeId={e.officeId} project={projectName(e.officeId)} now={now} />;
+      return { since: e.item.since, node: gate ? gateRow(gate) : <InboxRow key={e.key} item={e.item} officeId={e.officeId} project={projectName(e.officeId)} now={now} /> };
     }),
   ];
-  const waitSlice = expandSlice(waitItems, DASH_N.waiting, waitOpen);
+  const waitSplit = splitOld(waitEntries, now);
+  const waitSlice = expandSlice(waitSplit.fresh.map((x) => x.node), DASH_N.waiting, waitOpen);
   const sleepCount = m.now.rows.filter((r) => chipOf(agents[r.id]!.status, { lead: r.lead }) === 'sleeping').length;
   const sleepFold = foldSleeping(m.now.rows, (r) => chipOf(agents[r.id]!.status, { lead: r.lead }) === 'sleeping', sleepOpen);
   const nowSlice = expandSlice(sleepFold.rows, DASH_N.agents, nowOpen);
@@ -312,10 +316,13 @@ export function DashHome() {
             <h2 id="dh-now">{t('dh.now')}</h2>
             <CardMin title={t('dh.now')} />
           </header>
-          {/* brief-30 §13: "5 Agents" (English on every screen), no sub-line, no hint — rows still open the universe */}
+          {/* brief-30 §13: "5 Agents" / "5명" (dev-85: the UI language), no sub-line, no hint — rows still open the universe */}
           <div className="dh-big">
             <b>
-              <Count text={String(m.now.working)} /> <small>{t(m.now.working === 1 ? 'dh.agent1' : 'dh.agentN')}</small>
+              {/* dev-85: KO counts like "3명" (no gap); EN "3 Agents" */}
+              <Count text={String(m.now.working)} />
+              {getLang() === 'ko' ? '' : ' '}
+              <small>{t(m.now.working === 1 ? 'dh.agent1' : 'dh.agentN')}</small>
             </b>
           </div>
           <ul className="dh-rows" id="dh-now-list">
@@ -361,6 +368,19 @@ export function DashHome() {
             {waitSlice.shown}
           </div>
           <MoreRow rest={waitSlice.rest} open={waitOpen} onToggle={() => setWaitOpen(!waitOpen)} controls="dh-wait-list" />
+          {/* dev-85: questions older than OLD_WAIT_DAYS days wait folded here (still counted above) */}
+          {waitSplit.old.length > 0 && (
+            <div className="dh-old">
+              <button type="button" className="link-btn dh-old-btn" aria-expanded={oldOpen} aria-controls="dh-wait-old" onClick={() => setOldOpen(!oldOpen)}>
+                {oldOpen ? t('dh.oldLess') : t('dh.oldN', { n: waitSplit.old.length, d: OLD_WAIT_DAYS })}
+              </button>
+              {oldOpen && (
+                <div id="dh-wait-old" className="dh-wait-list">
+                  {waitSplit.old.map((x) => x.node)}
+                </div>
+              )}
+            </div>
+          )}
           {m.waiting.did.length > 0 && (
             <div className="dh-answered">
               {/* brief-30 §16: "Today Did" — short action noun + detail ("수락 · pnpm add dayjs") */}
@@ -448,9 +468,11 @@ export function DashHome() {
                 </span>
               )}
             </b>
-            {/* no comparison when yesterday can't be known — never a guessed number */}
-            {m.done.yesterday !== undefined && m.done.today !== m.done.yesterday && (
-              <Delta up={m.done.today > m.done.yesterday} mood={m.done.today > m.done.yesterday ? 'good' : 'neutral'} value={String(Math.abs(m.done.today - m.done.yesterday))} text={t(`${m.done.kind === 'tasks' ? 'dh.dTask' : 'dh.dItem'}${m.done.today > m.done.yesterday ? 'Up' : 'Down'}` as 'dh.dTaskUp', { n: Math.abs(m.done.today - m.done.yesterday) })} />
+            {/* no comparison when yesterday can't be known — never a guessed number; dev-85: said in words, not an arrow */}
+            {countsReady && m.done.yesterday !== undefined && m.done.today !== m.done.yesterday && (
+              <span className={`dh-vs ${m.done.today > m.done.yesterday ? 'good' : ''}`}>
+                {t(`${m.done.kind === 'tasks' ? 'dh.dTask' : 'dh.dItem'}${m.done.today > m.done.yesterday ? 'Up' : 'Down'}` as 'dh.dTaskUp', { n: Math.abs(m.done.today - m.done.yesterday) })}
+              </span>
             )}
           </div>
           <div id="dh-done-list" className="dh-done-list">

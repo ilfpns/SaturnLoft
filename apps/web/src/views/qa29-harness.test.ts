@@ -28,7 +28,7 @@ describe('qa-29 N7: "finished" only after the merge into the project is approved
     expect(doneGoals(tasks, { o1: [gate('approved')] })).toEqual([{ officeId: 'o1', key: 'o1:g1:1', goal: 'Add a greet() helper', taskId: 'a' }]);
     // no worktree / nothing merged (e.g. a non-git folder) → done right away as before
     expect(doneGoals([T('a', { goalBatch: batch, status: 'done', endedAt: 5 })])).toEqual([{ officeId: 'o1', key: 'o1:g1:1', goal: 'Add a greet() helper', taskId: 'a' }]);
-    expect(withLang('ko', () => ko['gd.waiting'].replace('{goal}', 'x'))).toBe('끝났어요. 합치기 승인을 기다려요: x');
+    expect(withLang('ko', () => ko['gd.waiting'].replace('{goal}', 'x'))).toBe('일은 끝났고 합치기 승인을 기다려요: x');
   });
 
   it('the chat goal line says it waits for the approval while it does', () => {

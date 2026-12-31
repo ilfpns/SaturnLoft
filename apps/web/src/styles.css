@@ -11231,6 +11231,30 @@ kbd,
   letter-spacing: 0.22em;
   text-transform: uppercase;
 }
+/* dev-85: the Done card compares with yesterday in words; older waiting questions fold under one link */
+.dh-vs {
+  color: var(--label);
+  font: 500 13px var(--sans);
+}
+.dh-vs.good {
+  color: #6fcf6a;
+}
+.dh-old {
+  margin-top: 8px;
+}
+.dh-old-btn {
+  color: var(--label);
+  font-size: 12px;
+}
+.dh-old .dh-wait-list {
+  margin-top: 8px;
+}
+/* dev-85: Hangul titles keep normal spacing (wide tracking breaks the syllables apart) */
+:lang(ko) :is(.dh-card h2, .dh-wm) {
+  font-family: var(--sans);
+  font-size: 13px;
+  letter-spacing: normal;
+}
 .dh-card h2 .dh-tip {
   text-decoration: none;
   padding-bottom: 2px;
@@ -11242,13 +11266,15 @@ kbd,
   transform-origin: left center;
   animation: dh-title 520ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
+/* dev-85: content is readable on the first frame — the entrance only moves things (no clip unroll, no fade from 0, no
+   long delays); on a busy page the old ~1.5 s of staggered fades looked like empty skeleton cards for seconds */
 .dh-in .dh-card {
-  animation: dh-unroll 620ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  animation-delay: calc(120ms + var(--c, 0) * 80ms);
+  animation: dh-card-in 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(var(--c, 0) * 40ms);
 }
 .dh-in .dh-card > * {
-  animation: dh-rise 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  animation-delay: calc(320ms + var(--c, 0) * 80ms + var(--k, 0) * 60ms);
+  animation: dh-nudge 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(var(--c, 0) * 40ms + var(--k, 0) * 30ms);
 }
 .dh-in .dh-card > *:nth-child(2) {
   --k: 1;
@@ -11272,8 +11298,8 @@ kbd,
   --k: 7;
 }
 .dh-in :is(.dh-rows > li, .dh-item, .dh-line, .dh-bar-row, .dh-proj-rows > li) {
-  animation: dh-slide 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  animation-delay: calc(420ms + var(--c, 0) * 80ms + var(--r, 0) * 60ms);
+  animation: dh-nudge-x 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(var(--c, 0) * 40ms + var(--r, 0) * 30ms);
 }
 .dh-in :is(.dh-rows > li, .dh-item, .dh-line, .dh-bar-row, .dh-proj-rows > li):nth-child(2) {
   --r: 1;
@@ -11304,12 +11330,12 @@ kbd,
 }
 .dh-in .ticks i.on {
   animation: dh-tick 120ms linear both;
-  animation-delay: calc(540ms + var(--c, 0) * 80ms + var(--i, 0) * 14ms);
+  animation-delay: calc(120ms + var(--c, 0) * 40ms + var(--i, 0) * 8ms);
 }
 .dh-in :is(.dh-week-col i, .dh-hours i) {
   transform-origin: bottom;
   animation: dh-grow-y 480ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  animation-delay: calc(600ms + var(--b, 0) * 40ms);
+  animation-delay: calc(120ms + var(--b, 0) * 30ms);
 }
 .dh-in .dh-week-col:nth-child(2) {
   --b: 1;
@@ -11348,24 +11374,19 @@ kbd,
   }
 }
 /* the top 2px edge shows first, then the card unrolls downward (clip-path only — no layout) */
-@keyframes dh-unroll {
+@keyframes dh-card-in {
   from {
-    clip-path: inset(0 0 calc(100% - 2px) 0 round 14px);
-  }
-  to {
-    clip-path: inset(0 0 0 0 round 14px);
+    transform: translateY(8px);
   }
 }
-@keyframes dh-rise {
+@keyframes dh-nudge {
   from {
-    opacity: 0;
     transform: translateY(6px);
   }
 }
-@keyframes dh-slide {
+@keyframes dh-nudge-x {
   from {
-    opacity: 0;
-    transform: translateX(-14px);
+    transform: translateX(-10px);
   }
 }
 @keyframes dh-tick {
@@ -13950,6 +13971,9 @@ button.cx2-row-btn {
 .goal-done-stack {
   top: auto;
   bottom: calc(var(--content-bottom, 16px) + 12px);
+  /* dev-85: left of an open side panel (Master / agent), never over it */
+  right: calc(16px + var(--panel-inset, 0px));
+  width: min(420px, calc(100vw - 32px - var(--panel-inset, 0px)));
 }
 /* dev3-56: where the panel is a full-screen sheet there is no room beside it, so the bottom notes wait until it closes */
 @media (max-width: 700px) {

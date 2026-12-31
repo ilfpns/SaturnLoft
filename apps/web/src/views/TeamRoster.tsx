@@ -59,7 +59,8 @@ export function rosterRows(roles: OfficeRoles, agents: Record<string, AgentState
         role: r.role.name,
         lead: r.role.orchestrator,
         runner: p.agent ?? r.role.kind,
-        chip: a ? chipWord(chipOf(a.status, { lead: r.role.orchestrator })) : p.status === 'working' ? 'working' : p.status === 'blocked' ? 'waiting' : 'sleeping',
+        // dev-85: always the UI-language word (a pane without an agent used to show the raw English key)
+        chip: chipWord(a ? chipOf(a.status, { lead: r.role.orchestrator }) : p.status === 'working' ? 'working' : p.status === 'blocked' ? 'waiting' : 'sleeping'),
       };
       if (a) row.agentId = a.id;
       if (cur && phase) row.task = { id: cur.id, title: cur.title, phase, ...(cur.startedAt ? { since: cur.startedAt } : {}), ...(cur.branch ? { branch: cur.branch } : {}), ...(cur.worktree ? { worktree: cur.worktree } : {}), ...(held ? { held } : {}) };

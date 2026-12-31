@@ -2197,6 +2197,8 @@ export const en = {
   'dh.fMonth': "This month",
   'dh.fAvg': "Daily avg",
   'dh.fCache': "Saved by cache",
+  'dh.oldN': "{n, plural, one {# older question} other {# older questions}} (over {d} days)",
+  'dh.oldLess': "Hide older questions",
   'dh.restN': "{n} more",
   'dh.kGate': "{kind} approval request",
   'dh.todayDid': "Today Did",

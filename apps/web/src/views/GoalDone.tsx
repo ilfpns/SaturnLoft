@@ -3,6 +3,8 @@ import { useStore } from '../store.ts';
 import { fetchGates } from '../api.ts';
 import { t } from '../i18n/index.ts';
 import { doneGoals, type GoalDone } from './goalDone.ts';
+import { SHEET_QUERY } from '../components/ResizablePanel.tsx';
+import { useMedia } from '../hooks.ts';
 
 /**
  * qa-27 U5: when a goal finishes while the app is open, a small card says so with [See the result] (opens the task panel).
@@ -13,6 +15,15 @@ import { doneGoals, type GoalDone } from './goalDone.ts';
  * merge card is the same question, and on a phone the note would sit over that card's buttons). It comes back when the panel closes
  */
 export const shownGoalCards = (cards: readonly GoalDone[], masterOpen: string | null | undefined): GoalDone[] => cards.filter((d) => !(d.waiting && masterOpen && d.officeId === masterOpen));
+
+/** dev-85: a note hides by itself after this long (the finished goal stays in the activity log); hover / focus holds it */
+export const GOAL_NOTE_MS = 10_000;
+/**
+ * dev-85: the note never covers an open side panel — it moves left of it (CSS --panel-inset); when the panel leaves less
+ * than this much room (a phone sheet) the note waits until the panel closes
+ */
+export const NOTE_ROOM = 280;
+export const noteFits = (panelInset: number, viewport: number, sheet = false): boolean => panelInset === 0 || (!sheet && viewport - panelInset >= NOTE_ROOM + 32);
 
 export function GoalDoneNotice({ masterOpen }: { masterOpen?: string | null } = {}) {
   const tasks = useStore((s) => s.tasks);
@@ -54,11 +65,29 @@ export function GoalDoneNotice({ masterOpen }: { masterOpen?: string | null } = 
     for (const d of fresh) seen.current.add(d.key);
     setCards((c) => [...c.filter((x) => !fresh.some((f) => f.officeId === x.officeId)), ...fresh]);
   }, [tasks, gates, loaded, gatesReady]);
+  const panelInset = useStore((s) => s.panelInset);
+  const [held, setHeld] = useState(false);
   const shown = shownGoalCards(cards, masterOpen);
-  if (!shown.length) return null;
+  const sheet = useMedia(SHEET_QUERY);
+  const fits = noteFits(panelInset, typeof window === 'undefined' ? Infinity : window.innerWidth, sheet);
+  const visible = fits && shown.length > 0;
+  const keys = shown.map((d) => d.key).join('\n');
+  // auto-hide: the timer runs only while the note is on screen and not held by the pointer / focus
+  useEffect(() => {
+    if (!visible || held) return;
+    const id = setTimeout(() => setCards((c) => c.filter((x) => !keys.split('\n').includes(x.key))), GOAL_NOTE_MS);
+    return () => clearTimeout(id);
+  }, [visible, held, keys]);
+  if (!visible) return null;
   const close = (key: string) => setCards((c) => c.filter((x) => x.key !== key));
   return (
-    <div className="takeover-notice-stack goal-done-stack">
+    <div
+      className="takeover-notice-stack goal-done-stack"
+      onPointerEnter={() => setHeld(true)}
+      onPointerLeave={() => setHeld(false)}
+      onFocus={() => setHeld(true)}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setHeld(false)}
+    >
       {shown.map((d) => (
         <div key={d.key} className="takeover-notice goal-done" role="status">
           <p title={t(d.waiting ? 'gd.waiting' : 'gd.done', { goal: d.goal })}>{t(d.waiting ? 'gd.waiting' : 'gd.done', { goal: d.goal })}</p>

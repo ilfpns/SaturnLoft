@@ -48,6 +48,10 @@ const OFFICE_PAL: Record<Tone, readonly string[]> = {
 const AMBER: RGB = rgb('#f2c14e');
 /** qa-28 M1: how far outside the outer orbit a just-added planet starts its fly-in (logical px) */
 const ARRIVE_FROM = 90;
+/** dev-85: a new renderer snaps to the level it's asked for during its first moments (page opened at a URL) */
+const SETTLE_MS = 1500;
+const SETTLE_AFTER_SYS_MS = 400;
+const clock = (): number => (typeof performance !== 'undefined' ? performance.now() : 0);
 const RED: RGB = rgb('#e0533f');
 const WHITE: RGB = [255, 255, 255];
 /** merge marker colours (brief-30 §37 v2) */
@@ -180,6 +184,12 @@ export class UniverseRenderer {
   private focusId: string | null = null;
   private target = 0;
   private d = 0;
+  /**
+   * dev-85: a renderer that hasn't shown a system yet starts where it's asked to be (no galaxy → system flight on a page
+   * opened at an office URL: the hash lands a moment after the first target, and the first system after that)
+   */
+  private fresh = true;
+  private settleUntil = clock() + SETTLE_MS;
   private T = 0;
   private last = 0;
   private raf = 0;
@@ -365,7 +375,20 @@ export class UniverseRenderer {
       }
     }
     this.target = level;
+    if (this.settling()) this.snapToTarget();
     this.kick();
+  }
+
+  /** still opening: no system shown yet, or the first moments after mount / after the first system (the URL's level lands just after) */
+  private settling(): boolean {
+    return this.fresh || clock() < this.settleUntil;
+  }
+
+  private snapToTarget() {
+    this.d = this.target;
+    this.u = this.uT = 1;
+    this.pan = { x: 0, y: 0 };
+    this.panT = { x: 0, y: 0 };
   }
 
   setStatusFilter(f: 'work' | 'wait' | 'err' | 'rest' | null) {
@@ -642,6 +665,13 @@ export class UniverseRenderer {
   private applySystem(sys: SystemModel | null) {
     const prevOffice = this.sys?.officeId;
     this.sys = sys;
+    // dev-85: the first system on a fresh page lands in place (with its tags) instead of flying in from the galaxy
+    if (sys && this.fresh) {
+      this.snapToTarget();
+      this.fresh = false;
+      // the level for this system is set in the same render, right after (UniverseView effect order)
+      this.settleUntil = Math.max(this.settleUntil, clock() + SETTLE_AFTER_SYS_MS);
+    }
     if (!sys) {
       this.states.clear();
       this.hopQ = [];
