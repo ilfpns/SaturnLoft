@@ -54,6 +54,8 @@ export interface AutoStartTeam {
   forget(root: string): Promise<void>;
   /** dev2-46: this role is in the approved team as it is now (TeamTrust.roleApproved) */
   roleApproved?(info: AutoStartInfo, role: string): Promise<boolean>;
+  /** dev3-57: the user OK'd this role for one more pane (TeamTrust.approveRole: not the team approval) */
+  approveRole?(info: AutoStartInfo, role: string): Promise<boolean>;
 }
 
 export interface AutoStarterOptions {
@@ -69,6 +71,8 @@ export interface AutoStarterOptions {
    * user (reconnect / consented kick) skips it — its new pane would be told to read and follow the unreviewed file
    */
   roleHeld?: (root: string, role: string) => Promise<boolean>;
+  /** dev3-57: the user saw the changed role file on the "한 명 더" confirm and started it → accept that file (role-trust only) */
+  acceptRoleFile?: (root: string, role: string) => Promise<unknown>;
   /** the approved team was reconnected by itself (server start / takeover) → the web says so with [Stop] */
   onReconnect?: (officeId: string) => void;
   /** 다른 살아 있는 서버가 이 오피스의 `.oma/lock`을 잡고 있으면 그 잠금 (qa-23 M4: 그동안 pane을 띄우지 않는다) */
@@ -576,7 +580,7 @@ export class AutoStarter {
    * 승인된 쓰기 역할에 pane 하나 더: `<prefix>-<role>-N` (N = 2..ROLE_MAX_PANES 중 빈 번호). 역할 탭 "띄우기"와 같은 길
    * (PaneStarter: 일반 승인 모드, role-guard 훅, 충돌 점검) + 같은 핸드셰이크. 팀 기록은 바꾸지 않는다 (역할이 늘지 않음)
    */
-  async scale(officeId: string, name: string): Promise<PaneStartResult | OmaError> {
+  async scale(officeId: string, name: string, opts: { approve?: boolean } = {}): Promise<PaneStartResult | OmaError> {
     if (!this.herdr) return omaError(503, msg('role.noHerdr'));
     const locked = await this.lockedOut(officeId);
     if (locked) return locked;
@@ -590,7 +594,15 @@ export class AutoStarter {
       ? !!this.opts.team.roleApproved && (await this.opts.team.roleApproved(info, role.name).catch(() => false))
       : await this.opts.settings.get(info.root).catch(() => false);
     const held = this.opts.roleHeld ? await this.opts.roleHeld(info.root, role.name).catch(() => true) : false;
-    if (!approved || held) return omaError(403, msg('scale.notApproved', { role: role.name }));
+    // dev3-57: never a dead end. Without the user's OK the web asks "한 명 더 띄울까요?" in place; [띄우기] sends approve, which
+    // OKs exactly this role as it is now (not the team) and accepts its file if it changed outside the app. The role file was
+    // parsed and checked to get here (a broken one is 404 above); the new pane starts like any other (no bypass, no auto trust)
+    if (!approved || held) {
+      if (!opts.approve) return omaError(403, msg(held ? 'scale.roleChanged' : 'scale.notApproved', { role: role.name, agent: `${info.prefix}-${role.name}` }));
+      if (!approved && !(this.opts.team?.approveRole && (await this.opts.team.approveRole(info, role.name).catch(() => false)))) return omaError(403, msg('scale.notApproved', { role: role.name, agent: `${info.prefix}-${role.name}` }));
+      if (held) await this.opts.acceptRoleFile?.(info.root, role.name);
+      this.opts.log?.('harness role OK for one more', { office: officeId, role: role.name, fileAccepted: held });
+    }
     if (this.scaling.has(officeId) || this.claimed.has(officeId)) return omaError(409, msg('auto.busy'));
     this.scaling.add(officeId);
     try {
@@ -624,7 +636,7 @@ export class AutoStarter {
   }
 
   /** 쉬고 있는 추가 pane 하나 닫기 (번호가 큰 것부터). 기본 pane·Task를 맡은 pane·일하는 pane은 닫지 않는다 */
-  async scaleDown(officeId: string, name: string): Promise<RoleScaleDown | OmaError> {
+  async scaleDown(officeId: string, name: string, opts: { agent?: string } = {}): Promise<RoleScaleDown | OmaError> {
     if (!this.herdr) return omaError(503, msg('role.noHerdr'));
     const locked = await this.lockedOut(officeId);
     if (locked) return locked;
@@ -644,7 +656,8 @@ export class AutoStarter {
     const busy = this.opts.runtime(officeId)?.busyAgents ?? new Set<string>();
     const n = (p: HerdrPane) => Number(/-(\d+)$/.exec(p.name!)?.[1] ?? 0);
     const idle = live
-      .filter((p) => p.name && p.name !== base && isRoleAgent(p.name, info.prefix, role.name, names) && (p.status === 'idle' || p.status === 'done') && !busy.has(p.name))
+      // dev3-57: [닫기] on one added row closes exactly that one (still never the main one, never a busy one)
+      .filter((p) => p.name && p.name !== base && (!opts.agent || p.name === opts.agent) && isRoleAgent(p.name, info.prefix, role.name, names) && (p.status === 'idle' || p.status === 'done') && !busy.has(p.name))
       .sort((a, b) => n(b) - n(a))[0];
     if (!idle?.name || !idle.paneId) return omaError(409, msg('scale.noneIdle'));
     try {

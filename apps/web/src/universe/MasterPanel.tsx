@@ -19,7 +19,7 @@ import { LucideIcon, StatusTile } from './icons.tsx';
 import { chipOf, chipSr, chipWord, type ChipKey } from './chips.ts';
 import { tokensToday, TONE_HEX } from './model.ts';
 import { newAgents } from './masterFlow.ts';
-import { RoleScale } from './RoleScale.tsx';
+import { TeamList } from './RoleScale.tsx';
 
 /**
  * Main goal panel (brief-30 §25-4 / §28-3): what opens when you click the sun (Master) in the Project view.
@@ -174,30 +174,30 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
       )}
       {tab === 'team' && (
         <div className="mp-body" role="tabpanel" id="mp-pane-team" aria-labelledby="mp-tab-team">
-          {team.length === 0 ? (
-            <p className="ez-dim">{t('mp.teamEmpty')}</p>
-          ) : (
-            <ul className="mp-rows">
-              {team.map((r) => (
-                <li key={r.id}>
-                  <button type="button" className={`mp-row ${fresh.has(r.name) ? 'new' : ''}`} onClick={() => select(r.id)}>
-                    <StatusTile tone={r.tone} />
-                    <b className="mp-name" title={r.name}>
-                      <NameKeepEnd name={r.name} />
-                      {fresh.has(r.name) && <span className="mc-tag mp-new">{t('u.newAgent')}</span>}
-                    </b>
-                    <span className="ez-ell ez-dim" title={r.task}>
-                      {r.task?.split('\n')[0] ?? '—'}
-                    </span>
-                    <span className="mp-word" style={{ color: r.tone === 'rest' || r.tone === 'done' ? undefined : TONE_HEX[r.tone] }}>
-                      {r.word}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {!REMOTE && <RoleScale officeId={officeId} />}
+          {/* dev3-57: one plain list; a write role's first agent has [한 명 더], an idle added one [닫기] */}
+          <TeamList
+            officeId={officeId}
+            rows={team}
+            actions={!REMOTE}
+            renderRow={(x) => {
+              const r = team.find((y) => y.id === x.id)!;
+              return (
+                <button type="button" className={`mp-row ${fresh.has(r.name) ? 'new' : ''}`} onClick={() => select(r.id)}>
+                  <StatusTile tone={r.tone} />
+                  <b className="mp-name" title={r.name}>
+                    <NameKeepEnd name={r.name} />
+                    {fresh.has(r.name) && <span className="mc-tag mp-new">{t('u.newAgent')}</span>}
+                  </b>
+                  <span className="ez-ell ez-dim" title={r.task}>
+                    {r.task?.split('\n')[0] ?? '—'}
+                  </span>
+                  <span className="mp-word" style={{ color: r.tone === 'rest' || r.tone === 'done' ? undefined : TONE_HEX[r.tone] }}>
+                    {r.word}
+                  </span>
+                </button>
+              );
+            }}
+          />
         </div>
       )}
       {tab === 'goal' && (

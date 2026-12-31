@@ -14031,42 +14031,63 @@ button.cx2-row-btn {
 .reconnect-notice {
   border-color: #2d5a30;
 }
-/* dev2-46 "한 명 더": write roles with their pane count, under the Team tab list */
-.sc {
-  display: grid;
-  gap: 6px;
-  margin-top: 12px;
+/* dev3-57 "한 명 더" on the Team tab rows themselves: a small plain button at the row's end, the OK question under it */
+.tl-li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 6px;
 }
-.sc-rows {
+.tl-li > .mp-row {
+  flex: 1 1 0;
+  min-width: 0;
+  /* the name first (a "-2" row next to its [닫기] must still read "shop-dev-2"), the task line takes what is left */
+  grid-template-columns: 18px minmax(0, max-content) minmax(0, 1fr) auto;
+}
+.tl-act {
+  flex: none;
+  letter-spacing: normal;
+}
+.tl-act[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.tl-pending {
+  cursor: default;
+}
+.tl-pending:hover {
+  background: none;
+}
+.tl-ask {
+  flex-basis: 100%;
   display: grid;
-  gap: 6px;
+  gap: 8px;
+  margin: 2px 6px 8px 34px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #141826;
+  box-shadow: inset 0 0 0 1px #262c3d;
+  font-size: 13px;
+}
+.tl-ask p {
   margin: 0;
-  padding: 0;
-  list-style: none;
 }
-.sc-row {
+.tl-ask-btns {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
-  padding: 0 6px;
 }
-.sc-row > b {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.sc-row .btn[aria-disabled='true'] {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.sc-why {
-  flex-basis: 100%;
-  font-size: 12.5px;
+.tl .sc-why {
+  padding: 0 6px 6px 34px;
 }
 .sc-note {
   margin: 0;
   padding: 0 6px;
+  font-size: 12.5px;
+}
+.sc-why {
+  flex-basis: 100%;
   font-size: 12.5px;
 }
 /* qa-32 C1: name + "-N" end + "new" tag in one line; only the head shrinks */

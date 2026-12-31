@@ -374,13 +374,15 @@ export function startPane(officeId: string, name: string): Promise<PaneStartResu
 }
 
 /** "한 명 더" (dev2-46): one more pane of an approved write role → `<prefix>-<role>-N` */
-export function scaleRole(officeId: string, name: string): Promise<PaneStartResult> {
-  return postJson(officeUrl(officeId, `/roles/${encodeURIComponent(name)}/scale`), {});
+export function scaleRole(officeId: string, name: string, approve = false): Promise<PaneStartResult> {
+  // dev3-57: approve = the user pressed [띄우기] on "한 명 더 띄울까요?" (OKs this role only, not the team)
+  return postJson(officeUrl(officeId, `/roles/${encodeURIComponent(name)}/scale`), approve ? { approve: true } : {});
 }
 
-/** close one idle extra pane of the role (never the main one, never a busy one) */
-export function scaleRoleDown(officeId: string, name: string): Promise<RoleScaleDown> {
-  return postJson(officeUrl(officeId, `/roles/${encodeURIComponent(name)}/scale`), undefined, true, 'DELETE');
+/** close one idle extra pane of the role (never the main one, never a busy one); agent = exactly that one (dev3-57) */
+export function scaleRoleDown(officeId: string, name: string, agent?: string): Promise<RoleScaleDown> {
+  const q = agent ? `?agent=${encodeURIComponent(agent)}` : '';
+  return postJson(officeUrl(officeId, `/roles/${encodeURIComponent(name)}/scale${q}`), undefined, true, 'DELETE');
 }
 
 /** dev3-54: close an idle pane of a deleted role */

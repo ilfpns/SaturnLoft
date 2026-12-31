@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { AutoStartStatus, OfficeRoles, RoleDef } from '@oma/shared';
 import { getLang, setLang } from '../i18n/index.ts';
 import { AutoStartBar } from './AutoStart.tsx';
-import { RoleScaleStrip, retiredRows, scaleRows } from '../universe/RoleScale.tsx';
+import { TeamListView, retiredRows, scaleRows } from '../universe/RoleScale.tsx';
 
 const before = getLang();
 afterEach(() => setLang(before, false));
@@ -42,13 +42,13 @@ describe('qa-33 N2: panes of a deleted role', () => {
   });
   it('listed as "role deleted": Close when idle, a note while working (EN / KO)', () => {
     setLang('en', false);
-    const out = renderToStaticMarkup(createElement(RoleScaleStrip, { officeId: 'o1', rows: [], retired: retiredRows(roles(two)) }));
+    const out = renderToStaticMarkup(createElement(TeamListView, { officeId: 'o1', rows: [], renderRow: () => null, scale: [], retired: retiredRows(roles(two)) }));
     expect(out).toContain('shop-dev2');
     expect(out).toContain('role deleted');
     expect(out.match(/>Close</g)).toHaveLength(1);
     expect(out).toContain('still working');
     setLang('ko', false);
-    const ko = renderToStaticMarkup(createElement(RoleScaleStrip, { officeId: 'o1', rows: [], retired: retiredRows(roles(two)) }));
+    const ko = renderToStaticMarkup(createElement(TeamListView, { officeId: 'o1', rows: [], renderRow: () => null, scale: [], retired: retiredRows(roles(two)) }));
     expect(ko).toContain('역할 삭제됨');
     expect(ko).toContain('>닫기<');
   });

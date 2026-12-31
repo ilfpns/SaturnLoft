@@ -61,8 +61,8 @@ export interface AutoStartSource {
   /** D78: approve the team as it is now (after it changed) and reconnect */
   approveTeam?(officeId: string): Promise<AutoStartStatus | OmaError>;
   /** dev2-46 "한 명 더": one more pane of an approved write role / close an idle extra one */
-  scale?(officeId: string, role: string): Promise<PaneStartResult | OmaError>;
-  scaleDown?(officeId: string, role: string): Promise<RoleScaleDown | OmaError>;
+  scale?(officeId: string, role: string, opts?: { approve?: boolean }): Promise<PaneStartResult | OmaError>;
+  scaleDown?(officeId: string, role: string, opts?: { agent?: string }): Promise<RoleScaleDown | OmaError>;
   /** dev3-54: close an idle pane of a deleted role */
   closeRetired?(officeId: string, agent: string): Promise<RoleScaleDown | OmaError>;
 }
@@ -76,7 +76,8 @@ export interface AutoStartSource {
  * POST /api/offices/:id/autostart/ready { agent } → "에이전트 준비됨" (codex confirm 대기) → 핸드셰이크
  * POST /api/offices/:id/autostart/cancel          → 띄우기 취소 (멈춘 herdr agent start를 끊는다, N3)
  * POST /api/offices/:id/autostart/approve-team    → D78: 바뀐 팀을 지금 모습으로 승인하고 다시 연결 (dev-79)
- * POST   /api/offices/:id/roles/:name/scale       → "한 명 더": 승인된 쓰기 역할의 pane `<prefix>-<role>-N` (dev2-46)
+ * POST   /api/offices/:id/roles/:name/scale       → "한 명 더": 쓰기 역할의 pane `<prefix>-<role>-N` (dev2-46). 사용자 OK 전이면
+ *                                                    403 scale.notApproved / scale.roleChanged → 웹이 묻고 { approve: true } (dev3-57)
  * DELETE /api/offices/:id/roles/:name/scale       → 쉬는 추가 pane 하나 닫기 (기본·일하는 pane은 아님)
  * DELETE /api/offices/:id/autostart/retired/:agent → 지운 역할의 쉬는 pane 닫기 (dev3-54, 일하는 중이면 409)
  * 쓰는 요청은 모두 CSRF 검사. 로컬 서버에만 있다 (원격 리스너는 바꾸는 요청을 받지 않는다).
@@ -95,8 +96,15 @@ export function registerAutoStartRoutes(app: FastifyInstance, auto: AutoStartSou
   type PN = { Params: { id: string; name: string } };
   const scale = auto.scale?.bind(auto);
   const scaleDown = auto.scaleDown?.bind(auto);
-  if (scale) app.post<PN>('/api/offices/:id/roles/:name/scale', { preHandler: guard }, async (req, reply) => send(reply, await scale(req.params.id, req.params.name)));
-  if (scaleDown) app.delete<PN>('/api/offices/:id/roles/:name/scale', { preHandler: guard }, async (req, reply) => send(reply, await scaleDown(req.params.id, req.params.name)));
+  if (scale) app.post<PN>('/api/offices/:id/roles/:name/scale', { preHandler: guard }, async (req, reply) => {
+      // dev3-57: { approve: true } = the user pressed [띄우기] on "한 명 더 띄울까요?" (OKs this role only)
+      const body = req.body as { approve?: unknown } | undefined;
+      return send(reply, await scale(req.params.id, req.params.name, { approve: body?.approve === true }));
+    });
+  if (scaleDown) app.delete<PN>('/api/offices/:id/roles/:name/scale', { preHandler: guard }, async (req, reply) => {
+      const agent = (req.query as { agent?: unknown } | undefined)?.agent;
+      return send(reply, await scaleDown(req.params.id, req.params.name, typeof agent === 'string' && agent ? { agent: agent.slice(0, 120) } : {}));
+    });
   const closeRetired = auto.closeRetired?.bind(auto);
   if (closeRetired)
     app.delete<{ Params: { id: string; agent: string } }>('/api/offices/:id/autostart/retired/:agent', { preHandler: guard }, async (req, reply) => send(reply, await closeRetired(req.params.id, req.params.agent)));
