@@ -126,7 +126,9 @@ describe('sec-25 harness security (role trust, user-owned settings)', () => {
     expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/role-changes/worker/accept`, headers: H })).statusCode).toBe(200);
     expect((await app!.inject(`/api/offices/${OFFICE}/role-changes`)).json()).toEqual([]);
     expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/role-changes/nope/restore`, headers: H })).statusCode).toBe(404);
-  });
+    // dev2-51: no fixed waits inside (every step is awaited); ~20 git + route round trips ran past the shared 30 s limit once
+    // under heavy load (git-214b). Its own, wider limit
+  }, 90_000);
 
   it('S25-4: orchestration lives in ~/.oh-my-agents; a .oma/config.json change is only pending until accepted', async () => {
     await initEmpty();

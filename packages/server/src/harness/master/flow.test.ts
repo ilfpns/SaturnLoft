@@ -92,6 +92,15 @@ afterEach(async () => {
   await rm(base, { recursive: true, force: true });
 });
 
+/** dev2-51: wait for a condition (event-driven by polling, bounded) — never a fixed 1 s, so load can't flip the result */
+async function until(cond: () => boolean, ms = 10_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error('until: condition not met');
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
 /** 이 테스트에서 만든 MasterFlow (drain이 모두 기다린다) */
 const flows: MasterFlow[] = [];
 const keep = (f: MasterFlow) => (flows.push(f), f);
@@ -327,11 +336,11 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
     expect(h.keys).toEqual([['ns-dev', '1']]);
     // a follow-up choice on the same blocked pane (no task change) → the watcher shows it
     h.screens.set('ns-dev', CLAUDE_CHOICE);
-    for (let i = 0; i < 100 && perm().data?.kind !== 'choice'; i++) await new Promise((r) => setTimeout(r, 10));
+    await until(() => perm().data?.kind === 'choice');
     expect(perm()).toMatchObject({ data: { state: 'waiting', kind: 'choice', question: 'Which database should the cache use?', header: '☐ Database', freeText: true, options: [{ n: 1, label: 'SQLite' }, { n: 2, label: 'Postgres' }, { n: 3, label: 'Type something.', text: true }] } });
     expect(JSON.stringify(perm().data)).not.toContain('p-ns-dev'); // the pane id stays on the server
     const cfp = (perm().data as unknown as PermissionWait).fingerprint;
-    expect(await flow.answer('o', 'ns-dev', { action: 'allow', fingerprint: cfp })).toMatchObject({ status: 400 });
+    expect(await flow.answer('o', 'ns-dev', { action: 'allow', fingerprint: cfp })).toMatchObject({ status: 400, errorMsg: { code: 'perm.choiceNeedsOption' } }); // qa-35 C5
     expect(await flow.answer('o', 'ns-dev', { action: 'choose', fingerprint: cfp, option: 9 })).toMatchObject({ status: 400, errorMsg: { code: 'perm.badOption' } });
     expect(await flow.answer('o', 'ns-dev', { action: 'choose', fingerprint: cfp, option: 3 })).toMatchObject({ status: 400, errorMsg: { code: 'perm.needText' } });
     expect(await flow.answer('o', 'ns-dev', { action: 'choose', fingerprint: 'old', option: 2 })).toMatchObject({ status: 409, errorMsg: { code: 'perm.changed' } });
@@ -341,13 +350,13 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
     expect(perm().data).toMatchObject({ state: 'answered' });
     // free text: the number, then the text into that pane, then Enter (control characters and newlines flattened)
     h.screens.set('ns-dev', CLAUDE_CHOICE.replace('SQLite', 'Redis'));
-    for (let i = 0; i < 100 && perm().data?.state !== 'waiting'; i++) await new Promise((r) => setTimeout(r, 10));
+    await until(() => perm().data?.state === 'waiting' && (perm().data as unknown as PermissionWait).fingerprint !== cfp);
     const tfp = (perm().data as unknown as PermissionWait).fingerprint;
     expect(await flow.answer('o', 'ns-dev', { action: 'choose', fingerprint: tfp, option: 3, text: 'Use the\nshared\u001b[31m one' })).toMatchObject({ answered: 'answered' });
     expect(h.keys.slice(2)).toEqual([['ns-dev', '3'], ['pane', 'p-ns-dev', 'Use the shared [31m one'], ['ns-dev', 'enter']]);
     // sec-36 S36-3: a Claude prompt prefix is never typed; and if the number key leaves the main prompt on screen, no text goes
     h.screens.set('ns-dev', CLAUDE_CHOICE.replace('SQLite', 'MySQL'));
-    for (let i = 0; i < 100 && perm().data?.state !== 'waiting'; i++) await new Promise((r) => setTimeout(r, 10));
+    await until(() => perm().data?.state === 'waiting' && (perm().data as unknown as PermissionWait).fingerprint !== tfp);
     const pfp = (perm().data as unknown as PermissionWait).fingerprint;
     for (const text of ['!rm -rf ~', '/model opus', '# note', '&bg'])
       expect(await flow.answer('o', 'ns-dev', { action: 'choose', fingerprint: pfp, option: 3, text }), text).toMatchObject({ status: 400, errorMsg: { code: 'perm.textPrefix' } });
@@ -359,7 +368,7 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
     // the screen moves on (here: back at the main prompt after the refused typed answer) → the card closes
     h.screens.set('ns-dev', 'working…');
     h.status.set('ns-dev', 'working');
-    for (let i = 0; i < 100 && perm().data?.state === 'waiting'; i++) await new Promise((r) => setTimeout(r, 10));
+    await until(() => perm().data?.state !== 'waiting');
     expect(perm().data).toMatchObject({ state: 'gone' });
     flow.stop();
     await rt.stop();
@@ -400,10 +409,10 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
     const perm = () => events.filter((e) => e.id === 'perm:ns-dev').at(-1)!;
     const first = (perm().data as unknown as PermissionWait).fingerprint;
     h.screens.set('ns-dev', permScreen('npm run lint'));
-    for (let i = 0; i < 100 && (perm().data as unknown as PermissionWait).fingerprint === first; i++) await new Promise((r) => setTimeout(r, 10));
+    await until(() => (perm().data as unknown as PermissionWait).fingerprint !== first);
     expect(perm().data).toMatchObject({ state: 'waiting', command: 'npm run lint' });
     h.screens.set('ns-dev', 'all done\n? for shortcuts');
-    for (let i = 0; i < 100 && perm().data?.state === 'waiting'; i++) await new Promise((r) => setTimeout(r, 10));
+    await until(() => perm().data?.state !== 'waiting');
     expect(perm().data).toMatchObject({ state: 'gone' });
     expect(h.keys).toEqual([]);
     flow.stop();

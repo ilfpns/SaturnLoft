@@ -6,7 +6,7 @@ import { getLang, setLang, t } from '../i18n/index.ts';
 import { chipWord, type ChipKey } from '../universe/chips.ts';
 import { homeModel, localWeek0 } from './dashboard/homeModel.ts';
 import { OLD_WAIT_DAYS, splitOld } from './dashboard/expand.ts';
-import { GOAL_NOTE_MS, noteFits } from './GoalDone.tsx';
+import { GOAL_NOTE_MS, liftOver, noteFits } from './GoalDone.tsx';
 import type { OfficeSummary } from '../offices.ts';
 
 const withLang = <R,>(lang: 'en' | 'ko', fn: () => R): R => {
@@ -21,10 +21,10 @@ const withLang = <R,>(lang: 'en' | 'ko', fn: () => R): R => {
 const HANGUL = /[가-힣]/;
 
 /**
- * Strings another developer is editing right now (dev2-48 permission / question card, dev3-56 Master panel `mp.*`).
- * They keep their dash until those tasks land; everything else in the KO catalogs is dash-free.
+ * Strings another developer is editing right now (dev3-56 Master panel `mp.*`). They keep their dash until that task lands;
+ * everything else in the KO catalogs is dash-free (dev2-51: the permission / question strings are done)
  */
-const SKIPPED = (k: string) => k.startsWith('perm.') || k.startsWith('mp.') || ['ev.permWaiting', 'ev.permDone', 'ev.question', 'ev.answered', 'ts.screen'].includes(k);
+const SKIPPED = (k: string) => k.startsWith('mp.');
 
 describe('dev-85 item 8: no dash phrasing in the KO UI strings', () => {
   it('ko.ts and the server KO catalog have no "—" (or a spaced " - " joiner between words)', () => {
@@ -105,5 +105,15 @@ describe('dev-85 item 7: the goal note hides by itself and stays off an open pan
     expect(noteFits(430, 700)).toBe(false);
     expect(noteFits(340, 390, true)).toBe(false);
     expect(withLang('ko', () => t('gd.done', { goal: '설정 화면 정리' }))).toBe('목표를 마쳤어요: 설정 화면 정리');
+  });
+});
+
+describe('qa-35 C3: the goal-done note clears the zoom dial', () => {
+  it('raised just above the dial when they overlap (1024 with a side panel); untouched otherwise', () => {
+    const dial = { left: 232, right: 568, top: 775, bottom: 833 };
+    expect(liftOver({ left: 248, right: 668, top: 770, bottom: 824 }, dial)).toBe(57); // 824 - 775 + 8
+    expect(liftOver({ left: 604, right: 1024, top: 770, bottom: 824 }, dial)).toBe(0); // 1440: right of the dial
+    expect(liftOver({ left: 248, right: 668, top: 700, bottom: 760 }, dial)).toBe(0); // already above
+    expect(liftOver({ left: 248, right: 668, top: 770, bottom: 824 }, undefined)).toBe(0); // no dial (Tasks, Dashboard)
   });
 });

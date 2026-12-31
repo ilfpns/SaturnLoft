@@ -47,6 +47,8 @@ export function QuestionCard({ officeId, wait: w, compact = false }: { officeId:
   const [error, setError] = useState<string>();
   const [text, setText] = useState('');
   const agent = w.agent;
+  // qa-35 C1: a refused answer's line ("the question changed") belongs to the old question — gone once the card shows a new one
+  useEffect(() => setError(undefined), [w.fingerprint]);
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
     setError(undefined);
