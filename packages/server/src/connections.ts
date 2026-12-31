@@ -27,6 +27,11 @@ interface ConfigFile {
    * office over by itself — only on [Hand over] from an open screen. Here, not in `.oma/`, so the repository can't clear it
    */
   takeoverConfirm?: unknown;
+  /**
+   * dev3-57 "한 명 더": roles the user OK'd for one more pane (key = repo root, same shape as a team record but only those
+   * roles). Not the team approval: it never turns auto-start on and never answers a team change (D78)
+   */
+  scaleApproved?: unknown;
   /** Phone access (B40): { enabled, bind, port }. Off unless the user turns it on in the local UI */
   remote?: unknown;
   /** The web app's language (dev-70): result summaries are written in it. Only the local UI sets it */
@@ -207,6 +212,24 @@ export class ConnectionStore {
     await this.save({ ...cfg, autoStart: next });
   }
 
+  /** dev3-57: the roles OK'd for "한 명 더" in this repo (see `scaleApproved`) */
+  async scaleRecord(root: string): Promise<TeamRecord | undefined> {
+    try {
+      const m = (await this.load()).scaleApproved;
+      return parseTeamRecord(typeof m === 'object' && m !== null ? (m as Record<string, unknown>)[root] : undefined);
+    } catch {
+      return undefined;
+    }
+  }
+
+  async setScaleRecord(root: string, rec: TeamRecord | undefined): Promise<void> {
+    const cfg = await this.load();
+    const prev = typeof cfg.scaleApproved === 'object' && cfg.scaleApproved !== null ? (cfg.scaleApproved as Record<string, unknown>) : {};
+    const next: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(prev)) if (k !== root && parseTeamRecord(v)) next[k] = v;
+    if (rec) next[root] = rec;
+    await this.save({ ...cfg, scaleApproved: next });
+  }
 
   /** 이 오피스는 이어받기를 넘겨줄 때 사람의 [넘겨주기]가 필요한가 (S29-2 c). 읽지 못하면 true (안전한 쪽) */
   async takeoverConfirm(root: string): Promise<boolean> {

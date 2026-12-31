@@ -94,6 +94,9 @@ const sameRepo = (a: RepoIdentity, b: RepoIdentity) =>
 export interface TeamStore {
   get(root: string): Promise<TeamRecord | true | undefined>;
   set(root: string, rec: TeamRecord | undefined): Promise<void>;
+  /** dev3-57: roles OK'd for "한 명 더" only (kept apart from the team record: no auto-start, no D78 answer) */
+  getScale?(root: string): Promise<TeamRecord | undefined>;
+  setScale?(root: string, rec: TeamRecord | undefined): Promise<void>;
 }
 
 export interface TeamInfo {
@@ -181,14 +184,38 @@ export class TeamTrust {
    */
   async roleApproved(info: TeamInfo, name: string): Promise<boolean> {
     await this.check(info);
-    const have = await this.opts.store.get(info.root).catch(() => undefined);
-    if (!have || have === true || have.prefix !== info.prefix) return false;
     const role = info.roles.find((r) => r.name === name);
-    const rec = have.roles.find((r) => r.name === name);
-    if (!role || !rec) return false;
+    if (!role) return false;
+    const want = rolesFingerprint([roleSummary(role)]);
+    let cur: Awaited<ReturnType<TeamTrust['current']>> | undefined;
+    const same = async (have: TeamRecord) => {
+      if (have.prefix !== info.prefix) return false;
+      const rec = have.roles.find((r) => r.name === name);
+      if (!rec || rolesFingerprint([rec]) !== want) return false;
+      cur ??= await this.current(info);
+      return sameRepo(have.repo, cur.repo);
+    };
+    const have = await this.opts.store.get(info.root).catch(() => undefined);
+    if (have && have !== true && (await same(have))) return true;
+    // dev3-57: or the user OK'd exactly this role (as it is now) for one more pane
+    const scale = await this.opts.store.getScale?.(info.root).catch(() => undefined);
+    return !!scale && (await same(scale));
+  }
+
+  /**
+   * dev3-57 "한 명 더 띄울까요? [띄우기]": the user OK'd this role as it is now for one more pane. Kept in its own record, so it
+   * never turns auto-start on, never approves the team and never answers a pending team change; a later change to the role
+   * (more power) makes roleApproved false again. false = no such role, or no place to keep it
+   */
+  async approveRole(info: TeamInfo, name: string): Promise<boolean> {
+    const role = info.roles.find((r) => r.name === name);
+    if (!role || !this.opts.store.setScale) return false;
     const cur = await this.current(info);
-    if (!sameRepo(have.repo, cur.repo)) return false;
-    return rolesFingerprint([rec]) === rolesFingerprint([roleSummary(role)]);
+    const have = await this.opts.store.getScale?.(info.root).catch(() => undefined);
+    const keep = have && have.prefix === info.prefix && sameRepo(have.repo, cur.repo) ? have.roles.filter((r) => r.name !== name && info.roles.some((x) => x.name === r.name)) : [];
+    const roles = [...keep, roleSummary(role)];
+    await this.opts.store.setScale(info.root, this.record(info, { ...cur, roles, fingerprint: rolesFingerprint(roles) }));
+    return true;
   }
 
   /**

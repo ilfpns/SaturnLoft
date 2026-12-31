@@ -284,7 +284,10 @@ export async function buildApp(
   const runtimeInfo: RuntimeInfoSource = (id: string) => (oma.runtimeInfo ? oma.runtimeInfo(id) : Promise.resolve({ error: 'harness runtime unavailable', status: 404 }));
   // 빠진 역할 자동 시작 (D49). 동의는 ~/.oh-my-agents/config.json (저장소 최상위마다)
   // D78 (plan-11 §5.5, dev-79): approved team per repo, in the auto-start consent store of the user config
-  const teamTrust = new TeamTrust({ store: { get: (root) => store.teamRecord(root), set: (root, rec) => store.setTeamRecord(root, rec) }, runner: new GitRunner() });
+  const teamTrust = new TeamTrust({
+    store: { get: (root) => store.teamRecord(root), set: (root, rec) => store.setTeamRecord(root, rec), getScale: (root) => store.scaleRecord(root), setScale: (root, rec) => store.setScaleRecord(root, rec) },
+    runner: new GitRunner(),
+  });
   const teamInfo = async (id: string) => {
     const i = await runtimeInfo(id);
     return isOmaError(i) ? undefined : { root: i.root, prefix: i.config.prefix, roles: await i.roles() };
@@ -305,9 +308,9 @@ export async function buildApp(
     },
     settings: { get: (root) => store.autoStart(root), set: (root, on) => store.setAutoStart(root, on) },
     // D78 (dev-79): the consent is the approved team record (same autoStart store) — matching team = no question
-    team: { check: (i) => teamTrust.check(i), approve: (i, keep) => teamTrust.approve(i, keep), forget: (root) => teamTrust.forget(root), roleApproved: (i, role) => teamTrust.roleApproved(i, role) },
+    team: { check: (i) => teamTrust.check(i), approve: (i, keep) => teamTrust.approve(i, keep), forget: (root) => teamTrust.forget(root), roleApproved: (i, role) => teamTrust.roleApproved(i, role), approveRole: (i, role) => teamTrust.approveRole(i, role) },
     onReconnect: (id) => runtimes.noteReconnected(id),
-    ...(roleTrust ? { roleHeld: async (root: string, role: string) => !!(await roleTrust.hold(root, role)) } : {}),
+    ...(roleTrust ? { roleHeld: async (root: string, role: string) => !!(await roleTrust.hold(root, role)), acceptRoleFile: (root: string, role: string) => roleTrust.accept(root, role) } : {}),
     summaryLang: () => store.uiLang(),
     runtime: (id): AutoStartRuntimeView | undefined => {
       const r: HarnessRuntime | undefined = runtimes.running(id);

@@ -30,6 +30,11 @@ let workerStatus = 'idle';
 
 const herdr: HerdrExec = async (args) => {
   const [, cmd, name] = args;
+  // dev3-57 "한 명 더": the pane starter's calls (the new pane isn't listed afterwards)
+  if (cmd === 'start') return '{}';
+  if (args[0] === 'tab' && cmd === 'list') return JSON.stringify({ result: { tabs: [] } });
+  if (args[0] === 'tab' && cmd === 'create') return JSON.stringify({ result: { root_pane: { pane_id: 'w9:p1' } } });
+  if (args[0] === 'pane') return '{}';
   if (cmd === 'list') return JSON.stringify({ result: { agents: [{ name: 'hdemo-worker', pane_id: 'p1', agent: 'claude', agent_status: workerStatus, agent_session: { value: 'sess1' } }] } });
   if (name !== 'hdemo-worker') throw new HerdrCallError('{"error":{"code":"agent_not_found"}}', 'agent_not_found');
   const agent = { name, pane_id: 'p1', agent: 'claude', agent_status: workerStatus, agent_session: { value: 'sess1' } };
@@ -235,5 +240,25 @@ describe('dev3-55: a role file that appears on disk has ONE card (role-trust + i
     expect(await changes()).toEqual([]);
     expect(await auto()).toMatchObject({ team: { state: 'ok' } });
     expect((await app!.inject(`/api/offices/${OFFICE}/roles`)).json<OfficeRoles>().roles.map((r) => r.role?.name)).toEqual(['worker']);
+  });
+});
+
+describe('dev3-57: "한 명 더" on a role whose file changed outside the app', () => {
+  it('asks with scale.roleChanged; [띄우기] accepts that file (role-trust) and starts -2; nothing else is approved', async () => {
+    await initEmpty();
+    sh(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-q', '-m', 'init');
+    expect((await app!.inject(`/api/offices/${OFFICE}/role-changes`)).json()).toEqual([]); // seeds role-trust
+    await writeFile(roleFile(), `${await readFile(roleFile(), 'utf8')}\nAlso keep notes.\n`);
+    expect((await app!.inject(`/api/offices/${OFFICE}/role-changes`)).json()).toEqual([expect.objectContaining({ role: 'worker' })]);
+    const scale = (payload?: object) => app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/roles/worker/scale`, headers: H, ...(payload ? { payload } : {}) });
+    const ask = await scale();
+    expect([ask.statusCode, (ask.json() as { errorMsg: { code: string } }).errorMsg.code]).toEqual([403, 'scale.roleChanged']);
+    const r = await scale({ approve: true });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject({ agent: 'hdemo-worker-2' });
+    expect((await app!.inject(`/api/offices/${OFFICE}/role-changes`)).json()).toEqual([]);
+    // not the team approval: auto-start stays as it was (no record from this OK)
+    const cfg = JSON.parse(await readFile(join(dir, 'c.json'), 'utf8')) as { scaleApproved?: Record<string, { roles: { name: string }[] }> };
+    expect(cfg.scaleApproved?.[root]?.roles.map((x) => x.name)).toEqual(['worker']);
   });
 });

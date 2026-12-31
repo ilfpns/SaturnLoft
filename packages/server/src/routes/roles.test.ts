@@ -389,7 +389,7 @@ describe('"한 명 더" — one more pane of an approved write role (dev2-46)', 
     expect(r.json<PaneStartResult>().agent).toBe('rdemo-writer-2');
     expect(starts().map((c) => c[2])).toEqual(expect.arrayContaining(['rdemo-writer', 'rdemo-writer-2']));
     expect(starts().map((c) => c[2]).indexOf('rdemo-writer')).toBeLessThan(starts().map((c) => c[2]).indexOf('rdemo-writer-2'));
-  });
+  }, 15_000); // dev3-57: its poll can take the whole default 5 s when every suite runs at once
 
   it('a role file dropped on disk (not through the editor) or no approval at all → 403, nothing started', async () => {
     commit();
@@ -428,6 +428,78 @@ describe('"한 명 더" — one more pane of an approved write role (dev2-46)', 
     const r = await scale('dev');
     expect([r.statusCode, code(r)]).toEqual([409, 'scale.serial']);
     expect(starts()).toEqual([]);
+  });
+});
+
+describe('dev3-57: "한 명 더" just works — the first time asks in place, [띄우기] OKs that role only', () => {
+  const scale = (role: string, payload?: object, method: 'POST' | 'DELETE' = 'POST', q = '') =>
+    app!.inject({ method, url: `/api/offices/${OFFICE}/roles/${role}/scale${q}`, headers: H, ...(payload ? { payload } : {}) });
+  const commit = () => sh(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-q', '-m', 'init');
+  const starts = () => calls.filter((c) => c[0] === 'agent' && c[1] === 'start').map((c) => c[2]);
+  const code = (r: { json: () => unknown }) => (r.json() as { errorMsg?: { code: string } }).errorMsg?.code;
+  const cfg = async () => JSON.parse(await readFile(join(dir, 'c.json'), 'utf8')) as { autoStart?: Record<string, unknown>; scaleApproved?: Record<string, { roles: { name: string }[] }> };
+  /** a team the app never approved (made by the user's own lead, like the toy project): auto-start off, no team record */
+  const unapproved = async () => {
+    commit();
+    await init();
+    await app!.inject({ method: 'PUT', url: `/api/offices/${OFFICE}/autostart`, headers: H, payload: { enabled: false } });
+    expect((await cfg()).autoStart?.[root]).toBeUndefined();
+  };
+
+  it('not OK\'d yet → 403 asks (no start); approve → <prefix>-<role>-2 with the normal start path; next one -3 with no question; the team stays unapproved', async () => {
+    await unapproved();
+    liveAgents.set('rdemo-dev', 'idle');
+    const ask = await scale('dev');
+    expect([ask.statusCode, code(ask)]).toEqual([403, 'scale.notApproved']);
+    expect((ask.json() as { errorMsg: { params: { agent: string } } }).errorMsg.params.agent).toBe('rdemo-dev');
+    expect(starts()).toEqual([]);
+    // approve only counts with CSRF
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/roles/dev/scale`, payload: { approve: true } })).statusCode).toBe(403);
+    const two = await scale('dev', { approve: true });
+    expect(two.statusCode).toBe(200);
+    expect(two.json<PaneStartResult>().agent).toBe('rdemo-dev-2');
+    const argv = calls.find((c) => c[0] === 'agent' && c[1] === 'start')!;
+    expect(argv).toEqual(expect.arrayContaining(['--permission-mode', 'default']));
+    expect(argv.join(' ')).not.toMatch(/bypass|dangerously|--permission-mode auto/);
+    // the OK is for that role only, kept apart: no team record (auto-start stays off), the team is still "none"
+    expect((await cfg()).scaleApproved?.[root]?.roles.map((r) => r.name)).toEqual(['dev']);
+    expect((await cfg()).autoStart?.[root]).toBeUndefined();
+    expect((await app!.inject({ url: `/api/offices/${OFFICE}/autostart` })).json<AutoStartStatus>()).toMatchObject({ enabled: false, team: { state: 'none' } });
+    const three = await scale('dev');
+    expect([three.statusCode, three.json<PaneStartResult>().agent]).toEqual([200, 'rdemo-dev-3']);
+    expect(starts()).toEqual(['rdemo-dev-2', 'rdemo-dev-3']);
+    // [닫기] on one added row closes exactly that one
+    const closed = await scale('dev', undefined, 'DELETE', '?agent=rdemo-dev-2');
+    expect(closed.json()).toEqual({ stopped: 'rdemo-dev-2' });
+    expect([...liveAgents.keys()].sort()).toEqual(['rdemo-dev', 'rdemo-dev-3']);
+    const base = await scale('dev', undefined, 'DELETE', '?agent=rdemo-dev');
+    expect([base.statusCode, code(base)]).toEqual([409, 'scale.noneIdle']);
+  });
+
+  it('names never collide with live herdr agents (a taken -2 → -3); a role that got more power since the OK asks again', async () => {
+    await unapproved();
+    liveAgents.set('rdemo-dev', 'idle').set('rdemo-dev-2', 'working');
+    const r = await scale('dev', { approve: true });
+    expect([r.statusCode, r.json<PaneStartResult>().agent]).toEqual([200, 'rdemo-dev-3']);
+    expect(starts()).toEqual(['rdemo-dev-3']);
+    liveAgents.delete('rdemo-dev-3');
+    const { writeFile } = await import('node:fs/promises');
+    const file = join(root, '.oma', 'roles', 'dev.md');
+    await writeFile(file, (await readFile(file, 'utf8')).replace(/^(\s*git:\s*)\S+$/m, '$1write'));
+    const again = await scale('dev');
+    expect([again.statusCode, code(again)]).toEqual([403, 'scale.notApproved']);
+    expect(starts()).toEqual(['rdemo-dev-3']);
+  });
+
+  it('a broken role file is still refused, even with approve; nothing is started or recorded', async () => {
+    await unapproved();
+    liveAgents.set('rdemo-writer', 'idle');
+    const { writeFile } = await import('node:fs/promises');
+    await writeFile(join(root, '.oma', 'roles', 'writer.md'), '---\nname: writer\nkind: nope\npermissions: [\n---\nbroken\n');
+    const r = await scale('writer', { approve: true });
+    expect([r.statusCode, code(r)]).toEqual([404, 'role.missingOrBroken']);
+    expect(starts()).toEqual([]);
+    expect((await cfg()).scaleApproved?.[root]).toBeUndefined();
   });
 });
 
