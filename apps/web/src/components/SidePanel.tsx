@@ -24,6 +24,7 @@ import { breakable } from './breakable.tsx';
 import { LucideIcon } from '../universe/icons.tsx';
 import { QuestionCard, useAgentWait } from '../universe/QuestionCard.tsx';
 import { herdrName } from '../agentRole.ts';
+import { focusAgentPane } from '../api.ts';
 
 /** 머리: 상태색 별(26px 칸) · 이름 · "Claude Code · 오피스" · 닫기 */
 export function EzPanelHead({ agent, kicker, onClose }: { agent: AgentState; kicker?: string; onClose: () => void }) {
@@ -117,8 +118,21 @@ function NextAction({ agent }: { agent: AgentState }) {
   const cmd = resumeCommand(agent);
   const herdr = herdrLine(agent.meta?.herdr);
   const where = herdr ? t('ez.whereHerdr', { pane: herdr }) : undefined;
+  const pane = herdrName(agent);
+  const officeId = agent.office?.id;
   if (agent.status === 'waiting-user' || agent.status === 'error') {
-    if (!cmd) return where ? <p className="ez-dim ez-center">{where}</p> : null;
+    // qa-35 C4: a herdr pane with nothing to copy still gets a way to its terminal (same as the task panel)
+    if (!cmd)
+      return where ? (
+        <div className="ez-next">
+          {pane && officeId && !REMOTE && (
+            <button type="button" className="btn primary lg block" onClick={() => void focusAgentPane(officeId, pane).catch(() => undefined)}>
+              {t('mc.permTerminal')}
+            </button>
+          )}
+          <p className="ez-dim ez-center">{where}</p>
+        </div>
+      ) : null;
     return (
       <div className="ez-next">
         <CopyButton text={cmd} className="btn primary lg block" label={agent.status === 'waiting-user' ? t('ez.answerCopy') : t('ez.openCopy')} />

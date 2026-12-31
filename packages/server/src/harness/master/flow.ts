@@ -897,6 +897,14 @@ export class MasterFlow {
   async answer(officeId: string, agent: string, body: unknown): Promise<PermissionWait & { answered: 'allowed' | 'denied' | 'answered' } | OmaError> {
     const b = (typeof body === 'object' && body !== null ? body : {}) as { action?: unknown; fingerprint?: unknown; option?: unknown; text?: unknown };
     if (b.action !== 'allow' && b.action !== 'deny' && b.action !== 'choose') return omaError(400, msg('perm.badAction'));
+    // dev2-51: the typed text is checked before anything is read, so an input error never depends on what the screen shows now
+    // eslint-disable-next-line no-control-regex
+    const text = typeof b.text === 'string' ? b.text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim() : undefined;
+    if (text !== undefined) {
+      if (!text || text.length > 500) return omaError(400, msg('perm.needText'));
+      // sec-36 S36-3: if the text ever landed in Claude's main prompt, a leading ! runs a shell command and / a slash command
+      if (/^[!/#&]/.test(text)) return omaError(400, msg('perm.textPrefix'));
+    }
     const o = await this.opts.office(officeId);
     if (isOmaError(o)) return o;
     if (!agent.startsWith(`${o.prefix}-`) || !AGENT_RE.test(agent)) return omaError(400, msg('master.badAgent'));
@@ -915,16 +923,13 @@ export class MasterFlow {
       if (!opt) return omaError(400, msg('perm.badOption'));
       keys = [['agent', 'send-keys', agent, String(opt.n)]];
       if (opt.text) {
-        // eslint-disable-next-line no-control-regex
-        const text = typeof b.text === 'string' ? b.text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim() : '';
         if (!w.freeText || !w.paneId) return omaError(409, msg('perm.noText'));
-        if (!text || text.length > 500) return omaError(400, msg('perm.needText'));
-        // sec-36 S36-3: if the text ever landed in Claude's main prompt, a leading ! runs a shell command and / a slash command
-        if (/^[!/#&]/.test(text)) return omaError(400, msg('perm.textPrefix'));
+        if (!text) return omaError(400, msg('perm.needText'));
         typed = { paneId: w.paneId, text };
       }
     } else {
-      if (w.kind === 'choice' && b.action === 'allow') return omaError(400, msg('perm.badAction'));
+      // qa-35 C5: say what to do instead (the UI never sends allow on a choice)
+      if (w.kind === 'choice' && b.action === 'allow') return omaError(400, msg('perm.choiceNeedsOption'));
       if (b.action === 'allow' && !w.oneTimeAllowed) return omaError(403, w.refusal ?? msg('perm.noOnce'));
       keys = [['agent', 'send-keys', agent, b.action === 'allow' ? '1' : 'esc']];
     }

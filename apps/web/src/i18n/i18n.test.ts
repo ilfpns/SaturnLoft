@@ -68,7 +68,8 @@ describe('no Hangul in web code outside i18n/ko.ts', () => {
       .filter((f) => !allow(f))
       .flatMap(hangulTokens);
     expect(hits).toEqual([]);
-  });
+    // dev2-51: it reads and tokenises every web source file; under a loaded `pnpm -r test` it ran past the 5 s default
+  }, 30_000);
 });
 
 describe('t / msgText / pickLang', () => {

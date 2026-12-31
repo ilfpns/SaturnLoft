@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useStore } from '../store.ts';
 import { fetchGates } from '../api.ts';
 import { t } from '../i18n/index.ts';
@@ -24,6 +24,17 @@ export const GOAL_NOTE_MS = 10_000;
  */
 export const NOTE_ROOM = 280;
 export const noteFits = (panelInset: number, viewport: number, sheet = false): boolean => panelInset === 0 || (!sheet && viewport - panelInset >= NOTE_ROOM + 32);
+
+type Box = { left: number; right: number; top: number; bottom: number };
+/**
+ * qa-35 C3: how far to raise the note so it clears the zoom dial (bottom left of the view). Where a side panel leaves the view
+ * narrow (1024 with a panel) the note slides left over the dial; then it sits just above it. 0 = no overlap
+ */
+export function liftOver(note: Box, dock: Box | undefined, gap = 8): number {
+  if (!dock) return 0;
+  const overlap = note.left < dock.right && note.right > dock.left && note.top < dock.bottom && note.bottom > dock.top;
+  return overlap ? Math.ceil(note.bottom - dock.top + gap) : 0;
+}
 
 export function GoalDoneNotice({ masterOpen }: { masterOpen?: string | null } = {}) {
   const tasks = useStore((s) => s.tasks);
@@ -78,10 +89,30 @@ export function GoalDoneNotice({ masterOpen }: { masterOpen?: string | null } = 
     const id = setTimeout(() => setCards((c) => c.filter((x) => !keys.split('\n').includes(x.key))), GOAL_NOTE_MS);
     return () => clearTimeout(id);
   }, [visible, held, keys]);
+  // qa-35 C3: measured after layout (and on resize); the note's own lift is taken off before comparing
+  const stack = useRef<HTMLDivElement>(null);
+  const [lift, setLift] = useState(0);
+  useLayoutEffect(() => {
+    if (!visible) return;
+    const measure = () => {
+      const el = stack.current;
+      const dial = document.querySelector('.u-dial')?.getBoundingClientRect();
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const base = { left: r.left, right: r.right, top: r.top + lift, bottom: r.bottom + lift };
+      const next = liftOver(base, dial && dial.width > 0 ? dial : undefined);
+      if (next !== lift) setLift(next);
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [visible, panelInset, keys, lift]);
   if (!visible) return null;
   const close = (key: string) => setCards((c) => c.filter((x) => x.key !== key));
   return (
     <div
+      ref={stack}
+      style={lift ? { transform: `translateY(-${lift}px)` } : undefined}
       className="takeover-notice-stack goal-done-stack"
       onPointerEnter={() => setHeld(true)}
       onPointerLeave={() => setHeld(false)}
