@@ -1,0 +1,106 @@
+import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { getLang, setLang } from '../i18n/index.ts';
+import { QuestionCard, waitOf } from './QuestionCard.tsx';
+import { timeline } from './MasterChat.tsx';
+import type { PermissionWait, ProgressEvent } from './masterFlow.ts';
+
+const withLang = <R,>(lang: 'en' | 'ko', fn: () => R): R => {
+  const before = getLang();
+  setLang(lang, false);
+  try {
+    return fn();
+  } finally {
+    setLang(before, false);
+  }
+};
+const render = (w: PermissionWait, lang: 'en' | 'ko' = 'en') => withLang(lang, () => renderToStaticMarkup(createElement(QuestionCard, { officeId: 'o1', wait: w })));
+
+/** what the server sends for the current Claude layout (dev2-48 fixture) */
+const bash: PermissionWait = {
+  agent: 'proj-dev',
+  role: 'dev',
+  kind: 'permission',
+  tool: 'Bash',
+  question: 'Do you want to proceed?',
+  description: 'Inspect worktree state and search for related code',
+  command: 'cd /Users/alice/proj.oma-wt/proj-dev && git\nstatus --short && git log --oneline -5 && ls',
+  notes: ['Brace expansion'],
+  options: [
+    { n: 1, label: 'Yes' },
+    { n: 3, label: 'No' },
+  ],
+  writes: false,
+  oneTimeAllowed: true,
+  fingerprint: 'f1',
+};
+const choice: PermissionWait = {
+  agent: 'proj-dev',
+  kind: 'choice',
+  tool: 'Question',
+  question: 'Which database should the cache use?',
+  header: '☐ Database',
+  options: [
+    { n: 1, label: 'SQLite' },
+    { n: 2, label: 'Postgres' },
+    { n: 3, label: 'Type something.', text: true },
+  ],
+  command: '',
+  writes: false,
+  oneTimeAllowed: false,
+  freeText: true,
+  fingerprint: 'c1',
+};
+
+describe('dev2-48 question card', () => {
+  it('permission (current layout): what it wants, the command, the warning note, the question, once / no / terminal — no auto mode', () => {
+    const out = render(bash);
+    expect(out).toContain('Inspect worktree state and search for related code');
+    expect(out).toContain('<pre class="mc-cmd">cd /Users/alice/proj.oma-wt/proj-dev &amp;&amp; git\nstatus');
+    expect(out).toContain('Brace expansion');
+    expect(out).toContain('Do you want to proceed?');
+    expect(out).toContain('Options on screen: 1. Yes');
+    expect(out).toContain('3. No</p>');
+    expect(out).toContain('Run it this once');
+    expect(out).toContain('See it in the terminal');
+    expect(out).not.toMatch(/auto mode|don&#x27;t ask again|Always allow<\/button>/i);
+    const ko = render({ ...bash, oneTimeAllowed: false, refusal: { code: 'perm.readOnlyBash', params: { role: 'reviewer' } } }, 'ko');
+    expect(ko).not.toContain('이번 한 번 실행하기');
+    expect(ko).toContain('안 돼요');
+    expect(ko).toContain('주의');
+  });
+  it('choice: one button per option (number + label), a text box for "Type something" only when the server can type it', () => {
+    const out = render(choice, 'ko');
+    expect(out).toContain('답을 골라 주세요');
+    expect(out).toContain('☐ Database');
+    expect(out).toContain('Which database should the cache use?');
+    expect(out).toContain('>1. SQLite</button>');
+    expect(out).toContain('>2. Postgres</button>');
+    expect(out).not.toContain('Type something.</button>');
+    expect(out).toContain('placeholder="답 적기"');
+    expect(out).not.toContain('이번 한 번 실행하기');
+    const noText = render({ ...choice, freeText: false });
+    expect(noText).not.toContain('<input');
+    expect(noText).toContain('To write your own answer, answer in the terminal');
+    const codex = render({ ...choice, refusal: { code: 'perm.codex' } });
+    expect(codex).not.toContain('SQLite</button>');
+  });
+  it('waitOf: only the waiting perm line of that agent', () => {
+    const ev = (state: string, agent = 'proj-dev'): ProgressEvent => ({ id: `perm:${agent}`, kind: 'pane.waitingPermission', at: 1, firstAt: 1, agent, data: { ...bash, state } as unknown as Record<string, unknown> });
+    expect(waitOf([ev('waiting')], 'proj-dev')).toMatchObject({ fingerprint: 'f1', agent: 'proj-dev' });
+    expect(waitOf([ev('allowed')], 'proj-dev')).toBeUndefined();
+    expect(waitOf([ev('waiting', 'proj-dev-2')], 'proj-dev')).toBeUndefined();
+    expect(waitOf(undefined, 'proj-dev')).toBeUndefined();
+  });
+});
+
+describe('dev2-49: the Master chat stays chat', () => {
+  it('a question line of a task the chat does not follow (inChat: false) is not in the chat; the panels still find it', () => {
+    const ev = (agent: string, inChat?: boolean): ProgressEvent => ({ id: `perm:${agent}`, kind: 'pane.waitingPermission', at: 1, firstAt: 1, agent, data: { ...bash, agent, state: 'waiting', ...(inChat === undefined ? {} : { inChat }) } as unknown as Record<string, unknown> });
+    const events = [ev('a-dev', false), ev('b-dev', true), ev('c-dev')];
+    const keys = timeline([], events).map((i) => i.key);
+    expect(keys).toEqual(['ev:perm:b-dev', 'ev:perm:c-dev']);
+    expect(waitOf(events, 'a-dev')).toMatchObject({ fingerprint: 'f1' });
+  });
+});

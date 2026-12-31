@@ -22,6 +22,8 @@ import { AgentPill, Label, Notice, toneOf } from './ui.tsx';
 import { detailText, locale, officeLabel, t } from '../i18n/index.ts';
 import { breakable } from './breakable.tsx';
 import { LucideIcon } from '../universe/icons.tsx';
+import { QuestionCard, useAgentWait } from '../universe/QuestionCard.tsx';
+import { herdrName } from '../agentRole.ts';
 
 /** 머리: 상태색 별(26px 칸) · 이름 · "Claude Code · 오피스" · 닫기 */
 export function EzPanelHead({ agent, kicker, onClose }: { agent: AgentState; kicker?: string; onClose: () => void }) {
@@ -162,6 +164,8 @@ export function SidePanel({ agentId }: { agentId: string }) {
       : undefined;
   const herdr = herdrLine(agent.meta?.herdr);
   const u = agent.usage;
+  // dev2-48: a harness pane's real question (parsed from its screen) instead of "herdr: waiting for an answer"
+  const wait = useAgentWait(REMOTE ? undefined : officeId, herdrName(agent));
   const question = agent.status === 'waiting-user' ? detailText(agent.detail) : undefined;
 
   return (
@@ -181,13 +185,21 @@ export function SidePanel({ agentId }: { agentId: string }) {
             <>
               <AgentRoleBlock agent={agent} />
               <EzStatus agent={agent} now={now} />
-              <AgentFactsCard agent={agent} now={now} />
-              {question && (
-                <div className="ez-card">
+              {!(wait && officeId) && <AgentFactsCard agent={agent} now={now} />}
+              {wait && officeId ? (
+                <div className="ez-card ez-question">
                   <Label>{t('ez.asking')}</Label>
-                  <p className="ez-quote breakable">“{breakable(question)}”</p>
+                  <QuestionCard officeId={officeId} wait={wait} compact />
                 </div>
+              ) : (
+                question && (
+                  <div className="ez-card">
+                    <Label>{t('ez.asking')}</Label>
+                    <p className="ez-quote breakable">“{breakable(question)}”</p>
+                  </div>
+                )
               )}
+              {wait && officeId && <AgentFactsCard agent={agent} now={now} />}
               <NextAction agent={agent} />
               <EzActivity agent={agent} now={now} limit={8} />
             </>

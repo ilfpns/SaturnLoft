@@ -5,6 +5,8 @@ import { msgText, t, type Key } from '../i18n/index.ts';
 import { relTime } from '../time.ts';
 import { REMOTE } from '../remote/mode.ts';
 import { StatusTile } from '../universe/icons.tsx';
+import { QuestionCard } from '../universe/QuestionCard.tsx';
+import type { PermissionWait } from '../universe/masterFlow.ts';
 
 /** the short kind word on an inbox row (qa-28 M2) */
 const KIND_KEY: Record<InboxKind, Key> = {
@@ -44,7 +46,9 @@ export function InboxRow({ item, officeId, project, now, index = 0 }: { item: In
         <span className="dh-warn">{t(KIND_KEY[item.kind])}</span>
         <span className="dh-time">{relTime(item.since, now)}</span>
       </div>
-      <div className="ez-dim ez-ell">{[project, item.why ? msgText(item.why) : undefined].filter(Boolean).join(' · ')}</div>
+      <div className="ez-dim ez-ell">{[project, item.why && !item.perm ? msgText(item.why) : undefined].filter(Boolean).join(' · ')}</div>
+      {/* dev2-48: the agent's actual question, answerable right here (laptop) */}
+      {!REMOTE && item.kind === 'permission' && item.perm && <QuestionCard officeId={officeId} wait={item.perm as PermissionWait} compact />}
       {!REMOTE && (
         <div className="dh-btns">
           <button type="button" className="btn primary" onClick={() => openInboxItem(officeId, item)}>
