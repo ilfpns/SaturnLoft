@@ -388,8 +388,10 @@ export function systemModel(input: SystemInput): SystemModel {
           // §40-4: the name is just "Master"; the goal progress sits beside it (progress) and the goal title on line 2
           const name = chip;
           const sub = input.harness && goal ? goal.title : line.sub;
-          const extra = { word: line.chip, ...(input.harness && goal ? { detail: goal.title, progress: t('u.sunProg', { done: goal.done, total: goal.total }) } : line.detail ? { detail: line.detail } : {}), ...latestOf(leadAgent) };
-          return { id: leadBlock.id, name, tone, glyph: GLYPH[tone], sub, chip: '', ...extra, label: [leadBlock.name, chip, chipSr(line.chip), input.harness && goal ? t('u.sunGoal', { done: goal.done, total: goal.total }) : leadBlock.task].filter(Boolean).join(', ') };
+          // dev2-55: a goal the user stopped reads "Master · 내가 멈췄어요", not "2/2 끝"
+          const prog = goal?.stopped ? t('goal.stopped') : goal ? t('u.sunProg', { done: goal.done, total: goal.total }) : '';
+          const extra = { word: line.chip, ...(input.harness && goal ? { detail: goal.title, progress: prog } : line.detail ? { detail: line.detail } : {}), ...latestOf(leadAgent) };
+          return { id: leadBlock.id, name, tone, glyph: GLYPH[tone], sub, chip: '', ...extra, label: [leadBlock.name, chip, chipSr(line.chip), input.harness && goal ? (goal.stopped ? t('goal.stopped') : t('u.sunGoal', { done: goal.done, total: goal.total })) : leadBlock.task].filter(Boolean).join(', ') };
         })()
       : // dev3-46: no lead agent here — the center planet is still Master (selectable: its panel explains and offers chat / setup)
         { id: masterSel(input.officeId), name: chip, tone: 'rest', glyph: GLYPH.rest, sub: chipWord('sleeping'), word: 'sleeping', chip: '', label: [chip, t('u.masterIdle')].join(', ') };

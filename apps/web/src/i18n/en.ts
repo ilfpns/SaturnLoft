@@ -1977,6 +1977,8 @@ export const en = {
   'mp.pillGoal': "Goal · {title}",
   'mp.pillTasks': "Tasks {done}/{total}",
   'mp.pillStopped': "Stopped by you",
+  'goal.stopped': "Stopped by you",
+  'goal.stoppedCount': "Stopped by you · {done} of {n} done",
   'mp.pillFor': "{d} in",
   'mp.pillStalled': "No progress for {d}",
   'sc.title': 'Run more at once',

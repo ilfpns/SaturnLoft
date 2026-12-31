@@ -648,8 +648,9 @@ export class HarnessRuntime {
     }
     // 역할·담당이 바뀌면 예전 담당 알림은 의미가 없다
     if ((next.role !== task.role || next.pin !== task.pin) && WAIT_ATTENTIONS.has(next.attention)) delete next.attention;
-    // dev2-54 (qa-37 O1, user decision): dropping a task the user refused, when it was the goal's last open one, stops the goal
-    const stops = next.status === 'skipped' && userHeld(task) ? this.lastOpenOf(task) : undefined;
+    // dev2-54 / dev2-55 (user decision): the user dropping the goal's last open work task (held, queued, pending or failed; the
+    // inbox, the denied card or the task panel all land here) stops the goal. The harness's own skips (replan) never come here
+    const stops = next.status === 'skipped' && !task.kind && !task.contractOf ? this.lastOpenOf(task) : undefined;
     if (stops) Object.assign(next, reasonOf(msg('task.goalStopped')));
     Object.assign(task, next);
     for (const k of Object.keys(task) as (keyof Task)[]) if (!(k in next)) delete task[k];
@@ -2020,11 +2021,11 @@ export class HarnessRuntime {
 
   /**
    * dev2-54: the goal `task` belongs to, when `task` is its last open work task (every other one is done or skipped) and the goal
-   * is running or escalated. Anything still queued, running, pending or failed (the user may retry it) keeps today's path
+   * is running, escalated or waiting for its preview approval. Any other task still queued, running, pending or failed keeps today's path
    */
   private lastOpenOf(task: Task): HarnessGoal | undefined {
     const goal = this.goalOf(task.planGoalId);
-    if (!goal || (goal.state !== 'running' && goal.state !== 'escalated')) return undefined;
+    if (!goal || (goal.state !== 'running' && goal.state !== 'escalated' && goal.state !== 'preview')) return undefined;
     const open = this.state.tasks.some((t) => t.planGoalId === goal.goalId && !t.kind && t.id !== task.id && t.status !== 'done' && t.status !== 'skipped');
     return open ? undefined : goal;
   }

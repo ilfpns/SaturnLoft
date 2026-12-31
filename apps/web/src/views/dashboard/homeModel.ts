@@ -85,7 +85,7 @@ export interface HomeModel {
   };
   /** brief-30 §17: input/output split, per tool, yesterday / this week, cache share (usage.daily) */
   tokens: { today: number; hours: number[]; peak?: number; hour: number; input: number; output: number; tools: { name: string; n: number }[]; yesterday?: number; week?: number; cache?: number; month?: number };
-  projects: { id: string; name: string; goal?: string; total: number; progress?: number }[];
+  projects: { id: string; name: string; goal?: string; total: number; progress?: number; /** dev2-55: the user stopped its goal */ stopped?: true }[];
 }
 
 const dayTokens = (d: DailyUsage | undefined) => (d ? d.input + d.output + d.cacheRead + d.cacheWrite5m + d.cacheWrite1h : 0);
@@ -250,7 +250,7 @@ export function homeModel(input: {
     const mine = input.tasks.filter((x) => x.office === o.id);
     const goal = blockGoal(mine);
     const panel = goalPanel(mine, { gates: input.gates?.[o.id], gatesPending: input.runtimes[o.id]?.gatesPending });
-    return { id: o.id, name: o.name, total: o.total, ...(goal ? { goal: goal.title } : {}), ...(panel ? { progress: panel.progress } : {}) };
+    return { id: o.id, name: o.name, total: o.total, ...(goal ? { goal: goal.title } : {}), ...(panel ? { progress: panel.progress } : {}), ...(panel?.stopped ? { stopped: true as const } : {}) };
   });
 
   return {

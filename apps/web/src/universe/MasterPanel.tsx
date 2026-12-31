@@ -166,10 +166,10 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
                 {t('mp.pillGoal', { title: title.split('\n')[0]! })}
               </span>
               <span className="mp-pill">{t('mp.pillTasks', { done: goal.done, total: goal.total })}</span>
-              {stoppedByUser(onGoal) ? <span className="mp-pill">{t('mp.pillStopped')}</span> : age && <span className="mp-pill">{age}</span>}
+              {goal.stopped || stoppedByUser(onGoal) ? <span className="mp-pill">{t('mp.pillStopped')}</span> : age && <span className="mp-pill">{age}</span>}
             </div>
           )}
-          {REMOTE ? <p className="ez-dim">{t('mp.noGoal')}</p> : <MasterChatBox officeId={officeId} goalActive={!!goal && goal.done < goal.total} goals={title ? 1 : 0} />}
+          {REMOTE ? <p className="ez-dim">{t('mp.noGoal')}</p> : <MasterChatBox officeId={officeId} goalActive={!!goal && !goal.stopped && goal.done < goal.total} goals={title ? 1 : 0} />}
         </div>
       )}
       {tab === 'team' && (
@@ -208,7 +208,7 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
             <>
               <div className="mp-mid">
                 <span className="mp-pct">{pct}%</span>
-                <span className="ez-dim">{t('tgp.count', { done: goal.done, n: goal.total, running: goal.running })}</span>
+                <span className="ez-dim">{goal.stopped ? t('goal.stoppedCount', { done: goal.done, n: goal.total }) : t('tgp.count', { done: goal.done, n: goal.total, running: goal.running })}</span>
               </div>
               <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={t('mp.mainGoal')}>
                 <Ticks n={40} ratio={goal.progress} height={26} />

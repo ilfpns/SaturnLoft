@@ -196,7 +196,7 @@ export function GoalPanel({ tasks, budget }: { tasks: readonly Task[]; budget?: 
       </header>
       <div className="gp-mid">
         <b className="gp-pct">{g.pct}%</b>
-        <span className="gp-sum">{t('gp.progress', { total: g.total, done: g.done, running: g.running })}</span>
+        <span className="gp-sum">{g.stopped ? t('goal.stoppedCount', { done: g.done, n: g.total }) : t('gp.progress', { total: g.total, done: g.done, running: g.running })}</span>
       </div>
       <div className="gp-cells" role="img" aria-label={t('gp.bar', { pct: g.pct })}>
         {Array.from({ length: GOAL_CELLS }, (_, i) => (

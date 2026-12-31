@@ -75,8 +75,11 @@ export interface Wire {
 
 export interface BlockGoal {
   title: string;
+  /** finished tasks (a stopped goal counts only the ones really done — dev2-55) */
   done: number;
   total: number;
+  /** dev2-55: the user stopped this goal (dropped its last open task) — views say "내가 멈췄어요", not "N/N 끝" */
+  stopped?: true;
 }
 
 export interface BlockGraph {
@@ -176,6 +179,13 @@ export const BLOCK_STAR_EYES: readonly (readonly [number, number])[] = [
 /** 작업이 끝난 것으로 보나 (진행률) */
 const finished = (task: Task) => task.status === 'done' || task.status === 'skipped';
 
+/** dev2-54/55: a goal the user stopped (dropped its last open task) — every task finished and one carries the server's stop reason */
+export const stoppedByUser = (work: readonly Task[]): boolean => work.length > 0 && work.every(finished) && work.some((x) => x.reasonMsg?.code === 'task.goalStopped');
+
+/** a goal's count: finished tasks, or for a goal the user stopped only the ones really done */
+const goalCount = (list: readonly Task[]): Pick<BlockGoal, 'done' | 'total' | 'stopped'> =>
+  stoppedByUser(list) ? { done: list.filter((x) => x.status === 'done').length, total: list.length, stopped: true } : { done: list.filter(finished).length, total: list.length };
+
 /** 목표 칩: 가장 최근 작업의 목표(없으면 제목) · 끝난 수 / 전체. 리뷰 작업은 세지 않는다 */
 /**
  * qa-26 M1: the lead's plan gives every task its own `goal` (the task objective); the user's goal is `goalBatch` (id = the plan
@@ -197,7 +207,7 @@ export function blockGoal(tasks: readonly Task[]): BlockGoal | undefined {
   const batch = currentBatch(main);
   if (batch) {
     const mine = batch.work.length ? batch.work : batch.all;
-    return { title: batch.goal, done: mine.filter(finished).length, total: mine.length };
+    return { title: batch.goal, ...goalCount(mine) };
   }
   const newest = (list: readonly Task[]) => list.reduce((a, b) => ((b.createdAt ?? 0) >= (a.createdAt ?? 0) ? b : a));
   // 목표 문장이 있는 가장 최근 작업 (나눠진 작업들은 같은 목표를 단다), 없으면 가장 최근 작업 제목
@@ -205,7 +215,7 @@ export function blockGoal(tasks: readonly Task[]): BlockGoal | undefined {
   const latest = newest(withGoal.length ? withGoal : main);
   // 진행은 그 목표의 작업만 센다 (qa-11 P2-C): 같은 목표 문장, 목표가 없으면 의존으로 이어진 작업 묶음
   const mine = latest.goal ? main.filter((x) => x.goal === latest.goal) : linked(main, latest.id);
-  return { title: latest.goal ?? latest.title, done: mine.filter(finished).length, total: mine.length };
+  return { title: latest.goal ?? latest.title, ...goalCount(mine) };
 }
 
 /** id에서 의존(앞뒤 모두)으로 닿는 작업들 */

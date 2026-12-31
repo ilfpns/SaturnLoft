@@ -1,5 +1,5 @@
 import type { Gate, Task, TaskPhase } from '@oma/shared';
-import { blockGoal, currentBatch } from './blockModel.ts';
+import { blockGoal, currentBatch, stoppedByUser } from './blockModel.ts';
 
 /**
  * Tasks page goal panel v2 (brief-27 §3-6, pure): the current goal, how many tasks the lead split it into,
@@ -24,6 +24,8 @@ export interface GoalPanel {
   split: boolean;
   /** what comes next: the work is done but waits for the user's merge into main */
   next?: 'merge-approval';
+  /** dev2-55: the user stopped the goal (dropped its last open task); done / progress count only the work really done */
+  stopped?: true;
 }
 
 export function taskProgress(x: Pick<Task, 'status' | 'phase'>): number {
@@ -57,7 +59,9 @@ export function goalPanel(tasks: readonly Task[], g: GoalGates = {}): GoalPanel 
     const mine = main.filter((x) => (x.goal ?? x.title) === goal.title);
     list = mine.length ? mine : main;
   }
-  const raw = list.reduce((n, x) => n + taskProgress(x), 0) / list.length;
+  const stopped = !planning && stoppedByUser(list);
+  // a stopped goal's dropped tasks aren't progress
+  const raw = list.reduce((n, x) => n + (stopped && x.status === 'skipped' ? 0 : taskProgress(x)), 0) / list.length;
   // merged into the integration branch, but is it in main yet?
   const merged = list.filter((x) => x.mergedAs);
   let onMain = true;
@@ -68,7 +72,7 @@ export function goalPanel(tasks: readonly Task[], g: GoalGates = {}): GoalPanel 
     } else onMain = !(g.gatesPending && g.gatesPending > 0);
   }
   const progress = planning ? 0 : onMain ? raw : Math.min(raw, 0.95);
-  const done = list.filter((x) => x.status === 'done' || x.status === 'skipped').length;
+  const done = list.filter((x) => x.status === 'done' || (!stopped && x.status === 'skipped')).length;
   return {
     title: goal.title,
     total: planning ? 0 : list.length,
@@ -79,5 +83,6 @@ export function goalPanel(tasks: readonly Task[], g: GoalGates = {}): GoalPanel 
     split: batch ? batch.all.some((x) => x.kind === 'plan' || x.kind === 'replan') : list.length > 1,
     ...(planning ? { planning: true } : {}),
     ...(!planning && !onMain && done === list.length ? { next: 'merge-approval' as const } : {}),
+    ...(stopped ? { stopped: true as const } : {}),
   };
 }

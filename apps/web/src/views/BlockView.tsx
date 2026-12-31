@@ -416,8 +416,8 @@ export function BlockView() {
               <span className="muted">{t('blk.goal')}</span>
               <b className="ez-ell">{graph.goal.title}</b>
               <span className="goal-progress">
-                <StatusDot tone={graph.goal.done >= graph.goal.total ? 'done' : 'work'} />
-                {t('blk.progress', { done: graph.goal.done, total: graph.goal.total })}
+                <StatusDot tone={graph.goal.stopped ? 'rest' : graph.goal.done >= graph.goal.total ? 'done' : 'work'} />
+                {graph.goal.stopped ? t('goal.stoppedCount', { done: graph.goal.done, n: graph.goal.total }) : t('blk.progress', { done: graph.goal.done, total: graph.goal.total })}
               </span>
             </div>
           ) : (

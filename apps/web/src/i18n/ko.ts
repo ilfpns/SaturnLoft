@@ -1977,6 +1977,8 @@ export const ko: Record<keyof typeof en, string> = {
   'mp.pillGoal': "목표 · {title}",
   'mp.pillTasks': "작업 {done}/{total}",
   'mp.pillStopped': "내가 멈췄어요",
+  'goal.stopped': "내가 멈췄어요",
+  'goal.stoppedCount': "내가 멈췄어요 · {n}개 중 {done}개 끝냈어요",
   'mp.pillFor': "{d}째",
   'mp.pillStalled': "{d}째 진행 없음",
   'sc.title': '여러 일을 한 번에',
