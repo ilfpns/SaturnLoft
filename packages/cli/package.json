@@ -1,7 +1,7 @@
 {
   "name": "saturnloft",
   "displayName": "SaturnLoft",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "description": "SaturnLoft — see your AI agents (Claude Code, Codex, API keys, Ollama, webhooks) at work in a local pixel office.",
   "license": "AGPL-3.0-only AND Elastic-2.0",
   "homepage": "https://saturnloft.pages.dev/",
