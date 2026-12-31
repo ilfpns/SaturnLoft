@@ -11913,6 +11913,23 @@ pre.mc-out {
   max-height: 260px;
   overflow: auto;
 }
+/* dev-86: Master line when no reply text could be read (a note + "open terminal") */
+.mc-note {
+  margin: 0;
+  font-size: 13px;
+  color: #c9cede;
+}
+.mc-note-act {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 0;
+}
+.mc-note-err {
+  color: var(--accent);
+  font-size: 12px;
+}
 /* progress line: a vertical rule + a 10 px dot (shape + text change with the state, not colour alone) */
 .mc-prog {
   position: relative;

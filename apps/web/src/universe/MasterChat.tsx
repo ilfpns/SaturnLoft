@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { ChatEntry, ChatView } from '@oma/shared';
-import { ChatPostError, fetchChat, fetchRoles, planPaneStart, postChat, startPane } from '../api.ts';
+import { ChatPostError, fetchChat, fetchRoles, focusAgentPane, planPaneStart, postChat, startPane } from '../api.ts';
 import { useStore } from '../store.ts';
 import { waitingFor } from '../offices.ts';
 import { msgText, t } from '../i18n/index.ts';
@@ -17,10 +17,20 @@ export const CHAT_POLL_FAST_MS = 2500;
 export const CHAT_POLL_SLOW_MS = 10_000;
 const REPLY_DUE_MS = 30 * 60_000;
 
+/**
+ * "Master is replying" for this entry? dev-86: the server says which message it is collecting a reply for
+ * (`awaiting`, null = none, also after a restart); an older server without the field → by time as before
+ */
+export function replying(e: ChatEntry, replied: ReadonlySet<string | undefined>, awaiting: string | null | undefined, now: number): boolean {
+  if (awaiting !== undefined) return e.id === awaiting;
+  return e.state === 'sent' && !replied.has(e.id) && now - (e.sentAt ?? e.at) < REPLY_DUE_MS;
+}
+
 /** a sent chat message still waiting for Master's reply (poll fast until it comes) */
 export function chatPending(v: ChatView | undefined, now = Date.now()): boolean {
   if (!v) return false;
   if (v.queued > 0) return true;
+  if (v.awaiting !== undefined) return !!v.awaiting;
   const replied = new Set(v.entries.filter((e) => e.from === 'master' && e.replyTo).map((e) => e.replyTo));
   return v.entries.some((e) => e.from === 'user' && e.mode === 'chat' && e.state === 'sent' && !replied.has(e.id) && now - (e.sentAt ?? e.at) < REPLY_DUE_MS);
 }
@@ -122,10 +132,10 @@ export type ChatItem =
 export const inChat = (e: ProgressEvent): boolean => !(e.kind === 'pane.waitingPermission' && e.data?.inChat === false);
 
 /** chat entries and NS1a progress events in one list, by time (events by `orderAt`; a line updates in place) */
-export function timeline(entries: readonly ChatEntry[], events: readonly ProgressEvent[], now = Date.now()): ChatItem[] {
+export function timeline(entries: readonly ChatEntry[], events: readonly ProgressEvent[], now = Date.now(), awaiting?: string | null): ChatItem[] {
   const timed: { at: number; i: number; item: ChatItem }[] = [];
   let i = 0;
-  const base = chatItems(entries, now);
+  const base = chatItems(entries, now, awaiting);
   for (const item of base) timed.push({ at: item.kind === 'card' ? orderAt(item.card.event) : item.kind === 'progress' ? item.at : item.e.at, i: i++, item });
   for (const e of events) {
     // dev2-49: a question from a task the chat doesn't follow (API / Tasks-box goal) lives in the inbox and the panels only
@@ -138,7 +148,7 @@ export function timeline(entries: readonly ChatEntry[], events: readonly Progres
 }
 
 /** entries → what the chat shows: my bubble, Master's plain reply, and progress lines for delivery / goal steps */
-export function chatItems(entries: readonly ChatEntry[], now = Date.now()): ChatItem[] {
+export function chatItems(entries: readonly ChatEntry[], now = Date.now(), awaiting?: string | null): ChatItem[] {
   const replied = new Set(entries.filter((e) => e.from === 'master' && e.replyTo).map((e) => e.replyTo));
   const out: ChatItem[] = [];
   for (const e of entries) {
@@ -153,7 +163,7 @@ export function chatItems(entries: readonly ChatEntry[], now = Date.now()): Chat
     else if (e.state === 'held') p('wait', t('mc.pHeld', { reason: e.reasonMsg ? msgText(e.reasonMsg, '') : '' }));
     else if (e.state === 'expired' || e.state === 'failed') p('fail', e.reasonMsg ? msgText(e.reasonMsg, '') : t('mc.stFailed'));
     else if (e.check === 'mixed') p('wait', t('mc.mixed'));
-    else if (e.state === 'sent' && !replied.has(e.id) && now - (e.sentAt ?? e.at) < REPLY_DUE_MS) p('now', t('mc.pReplying'));
+    else if (e.mode === 'chat' && replying(e, replied, awaiting, now)) p('now', t('mc.pReplying'));
   }
   return out;
 }
@@ -277,7 +287,7 @@ export function MasterChatBox({ officeId, goalActive = false, goals = 0 }: { off
             ? t('mc.working')
             : undefined;
   const now = Date.now();
-  const items = view ? timeline(view.entries.slice(-60), events, now) : [];
+  const items = view ? timeline(view.entries.slice(-60), events, now, view.awaiting) : [];
   const actions = {
     rework: (taskIds: string[]) => {
       if (!taskIds.length) return;
@@ -325,7 +335,7 @@ export function MasterChatBox({ officeId, goalActive = false, goals = 0 }: { off
         {/* dev3-56: the chat follows only goals made here — a goal from the Tasks page has no lines, so say where its progress is */}
         {view && items.length === 0 && !cantHold && <li className="mc-empty ez-dim">{t(goalActive ? 'mc.emptyGoal' : 'mc.empty')}</li>}
         {items.map((it) => (
-          <ChatItemView key={it.key} item={it} now={now} officeId={officeId} />
+          <ChatItemView key={it.key} item={it} now={now} officeId={officeId} {...(view?.lead ? { lead: view.lead } : {})} />
         ))}
       </ol>
       <div className="mc-foot">
@@ -413,8 +423,20 @@ export function MasterChatBox({ officeId, goalActive = false, goals = 0 }: { off
 }
 
 /** one item: my bubble · Master's reply (agent output — plain text only) · a progress line · (later) a card */
-export function ChatItemView({ item, now, officeId }: { item: ChatItem; now: number; officeId: string }) {
+export function ChatItemView({ item, now, officeId, lead }: { item: ChatItem; now: number; officeId: string; lead?: string }) {
   if (item.kind === 'card') return <EventCard kind={item.card.type} officeId={officeId} e={item.card.event} now={now} />;
+  // dev-86: no reply text could be read → a short note and the way to the lead's terminal
+  if (item.kind === 'reply' && item.e.noteMsg)
+    return (
+      <li className="mc-reply mc-reply-note">
+        <div className="mc-meta">
+          <span className="mc-who">Master</span>
+          <span className="mc-time">{relTime(item.e.at, now)}</span>
+        </div>
+        <p className="mc-note">{msgText(item.e.noteMsg, '')}</p>
+        {lead && <OpenLeadTerminal officeId={officeId} lead={lead} />}
+      </li>
+    );
   if (item.kind === 'reply')
     return (
       <li className="mc-reply">
@@ -453,3 +475,16 @@ export function ChatItemView({ item, now, officeId }: { item: ChatItem; now: num
 }
 
 const NO_EVENTS: ProgressEvent[] = [];
+
+/** "Open terminal" under a reply note: herdr focuses the lead's pane (a failure says so in place) */
+function OpenLeadTerminal({ officeId, lead }: { officeId: string; lead: string }) {
+  const [err, setErr] = useState<string>();
+  return (
+    <p className="mc-note-act">
+      <button type="button" className="btn sm" onClick={() => void focusAgentPane(officeId, lead).then(() => setErr(undefined), (e: Error) => setErr(t('auto.focusFailed', { error: e.message })))}>
+        {t('auto.openPane')}
+      </button>
+      {err && <span className="mc-note-err">{err}</span>}
+    </p>
+  );
+}
