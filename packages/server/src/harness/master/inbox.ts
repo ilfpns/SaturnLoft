@@ -184,16 +184,20 @@ export function buildInbox(i: InboxInput): InboxItem[] {
     if (e.kind === 'pane.waitingPermission' && e.data?.state === 'waiting' && e.agent) {
       const w = e.data as unknown as PermissionWait;
       const url = `${off}/master/permissions/${encodeURIComponent(e.agent)}`;
+      const choice = w.kind === 'choice';
+      const { state: _state, ...perm } = e.data as unknown as PermissionWait & { state?: string };
       items.push({
         id: `perm:${e.agent}`,
         kind: 'permission',
         risk: w.writes ? 'high' : 'medium',
         since: e.at,
-        what: msg('inbox.permission', { agent: e.agent, tool: w.tool }),
+        what: choice ? msg('inbox.choice', { agent: e.agent }) : msg('inbox.permission', { agent: e.agent, tool: w.tool }),
         ...(w.refusal ? { why: w.refusal } : {}),
         ifIgnored: msg('inbox.ignoreAgent', { agent: e.agent }),
-        ...(w.oneTimeAllowed ? { primary: act('allow', msg('inbox.btnAllowOnce'), url, { action: 'allow', fingerprint: w.fingerprint }) } : {}),
-        secondary: act('deny', msg('inbox.btnDeny'), url, { action: 'deny', fingerprint: w.fingerprint }),
+        // dev2-48: the parsed question rides along (the row shows it; a choice is answered with its own buttons)
+        perm,
+        ...(w.oneTimeAllowed && !choice ? { primary: act('allow', msg('inbox.btnAllowOnce'), url, { action: 'allow', fingerprint: w.fingerprint }) } : {}),
+        ...(choice ? {} : { secondary: act('deny', msg('inbox.btnDeny'), url, { action: 'deny', fingerprint: w.fingerprint }) }),
         link: { kind: 'agent', id: e.agent },
         ...(e.taskId ? { taskIds: [e.taskId] } : {}),
         feedId: e.id,

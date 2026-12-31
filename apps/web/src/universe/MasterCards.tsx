@@ -1,11 +1,12 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import type { FailureAction, FailureInfo, Msg, TaskStatus } from '@oma/shared';
 import { focusAgentPane } from '../api.ts';
+import { QuestionCard } from './QuestionCard.tsx';
 import { useStore } from '../store.ts';
 import { msgText, t } from '../i18n/index.ts';
 import { relTime } from '../time.ts';
 import { ResultSummary } from '../views/ResultSummary.tsx';
-import { acceptProposal, answerPermission, approveMergeCard, dismissProposal, fetchMergeCard, runFailureAction, type MergeCard, type MergeDoneData, type PermissionWait, type ProgressEvent, type NewRoleCard, type ProgressKind, type ProposalCard } from './masterFlow.ts';
+import { acceptProposal, approveMergeCard, dismissProposal, fetchMergeCard, runFailureAction, type MergeCard, type MergeDoneData, type PermissionWait, type ProgressEvent, type NewRoleCard, type ProgressKind, type ProposalCard } from './masterFlow.ts';
 
 /**
  * NS1a cards and progress lines in the Master chat (brief-34 §3-2–§3-4, dev2-38 API notes). Lines are server events
@@ -371,49 +372,14 @@ function MergeDoneView({ e, now }: { e: ProgressEvent; now: number }) {
   );
 }
 
-/** "이 명령을 실행해도 될까요?" — one-time allow only (M9); "always" lives in team settings */
+/** "이 명령을 실행해도 될까요?" — one-time allow only (M9); "always" lives in team settings. dev2-48: also numbered choices */
 function PermissionView({ officeId, e }: { officeId: string; e: ProgressEvent }) {
   const w = e.data as unknown as PermissionWait;
-  const [busy, error, run] = useBusy();
   if (!w || typeof w.command !== 'string') return null;
   const agent = w.agent ?? e.agent ?? '';
   return (
-    <li className="mc-card perm" aria-label={t('mc.permTitle')}>
-      <p className="mc-card-title">{t('mc.permTitle')}</p>
-      <p className="mc-card-note">
-        {agent} · {w.tool} · {w.writes ? t('mc.permWrites') : t('mc.permReads')}
-      </p>
-      {/* qa-29 N3: "what it wants to do" — Claude's own words, so it carries the agent-text tag */}
-      {w.description && (
-        <div className="mc-perm-what">
-          <div className="mc-meta">
-            <span className="mc-who">{t('mc.permWhat')}</span>
-            <span className="mc-tag">{t('mc.agentOutput')}</span>
-          </div>
-          <p className="mc-card-goal">{w.description}</p>
-        </div>
-      )}
-      <pre className="mc-cmd">{w.command}</pre>
-      {!w.oneTimeAllowed && w.refusal && <p className="mc-card-note warn">{msgText(w.refusal, '')}</p>}
-      {error && (
-        <p className="mc-err err-text" role="alert">
-          {error}
-        </p>
-      )}
-      <div className="mc-btns">
-        <button type="button" className="btn sm quiet" onClick={() => void focusAgentPane(officeId, agent).catch(() => undefined)}>
-          {t('mc.permTerminal')}
-        </button>
-        <button type="button" className="btn sm" disabled={busy} onClick={() => void run(() => answerPermission(officeId, agent, 'deny', w.fingerprint))}>
-          {t('mc.permDeny')}
-        </button>
-        {w.oneTimeAllowed && (
-          <button type="button" className="btn sm primary" disabled={busy} onClick={() => void run(() => answerPermission(officeId, agent, 'allow', w.fingerprint))}>
-            {t('mc.permOnce')}
-          </button>
-        )}
-      </div>
-      <p className="mc-card-small">{t('mc.permAlways')}</p>
+    <li className="mc-card perm" aria-label={w.kind === 'choice' ? t('qc.choiceTitle') : t('mc.permTitle')}>
+      <QuestionCard officeId={officeId} wait={{ ...w, agent }} />
     </li>
   );
 }

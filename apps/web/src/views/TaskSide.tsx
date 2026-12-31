@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { REMOTE } from '../remote/mode.ts';
+import { QuestionCard, useAgentWait } from '../universe/QuestionCard.tsx';
 import type { AgentSource, HerdrCheck, Task, TaskAttention, TaskFiles, TaskPatch, TaskPhase, TaskStatus } from '@oma/shared';
 import { decideProtected, fetchHarness, fetchProtectedDiff, fetchTaskFiles, patchOfficeTask, restartTaskBranch } from '../api.ts';
 import { useStore } from '../store.ts';
@@ -298,6 +300,8 @@ export function TaskSide({
   // 승인·질문·폴더 신뢰 대기 → herdr에서 그 pane으로 (D16, D49)
   const paneAgent = focusTarget(task);
   const failed = task.status === 'failed';
+  // dev2-48: the question on that pane, read and answerable here
+  const wait = useAgentWait(officeId, task.status === 'running' && (task.attention === 'agent-blocked' || task.attention === 'approval-waiting') ? task.assigneeName : undefined);
   // 검사·리뷰·합치기에서 실패했으면 그 단계 이름 (알림 이름보다 쉽다)
   const failedStep = failed ? taskTimeline(task).find((st) => st.state === 'failed') : undefined;
   const failedStepLabel = failedStep && (failedStep.byUser || failedStep.outside || (failedStep.id !== 'work' && failedStep.id !== 'assigned')) ? failedStepWord(failedStep) : undefined;
@@ -351,6 +355,12 @@ export function TaskSide({
         <div className="ez-card ts-summary">
           <Label>{t('ts.summary')}</Label>
           <ResultSummary text={task.summary} {...(task.resultPath ? { onDetail: () => onFiles('detail') } : {})} />
+        </div>
+      )}
+      {wait && !REMOTE && (
+        <div className="ez-card ts-question">
+          <Label>{t('ez.asking')}</Label>
+          <QuestionCard officeId={officeId} wait={wait} compact />
         </div>
       )}
       {(task.attention === 'role-changed' || task.attention === 'protected-review' || task.revertFailed) && <HoldActions officeId={officeId} task={task} onToast={onToast} />}

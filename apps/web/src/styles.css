@@ -14040,3 +14040,51 @@ button.cx2-row-btn {
   flex: 0 1 auto;
   min-width: 0;
 }
+/* dev2-48: the agent's question card (chat, agent panel, task panel, inbox row) */
+.qc {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.qc .mc-cmd {
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.qc-note {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #2a2212;
+  color: #f2cf86;
+  font-size: 13px;
+}
+.qc-question {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.qc-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.qc-opts .btn {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+.qc-text {
+  display: flex;
+  gap: 6px;
+}
+.qc-text .input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.qc.compact .mc-card-small:last-child {
+  display: none;
+}
+.ib-item .qc {
+  margin-top: 6px;
+}

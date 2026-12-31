@@ -87,6 +87,18 @@ export interface PermissionWait {
   agent: string;
   role?: string;
   taskId?: string;
+  /** permission (default) · choice = a numbered question (dev2-48) */
+  kind?: 'permission' | 'choice';
+  question?: string;
+  /** the visible options (hidden "always" / "auto mode" ones never reach the web) */
+  options?: { n: number; label: string; text?: true }[];
+  /** warning lines under the command ("Brace expansion") */
+  notes?: string[];
+  header?: string;
+  /** choice: a typed answer can be sent */
+  freeText?: boolean;
+  /** false = a task the Master chat doesn't follow → not in the chat (dev2-49) */
+  inChat?: boolean;
   tool: string;
   command: string;
   /** "what it wants to do" — Claude's one line under the command (agent text, untrusted; dev2-42) */
@@ -129,8 +141,9 @@ export async function approveMergeCard(officeId: string, gateId: string, rev: st
   return r;
 }
 export const askRework = async (officeId: string, taskId: string, text: string) => readJson<unknown>(await guardedFetch(url(officeId, '/rework'), { method: 'POST', body: { taskId, text } }));
-export const answerPermission = async (officeId: string, agent: string, action: 'allow' | 'deny', fingerprint: string) =>
-  readJson<unknown>(await guardedFetch(url(officeId, `/permissions/${encodeURIComponent(agent)}`), { method: 'POST', body: { action, fingerprint } }));
+/** allow = "1" (only when option 1 is exactly "Yes") · deny = esc · choose = that option's number (+ the typed text for "Type something") */
+export const answerPermission = async (officeId: string, agent: string, action: 'allow' | 'deny' | 'choose', fingerprint: string, pick?: { option: number; text?: string }) =>
+  readJson<unknown>(await guardedFetch(url(officeId, `/permissions/${encodeURIComponent(agent)}`), { method: 'POST', body: { action, fingerprint, ...(pick ? { option: pick.option, ...(pick.text !== undefined ? { text: pick.text } : {}) } : {}) } }));
 /** a failure card button that calls the API (dev2-42: `{method, url, body}`); only this project's own endpoints */
 export async function runFailureAction(officeId: string, a: { method?: 'POST' | 'PATCH'; url?: string; body?: Record<string, unknown> }): Promise<unknown> {
   if (!a.method || !a.url || !failureActionUrlOk(officeId, a.method, a.url)) throw new Error('bad action');

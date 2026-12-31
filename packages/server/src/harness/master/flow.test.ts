@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { HarnessConfig, MergeCard, MergeDoneData, PermissionWait, ProgressEvent, ProposalCard, RoleDef, Task } from '@oma/shared';
 import { parseRole, proposalRel } from '@oma/harness-core';
 import { HarnessRuntime, HerdrCallError, HerdrDispatcher, PROGRESS_FILE, type GuardPolicy, type HerdrExec } from '@oma/harness-runtime';
+import { CLAUDE_BASH_2026_12, CLAUDE_CHOICE } from '../../../../harness-runtime/src/permission.fixtures.ts';
 import { Bus } from '../../bus.ts';
 import type { LlmClient } from '../../adapters/apiKey.ts';
 import { GitRunner } from '../../git/exec.ts';
@@ -43,8 +44,14 @@ function fakeHerdr(names: string[]) {
   const status = new Map<string, 'idle' | 'working' | 'blocked'>(names.map((n) => [n, 'idle']));
   const screens = new Map<string, string>();
   const keys: string[][] = [];
+  /** called after each send-keys (a test can change the screen the key leads to) */
+  const hooks: { afterKey?: (agent: string, key: string) => void } = {};
   const exec: HerdrExec = async (args) => {
     const [, cmd, name] = args;
+    if (args[0] === 'pane' && cmd === 'send-text') {
+      keys.push(['pane', ...args.slice(2)]);
+      return '{}';
+    }
     const info = (n: string) => ({ name: n, pane_id: `p-${n}`, agent: 'claude', agent_status: status.get(n), agent_session: { value: `s-${n}` } });
     if (cmd === 'list') return JSON.stringify({ result: { agents: [...status.keys()].map(info) } });
     if (!name || !status.has(name)) throw new HerdrCallError('{"error":{"code":"agent_not_found"}}', 'agent_not_found');
@@ -55,12 +62,13 @@ function fakeHerdr(names: string[]) {
     if (cmd === 'read') return screens.get(name) ?? 'working…';
     if (cmd === 'send-keys') {
       keys.push(args.slice(2));
+      hooks.afterKey?.(name, args[3]!);
       return '{}';
     }
     if (cmd === 'wait' || cmd === 'get') return '{}';
     throw new Error(`unexpected ${args.join(' ')}`);
   };
-  return { exec, status, screens, keys };
+  return { exec, status, screens, keys, hooks };
 }
 
 let base: string;
@@ -94,7 +102,7 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
   /** 리더 계획 없이 목표 = Task 하나 (기존 역할 dev) */
   const planner: Harness = { id: 'fake', plan: async (goal) => [{ id: 'readme', title: 'README usage line', goal, deps: [], status: 'queued', role: 'dev' } as Task] };
 
-  function setup() {
+  function setup(permRecheckMs = 0, freeTextAnswers = false) {
     const h = fakeHerdr(['ns-master', 'ns-dev']);
     const events: ProgressEvent[] = [];
     const policies: { agent: string; policy: GuardPolicy }[] = [];
@@ -122,6 +130,8 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
       herdr: h.exec,
       guard: { write: async (_root, agent, policy) => void policies.push({ agent, policy }) },
       broadcast: (_o, e) => events.push(e),
+      permRecheckMs,
+      freeTextAnswers,
     });
     keep(flow);
     return { h, rt, flow, events, policies };
@@ -176,7 +186,7 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
     await rt.tick();
     await drain(rt);
     const perm = events.filter((e) => e.id === 'perm:ns-dev').at(-1)!;
-    expect(perm).toMatchObject({ kind: 'pane.waitingPermission', agent: 'ns-dev', role: 'dev', taskId: 'readme', data: { tool: 'Bash', writes: false, oneTimeAllowed: true, state: 'waiting' } });
+    expect(perm).toMatchObject({ kind: 'pane.waitingPermission', agent: 'ns-dev', role: 'dev', taskId: 'readme', data: { tool: 'Bash', writes: false, oneTimeAllowed: true, inChat: true, state: 'waiting' } });
     const list = await flow.permissions('o');
     expect(list).toMatchObject({ waits: [{ agent: 'ns-dev', tool: 'Bash', oneTimeAllowed: true }] });
     const fp = (perm.data as unknown as PermissionWait).fingerprint;
@@ -278,6 +288,128 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
     await rt.stop();
   });
 
+  it('dev2-48: a non-chat task on the current Claude layout → card + inbox with the parsed question; allow sends exactly 1; a follow-up choice shows by itself and sends its number', async () => {
+    const { h, rt, flow, events } = setup(15, true);
+    await rt.start();
+    await rt.plan('API goal (not from the chat)');
+    await rt.tick();
+    await drain(rt);
+    expect(rt.tasks()[0]).toMatchObject({ status: 'running', assigneeName: 'ns-dev' });
+    h.status.set('ns-dev', 'blocked');
+    h.screens.set('ns-dev', CLAUDE_BASH_2026_12);
+    await rt.tick();
+    await drain(rt);
+    const perm = () => events.filter((e) => e.id === 'perm:ns-dev').at(-1)!;
+    expect(perm()).toMatchObject({
+      taskId: 'readme',
+      data: {
+        state: 'waiting',
+        kind: 'permission',
+        tool: 'Bash',
+        question: 'Do you want to proceed?',
+        description: 'Inspect worktree state and search for related code',
+        notes: ['Brace expansion'],
+        options: [
+          { n: 1, label: 'Yes' },
+          { n: 3, label: 'No' },
+        ],
+        oneTimeAllowed: true,
+      },
+    });
+    expect(JSON.stringify(perm().data)).not.toMatch(/auto mode|Tip:/); // hidden option and the tip never leave the server
+    expect(perm().data).toMatchObject({ inChat: false }); // dev2-49: not a chat goal → inbox and panels only, not the Master chat
+    const ib = await flow.inbox('o');
+    if (isOmaError(ib)) throw new Error('inbox');
+    expect(ib.items.find((i) => i.id === 'perm:ns-dev')).toMatchObject({ kind: 'permission', perm: { question: 'Do you want to proceed?', notes: ['Brace expansion'] }, primary: { body: { action: 'allow' } } });
+    const fp = (perm().data as unknown as PermissionWait).fingerprint;
+    expect(await flow.answer('o', 'ns-dev', { action: 'choose', fingerprint: fp, option: 2 })).toMatchObject({ status: 400 }); // not a choice; option 2 is never sent
+    expect(await flow.answer('o', 'ns-dev', { action: 'allow', fingerprint: fp })).toMatchObject({ answered: 'allowed' });
+    expect(h.keys).toEqual([['ns-dev', '1']]);
+    // a follow-up choice on the same blocked pane (no task change) → the watcher shows it
+    h.screens.set('ns-dev', CLAUDE_CHOICE);
+    for (let i = 0; i < 100 && perm().data?.kind !== 'choice'; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(perm()).toMatchObject({ data: { state: 'waiting', kind: 'choice', question: 'Which database should the cache use?', header: '☐ Database', freeText: true, options: [{ n: 1, label: 'SQLite' }, { n: 2, label: 'Postgres' }, { n: 3, label: 'Type something.', text: true }] } });
+    expect(JSON.stringify(perm().data)).not.toContain('p-ns-dev'); // the pane id stays on the server
+    const cfp = (perm().data as unknown as PermissionWait).fingerprint;
+    expect(await flow.answer('o', 'ns-dev', { action: 'allow', fingerprint: cfp })).toMatchObject({ status: 400 });
+    expect(await flow.answer('o', 'ns-dev', { action: 'choose', fingerprint: cfp, option: 9 })).toMatchObject({ status: 400, errorMsg: { code: 'perm.badOption' } });
+    expect(await flow.answer('o', 'ns-dev', { action: 'choose', fingerprint: cfp, option: 3 })).toMatchObject({ status: 400, errorMsg: { code: 'perm.needText' } });
+    expect(await flow.answer('o', 'ns-dev', { action: 'choose', fingerprint: 'old', option: 2 })).toMatchObject({ status: 409, errorMsg: { code: 'perm.changed' } });
+    expect(h.keys).toEqual([['ns-dev', '1']]);
+    expect(await flow.answer('o', 'ns-dev', { action: 'choose', fingerprint: cfp, option: 2 })).toMatchObject({ answered: 'answered' });
+    expect(h.keys).toEqual([['ns-dev', '1'], ['ns-dev', '2']]);
+    expect(perm().data).toMatchObject({ state: 'answered' });
+    // free text: the number, then the text into that pane, then Enter (control characters and newlines flattened)
+    h.screens.set('ns-dev', CLAUDE_CHOICE.replace('SQLite', 'Redis'));
+    for (let i = 0; i < 100 && perm().data?.state !== 'waiting'; i++) await new Promise((r) => setTimeout(r, 10));
+    const tfp = (perm().data as unknown as PermissionWait).fingerprint;
+    expect(await flow.answer('o', 'ns-dev', { action: 'choose', fingerprint: tfp, option: 3, text: 'Use the\nshared\u001b[31m one' })).toMatchObject({ answered: 'answered' });
+    expect(h.keys.slice(2)).toEqual([['ns-dev', '3'], ['pane', 'p-ns-dev', 'Use the shared [31m one'], ['ns-dev', 'enter']]);
+    // sec-36 S36-3: a Claude prompt prefix is never typed; and if the number key leaves the main prompt on screen, no text goes
+    h.screens.set('ns-dev', CLAUDE_CHOICE.replace('SQLite', 'MySQL'));
+    for (let i = 0; i < 100 && perm().data?.state !== 'waiting'; i++) await new Promise((r) => setTimeout(r, 10));
+    const pfp = (perm().data as unknown as PermissionWait).fingerprint;
+    for (const text of ['!rm -rf ~', '/model opus', '# note', '&bg'])
+      expect(await flow.answer('o', 'ns-dev', { action: 'choose', fingerprint: pfp, option: 3, text }), text).toMatchObject({ status: 400, errorMsg: { code: 'perm.textPrefix' } });
+    expect(h.keys).toHaveLength(5);
+    h.hooks.afterKey = (agent) => h.screens.set(agent, 'done\n────────\n❯ \n────────\n  ? for shortcuts');
+    expect(await flow.answer('o', 'ns-dev', { action: 'choose', fingerprint: pfp, option: 3, text: 'plain answer' })).toMatchObject({ status: 409, errorMsg: { code: 'perm.textNotOpen' } });
+    expect(h.keys.slice(5)).toEqual([['ns-dev', '3']]); // the number only — the text and Enter were not sent
+    h.hooks.afterKey = undefined;
+    // the screen moves on (here: back at the main prompt after the refused typed answer) → the card closes
+    h.screens.set('ns-dev', 'working…');
+    h.status.set('ns-dev', 'working');
+    for (let i = 0; i < 100 && perm().data?.state === 'waiting'; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(perm().data).toMatchObject({ state: 'gone' });
+    flow.stop();
+    await rt.stop();
+  });
+
+  it('dev2-49: typed answers are off by default — the choice has no freeText and a "Type something" answer is refused, no key sent', async () => {
+    const { h, rt, flow, events } = setup(15);
+    await rt.start();
+    await rt.plan('g');
+    await rt.tick();
+    await drain(rt);
+    h.status.set('ns-dev', 'blocked');
+    h.screens.set('ns-dev', CLAUDE_CHOICE);
+    await rt.tick();
+    await drain(rt);
+    const perm = events.filter((e) => e.id === 'perm:ns-dev').at(-1)!;
+    expect(perm.data).toMatchObject({ kind: 'choice', state: 'waiting' });
+    expect(perm.data!.freeText).toBeUndefined();
+    const fp = (perm.data as unknown as PermissionWait).fingerprint;
+    expect(await flow.answer('o', 'ns-dev', { action: 'choose', fingerprint: fp, option: 3, text: 'mine' })).toMatchObject({ status: 409, errorMsg: { code: 'perm.noText' } });
+    expect(h.keys).toEqual([]);
+    expect(await flow.answer('o', 'ns-dev', { action: 'choose', fingerprint: fp, option: 1 })).toMatchObject({ answered: 'answered' });
+    expect(h.keys).toEqual([['ns-dev', '1']]);
+    flow.stop();
+    await rt.stop();
+  });
+
+  it('dev2-48: the card follows the screen — answered in the terminal → gone; a different question → refreshed', async () => {
+    const { h, rt, flow, events } = setup(15);
+    await rt.start();
+    await rt.plan('g');
+    await rt.tick();
+    await drain(rt);
+    h.status.set('ns-dev', 'blocked');
+    h.screens.set('ns-dev', permScreen('npm test'));
+    await rt.tick();
+    await drain(rt);
+    const perm = () => events.filter((e) => e.id === 'perm:ns-dev').at(-1)!;
+    const first = (perm().data as unknown as PermissionWait).fingerprint;
+    h.screens.set('ns-dev', permScreen('npm run lint'));
+    for (let i = 0; i < 100 && (perm().data as unknown as PermissionWait).fingerprint === first; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(perm().data).toMatchObject({ state: 'waiting', command: 'npm run lint' });
+    h.screens.set('ns-dev', 'all done\n? for shortcuts');
+    for (let i = 0; i < 100 && perm().data?.state === 'waiting'; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(perm().data).toMatchObject({ state: 'gone' });
+    expect(h.keys).toEqual([]);
+    flow.stop();
+    await rt.stop();
+  });
+
   it('permission refusals: read-only Bash and P1 paths get no one-time allow; deny sends esc; invalid proposals become a line', async () => {
     const { h, rt, flow, events, policies } = setup();
     const policiesOf = () => policies;
@@ -295,11 +427,12 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
     expect(await flow.answer('o', 'ns-dev', { action: 'deny', fingerprint: by['ns-dev']!.fingerprint })).toMatchObject({ answered: 'denied' });
     expect(await flow.answer('o', 'ns-dev', { action: 'maybe', fingerprint: 'x' })).toMatchObject({ status: 400 });
     expect(h.keys).toEqual([['ns-dev', 'esc']]);
-    // sec-30 S30-2: a pane that isn't one of this office's roles gets no one-time allow (its read-only/Codex status is unknown)
+    // sec-30 S30-2 → dev2-48: a pane that isn't one of this office's roles isn't listed, read or answered (no key, not even esc)
     h.status.set('ns-ghost', 'blocked');
     h.screens.set('ns-ghost', permScreen('npm test'));
-    const ghost = await flow.answer('o', 'ns-ghost', { action: 'allow', fingerprint: (await flow.permissions('o') as { waits: { agent: string; fingerprint: string }[] }).waits.find((w) => w.agent === 'ns-ghost')!.fingerprint });
-    expect(ghost).toMatchObject({ status: 403, errorMsg: { code: 'perm.unknownRole' } });
+    expect((await flow.permissions('o') as { waits: { agent: string }[] }).waits.map((w) => w.agent)).not.toContain('ns-ghost');
+    for (const action of ['allow', 'deny', 'choose'])
+      expect(await flow.answer('o', 'ns-ghost', { action, fingerprint: 'x', option: 1 })).toMatchObject({ status: 403, errorMsg: { code: 'perm.notOwned' } });
     expect(h.keys).toEqual([['ns-dev', 'esc']]);
     // 질문이 사라짐 → 409
     h.screens.set('ns-dev', 'all done\n? for shortcuts');

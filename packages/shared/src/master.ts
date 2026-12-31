@@ -118,10 +118,32 @@ export interface MergeDoneData {
 }
 
 /** GET …/master/permissions — pane이 권한 질문에서 기다림 (최소 경로 B) */
+/** a numbered answer the app may show (hidden "always" / "auto mode" options never leave the server — dev2-48) */
+export interface WaitOption {
+  n: number;
+  label: string;
+  /** "Type something": the answer is the user's text */
+  text?: true;
+}
+
 export interface PermissionWait {
   agent: string;
   role?: string;
   taskId?: string;
+  /** permission (default, older servers) · choice = a numbered question (AskUserQuestion, "Which option…") */
+  kind?: 'permission' | 'choice';
+  /** the question line ("Do you want to proceed?", "Which database…") */
+  question?: string;
+  /** the visible options (permission: for reading; choice: the buttons) */
+  options?: WaitOption[];
+  /** warning lines under the command ("Brace expansion") */
+  notes?: string[];
+  /** choice: the short tag above the question ("☐ Database") */
+  header?: string;
+  /** choice: the app can type a free-text answer (a "Type something" option and the pane id is known) */
+  freeText?: boolean;
+  /** on the progress line: false = a task the Master chat doesn't follow (API / Tasks-box goal) → inbox and panels only (dev2-49) */
+  inChat?: boolean;
   /** Bash · Edit · Write … (화면 제목에서) */
   tool: string;
   /** 명령·대상 (제어 문자 뺌, 4 KB) — Bash는 설명 줄을 뺀 명령만 */
@@ -228,6 +250,8 @@ export interface InboxItem {
   /** team-settings: 역할 파일 변경과 설정 대기는 한 항목, 버튼은 따로 (design 합의) */
   roles?: string[];
   settingsPending?: boolean;
+  /** permission: the parsed question, so the inbox row can show it and answer a choice (dev2-48) */
+  perm?: PermissionWait;
 }
 
 /** Master 머리 상태 칩 (서버가 정한다, 영어 소문자 그대로) */

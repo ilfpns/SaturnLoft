@@ -612,6 +612,7 @@ export async function buildApp(
     await remote.stop();
     await scanner.stop();
     autoStarter.stop();
+    master.stop();
     await runtimes.stop();
     for (const off of offs) off();
     for (const ws of clients) ws.close();
