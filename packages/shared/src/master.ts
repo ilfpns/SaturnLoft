@@ -34,6 +34,7 @@ export type ProgressKind =
   | 'merge.waiting'
   | 'merge.done'
   | 'goal.done'
+  | 'goal.stopped'
   | 'question.asked'
   | 'question.answered';
 

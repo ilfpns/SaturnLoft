@@ -648,9 +648,18 @@ export class HarnessRuntime {
     }
     // 역할·담당이 바뀌면 예전 담당 알림은 의미가 없다
     if ((next.role !== task.role || next.pin !== task.pin) && WAIT_ATTENTIONS.has(next.attention)) delete next.attention;
+    // dev2-54 (qa-37 O1, user decision): dropping a task the user refused, when it was the goal's last open one, stops the goal
+    const stops = next.status === 'skipped' && userHeld(task) ? this.lastOpenOf(task) : undefined;
+    if (stops) Object.assign(next, reasonOf(msg('task.goalStopped')));
     Object.assign(task, next);
     for (const k of Object.keys(task) as (keyof Task)[]) if (!(k in next)) delete task[k];
+    // the goal is stopped before the task goes out, so whoever hears about the task (Master chat) already sees the stop
+    if (stops) this.stopGoal(stops);
     this.emit(task);
+    if (stops) await this.writeProgress(stops).catch(() => undefined);
+    // a task of a goal the user stopped goes back in the queue → the goal runs again
+    const back = next.status === 'queued' ? this.goalOf(task.planGoalId) : undefined;
+    if (back?.state === 'stopped') Object.assign(back, { state: 'running', updatedAt: this.now() });
     await this.persist();
     void this.tick();
     return { ...task };
@@ -1817,7 +1826,7 @@ export class HarnessRuntime {
       for (const t of this.state.tasks)
         if (t.planGoalId === goal.goalId && t.status === 'pending' && t.attention === 'specialist-needed' && t.role && names.includes(t.role)) changed = this.update(t, { status: 'queued' }, ['attention', 'reason']) || changed;
       const evs = events.filter((e) => e.goalId === goal.goalId);
-      if (goal.state === 'done' || goal.state === 'planning' || goal.state === 'preview') continue;
+      if (goal.state === 'done' || goal.state === 'stopped' || goal.state === 'planning' || goal.state === 'preview') continue;
       const acc = await this.storedAcceptance(goal.goalId);
       let p = goal.progress ?? emptyProgress();
       p = { ...p, criteriaTotal: acc?.criteria.length ?? 0 };
@@ -2007,6 +2016,28 @@ export class HarnessRuntime {
       `detail: ${ledgerRel(goal.goalId, 'md')}`,
       '',
     ].join('\n');
+  }
+
+  /**
+   * dev2-54: the goal `task` belongs to, when `task` is its last open work task (every other one is done or skipped) and the goal
+   * is running or escalated. Anything still queued, running, pending or failed (the user may retry it) keeps today's path
+   */
+  private lastOpenOf(task: Task): HarnessGoal | undefined {
+    const goal = this.goalOf(task.planGoalId);
+    if (!goal || (goal.state !== 'running' && goal.state !== 'escalated')) return undefined;
+    const open = this.state.tasks.some((t) => t.planGoalId === goal.goalId && !t.kind && t.id !== task.id && t.status !== 'done' && t.status !== 'skipped');
+    return open ? undefined : goal;
+  }
+
+  /**
+   * dev2-54: the user dropped the goal's last task → the goal ends as stopped by the user. No end-state check, no replan, no
+   * escalation, no round counted; finished tasks and any merge already waiting stay as they are (the stop creates none)
+   */
+  private stopGoal(goal: HarnessGoal): void {
+    Object.assign(goal, { state: 'stopped', updatedAt: this.now() });
+    delete goal.escalation;
+    for (const t of this.state.tasks) if (t.planGoalId === goal.goalId && t.kind && t.attention === 'goal-escalated') this.update(t, {}, ['attention', 'reason']);
+    this.opts.log?.('harness goal stopped by the user', { office: this.officeId, goal: goal.goalId });
   }
 
   /** 등급 L 미리보기 승인 → 대기열 (POST /api/offices/:id/goals/:goalId/approve) */

@@ -192,7 +192,10 @@ export class ProgressTracker {
             }
           : g.state === 'escalated' && g.escalation
             ? { kind: 'goal.escalated', data: { code: g.escalation } }
-            : undefined;
+            : g.state === 'stopped'
+              ? // dev2-54: the user dropped the last task — a short note in the chat, no card
+                { kind: 'goal.stopped', data: { done: mine.filter((t) => t.status === 'done').length, total: mine.length } }
+              : undefined;
       if (goalLine) {
         const e = this.put(`goal:${g.goalId}`, { ...goalLine, goalId: g.goalId, link: { kind: 'goal', id: g.goalId } });
         if (e) out.push(e);

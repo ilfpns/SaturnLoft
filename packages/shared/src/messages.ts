@@ -26,6 +26,7 @@ export const SRV_KO = {
   'task.rateLimited': '사용량 한도에 걸렸어요: {kinds}',
   'task.serial': '다른 작업을 하는 중이에요. 작업용 사본이 없어서, 파일을 고치는 작업은 한 번에 하나씩 해요',
   'task.skippedByUser': '내가 건너뛰었어요',
+  'task.goalStopped': '내가 마지막 작업을 빼서 목표를 멈췄어요',
   'task.roleErrors': '역할 설정에 고칠 곳이 있어요. 고칠 때까지 새 작업은 맡기지 않아요: {errors}',
   'task.budgetStop': '오늘 {today} / 예산 {limit}라서 새 작업은 맡기지 않아요 (내일이 되거나 예산을 올리면 이어서 해요)',
   'task.agentListFailed': 'herdr agent list가 실패했어요',

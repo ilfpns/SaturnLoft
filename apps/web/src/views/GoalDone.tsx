@@ -6,6 +6,9 @@ import { doneGoals, type GoalDone } from './goalDone.ts';
 import { SHEET_QUERY } from '../components/ResizablePanel.tsx';
 import { useMedia } from '../hooks.ts';
 
+/** stopped by the user (dev2-54) wins over the finished / waiting wording */
+const noteKey = (d: GoalDone) => (d.stopped ? 'gd.stopped' : d.waiting ? 'gd.waiting' : 'gd.done');
+
 /**
  * qa-27 U5: when a goal finishes while the app is open, a small card says so with [See the result] (opens the task panel).
  * Goals that were already done when the app loaded aren't announced. × or opening it dismisses it.
@@ -121,7 +124,7 @@ export function GoalDoneNotice({ masterOpen }: { masterOpen?: string | null } = 
     >
       {shown.map((d) => (
         <div key={d.key} className="takeover-notice goal-done" role="status">
-          <p title={t(d.waiting ? 'gd.waiting' : 'gd.done', { goal: d.goal })}>{t(d.waiting ? 'gd.waiting' : 'gd.done', { goal: d.goal })}</p>
+          <p title={t(noteKey(d), { goal: d.goal })}>{t(noteKey(d), { goal: d.goal })}</p>
           <button
             type="button"
             className="btn sm primary"

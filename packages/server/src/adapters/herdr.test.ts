@@ -79,6 +79,15 @@ describe('diffHerdrAgents', () => {
     expect(diffHerdrAgents(map(c), b, T).map((e) => e.mode)).toEqual(['weak']);
   });
 
+  it('dev2-54 (qa-37 O2): blocked → working (answered, then the next job within one poll) releases waiting-user with a normal thinking', () => {
+    const a = panes([claudePane('p1', 's1', 'blocked')]);
+    const b = panes([claudePane('p1', 's1', 'working')]);
+    expect(diffHerdrAgents(map(a), b, T).map((e) => [e.kind, e.mode ?? 'normal'])).toEqual([['thinking', 'normal']]);
+    // idle → working stays weak (a transcript's tool / writing state isn't overwritten)
+    const c = panes([claudePane('p1', 's1', 'idle')]);
+    expect(diffHerdrAgents(map(c), b, T).map((e) => [e.kind, e.mode ?? 'normal'])).toEqual([['thinking', 'weak']]);
+  });
+
   it('pane gone → offline; new session in the same pane → old offline + new', () => {
     const a = panes([claudePane('p1', 's1', 'working'), claudePane('p2', 's2', 'idle')]);
     const b = panes([claudePane('p1', 's9', 'working')]);
