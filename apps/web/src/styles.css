@@ -11801,14 +11801,24 @@ html.dh-resizing * {
 .mp-chat {
   flex: 1;
   min-height: 0;
+  /* dev3-56: a column, not the .mp-body grid — the grid split the panel height between its rows and the pills
+     stretched into tall ovals (their round corners cut the goal text) */
+  display: flex;
+  flex-direction: column;
 }
 .mp-pills {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
   gap: 6px;
 }
 .mp-pill {
+  flex: none;
   max-width: 100%;
+  line-height: 1.4;
+  white-space: nowrap;
   padding: 3px 9px;
   border-radius: 999px;
   background: #141826;
@@ -13243,10 +13253,11 @@ button.cx2-row-btn {
    canvas / office is laid out above it. Under an open side panel (z 40) */
 .handoff-offer {
   position: absolute;
-  right: var(--gap);
+  /* dev3-56: left of an open side panel, not over its chat input */
+  right: calc(var(--gap) + var(--panel-inset, 0px));
   bottom: calc(var(--content-bottom) + 2px);
   z-index: 35;
-  width: min(520px, calc(100% - var(--stage-left) - var(--gap)));
+  width: min(520px, calc(100% - var(--stage-left) - var(--gap) * 2 - var(--panel-inset, 0px)));
   padding: 10px 12px 4px;
   border-radius: 14px;
   background: var(--glass);
@@ -13631,12 +13642,13 @@ button.cx2-row-btn {
 .takeover-notice-stack {
   position: fixed;
   top: calc(var(--content-top, 64px) + 8px);
-  right: 16px;
+  /* dev3-56: notes stand left of an open side panel (they sat on the Master chat input and send button) */
+  right: calc(16px + var(--panel-inset, 0px));
   z-index: 60;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  width: min(420px, calc(100vw - 32px));
+  width: min(420px, calc(100vw - 32px - var(--panel-inset, 0px)));
 }
 .takeover-notice {
   display: flex;
@@ -13855,6 +13867,8 @@ button.cx2-row-btn {
 }
 .mp-pill.ez-ell {
   display: inline-block;
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -13961,6 +13975,12 @@ button.cx2-row-btn {
   right: calc(16px + var(--panel-inset, 0px));
   width: min(420px, calc(100vw - 32px - var(--panel-inset, 0px)));
 }
+/* dev3-56: where the panel is a full-screen sheet there is no room beside it, so the bottom notes wait until it closes */
+@media (max-width: 700px) {
+  body:has(.side.resizable[data-state='open']) :is(.goal-done-stack, .reconnect-stack) {
+    display: none;
+  }
+}
 .goal-done {
   border-color: #2d5a30;
 }
@@ -14063,4 +14083,52 @@ button.cx2-row-btn {
 .mp-name > .ez-ell {
   flex: 0 1 auto;
   min-width: 0;
+}
+/* dev2-48: the agent's question card (chat, agent panel, task panel, inbox row) */
+.qc {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.qc .mc-cmd {
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.qc-note {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #2a2212;
+  color: #f2cf86;
+  font-size: 13px;
+}
+.qc-question {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.qc-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.qc-opts .btn {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+.qc-text {
+  display: flex;
+  gap: 6px;
+}
+.qc-text .input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.qc.compact .mc-card-small:last-child {
+  display: none;
+}
+.ib-item .qc {
+  margin-top: 6px;
 }

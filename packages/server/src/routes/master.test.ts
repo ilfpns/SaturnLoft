@@ -117,6 +117,12 @@ describe('Master NS1a API', () => {
     const ans = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/master/permissions/hdemo-worker`, headers: H, payload: { action: 'allow', fingerprint: 'x' } });
     expect(ans.statusCode).toBe(409);
     expect(ans.json()).toMatchObject({ errorMsg: { code: 'perm.gone' } });
+    // dev2-48: a pane that isn't one of this office's roles → 403 for every action (no screen read, no key); a bad action 400
+    for (const action of ['allow', 'deny', 'choose']) {
+      const r = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/master/permissions/hdemo-stranger`, headers: H, payload: { action, fingerprint: 'x', option: 1 } });
+      expect([r.statusCode, (r.json() as { errorMsg?: { code: string } }).errorMsg?.code], action).toEqual([403, 'perm.notOwned']);
+    }
+    expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/master/permissions/hdemo-worker`, headers: H, payload: { action: 'always', fingerprint: 'x' } })).statusCode).toBe(400);
     expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/master/questions/t:1:0/answer`, headers: H, payload: { text: 'x' } })).statusCode).toBe(404);
   });
 

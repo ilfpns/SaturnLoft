@@ -12,6 +12,7 @@ import {
   ProgressStore,
   ProgressTracker,
   parsePermissionPrompt,
+  parseChoiceQuestion,
   readRegularText,
   touchesProtected,
   untrustedBlock,
@@ -56,6 +57,13 @@ export interface MasterFlowOptions {
   git?: GitPort | undefined;
   /** herdr CLI (권한 질문 읽기·키 보내기) */
   herdr?: HerdrExec | undefined;
+  /** dev2-48: while a question is open, re-read its screen this often (ms; 0 = only on task changes) — the card follows the screen */
+  permRecheckMs?: number;
+  /**
+   * dev2-49: type a "Type something" answer into the pane (`pane send-text`). Off by default until verified on a real Claude
+   * pane (does the number key focus the text field, or submit?) — the card then points to the terminal
+   */
+  freeTextAnswers?: boolean;
   /** 대화 턴의 lead 정책 (D104 outputs = 그 턴의 제안 파일 하나) */
   guard?: { write(root: string, agent: string, policy: GuardPolicy): Promise<void> } | undefined;
   broadcast: (officeId: string, event: ProgressEvent) => void;
@@ -74,6 +82,8 @@ export interface MasterFlowOptions {
 /** 권한 질문 화면을 읽는 줄 수 */
 const PERM_LINES = 120;
 const HERDR_MS = 10_000;
+/** re-checks of a watched pane without a question before it's dropped (× permRecheckMs) */
+const WATCH_CHECKS = 10;
 
 interface OfficeState {
   tracker: ProgressTracker;
@@ -115,6 +125,15 @@ export class MasterFlow {
 
   constructor(private readonly opts: MasterFlowOptions) {
     this.now = opts.now ?? Date.now;
+  }
+
+  /** dev2-48: watched panes per office → checks left without a question (re-read every permRecheckMs) */
+  private readonly watching = new Map<string, Map<string, number>>();
+  private permTimer: NodeJS.Timeout | undefined;
+
+  stop(): void {
+    if (this.permTimer) clearInterval(this.permTimer);
+    this.permTimer = undefined;
   }
 
   private state(officeId: string): Promise<OfficeState | OmaError> {
@@ -388,7 +407,8 @@ export class MasterFlow {
     if ((task.status === 'done' || task.status === 'failed') && task.summary && !task.kind && !task.reviewOf) await this.noteQuestions(officeId, s, task, rt);
     await this.pumpQuestions(officeId, s, rt);
     // 담당이 승인·질문 화면에서 멈춤 → 권한 질문 줄 (경로 B)
-    if (s.tracker.isTracked(task) && task.assigneeName) {
+    // dev2-48: any task of this office's harness, whatever the goal source (chat, API, Tasks goal box)
+    if (task.assigneeName) {
       if (task.status === 'running' && (task.attention === 'approval-waiting' || task.attention === 'agent-blocked')) await this.notePermission(officeId, s, task.assigneeName, task);
       else await this.clearPermission(officeId, s, task.assigneeName);
     }
@@ -708,50 +728,145 @@ export class MasterFlow {
 
   // ─── 최소 경로 B: 권한 질문 (plan-16 Q4) ─────────────────────
 
-  private async waitFor(officeId: string, agent: string): Promise<PermissionWait | undefined | OmaError> {
+  /** the role of a pane this office's harness owns (`<prefix>-<role>` / `-N`), else undefined — never answer for other panes */
+  private async ownerRole(o: MasterOffice, agent: string): Promise<RoleDef | undefined> {
+    if (!agent.startsWith(`${o.prefix}-`) || !AGENT_RE.test(agent)) return undefined;
+    const roles = await o.roles();
+    return roles.find((r) => isRoleAgent(agent, o.prefix, r.name, roles.map((x) => x.name)));
+  }
+
+  /**
+   * The question on an owned pane's screen: a permission prompt (path B) or a numbered choice (dev2-48). Hidden options
+   * ("don't ask again", "switch to auto mode", "always …") never leave here. Unparseable → undefined (the terminal fallback)
+   */
+  private async waitFor(officeId: string, agent: string): Promise<(PermissionWait & { paneId?: string }) | undefined | OmaError> {
     const o = await this.opts.office(officeId);
     if (isOmaError(o)) return o;
     if (!this.opts.herdr) return undefined;
+    const role = await this.ownerRole(o, agent);
+    if (!role) return undefined; // sec-30 S30-2 → dev2-48: a pane the harness doesn't own isn't read or answered
     const screen = await this.opts.herdr(['agent', 'read', agent, '--source', 'recent-unwrapped', '--lines', String(PERM_LINES)], HERDR_MS).catch(() => '');
+    const visible = (opts: readonly { n: number; label: string; hidden?: true; text?: true }[]) => opts.filter((x) => !x.hidden).map((x) => ({ n: x.n, label: x.label, ...(x.text ? { text: true as const } : {}) }));
     const p = parsePermissionPrompt(screen);
-    if (!p) return undefined;
-    const roles = await o.roles();
-    const role = roles.find((r) => isRoleAgent(agent, o.prefix, r.name, roles.map((x) => x.name)));
-    let refusal: Msg | undefined;
-    // sec-30 S30-2: no matching role (hand-started pane, another office whose prefix starts with ours) → the read-only/Codex rules can't apply
-    if (!role) refusal = msg('perm.unknownRole');
-    else if (role.kind === 'codex') refusal = msg('perm.codex');
-    else if (!p.onceOption) refusal = msg('perm.noOnce');
-    else if (p.tool === 'Bash' && !role.permissions.write) refusal = msg('perm.readOnlyBash', { role: role.name });
-    else if (touchesProtected(p.full, o.root)) refusal = msg('perm.protected');
+    if (p) {
+      let refusal: Msg | undefined;
+      if (role.kind === 'codex') refusal = msg('perm.codex');
+      else if (!p.onceOption) refusal = msg('perm.noOnce');
+      else if (p.tool === 'Bash' && !role.permissions.write) refusal = msg('perm.readOnlyBash', { role: role.name });
+      else if (touchesProtected(p.full, o.root)) refusal = msg('perm.protected');
+      return {
+        agent,
+        role: role.name,
+        kind: 'permission',
+        tool: p.tool,
+        question: p.question,
+        options: visible(p.options),
+        ...(p.notes ? { notes: p.notes } : {}),
+        command: p.command,
+        ...(p.description ? { description: p.description } : {}),
+        writes: p.writes,
+        oneTimeAllowed: !refusal,
+        ...(refusal ? { refusal } : {}),
+        fingerprint: p.fingerprint,
+      };
+    }
+    const c = parseChoiceQuestion(screen);
+    if (!c) return undefined;
+    const options = visible(c.options);
+    if (!options.length) return undefined;
+    // the typed answer goes into the pane with `pane send-text` — needs its pane id
+    let paneId: string | undefined;
+    if (this.opts.freeTextAnswers && options.some((x) => x.text)) paneId = await this.paneOf(agent);
     return {
       agent,
-      ...(role ? { role: role.name } : {}),
-      tool: p.tool,
-      command: p.command,
-      ...(p.description ? { description: p.description } : {}),
-      writes: p.writes,
-      oneTimeAllowed: !refusal,
-      ...(refusal ? { refusal } : {}),
-      fingerprint: p.fingerprint,
+      role: role.name,
+      kind: 'choice',
+      tool: 'Question',
+      question: c.question,
+      ...(c.header ? { header: c.header } : {}),
+      options,
+      command: '',
+      writes: false,
+      oneTimeAllowed: false,
+      ...(role.kind === 'codex' ? { refusal: msg('perm.codex') } : {}),
+      ...(paneId && role.kind !== 'codex' ? { freeText: true, paneId } : {}),
+      fingerprint: c.fingerprint,
     };
+  }
+
+  private async paneOf(agent: string): Promise<string | undefined> {
+    try {
+      const out = JSON.parse(await this.opts.herdr!(['agent', 'list'], HERDR_MS)) as { result?: { agents?: { name?: string; pane_id?: string }[] } };
+      const id = out.result?.agents?.find((a) => a.name === agent)?.pane_id;
+      return typeof id === 'string' && /^[\w:.-]{1,64}$/.test(id) ? id : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** the wait as it goes to the web (no pane id) */
+  private static wire(w: PermissionWait & { paneId?: string }): PermissionWait {
+    const { paneId: _p, ...rest } = w;
+    return rest;
   }
 
   private async notePermission(officeId: string, s: OfficeState, agent: string, task: Task): Promise<void> {
     const w = await this.waitFor(officeId, agent);
     if (!w || isOmaError(w)) return;
-    const e = s.tracker.put(`perm:${agent}`, { kind: 'pane.waitingPermission', agent, role: w.role, taskId: task.id, goalId: task.planGoalId, link: { kind: 'agent', id: agent }, data: { ...w, state: 'waiting' } });
+    // dev2-49: the Master chat shows only its own (chat-goal) tasks' questions; the inbox and the panels show them all
+    const inChat = s.tracker.isTracked(task);
+    const e = s.tracker.put(`perm:${agent}`, { kind: 'pane.waitingPermission', agent, role: w.role, taskId: task.id, goalId: task.planGoalId, link: { kind: 'agent', id: agent }, data: { ...MasterFlow.wire(w), inChat, state: 'waiting' } });
     if (e) await this.emit(officeId, s, [e]);
+    this.watch(officeId, agent);
   }
 
-  private async clearPermission(officeId: string, s: OfficeState, agent: string, state: 'allowed' | 'denied' | 'gone' = 'gone'): Promise<void> {
+  private async clearPermission(officeId: string, s: OfficeState, agent: string, state: 'allowed' | 'denied' | 'answered' | 'gone' = 'gone'): Promise<void> {
     const cur = s.tracker.get(`perm:${agent}`);
     if (!cur || cur.data?.state !== 'waiting') return;
     const e = s.tracker.put(cur.id, { kind: 'pane.waitingPermission', data: { ...cur.data, state } });
     if (e) await this.emit(officeId, s, [e]);
   }
 
-  /** GET …/master/permissions — 이 오피스의 담당 중 권한 질문에서 멈춘 것 */
+  /** keep re-reading this pane for a while: the card follows the screen, and a follow-up question after an answer shows up */
+  private watch(officeId: string, agent: string): void {
+    const ms = this.opts.permRecheckMs ?? 3000;
+    if (ms <= 0) return;
+    const m = this.watching.get(officeId) ?? new Map<string, number>();
+    m.set(agent, WATCH_CHECKS);
+    this.watching.set(officeId, m);
+    if (this.permTimer) return;
+    this.permTimer = setInterval(() => void this.track(this.recheck()), ms);
+    this.permTimer.unref();
+  }
+
+  /** the screen moved on (answered in the terminal, a new question) → the card closes, follows, or comes back (dev2-48) */
+  private async recheck(): Promise<void> {
+    for (const [officeId, agents] of this.watching) {
+      const s = await this.state(officeId);
+      if (isOmaError(s)) continue;
+      for (const [agent, left] of [...agents]) {
+        const w = await this.waitFor(officeId, agent);
+        if (isOmaError(w)) continue;
+        const cur = s.tracker.get(`perm:${agent}`);
+        const waiting = cur?.data?.state === 'waiting';
+        if (!w) {
+          if (waiting) await this.clearPermission(officeId, s, agent);
+          if (left <= 1) agents.delete(agent);
+          else agents.set(agent, left - 1);
+          continue;
+        }
+        agents.set(agent, WATCH_CHECKS);
+        if (waiting && w.fingerprint === (cur!.data as unknown as PermissionWait).fingerprint) continue;
+        const inChat = cur?.data?.inChat !== false;
+        const e = s.tracker.put(`perm:${agent}`, { kind: 'pane.waitingPermission', agent, role: w.role, link: { kind: 'agent', id: agent }, data: { ...MasterFlow.wire(w), inChat, state: 'waiting' } });
+        if (e) await this.emit(officeId, s, [e]);
+      }
+      if (!agents.size) this.watching.delete(officeId);
+    }
+    if (!this.watching.size) this.stop();
+  }
+
+  /** GET …/master/permissions — 이 오피스의 담당 중 질문에서 멈춘 것 (하네스가 가진 pane만) */
   async permissions(officeId: string): Promise<{ waits: PermissionWait[] } | OmaError> {
     const o = await this.opts.office(officeId);
     if (isOmaError(o)) return o;
@@ -767,33 +882,70 @@ export class MasterFlow {
     for (const a of agents) {
       if (!a.name?.startsWith(`${o.prefix}-`) || a.agent_status !== 'blocked') continue;
       const w = await this.waitFor(officeId, a.name);
-      if (w && !isOmaError(w)) waits.push(w);
+      if (w && !isOmaError(w)) waits.push(MasterFlow.wire(w));
     }
     return { waits };
   }
 
   /**
-   * POST …/master/permissions/:agent { action: allow|deny, fingerprint } — 화면을 다시 읽어 같은 질문일 때만 키 하나:
-   * allow = `1` (1번이 정확히 "Yes"일 때 — 항상 허용 아님), deny = `esc`
+   * POST …/master/permissions/:agent { action, fingerprint, option?, text? } — only a pane this office's harness owns; the screen
+   * is read again and must show the same question (fingerprint), then:
+   * - allow = `1` (option 1 is exactly "Yes" — never "always" / "auto mode"), deny = `esc`
+   * - choose = that option's number (a visible option of a choice question); a "Type something" option also types `text`
+   *   (`pane send-text`, one line) and Enter
    */
-  async answer(officeId: string, agent: string, body: unknown): Promise<PermissionWait & { answered: 'allowed' | 'denied' } | OmaError> {
-    const b = (typeof body === 'object' && body !== null ? body : {}) as { action?: unknown; fingerprint?: unknown };
-    if (b.action !== 'allow' && b.action !== 'deny') return omaError(400, msg('perm.badAction'));
+  async answer(officeId: string, agent: string, body: unknown): Promise<PermissionWait & { answered: 'allowed' | 'denied' | 'answered' } | OmaError> {
+    const b = (typeof body === 'object' && body !== null ? body : {}) as { action?: unknown; fingerprint?: unknown; option?: unknown; text?: unknown };
+    if (b.action !== 'allow' && b.action !== 'deny' && b.action !== 'choose') return omaError(400, msg('perm.badAction'));
     const o = await this.opts.office(officeId);
     if (isOmaError(o)) return o;
     if (!agent.startsWith(`${o.prefix}-`) || !AGENT_RE.test(agent)) return omaError(400, msg('master.badAgent'));
+    if (!(await this.ownerRole(o, agent))) return omaError(403, msg('perm.notOwned'));
     if (!this.opts.herdr) return omaError(503, msg('role.noHerdr'));
     const w = await this.waitFor(officeId, agent);
     if (isOmaError(w)) return w;
     if (!w) return omaError(409, msg('perm.gone'));
     if (w.fingerprint !== b.fingerprint) return omaError(409, msg('perm.changed'));
-    if (b.action === 'allow' && !w.oneTimeAllowed) return omaError(403, w.refusal ?? msg('perm.noOnce'));
-    await this.opts.herdr(['agent', 'send-keys', agent, b.action === 'allow' ? '1' : 'esc'], HERDR_MS);
-    const answered = b.action === 'allow' ? ('allowed' as const) : ('denied' as const);
-    this.opts.log?.('master permission answered', { office: officeId, agent, tool: w.tool, answered });
+    let keys: string[][];
+    let typed: { paneId: string; text: string } | undefined;
+    if (b.action === 'choose') {
+      if (w.kind !== 'choice') return omaError(400, msg('perm.notChoice'));
+      if (w.refusal) return omaError(403, w.refusal);
+      const opt = w.options?.find((x) => x.n === b.option);
+      if (!opt) return omaError(400, msg('perm.badOption'));
+      keys = [['agent', 'send-keys', agent, String(opt.n)]];
+      if (opt.text) {
+        // eslint-disable-next-line no-control-regex
+        const text = typeof b.text === 'string' ? b.text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim() : '';
+        if (!w.freeText || !w.paneId) return omaError(409, msg('perm.noText'));
+        if (!text || text.length > 500) return omaError(400, msg('perm.needText'));
+        // sec-36 S36-3: if the text ever landed in Claude's main prompt, a leading ! runs a shell command and / a slash command
+        if (/^[!/#&]/.test(text)) return omaError(400, msg('perm.textPrefix'));
+        typed = { paneId: w.paneId, text };
+      }
+    } else {
+      if (w.kind === 'choice' && b.action === 'allow') return omaError(400, msg('perm.badAction'));
+      if (b.action === 'allow' && !w.oneTimeAllowed) return omaError(403, w.refusal ?? msg('perm.noOnce'));
+      keys = [['agent', 'send-keys', agent, b.action === 'allow' ? '1' : 'esc']];
+    }
+    for (const k of keys) await this.opts.herdr(k, HERDR_MS);
+    if (typed) {
+      // sec-36 S36-3: the number key must have opened the answer field — if the screen is back at the main prompt (or the menu is
+      // gone some other way we can't tell apart from it), don't type: the text would become a new prompt
+      const after = await this.opts.herdr(['agent', 'read', agent, '--source', 'recent-unwrapped', '--lines', String(PERM_LINES)], HERDR_MS).catch(() => '');
+      if (judgeScreen(after).state === 'ready') {
+        this.opts.log?.('master typed answer not sent: no answer field after the number key', { office: officeId, agent });
+        return omaError(409, msg('perm.textNotOpen'));
+      }
+      await this.opts.herdr(['pane', 'send-text', typed.paneId, typed.text], HERDR_MS);
+      await this.opts.herdr(['agent', 'send-keys', agent, 'enter'], HERDR_MS);
+    }
+    const answered = b.action === 'allow' ? ('allowed' as const) : b.action === 'deny' ? ('denied' as const) : ('answered' as const);
+    this.opts.log?.('master permission answered', { office: officeId, agent, tool: w.tool, kind: w.kind, answered, ...(b.action === 'choose' ? { option: b.option } : {}) });
     const s = await this.state(officeId);
     if (!isOmaError(s)) await this.clearPermission(officeId, s, agent, answered);
-    return { ...w, answered };
+    this.watch(officeId, agent); // a follow-up question on the same pane shows up without a task change
+    return { ...MasterFlow.wire(w), answered };
   }
 }
 

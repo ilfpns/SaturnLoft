@@ -12,6 +12,11 @@ export function durationKo(ms: number): string {
   return duration(ms, false);
 }
 
+/** 경과 시간, 한 단위만: 45초 · 12분 · 2시간 · 3일 (영어: 45s · 12 min · 2h · 3d) — 칩처럼 좁은 자리 (dev3-56) */
+export function durationCoarse(ms: number): string {
+  return duration(ms, true);
+}
+
 /** coarse = 시간 단위에서 분을 뺀다 (상대 시간) */
 function duration(ms: number, coarse: boolean): string {
   const s = Math.max(0, Math.floor(ms / 1000));

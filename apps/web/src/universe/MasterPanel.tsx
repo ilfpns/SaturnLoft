@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useStore } from '../store.ts';
-import { t } from '../i18n/index.ts';
+import { getLang, t } from '../i18n/index.ts';
 import { formatUsd, officeHasApi, pickMainAgent } from '../control.ts';
 import { compact } from '../views/dashboardModel.ts';
 import { goalPanel } from '../views/taskGoal.ts';
@@ -12,9 +12,10 @@ import { toneOf } from '../components/ui.tsx';
 import { agentsInOffice, isMasterSel, MASTER_SEL_PREFIX, officeOf } from '../offices.ts';
 import { sourceName } from '../easy.ts';
 import { MasterChatBox } from './MasterChat.tsx';
-import type { AgentState } from '@oma/shared';
+import type { AgentState, Task } from '@oma/shared';
+import { durationCoarse } from '../time.ts';
 import { LucideIcon, StatusTile } from './icons.tsx';
-import { chipOf, chipWord, type ChipKey } from './chips.ts';
+import { chipOf, chipSr, chipWord, type ChipKey } from './chips.ts';
 import { tokensToday, TONE_HEX } from './model.ts';
 import { newAgents } from './masterFlow.ts';
 import { RoleScale } from './RoleScale.tsx';
@@ -38,6 +39,25 @@ export function panelLead(agentId: string, agents: Record<string, AgentState>, o
 
 /** the header chip: the center planet's word (a lead with a team plans; no lead = the synthetic sun's "sleeping") */
 export const panelChip = (lead: AgentState | undefined, harness: boolean): ChipKey => (lead ? chipOf(lead.status, { lead: harness }) : 'sleeping');
+
+/** dev3-56: the header chip in the UI language ("쉬는 중" on a Korean screen — never a raw English word there) */
+export const panelChipText = (k: ChipKey): string => (getLang() === 'ko' ? chipSr(k) : chipWord(k));
+
+/** no task of the goal moved for this long (and none is running) → the pill says so instead of counting on */
+export const GOAL_STALL_MS = 6 * 60 * 60_000;
+
+/**
+ * dev3-56: the goal's time pill — one readable unit (분 → 시간 → 일 / min → h → d), "N째 진행 없음" / "No progress for N"
+ * once nothing has moved for GOAL_STALL_MS, nothing for a finished goal (its count pill says it all)
+ */
+export function goalAgePill(list: readonly Pick<Task, 'status' | 'createdAt' | 'startedAt' | 'endedAt'>[], now: number): string | undefined {
+  const started = list.reduce((m, x) => Math.min(m, x.createdAt ?? Infinity), Infinity);
+  if (!Number.isFinite(started) || list.every((x) => x.status === 'done' || x.status === 'skipped')) return undefined;
+  const last = list.reduce((m, x) => Math.max(m, x.createdAt ?? 0, x.startedAt ?? 0, x.endedAt ?? 0), started);
+  const running = list.some((x) => x.status === 'running');
+  if (!running && now - last >= GOAL_STALL_MS) return t('mp.pillStalled', { d: durationCoarse(now - last) });
+  return t('mp.pillFor', { d: durationCoarse(now - started) });
+}
 
 /** qa-32 C1: a long name is cut in the middle of its head, never its `-N` end ("alpha-dev-…-2", "alpha-dev-…-3" stay apart) */
 export function nameParts(name: string): { head: string; tail: string } {
@@ -104,8 +124,7 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
       const r = rows.find((x) => x.id === a.id);
       return r ?? { id: a.id, name: a.name, tone: toneOf(a.status), task: undefined as string | undefined, word: chipWord(chipOf(a.status)) };
     });
-  const started = onGoal.reduce((m, x) => Math.min(m, x.createdAt ?? Infinity), Infinity);
-  const minutes = Number.isFinite(started) ? Math.max(0, Math.round((now - started) / 60_000)) : undefined;
+  const age = goalAgePill(onGoal, now);
   const subtitle = [master ? sourceName(master.source) : undefined, t('mp.role')].filter(Boolean).join(' · ');
 
   return (
@@ -120,8 +139,8 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
             {subtitle}
           </div>
         </div>
-        {/* status chips stay English lowercase (brief-30 §7) */}
-        <span className="mp-chip">{chipWord(chip)}</span>
+        {/* dev3-56: the header chip speaks the UI language (a KO screen said raw "sleeping") */}
+        <span className="mp-chip">{panelChipText(chip)}</span>
         <button type="button" className="icon-btn u-x" onClick={() => select(null)} aria-label={t('rp.closePanel')} title={t('rp.closeEsc')}>
           <LucideIcon name="x" size={16} />
         </button>
@@ -146,7 +165,7 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
                 {t('mp.pillGoal', { title: title.split('\n')[0]! })}
               </span>
               <span className="mp-pill">{t('mp.pillTasks', { done: goal.done, total: goal.total })}</span>
-              {minutes !== undefined && <span className="mp-pill">{t('mp.pillMin', { n: minutes })}</span>}
+              {age && <span className="mp-pill">{age}</span>}
             </div>
           )}
           {REMOTE ? <p className="ez-dim">{t('mp.noGoal')}</p> : <MasterChatBox officeId={officeId} goalActive={!!goal && goal.done < goal.total} goals={title ? 1 : 0} />}

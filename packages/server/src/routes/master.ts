@@ -17,7 +17,7 @@ const send = <T extends object>(reply: FastifyReply, r: T | OmaError | undefined
  *       (?soft=1 → 409도 200 { refused } — 게이트 승인과 같은 규칙)
  * POST /api/offices/:id/master/rework { taskId, text }      → "다시 고쳐 달라고 하기" (같은 Task에 새 지시)
  * GET  /api/offices/:id/master/permissions                  → { waits: PermissionWait[] } (권한 질문에서 멈춘 pane)
- * POST /api/offices/:id/master/permissions/:agent { action: allow|deny, fingerprint } → 화면을 다시 읽고 키 하나 (1회 허용 / esc)
+ * POST /api/offices/:id/master/permissions/:agent { action: allow|deny|choose, fingerprint, option?, text? } → 하네스 pane만, 화면을 다시 읽고 키 (1회 허용 / esc / 고른 번호)
  * POST /api/offices/:id/master/questions/:qid/answer { text } → 사용자에게 온 작업자 질문에 답 (D111, 원장 Decisions에 남는다)
  * GET  /api/offices/:id/inbox                              → OfficeInbox "지금 확인할 것" 함 + Master 머리 (D109, D115). 실시간은 ws `inbox`
  * GET  /api/inbox/count                                    → { total, offices } 레일·대시보드·폰 배지 (런타임을 새로 띄우지 않는다)

@@ -2,7 +2,7 @@ import { awaitingMainMerge, goalTitle, type Gate, type Task } from '@oma/shared'
 import { blockGoal, currentBatch } from './blockModel.ts';
 
 /**
- * qa-27 U5: "<goal> — done [See the result]". A project's current goal is done when every counted task finished
+ * qa-27 U5: "Done: <goal> [See the result]". A project's current goal is done when every counted task finished
  * (lead-planned: the goalBatch work; otherwise the goal's tasks). Key = which goal, so each one is announced once.
  */
 export interface GoalDone {
@@ -11,7 +11,7 @@ export interface GoalDone {
   goal: string;
   /** the task whose result to open (the last one that ended) */
   taskId: string;
-  /** qa-29 N7: finished, but the merge into the project still waits for approval ("끝났어요 — 합치기 승인을 기다려요") */
+  /** qa-29 N7: finished, but the merge into the project still waits for approval ("끝났어요. 합치기 승인을 기다려요: <goal>") */
   waiting?: boolean;
 }
 

@@ -118,6 +118,9 @@ export type ChatItem =
   | { kind: 'progress'; key: string; dot: ChatDot; text: string; at: number; taskIds?: string[]; event?: ProgressEvent }
   | { kind: 'card'; key: string; card: ChatCard };
 
+/** a progress line the Master chat shows (question lines of untracked tasks carry `inChat: false`) */
+export const inChat = (e: ProgressEvent): boolean => !(e.kind === 'pane.waitingPermission' && e.data?.inChat === false);
+
 /** chat entries and NS1a progress events in one list, by time (events by `orderAt`; a line updates in place) */
 export function timeline(entries: readonly ChatEntry[], events: readonly ProgressEvent[], now = Date.now()): ChatItem[] {
   const timed: { at: number; i: number; item: ChatItem }[] = [];
@@ -125,6 +128,8 @@ export function timeline(entries: readonly ChatEntry[], events: readonly Progres
   const base = chatItems(entries, now);
   for (const item of base) timed.push({ at: item.kind === 'card' ? orderAt(item.card.event) : item.kind === 'progress' ? item.at : item.e.at, i: i++, item });
   for (const e of events) {
+    // dev2-49: a question from a task the chat doesn't follow (API / Tasks-box goal) lives in the inbox and the panels only
+    if (!inChat(e)) continue;
     const kind = cardKind(e);
     const item: ChatItem = kind ? { kind: 'card', key: `ev:${e.id}`, card: { type: kind, event: e } } : { kind: 'progress', key: `ev:${e.id}`, dot: dotOf(e), text: eventText(e), at: e.at, event: e };
     timed.push({ at: orderAt(e), i: i++, item });
@@ -317,7 +322,8 @@ export function MasterChatBox({ officeId, goalActive = false, goals = 0 }: { off
         )
       )}
       <ol ref={list} className="mc-list" aria-live="polite">
-        {view && items.length === 0 && !cantHold && <li className="mc-empty ez-dim">{t('mc.empty')}</li>}
+        {/* dev3-56: the chat follows only goals made here — a goal from the Tasks page has no lines, so say where its progress is */}
+        {view && items.length === 0 && !cantHold && <li className="mc-empty ez-dim">{t(goalActive ? 'mc.emptyGoal' : 'mc.empty')}</li>}
         {items.map((it) => (
           <ChatItemView key={it.key} item={it} now={now} officeId={officeId} />
         ))}
