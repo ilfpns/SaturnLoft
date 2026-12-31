@@ -1,6 +1,7 @@
 // @oma/harness-runtime — 러너(herdr·headless·mcp), herdr 디스패처, TaskFileWatcher, worktree, 게이트, 재시도·정체·예산, .oma 파일 입출력. 코어에만 의존한다
 export * from './budget.ts';
 export * from './chat.ts';
+export * from './chatTranscript.ts';
 export * from './configFile.ts';
 export * from './dispatcher.ts';
 export * from './exclude.ts';

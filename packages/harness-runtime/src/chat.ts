@@ -5,12 +5,14 @@ import { msg, type ChatEntry, type ChatLeadState, type Msg } from '@oma/shared';
 import type { HerdrStatus } from '@oma/harness-core';
 import type { PromptResult } from './dispatcher.ts';
 import { judgeScreen, SCREEN_LINES } from './screen.ts';
+import type { ChatPaneInfo } from './chatTranscript.ts';
 
 /**
  * Master 대화 (plan-11 D79 · plan-13 §5.4 D99 · plan-14 D102): 사용자가 쓴 글을 lead(orchestrator) herdr pane에 보낸다.
  * - idle/done → 바로 보냄, working → 줄 세움(5개, 10분), 질문·신뢰·권한 대기 → 보내지 않음(보류, 줄 비움)
  * - 보내기는 같은 pane의 하네스 지시 전송과 한 줄로(ChatPane.exclusive), 잠금 안에서 상태·화면을 다시 본다
- * - 보낸 직후 화면을 읽어 사용자 입력과 섞였는지 본다, lead가 다시 idle이 되면 화면에서 답을 모은다
+ * - 보낸 직후 화면을 읽어 사용자 입력과 섞였는지 본다, lead가 다시 idle이 되면 답을 모은다
+ *   (dev-86: lead의 Claude 기록 → 화면 → 그래도 없으면 "터미널에서 봐 주세요" 메모. 답하는 중에 멈춰 있지 않는다)
  * - 기록 `.oma/chat/<lead>.jsonl` (600, 90일)
  */
 
@@ -26,7 +28,9 @@ export const CHAT_REPLY_SETTLE_MS = 8_000;
 /** 기록에 남기는 항목 수 (파일·화면) */
 export const CHAT_KEEP_ENTRIES = 500;
 const REPLY_LINES = 200;
-const REPLY_MAX_BYTES = 4096;
+/** dev-86: the echo of what we sent may have scrolled out of the first read → one longer read */
+const REPLY_LINES_LONG = 1000;
+const REPLY_MAX_BYTES = 16 * 1024;
 export const CHAT_DIR = '.oma/chat';
 const LEAD_NAME_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 
@@ -128,11 +132,16 @@ export function looksMixed(screen: string, sent: string): boolean {
   return before.length > 0;
 }
 
-/** 답: 화면에서 보낸 글 다음 줄부터 (입력 상자·안내 줄 빼고), 4 KB 상한. 못 찾으면 '' */
-export function replyFromScreen(screen: string, sent: string): string {
+const PASTE_ECHO = /\[Pasted text #\d+[^\]]*\]/i;
+
+/** 답: 화면에서 보낸 글 다음 줄부터 (입력 상자·안내 줄 빼고), 16 KB 상한. 못 찾으면 '' */
+export function replyFromScreen(screen: string, sent: string, opts: { pasted?: boolean } = {}): string {
   const mark = marker(sent);
   const lines = stripTerminal(screen).split('\n');
-  const i = mark ? lastLineWith(lines, mark) : -1;
+  let i = mark ? lastLineWith(lines, mark) : -1;
+  // dev-86: Claude shows a multi-line paste only as "❯ [Pasted text #1 +N lines]" (the first line never appears),
+  // so the last such echo line is where our turn starts
+  if (i < 0 && (opts.pasted || sent.includes('\n'))) for (let k = lines.length - 1; k >= 0 && i < 0; k--) if (PASTE_ECHO.test(lines[k]!)) i = k;
   if (i < 0) return '';
   // where the echo of what we sent ends: the line with the end of its last line (a long paste may be shown collapsed as
   // "[Pasted text #1 +5 lines]", so never skip a fixed count — that could eat the reply)
@@ -160,12 +169,13 @@ export function replyFromScreen(screen: string, sent: string): string {
   }
   while (body.length && !body[0]!.trim()) body.shift();
   while (body.length && !body[body.length - 1]!.trim()) body.pop();
-  let out = body.join('\n');
-  if (Buffer.byteLength(out, 'utf8') > REPLY_MAX_BYTES) {
-    out = Buffer.from(out, 'utf8').subarray(0, REPLY_MAX_BYTES).toString('utf8').replace(/�+$/, '');
-    out += '\n…';
-  }
-  return out;
+  return cap(body.join('\n'));
+}
+
+/** reply size cap (16 KB, cut on a character) */
+function cap(out: string): string {
+  if (Buffer.byteLength(out, 'utf8') <= REPLY_MAX_BYTES) return out;
+  return Buffer.from(out, 'utf8').subarray(0, REPLY_MAX_BYTES).toString('utf8').replace(/�+$/, '') + '\n…';
 }
 
 // ─── 기록 파일 ────────────────────────────────────────────
@@ -222,6 +232,8 @@ export interface ChatPane {
   exclusive<T>(name: string, fn: (io: ChatPaneIO) => Promise<T>): Promise<T>;
   status(name: string): Promise<HerdrStatus | 'gone'>;
   read(name: string, lines: number): Promise<string>;
+  /** dev-86: agent kind · session id · cwd (to find the lead's own transcript). Optional */
+  info?(name: string): Promise<ChatPaneInfo | undefined>;
 }
 
 /** 지금 대화할 수 있는 lead (없으면 reason) */
@@ -248,6 +260,8 @@ export interface MasterChatOptions {
   /** 보낸 뒤 화면을 읽기 전 잠깐 (테스트는 0) */
   echoDelayMs?: number;
   turns?: ChatTurns;
+  /** dev-86: the reply from the lead's own transcript (read-only), tried before the screen. undefined = not found */
+  transcript?: (info: ChatPaneInfo, sent: string, sentAt: number) => Promise<string | undefined>;
 }
 
 export type ChatSendResult = { ok: true; entry: ChatEntry } | { ok: false; status: number; reason: Msg; lines?: number[] };
@@ -258,6 +272,8 @@ interface Awaiting {
   turn?: number;
   sentAt: number;
   sawWorking: boolean;
+  /** resumed from the record: the text is the user's part only, but the lead got it with the turn note (a paste) */
+  pasted?: boolean;
 }
 
 export class MasterChat {
@@ -291,9 +307,23 @@ export class MasterChat {
     if (file && this.loadedFor !== file) {
       this.entries = await loadChat(file, this.now());
       this.loadedFor = file;
-      this.awaiting = undefined;
+      this.awaiting = this.resume();
     }
     return file;
+  }
+
+  /**
+   * dev-86: after a restart (or a lead switch) the last sent message that has no reply yet is collected again, so it
+   * gets its reply or the "see the terminal" note instead of waiting forever. The record holds the redacted text; its
+   * first line is enough to find the turn.
+   */
+  private resume(): Awaiting | undefined {
+    const replied = new Set(this.entries.filter((e) => e.from === 'master' && e.replyTo).map((e) => e.replyTo));
+    const last = [...this.entries].reverse().find((e) => e.from === 'user' && e.mode === 'chat' && e.state === 'sent');
+    if (!last || replied.has(last.id)) return undefined;
+    const sentAt = last.sentAt ?? last.at;
+    if (this.now() - sentAt > CHAT_REPLY_WAIT_MS) return undefined;
+    return { entryId: last.id, text: last.text, sentAt, sawWorking: false, ...(last.turn !== undefined ? { turn: last.turn, pasted: true } : {}) };
   }
 
   private async persist(): Promise<void> {
@@ -308,14 +338,16 @@ export class MasterChat {
   }
 
   /** 화면에 그릴 상태 */
-  async view(): Promise<{ lead?: string; available: boolean; reason?: Msg; leadState: ChatLeadState; queued: number; entries: ChatEntry[] }> {
+  async view(): Promise<{ lead?: string; available: boolean; reason?: Msg; leadState: ChatLeadState; queued: number; awaiting: string | null; entries: ChatEntry[] }> {
     const lead = await this.opts.lead();
     await this.ensure(lead.name);
     const queued = this.entries.filter((e) => e.state === 'queued').length;
-    if ('reason' in lead) return { ...(lead.name ? { lead: lead.name } : {}), available: false, reason: lead.reason, leadState: 'gone', queued, entries: [...this.entries] };
+    // dev-86: the UI shows "Master is replying" only for this entry (null = the server is not collecting a reply)
+    const awaiting = this.awaiting?.entryId ?? null;
+    if ('reason' in lead) return { ...(lead.name ? { lead: lead.name } : {}), available: false, reason: lead.reason, leadState: 'gone', queued, awaiting, entries: [...this.entries] };
     // nothing pending → no tick refreshes it: read the lead state now (one `agent get`)
     if (!this.busy()) this.leadState = stateOf(await lead.pane.status(lead.name).catch(() => 'unknown' as const));
-    return { lead: lead.name, available: true, leadState: this.leadState, queued, entries: [...this.entries] };
+    return { lead: lead.name, available: true, leadState: this.leadState, queued, awaiting, entries: [...this.entries] };
   }
 
   /** 목표로 보낸 글 (Task 링크와 함께 기록만) */
@@ -364,6 +396,7 @@ export class MasterChat {
       if ('reason' in lead) {
         // lead가 없어졌다(재시작·정지·이어받기): 기다리던 글은 새 세션에 몰래 보내지 않는다
         this.dropQueued(lead.reason);
+        if (this.awaiting) this.note(this.awaiting, msg('chat.replyGone'));
         this.awaiting = undefined;
         this.leadState = 'gone';
       } else {
@@ -383,7 +416,7 @@ export class MasterChat {
       }
   }
 
-  /** 답 모으기: 보낸 뒤 lead가 일을 하고(또는 잠시 지나) 다시 idle이면 화면에서 */
+  /** 답 모으기: 보낸 뒤 lead가 일을 하고(또는 잠시 지나) 다시 idle이면 lead의 기록 → 화면에서. 못 찾으면 메모를 남긴다 */
   private async collect(lead: { name: string; pane: ChatPane }): Promise<void> {
     const a = this.awaiting;
     if (!a) return;
@@ -391,6 +424,7 @@ export class MasterChat {
     this.leadState = stateOf(st);
     if (st === 'gone') {
       this.awaiting = undefined;
+      this.note(a, msg('chat.replyGone'));
       return;
     }
     if (st === 'working') {
@@ -400,16 +434,39 @@ export class MasterChat {
     if (st === 'blocked') return;
     if (this.now() - a.sentAt > CHAT_REPLY_WAIT_MS) {
       this.awaiting = undefined;
+      this.note(a, msg('chat.replyTimeout'));
       return;
     }
     if (!a.sawWorking && this.now() - a.sentAt < CHAT_REPLY_SETTLE_MS) return;
-    const screen = screenText(await lead.pane.read(lead.name, REPLY_LINES).catch(() => ''));
-    const text = this.redact(replyFromScreen(screen, a.text));
+    const text = this.redact(cap(await this.findReply(lead, a)));
     this.awaiting = undefined;
     // NS1a: the lead may have written a goal proposal for this turn → the server makes the card
     if (a.turn !== undefined) await this.opts.turns?.done(lead.name, a.turn).catch((e: Error) => this.opts.log?.('chat turn done failed', { err: e.message }));
-    if (!text) return;
+    if (!text.trim()) {
+      // dev-86: never leave the chat on "Master is replying": say where the answer is
+      this.opts.log?.('chat reply not found', { lead: lead.name, entry: a.entryId });
+      return this.note(a, msg('chat.noReply'));
+    }
     this.entries.push({ id: randomUUID(), at: this.now(), from: 'master', text, replyTo: a.entryId });
+  }
+
+  /** the lead's own transcript first, then the screen (and a longer screen read when the echo scrolled away) */
+  private async findReply(lead: { name: string; pane: ChatPane }, a: Awaiting): Promise<string> {
+    if (this.opts.transcript && lead.pane.info) {
+      const info = await lead.pane.info(lead.name).catch(() => undefined);
+      const t = info ? await this.opts.transcript(info, a.text, a.sentAt).catch(() => undefined) : undefined;
+      if (t?.trim()) return t;
+    }
+    for (const n of [REPLY_LINES, REPLY_LINES_LONG]) {
+      const t = replyFromScreen(screenText(await lead.pane.read(lead.name, n).catch(() => '')), a.text, { pasted: !!a.pasted });
+      if (t.trim()) return t;
+    }
+    return '';
+  }
+
+  /** a short Master line instead of a reply (with "open terminal" in the UI) */
+  private note(a: Awaiting, why: Msg): void {
+    this.entries.push({ id: randomUUID(), at: this.now(), from: 'master', text: '', noteMsg: why, replyTo: a.entryId });
   }
 
   /** 맨 앞 글 하나를 보낸다 (답을 기다리는 중이면 기다림) */

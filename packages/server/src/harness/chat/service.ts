@@ -1,5 +1,7 @@
 import { isOmaError, omaError, type OmaError } from '@oma/harness-core';
-import { MasterChat, normalizeChat, type ChatLead, type ChatTurns } from '@oma/harness-runtime';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { claudeTranscriptReply, MasterChat, normalizeChat, type ChatLead, type ChatTurns } from '@oma/harness-runtime';
 import { msg, type ChatEntry, type ChatView, type HarnessLock, type Msg, type Task } from '@oma/shared';
 import { redactSecrets } from '../../redact.ts';
 
@@ -29,6 +31,11 @@ export interface ChatServiceOptions {
    * `turns: (id) => ({ begin: (lead) => flow.chatTurn(id, lead).then((r) => (isOmaError(r) ? undefined : r)), done: (lead, n) => flow.afterChatTurn(id, lead, n).then(() => undefined) })`
    */
   turns?: (officeId: string) => ChatTurns | undefined;
+  /**
+   * dev-86: Claude Code's transcript folder (read-only), where the lead's reply is read first. Default
+   * `~/.claude/projects`; null = screen only (tests)
+   */
+  claudeProjects?: string | null;
 }
 
 /** sent / recorded — or not sent yet because a line runs as a command and the user hasn't confirmed (plan-13 D99) */
@@ -42,7 +49,11 @@ export class ChatService {
   private readonly chats = new Map<string, { root: string; chat: MasterChat }>();
   private timer: NodeJS.Timeout | undefined;
 
-  constructor(private readonly opts: ChatServiceOptions) {}
+  private readonly projects: string | undefined;
+
+  constructor(private readonly opts: ChatServiceOptions) {
+    this.projects = opts.claudeProjects === null ? undefined : (opts.claudeProjects ?? join(homedir(), '.claude', 'projects'));
+  }
 
   start(): void {
     const ms = this.opts.tickMs ?? 2000;
@@ -89,6 +100,7 @@ export class ChatService {
       ...(this.opts.echoDelayMs !== undefined ? { echoDelayMs: this.opts.echoDelayMs } : {}),
       ...(this.opts.log ? { log: this.opts.log } : {}),
       ...(this.opts.turns?.(officeId) ? { turns: this.opts.turns(officeId)! } : {}),
+      ...(this.projects ? { transcript: (info, sent, sentAt) => claudeTranscriptReply(this.projects!, info, sent, sentAt) } : {}),
     });
     this.chats.set(officeId, { root: rt.root, chat });
     return chat;
@@ -105,7 +117,7 @@ export class ChatService {
     const goalBlocked = this.goalBlocked(officeId);
     if (!chat) {
       const lead = await this.lead(officeId);
-      return { available: false, ...('reason' in lead ? { reason: lead.reason } : {}), leadState: 'gone', queued: 0, ...(goalBlocked ? { goalBlocked } : {}), entries: [] };
+      return { available: false, ...('reason' in lead ? { reason: lead.reason } : {}), leadState: 'gone', queued: 0, awaiting: null, ...(goalBlocked ? { goalBlocked } : {}), entries: [] };
     }
     const v = await chat.view();
     return { ...v, ...(goalBlocked ? { goalBlocked } : {}) };

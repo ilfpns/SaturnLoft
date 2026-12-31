@@ -178,6 +178,11 @@ export class HerdrRunner implements Runner {
       exclusive: (name, fn) => this.exclusive(name, fn),
       status: async (name) => (await this.dispatcher.get(name))?.status ?? 'gone',
       read: (name, lines) => this.dispatcher.read(name, lines),
+      // dev-86: where the lead's own transcript is (agent kind, session id, cwd)
+      info: async (name) => {
+        const p = await this.dispatcher.get(name);
+        return p ? { agent: p.agent, ...(p.sessionId ? { sessionId: p.sessionId } : {}), ...(p.cwd ? { cwd: p.cwd } : {}) } : undefined;
+      },
     };
   }
 

@@ -21,6 +21,8 @@ export interface ChatEntry {
   taskIds?: string[];
   /** Master 답이 가리키는 사용자 글 */
   replyTo?: string;
+  /** dev-86: Master 줄인데 답 글을 못 읽었을 때의 짧은 안내 (text는 비어 있다, UI는 "터미널 열기"를 붙인다) */
+  noteMsg?: Msg;
   /** NS1a 대화 턴 번호 (POST …/master/turns) — 제안 카드와 묶인다 */
   turn?: number;
 }
@@ -35,6 +37,8 @@ export interface ChatView {
   reason?: Msg;
   leadState: ChatLeadState;
   queued: number;
+  /** dev-86: 서버가 답을 모으고 있는 사용자 글 id (null = 기다리지 않음). "Master가 답하는 중"은 이것만 본다 */
+  awaiting?: string | null;
   /** [목표로 보내기]를 못 하는 이유 (하네스 없음·예산 도달) */
   goalBlocked?: Msg;
   entries: ChatEntry[];
