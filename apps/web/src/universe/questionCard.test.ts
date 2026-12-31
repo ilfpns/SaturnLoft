@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { getLang, setLang } from '../i18n/index.ts';
+import { getLang, setLang, t } from '../i18n/index.ts';
 import { QuestionCard, waitOf } from './QuestionCard.tsx';
 import { timeline } from './MasterChat.tsx';
 import type { PermissionWait, ProgressEvent } from './masterFlow.ts';
@@ -102,5 +102,38 @@ describe('dev2-49: the Master chat stays chat', () => {
     const keys = timeline([], events).map((i) => i.key);
     expect(keys).toEqual(['ev:perm:b-dev', 'ev:perm:c-dev']);
     expect(waitOf(events, 'a-dev')).toMatchObject({ fingerprint: 'f1' });
+  });
+});
+
+describe('dev2-52: "내가 거절한 명령" card', () => {
+  it('the command, the plain hold line and both buttons (KO / EN), no dash; isDenied only for a failed userDenied task', async () => {
+    const { DeniedCard, isDenied } = await import('./DeniedCard.tsx');
+    const { InboxRow } = await import('../views/InboxRow.tsx');
+    const ko = withLang('ko', () => renderToStaticMarkup(createElement(DeniedCard, { officeId: 'o1', taskId: 't1', command: 'npm run deploy' })));
+    expect(ko).toContain('내가 거절한 명령');
+    expect(ko).toContain('<pre class="mc-cmd">npm run deploy</pre>');
+    expect(ko).toContain('저절로 다시 보내지 않아요');
+    expect(ko).toContain('다른 방법으로 해 보라고 하기');
+    expect(ko).toContain('작업 빼기');
+    expect(ko).not.toContain('—');
+    const en = withLang('en', () => renderToStaticMarkup(createElement(DeniedCard, { officeId: 'o1', taskId: 't1', command: 'npm run deploy' })));
+    expect(en).toContain('Ask for another way');
+    expect(en).toContain('Drop the task');
+    expect(withLang('ko', () => t('dn.prefill', { command: 'npm run deploy' }))).toBe('이 명령은 하지 말고 다른 방법으로 해 주세요: npm run deploy');
+    expect(isDenied({ status: 'failed', reasonMsg: { code: 'task.userDenied' } })).toBe(true);
+    expect(isDenied({ status: 'queued', reasonMsg: { code: 'task.userDenied' } })).toBe(false);
+    expect(isDenied({ status: 'failed', reasonMsg: { code: 'task.testFailed' } })).toBe(false);
+    const row = withLang('ko', () =>
+      renderToStaticMarkup(
+        createElement(InboxRow, {
+          officeId: 'o1',
+          now: 2,
+          item: { id: 'denied:t1', kind: 'user-denied', risk: 'low', since: 1, what: { code: 'inbox.userDenied', params: { title: 'Deploy' } }, ifIgnored: { code: 'inbox.ignoreGoal' }, denied: { taskId: 't1', command: 'npm run deploy' } },
+        }),
+      ),
+    );
+    expect(row).toContain('거절한 작업: Deploy');
+    expect(row).toContain('거절함');
+    expect(row).toContain('다른 방법으로 해 보라고 하기');
   });
 });

@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import type { FailureAction, FailureInfo, Msg, TaskStatus } from '@oma/shared';
 import { focusAgentPane } from '../api.ts';
 import { QuestionCard } from './QuestionCard.tsx';
+import { DeniedCard, isDenied } from './DeniedCard.tsx';
 import { useStore } from '../store.ts';
 import { msgText, t } from '../i18n/index.ts';
 import { relTime } from '../time.ts';
@@ -405,8 +406,16 @@ function FailureView({ officeId, e, now }: { officeId: string; e: ProgressEvent;
   const title = str(e.data?.title).split('\n')[0]!.trim();
   const head = t(e.data?.plan ? 'ev.planFailed' : 'ev.taskFailed', { title });
   // the server writes no new line for a skipped task, so the card settles on the task's own status (store / ws)
-  const status = useStore((s) => (e.taskId ? s.tasks.find((x) => x.id === e.taskId && x.office === officeId)?.status : undefined));
+  const task = useStore((s) => (e.taskId ? s.tasks.find((x) => x.id === e.taskId && x.office === officeId) : undefined));
+  const status = task?.status;
   const settled = failSettled(status);
+  // dev2-52: the user said no to its command → not a worker failure: "try another way" / "drop the task"
+  if (task && isDenied(task))
+    return (
+      <li className="mc-card denied" aria-label={t('dn.title')}>
+        <DeniedCard officeId={officeId} taskId={task.id} command={task.deniedCommand ?? ''} />
+      </li>
+    );
   if (settled)
     return (
       <li className="mc-card folded">

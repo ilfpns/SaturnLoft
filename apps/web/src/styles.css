@@ -14132,3 +14132,14 @@ button.cx2-row-btn {
 .ib-item .qc {
   margin-top: 6px;
 }
+/* dev2-52: "내가 거절한 명령" card (agent panel, task panel, inbox, Master chat) */
+.dn-form {
+  display: grid;
+  gap: 6px;
+}
+.dn-form textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  font: inherit;
+}

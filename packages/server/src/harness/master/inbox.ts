@@ -55,6 +55,23 @@ export function buildInbox(i: InboxInput): InboxItem[] {
   for (const t of i.tasks) {
     if (t.kind || t.reviewOf) continue;
     const since = t.endedAt ?? t.startedAt ?? t.createdAt ?? i.now;
+    // dev2-51: the user said no to its command → its own row (not a worker failure): "try another way" / "drop the task"
+    if (t.status === 'failed' && t.reasonMsg?.code === 'task.userDenied') {
+      items.push({
+        id: `denied:${t.id}`,
+        kind: 'user-denied',
+        risk: 'low',
+        since,
+        what: msg('inbox.userDenied', { title: goalTitle(t.title) }),
+        why: t.reasonMsg,
+        ifIgnored: msg('inbox.ignoreGoal'),
+        secondary: act('skip', msg('inbox.btnSkipTask'), task(t.id), { status: 'skipped' }, 'PATCH'),
+        link: { kind: 'task', id: t.id },
+        taskIds: [t.id],
+        denied: { taskId: t.id, command: t.deniedCommand ?? '', ...(t.assigneeName ? { agent: t.assigneeName } : {}) },
+      });
+      continue;
+    }
     if (t.attention === 'protected-review') {
       // 위험 높음 → 추천은 안전한 쪽 (거절), 다른 선택이 합치기
       items.push({
