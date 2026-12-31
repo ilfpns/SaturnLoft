@@ -66,7 +66,7 @@ describe('takeover banner render (EN/KO)', () => {
         expect(html).toMatch(/title="pid 4242[^"]*mac-b"/);
       }
       for (const [k, v] of Object.entries(ko)) if (k.startsWith('tk.')) expect(v.includes('이(가)'), k).toBe(false);
-      expect(ko['tk.done']).toBe('이어받았어요 — 하던 작업을 이어서 해요');
+      expect(ko['tk.done']).toBe('이어받았어요. 하던 작업을 이어서 해요');
       expect(ko['tk.rejected']).toBe('그쪽에서 거절했어요');
     } finally {
       setLang(before, false);
@@ -100,7 +100,7 @@ describe('sec-29 UI (dev-76)', () => {
       const html = renderToStaticMarkup(createElement(TakeoverBanner, { officeId: 'o1', runtime: locked({ takeover: { outgoing: { phase: 'waiting', since: 1, awaitingConfirm: true } } }) }));
       expect(html).toContain('someone has to press [Hand over] on its screen');
       expect(en['tk.forceConfirm']).toBe('The other SaturnLoft isn’t responding — take the lock?'.replace('’', "'"));
-      expect(ko['tk.forceConfirm']).toBe('다른 SaturnLoft가 응답하지 않아요 — 잠금을 가져올까요?');
+      expect(ko['tk.forceConfirm']).toBe('다른 SaturnLoft가 응답하지 않아요. 잠금을 가져올까요?');
     } finally {
       setLang(before, false);
     }

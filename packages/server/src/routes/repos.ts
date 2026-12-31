@@ -11,7 +11,7 @@ export interface RepoSource {
   /** today / yesterday commit counts (missing = git couldn't tell) */
   /** look at a folder again now (it just became a repository, D119) */
   recheck?(officeId: string): void;
-  commitCounts?(officeId: string, day0: number): Promise<{ today?: number; yesterday?: number } | { error: string; status: number }>;
+  commitCounts?(officeId: string, day0: number, week0?: number): Promise<{ today?: number; yesterday?: number; week?: number } | { error: string; status: number }>;
 }
 
 const isError = (v: object): v is { error: string; status: number } => 'error' in v && 'status' in v;
@@ -36,13 +36,16 @@ export function registerRepoRoutes(app: FastifyInstance, repos: RepoSource): voi
     return isError(r) ? reply.code(r.status).send(errBody(r)) : r;
   });
 
-  // GET /api/repos/:officeId/commit-counts?day0=<local midnight, epoch ms> → { today?, yesterday? } (read-only)
-  app.get<{ Params: { officeId: string }; Querystring: { day0?: string } }>('/api/repos/:officeId/commit-counts', async (req, reply) => {
+  // GET /api/repos/:officeId/commit-counts?day0=<local midnight, epoch ms>[&week0=<this week's Monday midnight>] → { today?, yesterday?, week? } (read-only)
+  app.get<{ Params: { officeId: string }; Querystring: { day0?: string; week0?: string } }>('/api/repos/:officeId/commit-counts', async (req, reply) => {
     const day0 = Number(req.query.day0);
     const now = Date.now();
     if (!Number.isInteger(day0) || day0 <= 0 || day0 > now || now - day0 > 2 * 86_400_000) return reply.code(400).send({ error: 'bad day0' });
+    // dev-85: the week (Monday..now) so the Done card's "this week" / "daily average" count commits too
+    const week0 = req.query.week0 === undefined ? undefined : Number(req.query.week0);
+    if (week0 !== undefined && (!Number.isInteger(week0) || week0 > day0 || day0 - week0 > 7 * 86_400_000)) return reply.code(400).send({ error: 'bad week0' });
     if (!repos.commitCounts) return reply.code(404).send({ error: 'unknown repo' });
-    const r = await repos.commitCounts(req.params.officeId, day0);
+    const r = await repos.commitCounts(req.params.officeId, day0, week0);
     return isError(r) ? reply.code(r.status).send(errBody(r)) : r;
   });
 

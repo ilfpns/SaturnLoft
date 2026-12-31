@@ -31,7 +31,7 @@ describe('NS1a progress lines', () => {
     expect(eventText(ev('h', 'held', 1, { reason: { code: 'chat.leadWaiting' } }))).toContain('Paused — Master is waiting');
     setLang('ko', false);
     expect(eventText(ev('m', 'merge.waiting', 1))).toBe('내 승인을 기다려요');
-    expect(eventText(ev('t', 'test.failed', 1, { title: '로그인', tried: 2 })).replace(/\u00a0/g, ' ')).toBe('테스트 실패 — 2번 해 봤어요 · 로그인');
+    expect(eventText(ev('t', 'test.failed', 1, { title: '로그인', tried: 2 })).replace(/\u00a0/g, ' ')).toBe('테스트 실패 (2번 해 봤어요): 로그인');
     expect(dotOf(ev('x', 'task.working', 1))).toBe('now');
     expect(dotOf(ev('x', 'task.failed', 1))).toBe('fail');
     expect(dotOf(ev('x', 'merge.waiting', 1))).toBe('wait');

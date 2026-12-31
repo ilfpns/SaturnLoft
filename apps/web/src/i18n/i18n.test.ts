@@ -107,11 +107,11 @@ describe('t / msgText / pickLang', () => {
       expect(msgText({ code: 'task.roleMissing', params: { role: 'dev', name: 'acme-dev' } })).toBe('No herdr agent named acme-dev is running. Press Start on the role in Team roles.');
       setLang('ko', false);
       expect(msgText(push(2))).toBe('main의 commit 2개를 GitHub(origin)에 push해요.');
-      expect(t('topbar.waiting', { n: 3 })).toBe('waiting 3');
+      expect(t('topbar.waiting', { n: 3 })).toBe('기다리는 중 3');
       expect(relTime(0, 5 * 60_000)).toBe('5분 전');
       expect(msgText({ code: 'task.retrySame', params: { reason: { code: 'task.testTimeout' } } })).toBe('같은 에이전트로 다시 하려고 기다려요: 테스트 시간이 다 됐어요');
       // qa-10 P2-15: "no result file"도 번역된다
-      expect(msgText({ code: 'task.needsHuman', params: { reason: { code: 'task.noResultFile' }, n: 2 } })).toBe('결과 파일이 없어요 — 2번 다시 해도 안 돼서 내가 정해야 해요');
+      expect(msgText({ code: 'task.needsHuman', params: { reason: { code: 'task.noResultFile' }, n: 2 } })).toBe('결과 파일이 없어요. 2번 다시 해도 안 돼서 내가 정해야 해요');
     } finally {
       setLang(before, false);
     }

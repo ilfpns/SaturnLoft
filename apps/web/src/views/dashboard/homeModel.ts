@@ -1,4 +1,4 @@
-import { costToday, dayKey, DAILY_KEEP_DAYS, weekDayKeys, type AgentState, type DailyUsage, type Gate, type HarnessRuntimeState, type RepoState, type Task } from '@oma/shared';
+import { ADAPTER_DETAIL, costToday, dayKey, DAILY_KEEP_DAYS, weekDayKeys, type AgentState, type DailyUsage, type Gate, type HarnessRuntimeState, type RepoState, type Task } from '@oma/shared';
 import { toneOf, type Tone } from '../../components/ui.tsx';
 import { officeOf, type OfficeSummary } from '../../offices.ts';
 import { detailText } from '../../i18n/index.ts';
@@ -42,6 +42,13 @@ export interface DoneItem {
 
 /** startOfDay for the "Done today" requests (local midnight) */
 export const localDay0 = (now: number): number => startOfDay(now);
+/** this week's Monday at local midnight (the week runs Mon..Sun on every locale) */
+export const localWeek0 = (now: number): number => {
+  const day0 = startOfDay(now);
+  return startOfDay(day0 - ((new Date(day0).getDay() + 6) % 7) * DAY + DAY / 2);
+};
+/** adapter status notices ("herdr: waiting for approval or an answer") say that something waits, not what was asked */
+const NOTICES = new Set<string>(Object.values(ADAPTER_DETAIL));
 
 /** a permission ask ("Allow Bash: …?") → accept; anything else → reply */
 export const ACCEPT_RE = /^\s*(allow|approve|permission)\b/i;
@@ -106,8 +113,8 @@ export function homeModel(input: {
   repos?: Record<string, RepoState>;
   /** office id → the harness gates (GET /api/offices/:id/gates) */
   gates?: Record<string, readonly Gate[]>;
-  /** office id → commits today / yesterday from git (projects without a harness) */
-  commitCounts?: Record<string, { today?: number; yesterday?: number }>;
+  /** office id → commits today / yesterday / this week so far from git (projects without a harness) */
+  commitCounts?: Record<string, { today?: number; yesterday?: number; week?: number }>;
 }): HomeModel {
   const { now } = input;
   const day0 = startOfDay(now);
@@ -128,11 +135,12 @@ export function homeModel(input: {
     .sort((a, b) => a.since - b.since);
   const approvals = input.offices.map((o) => ({ officeId: o.id, name: o.name, n: input.runtimes[o.id]?.gatesPending ?? 0 })).filter((x) => x.n > 0);
   // Today Did: asked you earlier today (a waiting event in the log) and is no longer waiting → accept / reply;
-  // gates decided today → merge approval / reject. Real events only
+  // gates decided today → merge approval / reject. Real events only; dev-85: a bare "waiting" notice (no question text) is
+  // not something you did, so it isn't listed
   const did: HomeModel['waiting']['did'] = [];
   for (const a of live) {
     if (a.status === 'waiting-user') continue;
-    const asks = a.log.filter((e) => e.kind === 'waiting-user' && e.ts >= day0);
+    const asks = a.log.filter((e) => e.kind === 'waiting-user' && e.ts >= day0 && !!e.detail?.trim() && !NOTICES.has(e.detail));
     const last = asks[asks.length - 1];
     if (!last) continue;
     const text = detailText(last.detail) ?? '';
@@ -186,6 +194,7 @@ export function homeModel(input: {
   // projects without a harness: the commits agents made today (per-session commits matched with the repo's recent commits)
   let commitToday = 0;
   let commitYesterday: number | undefined = 0;
+  let commitWeek: number | undefined = 0;
   let commitProjects = 0;
   for (const o of input.offices) {
     if (harness.has(o.id)) continue;
@@ -210,21 +219,24 @@ export function homeModel(input: {
     // count from git when it answered (same rule both days), else the commits we can list; never a guessed yesterday
     commitToday += counts?.today ?? mine;
     commitYesterday = commitYesterday !== undefined && counts?.yesterday !== undefined && counts.today !== undefined ? commitYesterday + counts.yesterday : undefined;
+    commitWeek = commitWeek !== undefined && counts?.week !== undefined && counts.today !== undefined ? commitWeek + counts.week : undefined;
   }
   items.sort((x, y) => y.ts - x.ts);
-  // 7-day bars / week / average: tasks only (git gives today and yesterday only) — hidden when commits are counted
+  // 7-day bars: tasks only (git gives counts, not per-day lists) — hidden when commits are counted.
+  // dev-85: this week / daily average include today and count commits too, from git's week count (never guessed)
   const doneExtra: Pick<HomeModel['done'], 'days' | 'week' | 'avg'> = {};
+  const weekKeys = new Set(weekDayKeys(now));
+  const tasksInWeek = finished.filter((x) => weekKeys.has(dayKey(x.endedAt!))).length;
+  if (commitProjects > 0 && commitWeek !== undefined) Object.assign(doneExtra, { week: tasksInWeek + commitWeek, avg: (tasksInWeek + commitWeek) / weekKeys.size });
   if (commitProjects === 0) {
     // this week, always Mon..Sun (week starts on Monday regardless of locale); days still to come have no count
-    const monday = startOfDay(day0 - ((new Date(day0).getDay() + 6) % 7) * DAY + DAY / 2);
+    const monday = localWeek0(now);
     const days = Array.from({ length: 7 }, (_, i) => {
       const from = startOfDay(monday + i * DAY + DAY / 2);
       const to = startOfDay(from + DAY + DAY / 2);
       return { key: dayKey(from), ts: from, ...(from > day0 ? {} : { n: finished.filter((x) => x.endedAt! >= from && x.endedAt! < to).length }), today: from === day0 };
     });
-    const week = new Set(weekDayKeys(now));
-    const inWeek = finished.filter((x) => week.has(dayKey(x.endedAt!))).length;
-    Object.assign(doneExtra, { days, week: inWeek, avg: inWeek / week.size });
+    Object.assign(doneExtra, { days, week: tasksInWeek, avg: tasksInWeek / weekKeys.size });
   }
   const doneKind: HomeModel['done']['kind'] = commitProjects === 0 ? 'tasks' : harness.size === 0 ? 'commits' : 'mixed';
   const doneYesterdayAll = commitProjects === 0 ? doneYesterday : commitYesterday === undefined ? undefined : doneYesterday + commitYesterday;

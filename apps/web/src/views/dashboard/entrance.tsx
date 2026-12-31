@@ -1,11 +1,12 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 
 /**
- * Dashboard entrance (brief-30 §22): plays each time the Dashboard is entered (mount), ~1.6 s. Never blocks — any
+ * Dashboard entrance (brief-30 §22): plays each time the Dashboard is entered (mount), ~1 s. Never blocks — any
  * pointer / wheel / key / touch input finishes it at once (the CSS animations stop with the `dh-in` class).
  * Reduced motion: the cards fade (150 ms) and numbers show their final value. Data changes while on the page don't replay it.
  */
-export const ENTRANCE_MS = 1800;
+/** dev-85: content shows on the first frame (motion only), so the class stays just long enough for the count-up */
+export const ENTRANCE_MS = 1000;
 const COUNT_MS = 700;
 
 const Entering = createContext(false);

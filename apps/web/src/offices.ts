@@ -18,7 +18,7 @@ export interface OfficeSummary extends AgentOffice {
 
 /**
  * 프로젝트 보조 줄 (brief-30 §7 correction): "<가장 급한 상태> · N agents".
- * 급한 순서 waiting > failing > working > sleeping. 한국어 화면에서도 같은 영어 (칩 단어와 같다). 앞에 기호는 없다 (타일이 이미 보여 준다)
+ * 급한 순서 waiting > failing > working > sleeping. 칩 단어와 같은 말 (dev-85: 한국어 화면은 한국어). 앞에 기호는 없다 (타일이 이미 보여 준다)
  */
 export function projectStatusLine(o: Pick<OfficeSummary, 'total' | 'working' | 'waiting' | 'errors' | 'done'>): string {
   // qa-27 U14: a project whose agents all finished is "done", not "sleeping"

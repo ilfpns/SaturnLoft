@@ -18,7 +18,7 @@ describe('galaxy', () => {
   it('waiting beats stuck beats working; offices keep a minimum gap', () => {
     const g = galaxyModel([summary('a', { waiting: 2, errors: 1 }), summary('b', { errors: 1 }), summary('c'), summary('d', { working: 0 })]);
     expect(g.map((s) => s.tone)).toEqual(['wait', 'err', 'work', 'rest']);
-    expect(g[0]!.summary).toMatch(/^waiting/);
+    expect(g[0]!.summary).toMatch(/^기다리는 중/);
     expect(g[0]!.label).toContain('2');
     for (const a of g) for (const b of g) if (a !== b) expect(Math.hypot(a.x - b.x, (a.y - b.y) / GALAXY.tilt)).toBeGreaterThanOrEqual(GALAXY.minGap - 1);
   });
@@ -95,16 +95,16 @@ describe('links (brief-31) and chip words (brief-30 §7)', () => {
     expect(systemModel({ officeId: 'o1', agents, tasks: [], mainId: 'lead', gatesPending: 0, harness: true }).links).toEqual([]);
     expect(systemModel({ officeId: 'o1', agents, tasks, mainId: 'lead', gatesPending: 0, harness: true }).links.some((l) => l.to === GATE_END)).toBe(false);
   });
-  it('tag status lines start with the English chip word, then the detail', () => {
+  it('tag status lines start with the chip word (UI language, dev-85), then the detail', () => {
     const tasks = [task('t1', 'a', 'running'), task('t2', 'b', 'queued', { deps: ['t1'] })];
     const m = systemModel({ officeId: 'o1', agents, tasks, mainId: 'lead', gatesPending: 0, harness: true, now: 1000 });
     const by = Object.fromEntries(m.planets.map((p) => [p.id, p]));
-    expect(by.a!.sub).toMatch(/^working\u00a0· t1/);
-    expect(by.b!.sub).toBe('queued');
-    expect(by.c!.sub).toMatch(/^waiting\u00a0· 2/);
-    expect(by.d!.sub).toBe('failing');
+    expect(by.a!.sub).toMatch(/^일하는 중\u00a0· t1/);
+    expect(by.b!.sub).toBe('순서 대기');
+    expect(by.c!.sub).toMatch(/^기다리는 중\u00a0· 2/);
+    expect(by.d!.sub).toBe('막힘');
     const free = systemModel({ officeId: 'o1', agents, tasks: [], mainId: 'lead', gatesPending: 0, harness: false });
-    expect(free.planets.find((p) => p.id === 'b')!.sub).toMatch(/^sleeping/);
+    expect(free.planets.find((p) => p.id === 'b')!.sub).toMatch(/^쉬는 중/);
   });
   it('tags (brief-30 §40): chip key + short detail apart, Master name + goal progress, latest activity for hover', () => {
     const tasks = [task('t1', 'a', 'running', { goal: 'Ship coupons' }), task('t2', 'b', 'done', { goal: 'Ship coupons' })];
@@ -123,10 +123,11 @@ describe('links (brief-31) and chip words (brief-30 §7)', () => {
   it('project labels: "<most urgent status> · N agents" (singular 1 agent), no glyph', () => {
     const g = galaxyModel([summary('w', { waiting: 2, errors: 1, total: 6 }), summary('one', { total: 1 }), summary('e', { working: 0, errors: 1 }), summary('r', { working: 0 })]);
     const by = Object.fromEntries(g.map((x) => [x.id, x.summary]));
-    expect(by.w).toBe('waiting\u00a0· 6 agents');
-    expect(by.one).toBe('working\u00a0· 1 agent');
-    expect(by.e).toBe('failing\u00a0· 3 agents');
-    expect(by.r).toBe('sleeping\u00a0· 3 agents');
+    // dev-85: KO words (this suite runs in KO)
+    expect(by.w).toBe('기다리는 중\u00a0· 에이전트 6명');
+    expect(by.one).toBe('일하는 중\u00a0· 에이전트 1명');
+    expect(by.e).toBe('막힘\u00a0· 에이전트 3명');
+    expect(by.r).toBe('쉬는 중\u00a0· 에이전트 3명');
   });
 });
 

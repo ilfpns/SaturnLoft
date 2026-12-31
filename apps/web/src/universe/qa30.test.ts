@@ -35,7 +35,7 @@ describe('qa-30 A1: the chat merge card approves only what it showed', () => {
   it('a changed gate comes back refused → the button shows "please check it again" (no merge)', async () => {
     setLang('ko', false);
     answer = { refused: { error: 'changed', errorMsg: { code: 'master.mergeChanged' } } };
-    await expect(approveMergeCard('o1', 'merge-main-1', 'old')).rejects.toMatchObject({ message: '바뀐 내용이 있어요 — 다시 확인해 주세요', status: 409 });
+    await expect(approveMergeCard('o1', 'merge-main-1', 'old')).rejects.toMatchObject({ message: '바뀐 내용이 있어요. 다시 확인해 주세요', status: 409 });
     setLang('en', false);
     await expect(approveMergeCard('o1', 'merge-main-1', 'old')).rejects.toThrow('Something changed — please check it again');
   });
@@ -60,7 +60,7 @@ describe('qa-30 A2: a failed planner task shows in the chat', () => {
     expect(eventText(ev({ title: 'Greet helper', plan: 'plan' }))).toBe("Couldn't make a plan — Greet helper");
     expect(eventText(ev({ title: 'Greet helper' }))).toBe('Stuck — Greet helper');
     setLang('ko', false);
-    expect(eventText(ev({ title: 'Greet helper', plan: 'replan' }))).toBe('계획을 세우지 못했어요 — Greet helper');
+    expect(eventText(ev({ title: 'Greet helper', plan: 'replan' }))).toBe('계획을 세우지 못했어요: Greet helper');
   });
   it('with failure data it is the S5 card, titled as a plan failure', () => {
     setLang('en', false);

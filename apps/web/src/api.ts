@@ -264,8 +264,8 @@ export function setHarnessPaused(officeId: string, paused: boolean): Promise<Har
 // ─── 하네스 게이트 (main 머지·push·PR 승인) ─────────────────
 
 /** "Done today": commits in this repo today / yesterday (local midnight day0). Missing fields = git couldn't tell */
-export function fetchCommitCounts(officeId: string, day0: number): Promise<{ today?: number; yesterday?: number }> {
-  return getJson(`/api/repos/${encodeURIComponent(officeId)}/commit-counts?day0=${day0}`);
+export function fetchCommitCounts(officeId: string, day0: number, week0?: number): Promise<{ today?: number; yesterday?: number; week?: number }> {
+  return getJson(`/api/repos/${encodeURIComponent(officeId)}/commit-counts?day0=${day0}${week0 !== undefined ? `&week0=${week0}` : ''}`);
 }
 
 export function fetchGates(officeId: string): Promise<{ gates: Gate[] }> {

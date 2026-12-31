@@ -174,13 +174,22 @@ export class RepoWatcher {
     }
   }
 
-  /** commits in this repo today (since day0) and yesterday (the day before day0) — "Done today" comparison (brief-27 §3-7a) */
-  async commitCounts(officeId: string, day0: number, now: number = Date.now()): Promise<{ today?: number; yesterday?: number } | { error: string; status: number }> {
+  /**
+   * commits in this repo today (since day0) and yesterday (the day before day0) — "Done today" comparison (brief-27 §3-7a);
+   * with week0 also this week so far (week0..now, today included — dev-85)
+   */
+  async commitCounts(officeId: string, day0: number, week0?: number, now: number = Date.now()): Promise<{ today?: number; yesterday?: number; week?: number } | { error: string; status: number }> {
     const e = this.entries.get(officeId);
     if (!e?.state) return { error: 'unknown repo', status: 404 };
     const DAY = 86_400_000;
-    const [today, yesterday] = await Promise.all([commitCount(this.opts.runner, e.dirs.root, day0, Math.max(day0 + 1000, now + 1000)), commitCount(this.opts.runner, e.dirs.root, day0 - DAY, day0)]);
-    return { ...(today !== undefined ? { today } : {}), ...(yesterday !== undefined ? { yesterday } : {}) };
+    const until = Math.max(day0 + 1000, now + 1000);
+    const [today, yesterday, week] = await Promise.all([
+      commitCount(this.opts.runner, e.dirs.root, day0, until),
+      commitCount(this.opts.runner, e.dirs.root, day0 - DAY, day0),
+      week0 === undefined ? undefined : week0 === day0 ? undefined : commitCount(this.opts.runner, e.dirs.root, week0, until),
+    ]);
+    const w = week0 === day0 ? today : week;
+    return { ...(today !== undefined ? { today } : {}), ...(yesterday !== undefined ? { yesterday } : {}), ...(w !== undefined ? { week: w } : {}) };
   }
 
   async commit(officeId: string, sha: string): Promise<RepoCommitDetail | { error: string; status: number }> {

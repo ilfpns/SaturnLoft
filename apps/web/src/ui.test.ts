@@ -59,9 +59,9 @@ describe('StatusPill / StatusDot (colour + glyph + word)', () => {
     } finally {
       setLang('ko', false);
     }
-    // brief-30 §7: the chip word is English in every language; screen readers get the UI language
+    // dev-85: the chip word is in the UI language (KO: 끝); screen readers get the UI language too
     expect(html(createElement(AgentPill, { status: 'error' }))).toContain('aria-label="막힘"');
-    expect(html(createElement(AgentPill, { status: 'done' }))).toContain('done</span>');
+    expect(html(createElement(AgentPill, { status: 'done' }))).toContain('끝</span>');
     expect(html(createElement(AgentPill, { status: 'waiting-user' }))).toContain('aria-label="응답 대기"');
   });
   it('a dot without a neighbouring word gets an accessible label', () => {
@@ -147,10 +147,10 @@ describe('Label', () => {
 describe('terms table (brief-10 §3-15)', () => {
   it('uses the plain words in both languages', () => {
     expect([en['tab.graph'], ko['tab.graph']]).toEqual(['Tasks', '작업']);
-    expect([en['st.tool'], ko['st.tool']]).toEqual(['working', 'working']);
-    expect([en['status.errorShort'], ko['status.errorShort']]).toEqual(['failing', 'failing']);
-    expect([en['st.idle'], ko['st.idle']]).toEqual(['sleeping', 'sleeping']);
-    expect([en['st.done'], ko['st.done']]).toEqual(['done', 'done']);
+    expect([en['st.tool'], ko['st.tool']]).toEqual(['working', '일하는 중']);
+    expect([en['status.errorShort'], ko['status.errorShort']]).toEqual(['failing', '막힘']);
+    expect([en['st.idle'], ko['st.idle']]).toEqual(['sleeping', '쉬는 중']);
+    expect([en['st.done'], ko['st.done']]).toEqual(['done', '끝']);
     expect([en['att.context'], ko['att.context']]).toEqual(['Long conversation', '대화가 길어요']);
     expect([en['gate.title'], ko['gate.title']]).toEqual(['Approvals', '승인']);
     expect([en['src.stopped'], ko['src.stopped']]).toEqual(['Not running', '꺼져 있어요']);

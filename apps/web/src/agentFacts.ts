@@ -48,15 +48,23 @@ export interface Fact {
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
 
+/** the herdr pane name of an agent (meta.herdr.name), when it runs in one */
+const paneName = (a: AgentState): string | undefined => {
+  const h = a.meta?.herdr;
+  return typeof h === 'object' && h !== null ? str((h as { name?: unknown }).name) : undefined;
+};
+/** dev-85: a harness task names its pane (assigneeName); the agent showing that pane may have another id (e.g. its Claude session) */
+const isMine = (a: AgentState, t: Task): boolean => t.assignee === a.id || (!!t.assigneeName && (t.assigneeName === paneName(a) || t.assigneeName === a.name));
+
 /** the Task the agent works on now (running first, then its newest queued one) */
 export function currentTask(a: AgentState, tasks: readonly Task[]): Task | undefined {
-  const mine = tasks.filter((t) => t.assignee === a.id);
+  const mine = tasks.filter((t) => isMine(a, t));
   return mine.find((t) => t.status === 'running') ?? mine.filter((t) => t.status === 'queued' || t.status === 'pending').sort((x, y) => (y.createdAt ?? 0) - (x.createdAt ?? 0))[0];
 }
 
 /** first useful line of the newest finished Task's result summary ("status: …" value, else the first text line) */
 export function lastResultLine(a: AgentState, tasks: readonly Task[]): { text: string; taskId: string } | undefined {
-  const done = tasks.filter((t) => t.assignee === a.id && t.summary && (t.status === 'done' || t.status === 'failed')).sort((x, y) => (y.endedAt ?? 0) - (x.endedAt ?? 0))[0];
+  const done = tasks.filter((t) => isMine(a, t) && t.summary && (t.status === 'done' || t.status === 'failed')).sort((x, y) => (y.endedAt ?? 0) - (x.endedAt ?? 0))[0];
   if (!done?.summary) return undefined;
   const lines = done.summary.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
   const status = lines.find((l) => /^[-*]?\s*\**status\**\s*:/i.test(l));
@@ -103,10 +111,12 @@ export function agentFacts(a: AgentState, ctx: { tasks: readonly Task[]; now: nu
   const mode = str(a.meta?.permissionMode);
   if (mode) add({ key: 'mode', value: mode });
   const h = a.meta?.herdr;
-  const folder = str(a.meta?.cwd) ?? (typeof h === 'object' && h !== null ? str((h as { cwd?: unknown }).cwd) : undefined);
+  // dev-85: while a task runs in its worktree, that is where the work happens (the pane itself sits in the main repo)
+  const inWorktree = task?.status === 'running' && task.worktree ? task : undefined;
+  const folder = inWorktree?.worktree ?? str(a.meta?.cwd) ?? (typeof h === 'object' && h !== null ? str((h as { cwd?: unknown }).cwd) : undefined);
   if (folder) add({ key: 'folder', value: shortPath(folder), title: folder });
-  const branch = task?.branch ?? str(a.meta?.gitBranch);
-  if (branch) add({ key: 'branch', value: task?.worktree ? `${branch} · ${shortPath(task.worktree)}` : branch, ...(task?.worktree ? { title: task.worktree } : {}) });
+  const branch = inWorktree ? inWorktree.branch : (task?.branch ?? str(a.meta?.gitBranch));
+  if (branch) add({ key: 'branch', value: branch });
   const files = (a.work?.touchedFiles ?? []).slice(0, 5).map((f) => f.path);
   if (files.length) add({ key: 'files', value: L.files(files), title: files.join('\n') });
   const tools = toolCallsLastHour(a.log, ctx.now);

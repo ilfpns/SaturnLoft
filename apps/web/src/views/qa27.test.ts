@@ -53,7 +53,7 @@ describe('qa-27 U5: goal finished → one card per goal', () => {
     expect(doneGoals(running)).toEqual([]);
     const done = running.map((x) => (x.id === 'b' ? { ...x, status: 'done' as const, endedAt: 12 } : x));
     expect(doneGoals(done)).toEqual([{ officeId: 'o1', key: 'o1:g1:2', goal: 'Write the onboarding page', taskId: 'b' }]);
-    expect(withLang('ko', () => ko['gd.done'].replace('{goal}', 'x'))).toBe('x — 끝났어요');
+    expect(withLang('ko', () => ko['gd.done'].replace('{goal}', 'x'))).toBe('목표를 마쳤어요: x');
   });
 });
 
@@ -81,10 +81,11 @@ describe('qa-27 U6/U12/U13/U14', () => {
     expect(html).toContain(ko['rm.addHomeHow']);
     expect(html).not.toContain('aria-modal');
   });
-  it('U13: KO headings are Korean; status chips stay English lowercase', () => {
+  it('U13: KO headings are Korean; status chips are Korean too (dev-85)', () => {
     expect([ko['dov.needsTitle'], ko['dh.now'], ko['tb.todo'], ko['tb.doing'], ko['tb.approval'], ko['tb.done']]).toEqual(['기다리는 에이전트', '일하는 에이전트', '대기', '하는 중', '승인 대기', '끝']);
     expect(ko['rm.needsYou']).toContain('기다리는 에이전트');
-    expect([ko['chip.waiting'], ko['chip.sleeping'], ko['chip.done']]).toEqual([en['chip.waiting'], en['chip.sleeping'], en['chip.done']]);
+    expect([ko['chip.waiting'], ko['chip.sleeping'], ko['chip.done']]).toEqual(['기다리는 중', '쉬는 중', '끝']);
+    expect([en['chip.waiting'], en['chip.sleeping'], en['chip.done']]).toEqual(['waiting', 'sleeping', 'done']);
   });
   it('U14: a project whose agents all finished reads "done", not "sleeping"', () => {
     expect(withLang('en', () => projectStatusLine({ total: 1, working: 0, waiting: 0, errors: 0, done: 1 }))).toContain('done');
