@@ -454,6 +454,33 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
     await rt.stop();
   });
 
+  it('dev2-53: single-task chat goal — [Don\'t] in the chat card holds the task, the chat keeps its failure line for the denied card, nothing re-sends it', async () => {
+    const { h, rt, flow, events } = setup();
+    await rt.start();
+    const turn = await flow.chatTurn('o', 'ns-master');
+    if (isOmaError(turn)) throw new Error('turn');
+    await writeFile(join(root, proposalRel('ns-master', turn.n)), JSON.stringify({ goal: 'Deploy the docs', criteria: ['Docs are live'], roles: ['dev'], tierHint: 'XS' }));
+    await flow.afterChatTurn('o', 'ns-master', turn.n);
+    expect(await flow.accept('o', `ns-master:${turn.n}`, {})).toMatchObject({ data: { state: 'accepted' } });
+    await rt.tick();
+    await drain(rt);
+    h.status.set('ns-dev', 'blocked');
+    h.screens.set('ns-dev', permScreen('npm run deploy'));
+    await rt.tick();
+    await drain(rt);
+    const perm = events.filter((e) => e.id === 'perm:ns-dev').at(-1)!;
+    expect(perm.data).toMatchObject({ state: 'waiting', inChat: true });
+    expect(await flow.answer('o', 'ns-dev', { action: 'deny', fingerprint: (perm.data as unknown as PermissionWait).fingerprint })).toMatchObject({ heldTaskId: 'readme' });
+    h.status.set('ns-dev', 'idle');
+    for (let i = 0; i < 4; i++) await rt.tick();
+    await drain(rt);
+    const line = events.filter((e) => e.id === 'task:readme').at(-1)!;
+    expect(line).toMatchObject({ kind: 'task.failed', taskId: 'readme' }); // the web shows this line as the denied card (isDenied on the task)
+    expect(rt.tasks().find((t) => t.id === 'readme')).toMatchObject({ status: 'failed', reasonMsg: { code: 'task.userDenied' }, attempts: 1 });
+    expect(h.keys).toEqual([['ns-dev', 'esc']]);
+    await rt.stop();
+  });
+
   it('dev2-52: "답하지 않고 닫기 (Esc)" on a choice keeps today\'s behaviour (esc only, the task is not held)', async () => {
     const { h, rt, flow } = setup();
     await rt.start();

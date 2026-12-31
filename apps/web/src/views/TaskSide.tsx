@@ -325,12 +325,17 @@ export function TaskSide({
         <Notice
           tone="err"
           title={
-            <>
-              <b>{t('tb.failedTitle')}</b>
-              {failedStepLabel ? ` — ${failedStepLabel}` : task.attention ? ` — ${attentionLabel(task.attention, herdr, task.reasonMsg?.code)}` : reason ? ` — ${reason}` : ''}
-            </>
+            isDenied(task) ? (
+              // dev2-53 (qa-36): a task the user said no to isn't a failure
+              <b>{t('dn.header')}</b>
+            ) : (
+              <>
+                <b>{t('tb.failedTitle')}</b>
+                {failedStepLabel ? ` · ${failedStepLabel}` : task.attention ? ` · ${attentionLabel(task.attention, herdr, task.reasonMsg?.code)}` : reason ? ` · ${reason}` : ''}
+              </>
+            )
           }
-          sub={(task.attention || failedStepLabel) && reason ? `${reason}${noticeSub ? ` · ${noticeSub}` : ''}` : noticeSub}
+          sub={isDenied(task) ? reason : (task.attention || failedStepLabel) && reason ? `${reason}${noticeSub ? ` · ${noticeSub}` : ''}` : noticeSub}
         />
       ) : task.attention ? (
         <Notice

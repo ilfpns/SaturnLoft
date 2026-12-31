@@ -2060,6 +2060,7 @@ export const en = {
   'mc.permTerminal': "See it in the terminal",
   'mc.permAlways': "\"Always allow\" can only be changed in team settings.",
   'dn.sent': "Sent. The same agent tries another way",
+  'dn.header': "You said no",
   'dn.title': "You said no to this command",
   'dn.held': "It won't be sent again by itself. Ask for another way, or drop the task.",
   'dn.another': "Ask for another way",
