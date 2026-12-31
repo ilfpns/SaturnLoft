@@ -6,6 +6,7 @@ import { relTime } from '../time.ts';
 import { REMOTE } from '../remote/mode.ts';
 import { StatusTile } from '../universe/icons.tsx';
 import { QuestionCard } from '../universe/QuestionCard.tsx';
+import { DeniedCard } from '../universe/DeniedCard.tsx';
 import type { PermissionWait } from '../universe/masterFlow.ts';
 
 /** the short kind word on an inbox row (qa-28 M2) */
@@ -20,6 +21,7 @@ const KIND_KEY: Record<InboxKind, Key> = {
   'contract-review': 'ib.k.contract',
   'goal-escalated': 'ib.k.escalated',
   'task-failed': 'ib.k.failed',
+  'user-denied': 'ib.k.denied',
 };
 const STUCK: ReadonlySet<InboxKind> = new Set(['goal-escalated', 'task-failed']);
 
@@ -46,9 +48,11 @@ export function InboxRow({ item, officeId, project, now, index = 0 }: { item: In
         <span className="dh-warn">{t(KIND_KEY[item.kind])}</span>
         <span className="dh-time">{relTime(item.since, now)}</span>
       </div>
-      <div className="ez-dim ez-ell">{[project, item.why && !item.perm ? msgText(item.why) : undefined].filter(Boolean).join(' · ')}</div>
+      <div className="ez-dim ez-ell">{[project, item.why && !item.perm && !item.denied ? msgText(item.why) : undefined].filter(Boolean).join(' · ')}</div>
       {/* dev2-48: the agent's actual question, answerable right here (laptop) */}
       {!REMOTE && item.kind === 'permission' && item.perm && <QuestionCard officeId={officeId} wait={item.perm as PermissionWait} compact />}
+      {/* dev2-52: the user said no to a command — try another way / drop the task, right here */}
+      {!REMOTE && item.kind === 'user-denied' && item.denied && <DeniedCard officeId={officeId} taskId={item.denied.taskId} command={item.denied.command} />}
       {!REMOTE && (
         <div className="dh-btns">
           <button type="button" className="btn primary" onClick={() => openInboxItem(officeId, item)}>

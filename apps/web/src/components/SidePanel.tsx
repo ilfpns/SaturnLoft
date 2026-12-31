@@ -23,6 +23,7 @@ import { detailText, locale, officeLabel, t } from '../i18n/index.ts';
 import { breakable } from './breakable.tsx';
 import { LucideIcon } from '../universe/icons.tsx';
 import { QuestionCard, useAgentWait } from '../universe/QuestionCard.tsx';
+import { DeniedCard, isDenied } from '../universe/DeniedCard.tsx';
 import { herdrName } from '../agentRole.ts';
 import { focusAgentPane } from '../api.ts';
 
@@ -180,6 +181,11 @@ export function SidePanel({ agentId }: { agentId: string }) {
   const u = agent.usage;
   // dev2-48: a harness pane's real question (parsed from its screen) instead of "herdr: waiting for an answer"
   const wait = useAgentWait(REMOTE ? undefined : officeId, herdrName(agent));
+  // dev2-52: this agent's task the user said no to (latest), with "try another way" / "drop the task"
+  const pane = herdrName(agent);
+  const denied = useStore((s) =>
+    pane && officeId ? s.tasks.filter((x) => x.office === officeId && x.assigneeName === pane && isDenied(x)).sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))[0] : undefined,
+  );
   const question = agent.status === 'waiting-user' ? detailText(agent.detail) : undefined;
 
   return (
@@ -199,6 +205,11 @@ export function SidePanel({ agentId }: { agentId: string }) {
             <>
               <AgentRoleBlock agent={agent} />
               <EzStatus agent={agent} now={now} />
+              {denied && officeId && !REMOTE && (
+                <div className="ez-card ez-question">
+                  <DeniedCard officeId={officeId} taskId={denied.id} command={denied.deniedCommand ?? ''} />
+                </div>
+              )}
               {!(wait && officeId) && <AgentFactsCard agent={agent} now={now} />}
               {wait && officeId ? (
                 <div className="ez-card ez-question">

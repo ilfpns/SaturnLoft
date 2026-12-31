@@ -162,6 +162,8 @@ export interface Task {
   planRepairs?: number;
   /** how many times the user rejected this task's change (P2) — subtracted from attempts for replan/escalation (qa-26 N3) */
   userRejects?: number;
+  /** dev2-51 (qa-35 N1): the command the user said no to from the app — the task is held (no silent retry); the "try another way" note starts with it */
+  deniedCommand?: string;
   /** 계획이 고른 역할이 오피스에 없어 다른 역할로 보냈을 때 원래 역할 */
   plannedRole?: string;
   /** 사용자가 고친 계획 Task — 재계획이 바꾸지 않는다 */

@@ -213,7 +213,9 @@ export type InboxKind =
   | 'plan-preview'
   | 'contract-review'
   | 'goal-escalated'
-  | 'task-failed';
+  | 'task-failed'
+  /** dev2-51: the user said no to an agent's command; the task waits for "try another way" or "drop it" */
+  | 'user-denied';
 
 /** 항목의 버튼 하나: 이 API를 부르면 답이 된다 (웹은 label만 그린다) */
 export interface InboxAction {
@@ -252,6 +254,8 @@ export interface InboxItem {
   settingsPending?: boolean;
   /** permission: the parsed question, so the inbox row can show it and answer a choice (dev2-48) */
   perm?: PermissionWait;
+  /** user-denied: the held task and the refused command (the row offers "try another way" / "drop the task") */
+  denied?: { taskId: string; command: string; agent?: string };
 }
 
 /** Master 머리 상태 칩 (서버가 정한다, 영어 소문자 그대로) */

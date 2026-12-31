@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { REMOTE } from '../remote/mode.ts';
 import { QuestionCard, useAgentWait } from '../universe/QuestionCard.tsx';
+import { DeniedCard, isDenied } from '../universe/DeniedCard.tsx';
 import type { AgentSource, HerdrCheck, Task, TaskAttention, TaskFiles, TaskPatch, TaskPhase, TaskStatus } from '@oma/shared';
 import { decideProtected, fetchHarness, fetchProtectedDiff, fetchTaskFiles, patchOfficeTask, restartTaskBranch } from '../api.ts';
 import { useStore } from '../store.ts';
@@ -355,6 +356,11 @@ export function TaskSide({
         <div className="ez-card ts-summary">
           <Label>{t('ts.summary')}</Label>
           <ResultSummary text={task.summary} {...(task.resultPath ? { onDetail: () => onFiles('detail') } : {})} />
+        </div>
+      )}
+      {isDenied(task) && !REMOTE && (
+        <div className="ez-card ts-question">
+          <DeniedCard officeId={officeId} taskId={task.id} command={task.deniedCommand ?? ''} onDone={(what) => onToast(what === 'skip' ? t('ts.skippedToast') : t('dn.sent'), 'ok')} />
         </div>
       )}
       {wait && !REMOTE && (

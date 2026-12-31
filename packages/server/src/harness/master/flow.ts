@@ -894,7 +894,7 @@ export class MasterFlow {
    * - choose = that option's number (a visible option of a choice question); a "Type something" option also types `text`
    *   (`pane send-text`, one line) and Enter
    */
-  async answer(officeId: string, agent: string, body: unknown): Promise<PermissionWait & { answered: 'allowed' | 'denied' | 'answered' } | OmaError> {
+  async answer(officeId: string, agent: string, body: unknown): Promise<PermissionWait & { answered: 'allowed' | 'denied' | 'answered'; heldTaskId?: string } | OmaError> {
     const b = (typeof body === 'object' && body !== null ? body : {}) as { action?: unknown; fingerprint?: unknown; option?: unknown; text?: unknown };
     if (b.action !== 'allow' && b.action !== 'deny' && b.action !== 'choose') return omaError(400, msg('perm.badAction'));
     // dev2-51: the typed text is checked before anything is read, so an input error never depends on what the screen shows now
@@ -946,11 +946,22 @@ export class MasterFlow {
       await this.opts.herdr(['agent', 'send-keys', agent, 'enter'], HERDR_MS);
     }
     const answered = b.action === 'allow' ? ('allowed' as const) : b.action === 'deny' ? ('denied' as const) : ('answered' as const);
+    // dev2-51 (qa-35 N1, user decision): a "no" to a permission holds that pane's task as "내가 거절함" — no silent retry, not a
+    // failure toward replan; the user picks "try another way" or "drop the task"
+    let heldTaskId: string | undefined;
+    if (b.action === 'deny' && w.kind !== 'choice') {
+      const rt = await this.opts.runtime(officeId);
+      const task = isOmaError(rt) ? undefined : rt.tasks().find((t) => t.status === 'running' && t.assigneeName === agent);
+      if (task && !isOmaError(rt)) {
+        const held = await rt.userDenied(task.id, w.command);
+        if (!('error' in held)) heldTaskId = task.id;
+      }
+    }
     this.opts.log?.('master permission answered', { office: officeId, agent, tool: w.tool, kind: w.kind, answered, ...(b.action === 'choose' ? { option: b.option } : {}) });
     const s = await this.state(officeId);
     if (!isOmaError(s)) await this.clearPermission(officeId, s, agent, answered);
     this.watch(officeId, agent); // a follow-up question on the same pane shows up without a task change
-    return { ...MasterFlow.wire(w), answered };
+    return { ...MasterFlow.wire(w), answered, ...(heldTaskId ? { heldTaskId } : {}) };
   }
 }
 

@@ -396,6 +396,82 @@ describe('NS1a Master flow (fake herdr, real git)', () => {
     await rt.stop();
   });
 
+  it('dev2-52 (qa-35 N1): [안 돼요] sends esc and holds the task as "내가 거절함" — no re-dispatch, no replan; rework sends the note; skip drops it', async () => {
+    const { h, rt, flow } = setup();
+    await rt.start();
+    await rt.plan('API goal');
+    await rt.tick();
+    await drain(rt);
+    const prompts = () => h.keys.length; // keys = send-keys only; dispatches are counted through the task below
+    h.status.set('ns-dev', 'blocked');
+    h.screens.set('ns-dev', permScreen('npm run deploy'));
+    await rt.tick();
+    await drain(rt);
+    const w = (await flow.permissions('o')) as { waits: PermissionWait[] };
+    const fp = w.waits.find((x) => x.agent === 'ns-dev')!.fingerprint;
+    const r = await flow.answer('o', 'ns-dev', { action: 'deny', fingerprint: fp });
+    expect(r).toMatchObject({ answered: 'denied', heldTaskId: 'readme' });
+    expect(h.keys).toEqual([['ns-dev', 'esc']]);
+    const task = () => rt.tasks().find((t) => t.id === 'readme')!;
+    expect(task()).toMatchObject({ status: 'failed', attention: 'needs-human', deniedCommand: 'npm run deploy', userRejects: 1, reasonMsg: { code: 'task.userDenied', params: { command: 'npm run deploy' } } });
+    const attempts = task().attempts;
+    // the pane goes idle after esc; ticks, a late result file and time passing don't send it again or count it as a failure
+    h.screens.set('ns-dev', 'Interrupted · What should Claude do instead?\n────────\n❯ \n────────\n  ? for shortcuts');
+    h.status.set('ns-dev', 'idle');
+    await writeFile(join(root, task().resultPath!), '# Summary\nstopped\ndev failed\n');
+    await rt.checkResult(task().resultPath!);
+    for (let i = 0; i < 3; i++) await rt.tick();
+    await drain(rt);
+    expect(task()).toMatchObject({ status: 'failed', reasonMsg: { code: 'task.userDenied' }, attempts });
+    expect(h.status.get('ns-dev')).toBe('idle'); // nothing was prompted
+    expect(rt.tasks().some((t) => t.kind === 'replan')).toBe(false);
+    expect(prompts()).toBe(1);
+    // the inbox has its own row with the command (not a worker failure)
+    const ib = await flow.inbox('o');
+    if (isOmaError(ib)) throw new Error('inbox');
+    expect(ib.items.find((i) => i.id === 'denied:readme')).toMatchObject({ kind: 'user-denied', denied: { taskId: 'readme', command: 'npm run deploy', agent: 'ns-dev' }, secondary: { body: { status: 'skipped' } } });
+    expect(ib.items.some((i) => i.kind === 'task-failed')).toBe(false);
+    // [다른 방법으로 해 보라고 하기] → the existing rework with the note: back in the queue on the same pane, the note in the next instruction
+    const note = '이 명령은 하지 말고 다른 방법으로 해 주세요: npm run deploy';
+    expect(await flow.rework('o', { taskId: 'readme', text: note })).toMatchObject({ status: 'queued', pin: 'ns-dev' });
+    expect(task().deniedCommand).toBeUndefined();
+    expect(task().lastFailure).toContain(note);
+    await rt.tick();
+    await drain(rt);
+    expect(task()).toMatchObject({ status: 'running', assigneeName: 'ns-dev' });
+    expect(await readFile(join(root, task().instructionPath!), 'utf8')).toContain(note);
+    // a second "no" → held again; [작업 빼기] → skipped
+    h.status.set('ns-dev', 'blocked');
+    h.screens.set('ns-dev', permScreen('npm run deploy -- --force'));
+    await rt.tick();
+    await drain(rt);
+    const fp2 = ((await flow.permissions('o')) as { waits: PermissionWait[] }).waits.find((x) => x.agent === 'ns-dev')!.fingerprint;
+    expect(await flow.answer('o', 'ns-dev', { action: 'deny', fingerprint: fp2 })).toMatchObject({ heldTaskId: 'readme' });
+    expect(task()).toMatchObject({ status: 'failed', userRejects: 2 });
+    expect(await rt.patch('readme', { status: 'skipped' })).toMatchObject({ status: 'skipped' });
+    await rt.tick();
+    expect(task().status).toBe('skipped');
+    await rt.stop();
+  });
+
+  it('dev2-52: "답하지 않고 닫기 (Esc)" on a choice keeps today\'s behaviour (esc only, the task is not held)', async () => {
+    const { h, rt, flow } = setup();
+    await rt.start();
+    await rt.plan('g');
+    await rt.tick();
+    await drain(rt);
+    h.status.set('ns-dev', 'blocked');
+    h.screens.set('ns-dev', CLAUDE_CHOICE);
+    await rt.tick();
+    await drain(rt);
+    const fp = ((await flow.permissions('o')) as { waits: PermissionWait[] }).waits.find((x) => x.agent === 'ns-dev')!.fingerprint;
+    const r = await flow.answer('o', 'ns-dev', { action: 'deny', fingerprint: fp });
+    expect(r).toMatchObject({ answered: 'denied' });
+    expect((r as { heldTaskId?: string }).heldTaskId).toBeUndefined();
+    expect(rt.tasks().find((t) => t.id === 'readme')!.status).toBe('running');
+    await rt.stop();
+  });
+
   it('dev2-48: the card follows the screen — answered in the terminal → gone; a different question → refreshed', async () => {
     const { h, rt, flow, events } = setup(15);
     await rt.start();
