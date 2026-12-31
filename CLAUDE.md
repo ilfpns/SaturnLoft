@@ -17,6 +17,7 @@ Three Claude Code sessions split the work inside one herdr tab. Roles are identi
 
 | `oma-qa` | Developer tab, right column (middle) | `.claude/agents/qa.md` | Isolated app instance (server 4417, web 5373), e2e + suites, bug reports `.herdr/tasks/qa-<N>-result.md`. No code edits, no git writes. |
 | `oma-onboard` | tab "Onboarding" (worktree `../Oh-my-Agents.wt/onboard`) | `.claude/agents/onboarding.md` | First-run onboarding page/flow for non-developers. Tasks `onb-<N>.md`. No git writes. |
+| `oma-app` | tab "App" (worktree `../Oh-my-Agents.wt/app`) | `.claude/agents/app-builder.md` | Downloadable desktop app (Tauri v2 + same web UI + server sidecar), full parity and responsive. Tasks `app-<N>.md`. No git writes; git-keeper commits after each step. |
 | `oma-manager` | tab "Manager" | `.claude/agents/manager.md` | Schedule manager on Notion Calendar (Korean with the user). Writes to calendars only after user confirmation. |
 
 herdr tabs: **Developer** (master/dev/git), **Harness**, **Design**, plus private tabs kept outside the repo. Harness/design agents never task dev/git directly — they hand plans/briefs to the master, who turns them into dev tasks.
