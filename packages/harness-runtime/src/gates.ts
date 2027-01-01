@@ -20,6 +20,31 @@ const tailOf = (s: string) => {
 };
 
 /**
+ * dev2-57 (qa-39 B1): the program the shell couldn't find, from its own message — `sh: npm: command not found`,
+ * `/bin/sh: 1: pnpm: not found`, `zsh: command not found: npm`, `env: node: No such file or directory`. Else the command's first word
+ */
+const SHELL_WORDS: ReadonlySet<string> = new Set(['exit', 'cd', 'test', 'true', 'false', 'export', 'set', 'eval', 'exec', 'command', 'env', 'sh', 'bash', 'zsh', 'if', 'for', 'while', 'time', 'sudo']);
+
+export function missingTool(output: string, command: string): string | undefined {
+  const name = /[\w.@+-]+/.source;
+  const pats = [new RegExp(`command not found: (${name})`), new RegExp(`(${name}): (?:command )?not found`), new RegExp(`env: (${name}): No such file or directory`), new RegExp(`(${name}): No such file or directory`)];
+  for (const re of pats) {
+    const m = re.exec(output);
+    if (m?.[1] && !/^\d+$/.test(m[1]) && !/^(sh|bash|zsh|dash)$/.test(m[1])) return m[1];
+  }
+  const first = command.trim().split(/\s+/)[0]?.replace(/^.*\//, '');
+  // a shell builtin / wrapper isn't "the missing program" (`exit 127`, `env X=1 npm test`) → the plain "can't run" line
+  return first && /^[\w.@+-]+$/.test(first) && !SHELL_WORDS.has(first) ? first : undefined;
+}
+
+/** exit 127 (not found) / 126 (can't execute), or a spawn error: the command never ran */
+const cantRunOf = (code: number | null, output: string, command: string, spawnFailed = false): TaskTestResult['cantRun'] => {
+  if (!spawnFailed && code !== 127 && code !== 126) return undefined;
+  const tool = missingTool(output, command);
+  return tool ? { tool } : {};
+};
+
+/**
  * 오피스 테스트 명령을 worktree에서 셸로 실행한다 (사용자가 온보딩에서 정한 명령).
  * 빈 명령은 통과. 시간이 지나면 프로세스 그룹째 끈다.
  */
@@ -37,7 +62,7 @@ export const runTestCommand: TestRunner = (command, cwd, timeoutMs) =>
     try {
       child = spawn(command, { cwd, shell: true, detached: process.platform !== 'win32', env: { ...process.env, CI: '1', FORCE_COLOR: '0' }, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (e) {
-      return resolve({ ok: false, command, code: null, tail: `실행 실패: ${(e as Error).message}`, ms: Date.now() - start });
+      return resolve({ ok: false, command, code: null, tail: `실행 실패: ${(e as Error).message}`, ms: Date.now() - start, cantRun: cantRunOf(null, '', command, true)! });
     }
     child.stdout?.on('data', keep);
     child.stderr?.on('data', keep);
@@ -56,12 +81,14 @@ export const runTestCommand: TestRunner = (command, cwd, timeoutMs) =>
     timer.unref?.();
     child.on('error', (e) => {
       clearTimeout(timer);
-      resolve({ ok: false, command, code: null, tail: tailOf(`${out}\n실행 실패: ${e.message}`), ms: Date.now() - start });
+      resolve({ ok: false, command, code: null, tail: tailOf(`${out}\n실행 실패: ${e.message}`), ms: Date.now() - start, cantRun: cantRunOf(null, out, command, true)! });
     });
     child.on('close', (code) => {
       clearTimeout(timer);
       const r: TaskTestResult = { ok: !timedOut && code === 0, command, code: timedOut ? null : code, tail: tailOf(timedOut ? `${out}\n(시간 초과: ${Math.round(timeoutMs / 60_000)}분)` : out), ms: Date.now() - start };
       if (timedOut) r.timedOut = true;
+      const cant = timedOut ? undefined : cantRunOf(code, out, command);
+      if (cant) r.cantRun = cant;
       resolve(r);
     });
   });

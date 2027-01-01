@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { RoleDef, Task } from '@oma/shared';
 import { validateConfig } from '@oma/harness-core';
-import { parseBlocking, runTestCommand } from './gates.ts';
+import { missingTool, parseBlocking, runTestCommand } from './gates.ts';
 import { renderInstruction } from './instruction.ts';
 import { detectClaudeLimit, detectLimitText, LIMIT_COOLDOWN_MS, OVERLOADED_COOLDOWN_MS } from './rateLimit.ts';
 import { depsSatisfied } from './runtime.ts';
@@ -87,6 +87,20 @@ describe('gate helpers', () => {
     const slow = await runTestCommand('sleep 5', root, 200);
     expect(slow).toMatchObject({ ok: false, code: null, timedOut: true });
     expect(await runTestCommand('  ', root, 1000)).toMatchObject({ ok: true, command: '' });
+  });
+
+  it('dev2-57 (qa-39 B1): a test command that cannot run (exit 127, not found) says which program is missing; a failing test does not', async () => {
+    const gone = await runTestCommand('oma-no-such-tool-xyz test', root, 10_000);
+    expect(gone).toMatchObject({ ok: false, code: 127, cantRun: { tool: 'oma-no-such-tool-xyz' } });
+    expect((await runTestCommand('echo boom >&2; exit 3', root, 10_000)).cantRun).toBeUndefined();
+    expect((await runTestCommand('exit 127', root, 10_000)).cantRun).toEqual({}); // a shell builtin isn't "the missing program"
+    // what shells and env print
+    expect(missingTool('sh: npm: command not found\n', 'npm test')).toBe('npm');
+    expect(missingTool('/bin/sh: 1: pnpm: not found', 'pnpm -r test')).toBe('pnpm');
+    expect(missingTool('zsh: command not found: npm', 'npm test')).toBe('npm');
+    expect(missingTool('env: node: No such file or directory', 'npx vitest')).toBe('node');
+    expect(missingTool('', 'yarn test')).toBe('yarn');
+    expect(missingTool('', 'env CI=1 npm test')).toBeUndefined();
   });
 
   it('config testTimeoutMin and overloaded cooldown (2 min)', () => {

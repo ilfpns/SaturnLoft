@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { access, mkdir, rename, writeFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { dayKey, DAILY_CAPS, DEFAULT_ORCHESTRATION, goalTitle, joinDot, koText, msg, noTestCommand, orchestrationOf, ranTests, textOf, type DailyCaps, type HarnessOrchestration, type AcceptanceList, type EscalationCode, type HarnessGoal, type Msg, type MsgParam, type SrvCode, type TaskGraph } from '@oma/shared';
-import type { Gate, GateDetail, GateKind, HarnessBudget, HarnessConfig, HarnessRuntimeState, IntegrationCarried, IntegrationPreview, OfficeTasks, RoleDef, RoleKind, SummaryLang, Task, TaskAttention, TaskPatch } from '@oma/shared';
+import type { Gate, GateDetail, GateKind, HarnessBudget, HarnessConfig, HarnessRuntimeState, IntegrationCarried, IntegrationPreview, OfficeTasks, RoleDef, RoleKind, SummaryLang, Task, TaskAttention, TaskPatch, TaskTestResult } from '@oma/shared';
 import { assign, canRunAlongside, candidates, catalogRoles, clearDecision, contextRatio, isRoleAgent, foldedMatch, isBroadGlob, isGatedPath, isProtectedPath, issueCodes, issuesText, overlappingGlobs, planOffice, planTaskFields, route, type Candidate, type Harness, type HarnessContext, type HerdrPane, type PlanIssue } from '@oma/harness-core';
 import { budgetState, officeCostToday } from './budget.ts';
 import type { HerdrDispatcher } from './dispatcher.ts';
@@ -177,6 +177,11 @@ const USER_REJECT_CODES: ReadonlySet<string> = new Set(['task.protectedRejected'
  * or drops it
  */
 export const userHeld = (t: Pick<Task, 'status' | 'reasonMsg'>): boolean => t.status === 'failed' && t.reasonMsg?.code === 'task.userDenied';
+/** dev2-57 (qa-39 B1): the test command couldn't run on this computer — a setup problem the user fixes (not the worker, not a replan) */
+export const SETUP_CODES: ReadonlySet<string> = new Set(['task.testCantRun', 'task.testCantRunCmd']);
+export const setupHeld = (t: Pick<Task, 'status' | 'reasonMsg'>): boolean => t.status === 'failed' && !!t.reasonMsg && SETUP_CODES.has(t.reasonMsg.code);
+/** the test result's own "couldn't run" sentence */
+export const cantRunMsg = (r: Pick<TaskTestResult, 'command'> & { cantRun?: TaskTestResult['cantRun'] }): Msg => (r.cantRun?.tool ? msg('task.testCantRun', { tool: r.cantRun.tool }) : msg('task.testCantRunCmd', { command: r.command.slice(0, 120) }));
 
 /** 목표 이벤트: 계획에서 온 Task 하나가 끝남(성공·실패·재시도) */
 interface GoalEvent {
@@ -818,7 +823,7 @@ export class HarnessRuntime {
     if (task.status !== 'done' && !failed) return;
     const code = task.reasonMsg?.code;
     // qa-26 N3 (master decision): the user saying no isn't a worker failure — it never counts toward replan or escalation
-    if (failed && code && USER_REJECT_CODES.has(code)) return;
+    if (failed && code && (USER_REJECT_CODES.has(code) || SETUP_CODES.has(code))) return;
     const kind = !failed
       ? undefined
       : task.attention === 'merge-conflict'
@@ -1439,7 +1444,7 @@ export class HarnessRuntime {
     const fallback = defaultRole(roles);
     const mine = new Map(this.state.tasks.filter((t) => t.planGoalId === goal.goalId && !t.kind && !t.contractOf).map((t) => [t.id, t]));
     const dropped = this.droppedReviews(graph, names);
-    const keep = (t: Task) => t.status === 'done' || t.status === 'running' || t.status === 'skipped' || t.pinnedByUser || t.attention === 'contract-review' || t.attention === 'protected-review' || userHeld(t);
+    const keep = (t: Task) => t.status === 'done' || t.status === 'running' || t.status === 'skipped' || t.pinnedByUser || t.attention === 'contract-review' || t.attention === 'protected-review' || userHeld(t) || setupHeld(t);
     const now = this.now();
     const batch = { id: goal.planTaskId, goal: goal.goal, title: goalTitle(goal.goal) };
     const ids = new Set(this.state.tasks.map((t) => t.id));
@@ -1986,7 +1991,7 @@ export class HarnessRuntime {
   private maybeVerify(goal: HarnessGoal, acc: AcceptanceList): boolean {
     if (this.verifying.has(goal.goalId)) return false;
     const mine = this.state.tasks.filter((t) => t.planGoalId === goal.goalId && !t.kind);
-    if (!mine.length || mine.some((t) => t.status === 'queued' || t.status === 'running' || t.status === 'pending' || userHeld(t))) return false;
+    if (!mine.length || mine.some((t) => t.status === 'queued' || t.status === 'running' || t.status === 'pending' || userHeld(t) || setupHeld(t))) return false;
     if (acc.criteria.some((c) => !c.passes && c.verify !== 'test')) return false;
     Object.assign(goal, { state: 'verifying', updatedAt: this.now() });
     this.verifying.add(goal.goalId);
@@ -2007,6 +2012,13 @@ export class HarnessRuntime {
     const cwd = this.wt && (await access(integ).then(() => true, () => false)) ? integ : this.root;
     if (this.fenced) return;
     const result = await (this.opts.runTest ?? runTestCommand)(cfg?.testCommand ?? '', cwd, (cfg?.testTimeoutMin ?? TEST_TIMEOUT_MIN) * 60_000);
+    if (!result.ok && result.cantRun) {
+      // dev2-57: the goal's final tests can't run on this computer — ask the user; no failed round, no replan loop
+      goal.state = 'running';
+      this.escalate(goal, 'test-setup', {}, true, cantRunMsg(result));
+      await this.writeProgress(goal);
+      return;
+    }
     const done = new Set(mine.filter((t) => t.status === 'done').flatMap((t) => t.covers ?? []));
     if (result.ok) await this.markPasses(goal.goalId, (c) => c.verify === 'test' && done.has(c.id), 'goal:tests');
     const acc = await this.storedAcceptance(goal.goalId);
@@ -2131,6 +2143,17 @@ export class HarnessRuntime {
       if (task.status !== 'running' || task.phase !== 'test') return; // 사이에 사람이 바꿈
       this.update(task, { test: result });
       this.opts.log?.('harness test gate', { office: this.officeId, task: task.id, ok: result.ok, code: result.code, ms: result.ms });
+      if (!result.ok && result.cantRun) {
+        // dev2-57 (qa-39 B1): the command itself can't run here (npm not found…) — not the worker's failure: no retry, no
+        // replan round; the user fixes the setup and presses [다시 시도]
+        this.watches.delete(task.id);
+        if (task.assigneeName) await this.narrowGuard(task.assigneeName, task);
+        if (task.assignee) this.opts.onAssign?.(task.assignee, null);
+        this.update(task, { status: 'failed', attention: 'needs-human', ...reasonOf(cantRunMsg(result)), fallbackOutput: result.tail, endedAt: this.now() }, ['phase', 'screenTail']);
+        this.opts.log?.('harness test command could not run', { office: this.officeId, task: task.id, tool: result.cantRun.tool, code: result.code });
+        await this.persist();
+        return;
+      }
       if (!result.ok) {
         // 실패 사유(출력 끝)를 붙여 재시도 체인으로 (D16)
         const why = result.timedOut ? msg('task.testTimeout') : msg('task.testFailed', { code: result.code ?? '?' });

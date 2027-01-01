@@ -15,8 +15,14 @@ export const NEEDS_ME: ReadonlySet<TaskAttention> = new Set(['approval-waiting',
  * 대기·막힘(pending/queued) → 할 일, running → 진행 중, 실패 → 진행 중(빨강 줄),
  * 사람 승인·답을 기다림(NEEDS_ME) → 내 승인 필요, done/skipped → 끝남.
  */
+/** dev2-57 (qa-39 A1): its test gate failed or couldn't run — a failure to fix, not something to approve */
+const TEST_CODES: ReadonlySet<string> = new Set(['task.testFailed', 'task.testTimeout', 'task.testCantRun', 'task.testCantRunCmd']);
+export const testGateFailed = (task: Pick<Task, 'status' | 'test' | 'reasonMsg'>): boolean => task.status === 'failed' && (task.test?.ok === false || (!!task.reasonMsg && TEST_CODES.has(task.reasonMsg.code)));
+
 export function boardColumn(task: Task): BoardColumn {
   if (task.status === 'done' || task.status === 'skipped') return 'done';
+  // qa-39 A1: a failed test gate sits with the failed work (red, first in "doing"), never in "approval"
+  if (testGateFailed(task)) return 'doing';
   if (task.attention && NEEDS_ME.has(task.attention)) return 'approval';
   // a contract the user is asked to confirm before work starts (an inbox item, qa-29 N2)
   if (task.attention === 'contract-review' && task.status === 'pending') return 'approval';
