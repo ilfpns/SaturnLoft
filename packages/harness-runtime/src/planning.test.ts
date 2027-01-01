@@ -181,8 +181,11 @@ describe('lead planner (H7b)', () => {
     // 두 번째도 틀림 (파일 하나 없음)
     t = await answer(rt, h, p!.id, acc, undefined);
     expect(t).toMatchObject({ status: 'failed', attention: 'plan-invalid' });
-    expect(t.reason).toContain('file-missing');
-    expect(t.reason).toContain('-plan.json was not written');
+    // qa-40 m8: plain words for the user; the raw code and the English line stay for the planner
+    expect(t.reason).toBe('고친 계획도 검사를 통과하지 못했어요: 계획 파일 하나가 만들어지지 않았어요. 내가 판단해야 해요');
+    expect(t.reason).not.toMatch(/file-missing|[a-z]+-[a-z]+/);
+    expect(t.lastFailure).toContain('file-missing');
+    expect(t.lastFailure).toContain('-plan.json was not written');
     expect(rt.tasks().filter((x) => !x.kind)).toEqual([]);
     await rt.stop();
   });

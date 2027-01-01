@@ -3,7 +3,7 @@ import { access, mkdir, rename, writeFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { dayKey, DAILY_CAPS, DEFAULT_ORCHESTRATION, goalTitle, joinDot, koText, msg, noTestCommand, orchestrationOf, ranTests, textOf, type DailyCaps, type HarnessOrchestration, type AcceptanceList, type EscalationCode, type HarnessGoal, type Msg, type MsgParam, type SrvCode, type TaskGraph } from '@oma/shared';
 import type { Gate, GateDetail, GateKind, HarnessBudget, HarnessConfig, HarnessRuntimeState, IntegrationCarried, IntegrationPreview, OfficeTasks, RoleDef, RoleKind, SummaryLang, Task, TaskAttention, TaskPatch, TaskTestResult } from '@oma/shared';
-import { assign, canRunAlongside, candidates, catalogRoles, clearDecision, contextRatio, isRoleAgent, foldedMatch, isBroadGlob, isGatedPath, isProtectedPath, issueCodes, issuesText, overlappingGlobs, planOffice, planTaskFields, route, type Candidate, type Harness, type HarnessContext, type HerdrPane, type PlanIssue } from '@oma/harness-core';
+import { assign, canRunAlongside, candidates, catalogRoles, clearDecision, contextRatio, isRoleAgent, foldedMatch, isBroadGlob, isGatedPath, isProtectedPath, issueCodes, issuesText, overlappingGlobs, planOffice, planTaskFields, route, type Candidate, type Harness, type HarnessContext, type HerdrPane, type PlanIssue, type PlanIssueCode } from '@oma/harness-core';
 import { budgetState, officeCostToday } from './budget.ts';
 import type { HerdrDispatcher } from './dispatcher.ts';
 import { codexScreenResult, instructionRel, maxInstructionN, promptText, renderInstruction, resultMark, resultRel, TASKS_DIR } from './instruction.ts';
@@ -180,6 +180,43 @@ export const userHeld = (t: Pick<Task, 'status' | 'reasonMsg'>): boolean => t.st
 /** dev2-57 (qa-39 B1): the test command couldn't run on this computer — a setup problem the user fixes (not the worker, not a replan) */
 export const SETUP_CODES: ReadonlySet<string> = new Set(['task.testCantRun', 'task.testCantRunCmd']);
 export const setupHeld = (t: Pick<Task, 'status' | 'reasonMsg'>): boolean => t.status === 'failed' && !!t.reasonMsg && SETUP_CODES.has(t.reasonMsg.code);
+
+/** qa-40 m8: each plan-check code in plain words (the raw codes and the English line stay in lastFailure for the planner) */
+export const PLAN_ISSUE_MSG = {
+  'file-missing': 'plan.issue.file-missing',
+  'file-refused': 'plan.issue.file-refused',
+  'json': 'plan.issue.json',
+  'schema': 'plan.issue.schema',
+  'goal-mismatch': 'plan.issue.goal-mismatch',
+  'tier-mismatch': 'plan.issue.tier-mismatch',
+  'criterion-id-duplicate': 'plan.issue.criterion-id-duplicate',
+  'pinned-changed': 'plan.issue.pinned-changed',
+  'task-id-duplicate': 'plan.issue.task-id-duplicate',
+  'dep-missing': 'plan.issue.dep-missing',
+  'dep-cycle': 'plan.issue.dep-cycle',
+  'size-l': 'plan.issue.size-l',
+  'covers-unknown': 'plan.issue.covers-unknown',
+  'criterion-uncovered': 'plan.issue.criterion-uncovered',
+  'tier-task-cap': 'plan.issue.tier-task-cap',
+  'tier-specialist-cap': 'plan.issue.tier-specialist-cap',
+  'role-unknown': 'plan.issue.role-unknown',
+  'role-not-declared': 'plan.issue.role-not-declared',
+  'owns-missing': 'plan.issue.owns-missing',
+  'owns-readonly': 'plan.issue.owns-readonly',
+  'owns-overlap': 'plan.issue.owns-overlap',
+  'owns-protected': 'plan.issue.owns-protected',
+  'owns-protected-gated': 'plan.issue.owns-protected-gated',
+  'owns-outside-role': 'plan.issue.owns-outside-role',
+  'owns-broad': 'plan.issue.owns-broad',
+  'interface-order': 'plan.issue.interface-order',
+  'effort-over-size': 'plan.issue.effort-over-size',
+} as const satisfies Record<PlanIssueCode, SrvCode>;
+/** the first error in plain words, "(그 밖에 N개)" when more kinds failed */
+export function planIssuesMsg(issues: readonly PlanIssue[]): Msg {
+  const codes = issueCodes(issues) as PlanIssueCode[];
+  const what = msg(PLAN_ISSUE_MSG[codes[0] ?? 'schema']);
+  return codes.length > 1 ? msg('plan.issueMore', { what, n: codes.length - 1 }) : what;
+}
 /** the test result's own "couldn't run" sentence */
 export const cantRunMsg = (r: Pick<TaskTestResult, 'command'> & { cantRun?: TaskTestResult['cantRun'] }): Msg => (r.cantRun?.tool ? msg('task.testCantRun', { tool: r.cantRun.tool }) : msg('task.testCantRunCmd', { command: r.command.slice(0, 120) }));
 
@@ -1496,19 +1533,18 @@ export class HarnessRuntime {
       // 같은 담당에게 한 번만 다시 (오류 코드·위치를 신뢰하지 않는 블록으로 지시에 붙인다)
       this.update(
         task,
-        { ...extra, status: 'queued', planRepairs: repairs + 1, lastFailure: issuesText(issues), ...(task.assigneeName ? { pin: task.assigneeName } : {}), ...reasonOf(msg('task.planRepair', { codes })) },
+        { ...extra, status: 'queued', planRepairs: repairs + 1, lastFailure: issuesText(issues), ...(task.assigneeName ? { pin: task.assigneeName } : {}), ...reasonOf(msg('task.planRepairWhy', { what: planIssuesMsg(issues) })) },
         ['attention', 'endedAt', 'screenTail'],
       );
       return;
     }
-    const first = issues.find((i) => i.severity === 'error');
     this.update(task, {
       ...extra,
       status: 'failed',
       endedAt: this.now(),
       attention: 'plan-invalid',
       lastFailure: issuesText(issues),
-      ...reasonOf(msg('task.planInvalid', { codes, first: first ? `${first.path}: ${first.message}`.slice(0, 200) : '' })),
+      ...reasonOf(msg('task.planInvalidWhy', { what: planIssuesMsg(issues) })),
     });
   }
 

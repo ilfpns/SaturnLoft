@@ -69,6 +69,8 @@ export interface HarnessAttentionItem {
   step?: StepId;
   /** gate-failed: stopped before merging — changed files outside its area (qa-28 N4) */
   outside?: true;
+  /** gate-failed: the test command never ran (qa-40 m2) */
+  cantRun?: true;
   /** gate-pending: 가장 오래 기다린 승인 게이트 종류 (질문 문구) */
   gate?: GateKind;
   /** gate-pending: 기다리는 게이트 수 */
@@ -156,6 +158,7 @@ export function harnessAttentionItems(
       const step = taskTimeline(t).find((s) => s.state === 'failed');
       if (step && step.id !== 'work' && step.id !== 'assigned') item.step = step.id;
       if (step?.outside) item.outside = true;
+      if (step?.cantRun) item.cantRun = true;
     }
     out.push(item);
   }

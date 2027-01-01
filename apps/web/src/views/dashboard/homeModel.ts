@@ -2,7 +2,7 @@ import { ADAPTER_DETAIL, costToday, dayKey, DAILY_KEEP_DAYS, weekDayKeys, type A
 import { toneOf, type Tone } from '../../components/ui.tsx';
 import { officeOf, type OfficeSummary } from '../../offices.ts';
 import { detailText } from '../../i18n/index.ts';
-import { planetProgress, tokensToday } from '../../universe/model.ts';
+import { goalScope, planetProgress, tokensToday } from '../../universe/model.ts';
 import { goalPanel } from '../taskGoal.ts';
 import { blockGoal } from '../blockModel.ts';
 import { sourceName } from '../../easy.ts';
@@ -121,9 +121,15 @@ export function homeModel(input: {
   const live = Object.values(input.agents).filter((a) => a.status !== 'offline');
   const leads = new Set(input.offices.map((o) => o.mainId).filter(Boolean));
 
+  // dev-90 (qa-40 M1): a row's ring counts only its project's current goal, like the planet rings
+  const scopes = new Map<string, ReadonlySet<string> | undefined>();
+  const scopeOf = (office: string) => {
+    if (!scopes.has(office)) scopes.set(office, goalScope(input.tasks.filter((x) => x.office === office)));
+    return scopes.get(office);
+  };
   const rows: NowRow[] = live.map((a) => {
     const mine = input.tasks.filter((x) => x.assignee === a.id);
-    const progress = planetProgress(mine, undefined);
+    const progress = planetProgress(mine, scopeOf(officeOf(a).id));
     const task = detailText(a.detail);
     return { id: a.id, name: a.name, project: officeOf(a).name, tone: toneOf(a.status), lead: leads.has(a.id), ...(task ? { task } : {}), ...(progress !== undefined ? { progress } : {}) };
   });

@@ -37,6 +37,7 @@ import { goalPanel } from './taskGoal.ts';
 import { officeHasApi, pickMainAgent } from '../control.ts';
 import { agentsInOffice } from '../offices.ts';
 import { GOAL_CELLS, goalSummary } from './goalPanel.ts';
+import { droppedNote } from './blockModel.ts';
 import { termTip } from '../components/Term.tsx';
 import { breakable } from '../components/breakable.tsx';
 import { noteHarnessStatus, NotRepoCard, type NotRepoInfo } from '../components/NotRepo.tsx';
@@ -187,7 +188,7 @@ export function GoalPanel({ tasks, budget }: { tasks: readonly Task[]; budget?: 
           <h2 id="goal-panel-title" className="gp-title" title={g.title}>
             {g.title}
           </h2>
-          <span className="gp-split">{t('gp.split', { n: g.total })}</span>
+          <span className="gp-split">{t('gp.split', { n: g.total + (g.dropped ?? 0) })}</span>
         </div>
         {cost && (
           <span className="gp-cost" title={budget?.limitUsd !== null ? t('gp.costTip') : undefined}>
@@ -197,7 +198,7 @@ export function GoalPanel({ tasks, budget }: { tasks: readonly Task[]; budget?: 
       </header>
       <div className="gp-mid">
         <b className="gp-pct">{g.pct}%</b>
-        <span className="gp-sum">{g.stopped ? t('goal.stoppedCount', { done: g.done, n: g.total }) : t('gp.progress', { total: g.total, done: g.done, running: g.running })}</span>
+        <span className="gp-sum">{(g.stopped ? t('goal.stoppedCount', { done: g.done, n: g.total }) : t('gp.progress', { total: g.total, done: g.done, running: g.running })) + droppedNote(g.dropped)}</span>
       </div>
       <div className="gp-cells" role="img" aria-label={t('gp.bar', { pct: g.pct })}>
         {Array.from({ length: GOAL_CELLS }, (_, i) => (

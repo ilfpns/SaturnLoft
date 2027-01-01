@@ -21,7 +21,7 @@ export const HELP_SECTIONS: readonly { id: string; lines: number; intro: boolean
   { id: 'merge', lines: 4, intro: true },
   { id: 'more', lines: 2, intro: true },
   { id: 'mobile', lines: 4, intro: true },
-  { id: 'trouble', lines: 5, intro: false },
+  { id: 'trouble', lines: 6, intro: false },
   { id: 'keys', lines: 0, intro: true },
 ];
 
