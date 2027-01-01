@@ -364,7 +364,7 @@ export function UniverseView({ active }: { active: boolean }) {
           return { key: id, label, open: () => useStore.getState().select(id) };
         });
   // the same action as a click on the gate in the canvas (qa-19 B4)
-  if (level > 0 && sys?.gate) items.push({ key: 'gate', label: `${sys.gate.label}, ${sys.gate.sub}. ${t('tip.gate')}`, open: () => openMerge(officeId) });
+  if (level > 0 && sys?.gate) items.push({ key: 'gate', label: `${sys.gate.label}, ${sys.gate.pending > 0 ? t('u.gateWaitingN', { n: sys.gate.pending }) : sys.gate.sub}. ${t('tip.gate')}`, open: () => openMerge(officeId) });
   const onListKey = (e: ReactKeyboardEvent<HTMLUListElement>) => {
     if (e.key === 'Backspace') {
       e.preventDefault();

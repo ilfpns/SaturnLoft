@@ -421,7 +421,7 @@ export function systemModel(input: SystemInput): SystemModel {
   const model: SystemModel = { officeId: input.officeId, harness: input.harness, orbits, planets, links, dense, order: ranked.map((x) => x.id) };
   if (sun) model.sun = sun;
   if (goal) model.goal = goal;
-  if (input.harness) model.gate = { pending: input.gatesPending, label: t('u.gate'), sub: input.gatesPending > 0 ? t('u.gateWaitingN', { n: input.gatesPending }) : t('u.gateNone') }; // dev-88 A6: the chip already says 승인 대기
+  if (input.harness) model.gate = { pending: input.gatesPending, label: t('u.gate'), sub: input.gatesPending > 0 ? t('u.gateCountN', { n: input.gatesPending }) : t('u.gateNone') }; // dev-88 A6 / qa-40 c5: the chip already says 승인 대기, so the line is only the count
   return model;
 }
 

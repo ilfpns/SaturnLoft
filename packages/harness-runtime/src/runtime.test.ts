@@ -561,7 +561,7 @@ describe('HarnessRuntime', () => {
     for (const body of [{ title: 'x' }, { assigneeName: 'hdemo-worker' }, { scope: 's', doneCriteria: 'd' }, { status: 'skipped' }])
       expect(await rt.patch('a', body)).toMatchObject({ status: 409 });
     expect(rt.tasks()[0]!.pin).toBeUndefined();
-    expect(await rt.patch('b', { status: 'skipped' })).toMatchObject({ status: 'skipped', reason: '내가 건너뛰었어요' });
+    expect(await rt.patch('b', { status: 'skipped' })).toMatchObject({ status: 'skipped', reason: '내가 작업을 뺐어요' });
     expect(await rt.patch('b', { title: 'y' })).toMatchObject({ status: 409 });
     // 다시 시도는 된다 (함께 고칠 수 있다)
     expect(await rt.patch('b', { status: 'queued', title: 'B2' })).toMatchObject({ status: 'queued', title: 'B2' });

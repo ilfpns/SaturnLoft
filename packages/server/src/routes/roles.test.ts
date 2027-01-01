@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import type { AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, SkillStatus } from '@oma/shared';
+import type { AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RolePreview, RoleScaleAsk, SkillStatus } from '@oma/shared';
 import { buildApp } from '../app.ts';
 import { ConnectionStore } from '../connections.ts';
 import { GitRunner } from '../git/exec.ts';
@@ -399,10 +399,10 @@ describe('"한 명 더" — one more pane of an approved write role (dev2-46)', 
     const text = (await readFile(join(root, '.oma', 'roles', 'dev.md'), 'utf8')).replace(/^name: dev$/m, 'name: writer');
     await writeFile(join(root, '.oma', 'roles', 'writer.md'), text);
     const r = await scale('writer');
-    expect([r.statusCode, code(r)]).toEqual([403, 'scale.notApproved']);
+    expect([r.statusCode, r.json().ask]).toEqual([200, 'scale.notApproved']);
     // turning auto-start off forgets the approval → no extra panes either
     await app!.inject({ method: 'PUT', url: `/api/offices/${OFFICE}/autostart`, headers: H, payload: { enabled: false } });
-    expect((await scale('dev')).statusCode).toBe(403);
+    expect((await scale('dev')).json().ask).toBe('scale.notApproved');
     expect(starts()).toEqual([]);
   });
 
@@ -446,12 +446,13 @@ describe('dev3-57: "한 명 더" just works — the first time asks in place, [�
     expect((await cfg()).autoStart?.[root]).toBeUndefined();
   };
 
-  it('not OK\'d yet → 403 asks (no start); approve → <prefix>-<role>-2 with the normal start path; next one -3 with no question; the team stays unapproved', async () => {
+  it('not OK\'d yet → a 200 question, not a 403 (qa-40 c1, no start); approve → <prefix>-<role>-2 with the normal start path; next one -3 with no question; the team stays unapproved', async () => {
     await unapproved();
     liveAgents.set('rdemo-dev', 'idle');
     const ask = await scale('dev');
-    expect([ask.statusCode, code(ask)]).toEqual([403, 'scale.notApproved']);
-    expect((ask.json() as { errorMsg: { params: { agent: string } } }).errorMsg.params.agent).toBe('rdemo-dev');
+    expect([ask.statusCode, ask.json().ask]).toEqual([200, 'scale.notApproved']);
+    expect((ask.json() as RoleScaleAsk).messageMsg.params?.agent).toBe('rdemo-dev');
+    expect(ask.json()).not.toHaveProperty('agent');
     expect(starts()).toEqual([]);
     // approve only counts with CSRF
     expect((await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/roles/dev/scale`, payload: { approve: true } })).statusCode).toBe(403);
@@ -487,7 +488,7 @@ describe('dev3-57: "한 명 더" just works — the first time asks in place, [�
     const file = join(root, '.oma', 'roles', 'dev.md');
     await writeFile(file, (await readFile(file, 'utf8')).replace(/^(\s*git:\s*)\S+$/m, '$1write'));
     const again = await scale('dev');
-    expect([again.statusCode, code(again)]).toEqual([403, 'scale.notApproved']);
+    expect([again.statusCode, again.json().ask]).toEqual([200, 'scale.notApproved']);
     expect(starts()).toEqual(['rdemo-dev-3']);
   });
 

@@ -20,7 +20,7 @@ export function TaskGoalPanel({ goal, lead, budget, direct = false }: { goal: Go
           <div className="tgp-k">{t('tgp.current')}</div>
           <h2 className="tgp-title">{goal.title}</h2>
           <div className="tgp-sub">
-            {goal.planning ? t('tgp.planning', { lead: lead ?? t('u.lead') }) : direct || !goal.split ? t('tgp.direct', { n: goal.total + (goal.dropped ?? 0) }) : t('tgp.split', { lead: lead ?? t('u.lead'), n: goal.total + (goal.dropped ?? 0) })}
+            {goal.planFailed ? t('tgp.planFailed', { lead: lead ?? t('u.lead') }) : goal.planning ? t('tgp.planning', { lead: lead ?? t('u.lead') }) : direct || !goal.split ? t('tgp.direct', { n: goal.total + (goal.dropped ?? 0) }) : t('tgp.split', { lead: lead ?? t('u.lead'), n: goal.total + (goal.dropped ?? 0) })}
           </div>
         </div>
         {budget && budget.limitUsd !== null && <div className="tgp-cost">{t('tgp.cost', { usd: formatUsd(budget.todayUsd), max: formatUsd(budget.limitUsd) })}</div>}

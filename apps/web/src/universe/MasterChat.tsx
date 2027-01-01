@@ -243,12 +243,29 @@ export function MasterChatBox({ officeId, goalActive = false, goals = 0 }: { off
     return () => clearTimeout(id);
   }, [chatFocus, view === undefined]);
 
-  // newest at the bottom, kept in view
-  const count = view?.entries.length ?? 0;
+  // newest at the bottom, kept in view (qa-40 m5). The whole panel scrolls (the input is sticky at its bottom), so it's the
+  // panel's scroller that opens at the newest line and follows new lines and cards while the reader is at the bottom
   useEffect(() => {
     const el = list.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [count]);
+    const scroller = el?.closest<HTMLElement>('.panel-scroll');
+    if (!el || !scroller) return;
+    let follow = true;
+    const onScroll = () => {
+      follow = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < CHAT_FOLLOW_PX;
+    };
+    const toEnd = () => {
+      if (follow) scroller.scrollTop = scroller.scrollHeight;
+    };
+    toEnd();
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    // lines, cards and their late content (the feed, a merge card's files) change the list's height
+    const ro = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(toEnd);
+    ro?.observe(el);
+    return () => {
+      scroller.removeEventListener('scroll', onScroll);
+      ro?.disconnect();
+    };
+  }, []);
 
   const chatOff = !!view && !view.available;
   const effective = chatOff ? 'goal' : mode;
@@ -489,6 +506,8 @@ export function ChatItemView({ item, now, officeId, lead }: { item: ChatItem; no
 }
 
 const NO_EVENTS: ProgressEvent[] = [];
+/** this close to the bottom counts as "at the newest line" (the chat keeps following) */
+const CHAT_FOLLOW_PX = 48;
 
 /** dev-88 B14: a task link says what the task is, never its internal id ("goal-cac037") */
 function taskTitle(id: string): string | undefined {

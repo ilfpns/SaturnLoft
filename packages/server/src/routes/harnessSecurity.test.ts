@@ -252,7 +252,7 @@ describe('dev3-57: "한 명 더" on a role whose file changed outside the app', 
     expect((await app!.inject(`/api/offices/${OFFICE}/role-changes`)).json()).toEqual([expect.objectContaining({ role: 'worker' })]);
     const scale = (payload?: object) => app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/roles/worker/scale`, headers: H, ...(payload ? { payload } : {}) });
     const ask = await scale();
-    expect([ask.statusCode, (ask.json() as { errorMsg: { code: string } }).errorMsg.code]).toEqual([403, 'scale.roleChanged']);
+    expect([ask.statusCode, (ask.json() as { ask: string }).ask]).toEqual([200, 'scale.roleChanged']);
     const r = await scale({ approve: true });
     expect(r.statusCode).toBe(200);
     expect(r.json()).toMatchObject({ agent: 'hdemo-worker-2' });

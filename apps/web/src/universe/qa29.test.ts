@@ -36,12 +36,12 @@ describe('qa-29 B1: the S5 failure card in the Master chat', () => {
     const e = failed(failure());
     expect(cardKind(e)).toBe('failure');
     const out = html(e);
-    expect(out).toContain('Stuck — Add greet() helper');
+    expect(out).toContain('Stuck: Add greet() helper');
     expect(out).not.toContain('Acceptance criteria');
     expect(out).toContain('The tests did not pass');
     expect(out).toMatch(/mc-card-note warn mc-guarantee">Nothing has been added yet\. Your project is unchanged/);
     expect(out).toContain('Tried 2 times and re-planned the goal 1 time');
-    expect(out.indexOf('Try again')).toBeLessThan(out.indexOf('>Stop<'));
+    expect(out.indexOf('Try again')).toBeLessThan(out.indexOf('>Drop task<'));
     expect(out).toMatch(/btn sm primary"[^>]*>Try again</);
     expect(out).toContain('Master&#x27;s pick: Sends the failing test output back so it can fix it');
     expect(out).toContain('Details (for developers)');
@@ -69,7 +69,7 @@ describe('qa-29 B1: the S5 failure card in the Master chat', () => {
     expect(out).toContain('1번 해 봤어요');
     expect(out).toMatch(/btn sm primary"[^>]*>한도 보기</);
     expect(out).toContain('Master 추천: 한도를 올리거나 내일까지 기다려야 다시 할 수 있어요');
-    expect(out).toContain('그만두기');
+    expect(out).toContain('작업 빼기');
   });
   it('settles once the task moved on: Stop (skipped — the server writes no new line) folds it; a retry says so', () => {
     expect(failSettled(undefined)).toBeUndefined();

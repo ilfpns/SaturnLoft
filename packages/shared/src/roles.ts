@@ -103,7 +103,17 @@ export const AUTO_START_MAX_PANES = 4;
 export const ROLE_MAX_PANES = 3;
 
 /**
- * POST   /api/offices/:id/roles/:name/scale → 같은 역할 pane 하나 더 (`<prefix>-<role>-N`, 결과는 PaneStartResult)
+ * "한 명 더" before the user's OK (dev3-57): nothing started, the web asks "한 명 더 띄울까요?" and sends { approve: true }.
+ * A normal 200 answer, not an error (qa-40 c1: a 403 here logged a console error on every first press)
+ */
+export interface RoleScaleAsk {
+  ask: 'scale.notApproved' | 'scale.roleChanged';
+  message: string;
+  messageMsg: Msg;
+}
+
+/**
+ * POST   /api/offices/:id/roles/:name/scale → 같은 역할 pane 하나 더 (`<prefix>-<role>-N`, 결과는 PaneStartResult, OK 전이면 RoleScaleAsk)
  * DELETE /api/offices/:id/roles/:name/scale → 쉬고 있는 추가 pane 하나 닫기 (기본 pane·일하는 pane은 닫지 않음)
  */
 export interface RoleScaleDown {

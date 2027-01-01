@@ -20,6 +20,8 @@ export interface GoalPanel {
   cells: number;
   /** the lead is still planning (only the plan task exists so far) */
   planning?: boolean;
+  /** qa-40 m8: the plan task failed and nothing is planning any more (no stale "planning" line) */
+  planFailed?: true;
   /** a lead (plan task) actually split this goal — else it went as it is (qa-27 B2: no "Master split it") */
   split: boolean;
   /** what comes next: the work is done but waits for the user's merge into main */
@@ -54,8 +56,11 @@ export function goalPanel(tasks: readonly Task[], g: GoalGates = {}): GoalPanel 
   const batch = currentBatch(main);
   let list: Task[];
   let planning = false;
+  let planFailed = false;
   if (batch) {
     planning = batch.work.length === 0;
+    const plans = batch.all.filter((x) => x.kind === 'plan' || x.kind === 'replan');
+    planFailed = planning && plans.some((x) => x.status === 'failed') && !plans.some((x) => x.status === 'running' || x.status === 'queued' || x.status === 'pending');
     list = planning ? batch.all : batch.work;
   } else {
     const mine = main.filter((x) => (x.goal ?? x.title) === goal.title);
@@ -87,7 +92,8 @@ export function goalPanel(tasks: readonly Task[], g: GoalGates = {}): GoalPanel 
     progress,
     cells: Math.round(progress * GOAL_CELLS),
     split: batch ? batch.all.some((x) => x.kind === 'plan' || x.kind === 'replan') : list.length > 1,
-    ...(planning ? { planning: true } : {}),
+    ...(planning && !planFailed ? { planning: true } : {}),
+    ...(planFailed ? { planFailed: true as const } : {}),
     ...(!planning && !onMain && allDone ? { next: 'merge-approval' as const } : {}),
     ...(stopped ? { stopped: true as const } : {}),
     ...(dropped ? { dropped } : {}),
