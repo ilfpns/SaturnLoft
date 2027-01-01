@@ -11,6 +11,24 @@ export const BOARD_COLUMNS: readonly BoardColumn[] = ['todo', 'doing', 'approval
 /** 사람이 직접 답하거나 넘겨받아야 하는 알림 → "내 승인 필요" 열 */
 export const NEEDS_ME: ReadonlySet<TaskAttention> = new Set(['approval-waiting', 'needs-human', 'protected-review']);
 
+/** held on the user (an answer, an approval, a look): not "the team is working" (dev2-59) */
+const HELD: ReadonlySet<TaskAttention> = new Set([...NEEDS_ME, 'agent-blocked', 'team-approval', 'stalled', 'gate-failed', 'merge-conflict', 'role-changed', 'plan-invalid']);
+export type TeamActivity = 'working' | 'needsYou' | 'idle';
+/**
+ * dev2-59 (qa-40 m2): what the Tasks header pill says while the team runs. "Working" only while a task really moves
+ * (running, or queued to start) and is not held on the user; failed or held work with nothing moving is "needs you";
+ * otherwise the team is idle
+ */
+export function teamActivity(tasks: readonly Pick<Task, 'id' | 'status' | 'attention' | 'deps'>[], gatesPending = 0): TeamActivity {
+  const failed = new Set(tasks.filter((x) => x.status === 'failed').map((x) => x.id));
+  const live = tasks.filter((x) => x.status === 'running' || x.status === 'queued' || x.status === 'pending');
+  // queued / pending behind a failed task isn't moving either
+  const moving = (x: (typeof live)[number]) => (!x.attention || !HELD.has(x.attention)) && (x.status === 'running' || !x.deps.some((d) => failed.has(d)));
+  if (live.some(moving)) return 'working';
+  if (gatesPending > 0 || live.length > 0 || tasks.some((x) => x.status === 'failed')) return 'needsYou';
+  return 'idle';
+}
+
 /**
  * 대기·막힘(pending/queued) → 할 일, running → 진행 중, 실패 → 진행 중(빨강 줄),
  * 사람 승인·답을 기다림(NEEDS_ME) → 내 승인 필요, done/skipped → 끝남.
