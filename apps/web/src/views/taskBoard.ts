@@ -16,6 +16,9 @@ export const NEEDS_ME: ReadonlySet<TaskAttention> = new Set(['approval-waiting',
  * 사람 승인·답을 기다림(NEEDS_ME) → 내 승인 필요, done/skipped → 끝남.
  */
 /** dev2-57 (qa-39 A1): its test gate failed or couldn't run — a failure to fix, not something to approve */
+/** the test command couldn't run at all (dev2-57): a setup problem, not a failed check */
+export const SETUP_CODES: ReadonlySet<string> = new Set(['task.testCantRun', 'task.testCantRunCmd']);
+export const testCantRun = (task: Pick<Task, 'status' | 'test' | 'reasonMsg'>): boolean => task.status === 'failed' && (!!task.test?.cantRun || (!!task.reasonMsg && SETUP_CODES.has(task.reasonMsg.code)));
 const TEST_CODES: ReadonlySet<string> = new Set(['task.testFailed', 'task.testTimeout', 'task.testCantRun', 'task.testCantRunCmd']);
 export const testGateFailed = (task: Pick<Task, 'status' | 'test' | 'reasonMsg'>): boolean => task.status === 'failed' && (task.test?.ok === false || (!!task.reasonMsg && TEST_CODES.has(task.reasonMsg.code)));
 
@@ -90,6 +93,8 @@ export interface TimelineStep {
   byUser?: true;
   /** stopped before merging because it changed files outside its area (owns) — its own status, not "merge failed" (qa-28 N4) */
   outside?: true;
+  /** the test command never ran (npm not found…): "테스트를 돌리지 못했어요", not "검사(테스트) 실패" (qa-40 m2) */
+  cantRun?: true;
 }
 
 /** the user rejected this task's change (P2 protected file): not a test / gate failure (qa-26 N2) */
@@ -142,7 +147,14 @@ export function taskTimeline(task: Task): TimelineStep[] {
     const state: StepState = i < at ? 'done' : i === at ? (failed ? 'failed' : doneAll ? 'todo' : 'current') : 'todo';
     // 시각: 맡김 = 보낸(없으면 만든) 시각, 실패한 단계·마지막으로 끝난 단계 = 끝난 시각
     const ts = id === 'assigned' ? (task.startedAt ?? task.createdAt) : state === 'failed' || (state === 'done' && i === at - 1 && doneAll) ? task.endedAt : undefined;
-    const byUser = state === 'failed' && rejectedByUser(task) ? { byUser: true as const } : state === 'failed' && outsideArea(task) ? { outside: true as const } : {};
+    const byUser =
+      state === 'failed' && rejectedByUser(task)
+        ? { byUser: true as const }
+        : state === 'failed' && outsideArea(task)
+          ? { outside: true as const }
+          : state === 'failed' && id === 'test' && testCantRun(task)
+            ? { cantRun: true as const }
+            : {};
     return ts !== undefined && state !== 'todo' && state !== 'current' ? { id, state, ts, ...byUser } : { id, state, ...byUser };
   });
 }

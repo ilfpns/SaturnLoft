@@ -118,7 +118,7 @@ describe('dev2-52: "내가 거절한 명령" card', () => {
     expect(ko).not.toContain('—');
     const en = withLang('en', () => renderToStaticMarkup(createElement(DeniedCard, { officeId: 'o1', taskId: 't1', command: 'npm run deploy' })));
     expect(en).toContain('Ask for another way');
-    expect(en).toContain('Drop the task');
+    expect(en).toContain('>Drop task<');
     expect(withLang('ko', () => t('dn.prefill', { command: 'npm run deploy' }))).toBe('이 명령은 하지 말고 다른 방법으로 해 주세요: npm run deploy');
     expect(isDenied({ status: 'failed', reasonMsg: { code: 'task.userDenied' } })).toBe(true);
     expect(isDenied({ status: 'queued', reasonMsg: { code: 'task.userDenied' } })).toBe(false);

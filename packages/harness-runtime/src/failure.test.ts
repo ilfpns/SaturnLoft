@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { Gate, RoleDef, Task } from '@oma/shared';
+import { koText, msg, type Gate, type RoleDef, type Task } from '@oma/shared';
+import type { PlanIssue } from '@oma/harness-core';
 import { failureInfo } from './failure.ts';
+import { PLAN_ISSUE_MSG, planIssuesMsg } from './runtime.ts';
 
 const role = (name: string, write: boolean, paths: string[] = []): RoleDef => ({ name, kind: 'claude', orchestrator: false, permissions: { write, git: 'none', paths }, context: { clearAt: 50, keepForFollowUp: true }, lang: 'en', extra: {}, body: '' });
 const roles = [role('master', false), role('docs', true, ['docs/**']), role('dev', true)];
@@ -48,6 +50,20 @@ describe('failure standard (D113, brief-34 §3-5)', () => {
     // leftovers kept on their own branch → said on the card
     expect(failureInfo(t({ kept: { branch: 'oma/leftover-t1', files: 2, at: 1 } }), ctx()).kept).toEqual({ code: 'fail.kept', params: { n: 2, branch: 'oma/leftover-t1' } });
     expect(failureInfo(t({}), ctx()).kept).toBeUndefined();
+  });
+
+  it('qa-40 m8: a plan that failed its checks says why in plain words; m1: the drop action is "작업 빼기"', () => {
+    const why = msg('task.planInvalidWhy', { what: msg('plan.issue.tier-mismatch') });
+    const f = failureInfo(t({ kind: 'plan', attention: 'plan-invalid', reasonMsg: why }), ctx());
+    expect(f.reason).toEqual(why);
+    expect(koText(f.reason)).toBe('고친 계획도 검사를 통과하지 못했어요: 계획의 크기 등급이 목표의 완료 기준과 달라요. 내가 판단해야 해요');
+    expect(koText(f.actions.at(-1)!.label)).toBe('작업 빼기');
+  });
+
+  it('qa-40 m8: every plan-check code has plain words, the first error leads, more kinds are counted', () => {
+    for (const [code, key] of Object.entries(PLAN_ISSUE_MSG)) expect(koText(msg(key)), code).not.toMatch(/[a-z]+-[a-z]+|plan\.issue/);
+    const issue = (code: PlanIssue['code'], severity: PlanIssue['severity'] = 'error'): PlanIssue => ({ code, severity, path: 'tier', message: 'x' });
+    expect(koText(planIssuesMsg([issue('owns-broad', 'warning'), issue('tier-mismatch'), issue('dep-cycle'), issue('dep-cycle')]))).toBe('계획의 크기 등급이 목표의 완료 기준과 달라요 (그 밖에 1개)');
   });
 
   it('"nothing merged yet" is only said when true (integration and main)', () => {
