@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import type { OfficeRoles, RoleDef } from '@oma/shared';
 import { fetchRoles } from './api.ts';
 import { useStore } from './store.ts';
+import { REMOTE } from './remote/mode.ts';
 
 /**
  * The harness roles of an office (`GET /api/offices/:id/roles`, dev3-47): one request per office, kept 30 s, shared by
@@ -41,7 +42,8 @@ export function loadRoles(officeId: string, force = false): void {
 /** roles + prefix + live panes per role (undefined until loaded, null = no harness) */
 export function useOfficeRoles(officeId: string | null | undefined): OfficeRoles | null | undefined {
   useSyncExternalStore(subscribe, () => version, () => version);
-  const team = useStore((s) => hasTeam(s.runtimes, officeId));
+  // dev-92: never on the phone remote (roles aren't among the routes a phone may read: a 404 on every open)
+  const team = useStore((s) => !REMOTE && hasTeam(s.runtimes, officeId));
   useEffect(() => {
     if (officeId && team) loadRoles(officeId);
   }, [officeId, team]);

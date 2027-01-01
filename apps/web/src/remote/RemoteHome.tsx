@@ -10,7 +10,7 @@ import { Label } from '../components/ui.tsx';
 import { Icon } from '../components/shell/icons.tsx';
 import { STATUS_LABELS } from '../office/palette.ts';
 import { useDisconnected, useNow } from '../hooks.ts';
-import { detailText, officeLabel, t } from '../i18n/index.ts';
+import { detailText, msgText, officeLabel, t } from '../i18n/index.ts';
 import { ago } from './PhoneAccess.tsx';
 import { AddHomeHint, AddHomeNote, AV_CROP, AV_CROP_SM, UnreachableCard, useAddHomeOnce } from './RemoteChrome.tsx';
 import { breakable } from '../components/breakable.tsx';
@@ -32,7 +32,12 @@ export interface HomeModel {
   humans: Task[];
   /** office id → approvals waiting; name = the project name (from its agents), never the raw office id (qa-19 C7) */
   approvals: { officeId: string; name: string; n: number }[];
-  /** qa-28 M2: what a project's inbox holds beyond the approvals and needs-a-human rows (failed work, escalated goals…) — one row each */
+  /**
+   * dev-92: failed tasks behind a project's inbox count (the phone may read tasks): each one with its reason, so the
+   * phone says what failed instead of "1 more to check". Newest first, at most as many as the count left over
+   */
+  failed: Task[];
+  /** qa-28 M2: what a project's inbox holds beyond the approvals, needs-a-human and failed rows (escalated goals…) — one row each */
   more: { officeId: string; name: string; n: number }[];
   costUsd: number;
   /** any API-key agent — the only dollars (dev3-39); none = no Cost card */
@@ -55,6 +60,21 @@ export function homeModel(
   const approvals = Object.entries(runtimes)
     .filter(([, r]) => (r.gatesPending ?? 0) > 0)
     .map(([officeId, r]) => ({ officeId, name: name(officeId), n: r.gatesPending! }));
+  // the inbox count beyond approvals and needs-a-human rows, per project
+  const rest = w.inbox.map(({ officeId, n }) => ({
+    officeId,
+    name: name(officeId),
+    n: n - (approvals.find((a) => a.officeId === officeId)?.n ?? 0) - humans.filter((x) => x.office === officeId).length,
+  }));
+  // dev-92: name the failed tasks in that rest (newest first), the count keeps only what is left
+  const failed = rest.flatMap((x) =>
+    x.n > 0
+      ? tasks
+          .filter((t) => t.office === x.officeId && t.status === 'failed' && t.attention !== 'needs-human')
+          .sort((a, b) => (b.endedAt ?? b.createdAt ?? 0) - (a.endedAt ?? a.createdAt ?? 0))
+          .slice(0, x.n)
+      : [],
+  );
   // budgets of projects with an API-key agent only (the budget counts API-key spend only, dev3-39)
   const budgets = Object.entries(runtimes)
     .filter(([officeId]) => officeHasApi(agents, officeId))
@@ -69,13 +89,8 @@ export function homeModel(
     working: list.filter((a) => WORKING_KINDS.has(a.status)).sort((a, b) => a.name.localeCompare(b.name)),
     approvals,
     // the phone gets the inbox count, not its list: the part the approval / needs-a-human rows don't already show
-    more: w.inbox
-      .map(({ officeId, n }) => ({
-        officeId,
-        name: name(officeId),
-        n: n - (approvals.find((a) => a.officeId === officeId)?.n ?? 0) - humans.filter((x) => x.office === officeId).length,
-      }))
-      .filter((x) => x.n > 0),
+    failed,
+    more: rest.map((x) => ({ ...x, n: x.n - failed.filter((t) => t.office === x.officeId).length })).filter((x) => x.n > 0),
     // dollars only from API-key agents (qa-19 B8)
     costUsd: list.reduce((n, a) => n + (moneyUsage(a)?.costUsd ?? 0), 0),
     api: list.some(paysPerToken),
@@ -112,7 +127,7 @@ export function RemoteHome() {
   const [sheet, setSheet] = useState(false);
   const inbox = useStore((s) => s.inbox);
   const m = useMemo(() => homeModel(agents, runtimes, tasks, inbox), [agents, runtimes, tasks, inbox]);
-  const needs = m.waiting.length + m.approvals.length + m.humans.length + m.more.length + m.errors.length;
+  const needs = m.waiting.length + m.approvals.length + m.humans.length + m.failed.length + m.more.length + m.errors.length;
   const projectName = (officeId: string) => Object.values(agents).find((a) => a.office?.id === officeId)?.office?.name ?? officeId;
   const ratio = m.budget ? m.budget.todayUsd / m.budget.limitUsd : undefined;
   const meta = (it: AttentionItem) => [it.since !== undefined ? ago(now - it.since) : undefined, officeLabel(it.office)].filter(Boolean).join(' · ');
@@ -168,6 +183,8 @@ export function RemoteHome() {
                 {t('rm.approval')}
               </Tag>
             </span>
+            {/* dev-92: the merge itself happens on the laptop (the phone can't see the diff) */}
+            <span className="rm-meta">{t('rm.mergeHint')}</span>
           </button>
         ))}
         {/* qa-27 B1: a harness task that stopped for a person (view-only here: it opens the project) */}
@@ -187,6 +204,28 @@ export function RemoteHome() {
             </span>
           </button>
         ))}
+        {/* dev-92: a failed task with its reason; retry or drop it happens on the laptop (view only here: it opens the project) */}
+        {m.failed.map((x) => {
+          const why = msgText(x.reasonMsg, x.reason);
+          return (
+            <button key={`${x.office}:${x.id}`} type="button" className="rm-card rm-err rm-failed" onClick={() => x.office && useStore.getState().enterOffice(x.office)}>
+              <span className="rm-card-head">
+                <span className="rm-av err">
+                  <Icon name="graph" size={22} />
+                </span>
+                <span className="rm-grow">
+                  <span className="rm-name rm-ell">{x.title}</span>
+                  <span className="rm-meta rm-ell">{[x.endedAt !== undefined ? ago(now - x.endedAt) : undefined, officeLabel({ id: x.office!, name: projectName(x.office!) })].filter(Boolean).join(' · ')}</span>
+                </span>
+                <Tag tone="err" glyph="!">
+                  {t('rm.failedTag')}
+                </Tag>
+              </span>
+              {why && <span className="rm-question">{breakable(why)}</span>}
+              <span className="rm-meta">{t('rm.failedHint')}</span>
+            </button>
+          );
+        })}
         {/* qa-28 M2: the rest of a project's inbox (failed work, escalated goals…) — the phone has the count only */}
         {m.more.map((x) => (
           <button key={`more:${x.officeId}`} type="button" className="rm-card rm-err rm-more" onClick={() => useStore.getState().enterOffice(x.officeId)}>
@@ -195,7 +234,7 @@ export function RemoteHome() {
                 <Icon name="graph" size={22} />
               </span>
               <span className="rm-grow">
-                <span className="rm-name rm-ell">{t(m.approvals.some((a) => a.officeId === x.officeId) || m.humans.some((h) => h.office === x.officeId) ? 'rm.inboxMore' : 'rm.inboxName', { n: x.n })}</span>
+                <span className="rm-name rm-ell">{t(m.approvals.some((a) => a.officeId === x.officeId) || m.humans.some((h) => h.office === x.officeId) || m.failed.some((f) => f.office === x.officeId) ? 'rm.inboxMore' : 'rm.inboxName', { n: x.n })}</span>
                 <span className="rm-meta rm-ell">{officeLabel({ id: x.officeId, name: x.name })}</span>
               </span>
               <Tag tone="err" glyph="!">
