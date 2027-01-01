@@ -154,7 +154,7 @@ describe('dev2-53: the Master chat shows the denied card for a refused chat-goal
       expect(out).toContain('<pre class="mc-cmd">npm run deploy</pre>');
       expect(out).toContain('다른 방법으로 해 보라고 하기');
       expect(out).toContain('작업 빼기');
-      expect(out).not.toContain('다시 해 보기');
+      expect(out).not.toContain('>다시 시도<');
     } finally {
       (init as { tasks: unknown[] }).tasks = before;
     }
