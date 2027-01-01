@@ -458,7 +458,7 @@ describe('pairing (M3, M4, M8)', () => {
     const a = await build();
     const l = await enable(a);
     expect((await rq(l, '/api/remote/pair', { method: 'POST', payload: { code: 'x', deviceName: 'p'.repeat(2000) } })).statusCode).toBe(413);
-    expect(parseDeviceName('  Sehyeon‮’s\u0000 phone\u0085 ')).toBe('Sehyeon’s phone');
+    expect(parseDeviceName('  Alice‮’s\u0000 phone\u0085 ')).toBe('Alice’s phone');
     expect(parseDeviceName('x'.repeat(41))).toBeUndefined();
     expect(parseDeviceName('⁦⁩')).toBeUndefined();
     expect(uaSummary('Mozilla/5.0 (Linux; Android 14) Chrome/120 Mobile Safari/537.36')).toBe('Android · Chrome');

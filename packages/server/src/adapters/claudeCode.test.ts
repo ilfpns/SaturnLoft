@@ -132,7 +132,7 @@ describe('ClaudeCodeAdapter (fixture dir)', () => {
 
   it('does not revive an old session whose file was only touched by metadata lines', async () => {
     root = await mkdtemp(join(tmpdir(), 'oma-cc-'));
-    const proj = join(root, '-Users-me-Lepus');
+    const proj = join(root, '-Users-me-notes');
     await mkdir(proj, { recursive: true });
     const file = join(proj, 'old.jsonl');
     // 마지막 실제 이벤트는 15일 전, 그 뒤로 timestamp 없는 메타 줄만 붙음 (mtime은 지금)

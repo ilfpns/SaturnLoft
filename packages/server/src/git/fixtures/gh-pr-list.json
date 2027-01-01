@@ -1,6 +1,6 @@
 [
   {
-    "author": { "id": "U_1", "is_bot": false, "login": "ilfpns", "name": "" },
+    "author": { "id": "U_1", "is_bot": false, "login": "octo-dev", "name": "" },
     "baseRefName": "main",
     "createdAt": "2026-12-20T03:00:00Z",
     "headRefName": "feat/login",

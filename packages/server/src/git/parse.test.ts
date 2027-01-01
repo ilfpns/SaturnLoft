@@ -106,15 +106,15 @@ describe('Claude trailer detection', () => {
 
 describe('parseLog', () => {
   it('parses records with trailers and numstat (real `git log -z` shape)', () => {
-    const rec1 = '\x1e' + ['aaaa1111', 'aaaa111', 'p1 p2', 'ilfpns', '1798320831', 'HEAD -> main, origin/main', "Merge branch 'x'", 'Claude Opus 5.5 <noreply@anthropic.com>', ''].join('\0') + '\0';
-    const rec2 = '\x1e' + ['bbbb2222', 'bbbb222', 'p0', 'ilfpns', '1798320000', '', 'feat: 기능', '', ''].join('\0') + '\0\n10\t2\ta.ts\0-\t-\tb.png\0' + '3\t0\t\0old\0new\0';
+    const rec1 = '\x1e' + ['aaaa1111', 'aaaa111', 'p1 p2', 'octo-dev', '1798320831', 'HEAD -> main, origin/main', "Merge branch 'x'", 'Claude Opus 5.5 <noreply@anthropic.com>', ''].join('\0') + '\0';
+    const rec2 = '\x1e' + ['bbbb2222', 'bbbb222', 'p0', 'octo-dev', '1798320000', '', 'feat: 기능', '', ''].join('\0') + '\0\n10\t2\ta.ts\0-\t-\tb.png\0' + '3\t0\t\0old\0new\0';
     const list = parseLog(rec1 + rec2);
     expect(list).toHaveLength(2);
     expect(list[0]).toEqual({
       sha: 'aaaa1111',
       short: 'aaaa111',
       subject: "Merge branch 'x'",
-      author: 'ilfpns',
+      author: 'octo-dev',
       ts: 1798320831000,
       parents: ['p1', 'p2'],
       claude: true,
@@ -178,7 +178,7 @@ describe('gh JSON', () => {
       draft: false,
       review: 'APPROVED',
       checks: { total: 5, passed: 3, failed: 1, pending: 1 },
-      author: 'ilfpns',
+      author: 'octo-dev',
       createdAt: Date.parse('2026-12-20T03:00:00Z'),
       updatedAt: Date.parse('2026-12-21T05:30:00Z'),
     });
