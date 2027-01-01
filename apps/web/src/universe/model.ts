@@ -2,7 +2,7 @@ import { dayKey, type AgentState, type Task, type TaskPhase } from '@oma/shared'
 import { masterSel, type OfficeSummary } from '../offices.ts';
 import { hashString } from '../office/palette.ts';
 import { toneOf, type Tone } from '../components/ui.tsx';
-import { buildBlocks, blockGoal, MERGE_ID, type BlockGoal } from '../views/blockModel.ts';
+import { buildBlocks, blockGoal, droppedNote, goalWork, MERGE_ID, type BlockGoal } from '../views/blockModel.ts';
 import { detailText, t } from '../i18n/index.ts';
 import { durationKo } from '../time.ts';
 import { agentsEn, chipOf, chipSr, chipSrCount, chipWord, type ChipKey } from './chips.ts';
@@ -292,14 +292,13 @@ export function statusOrbit(tone: Tone): number {
 }
 
 /**
- * Work progress (harness): finished share of this agent's tasks in the current goal, the running task counted by its phase
- * (dropped tasks don't count).
- * undefined when there is nothing to measure (dashed ring)
+ * Work progress (harness): finished share of this agent's tasks in the current goal, the running task counted by its phase.
+ * dev-90 (qa-40 M1): `goal` = the ids of the current goal's tasks (`goalWork`); tasks of older goals never count. Dropped tasks
+ * are neither done nor left to do. undefined when there is nothing to measure (dashed ring): no work in this goal, or only
+ * dropped work. No `goal` (nothing planned yet) = all of the agent's tasks
  */
-export function planetProgress(mine: readonly Task[], goalTitle: string | undefined): number | undefined {
-  const scoped = goalTitle ? mine.filter((x) => (x.goal ?? x.title) === goalTitle) : mine;
-  // dev-89 (dev2-55 issue 1): a dropped (skipped) task is neither done nor left to do; only dropped work → no ring
-  const list = (scoped.length ? scoped : mine).filter((x) => !x.reviewOf && x.status !== 'skipped');
+export function planetProgress(mine: readonly Task[], goal: ReadonlySet<string> | undefined): number | undefined {
+  const list = mine.filter((x) => !x.reviewOf && x.status !== 'skipped' && (!goal || goal.has(x.id)));
   if (list.length === 0) return undefined;
   let done = 0;
   for (const x of list) {
@@ -307,6 +306,12 @@ export function planetProgress(mine: readonly Task[], goalTitle: string | undefi
     else if (x.status === 'running') done += x.phase ? PHASE_FRAC[x.phase] : 0.25;
   }
   return Math.max(0, Math.min(1, done / list.length));
+}
+
+/** the ids of the current goal's tasks (the rings' scope), undefined when there is no goal */
+export function goalScope(tasks: readonly Task[]): ReadonlySet<string> | undefined {
+  const w = goalWork(tasks);
+  return w ? new Set(w.list.map((x) => x.id)) : undefined;
 }
 
 /** newest activity sentence of an agent (its latest log line with text, else its current detail) */
@@ -335,6 +340,7 @@ export function systemModel(input: SystemInput): SystemModel {
   // The no-harness block layout drops wires it can't route; the Universe draws straight lines, so take them all
   const wires = input.harness ? graph.wires : buildBlocks({ agents: input.agents, tasks: input.tasks, mainId: input.mainId, gatesPending: 0, ...(input.firstSeen ? { firstSeen: input.firstSeen } : {}) }).wires;
   const goal = blockGoal(input.tasks);
+  const scope = goalScope(input.tasks);
   const blocks = graph.blocks.filter((b) => b.kind === 'agent');
   const seatOf = new Map((input.firstSeen ?? []).map((id, i) => [id, i]));
   const live = blocks.filter((b) => !b.lead);
@@ -351,7 +357,7 @@ export function systemModel(input: SystemInput): SystemModel {
     const a = input.agents[b.id]!;
     const tone = toneOf(a.status);
     const mine = input.tasks.filter((x) => x.assignee === a.id);
-    const progress = input.harness ? planetProgress(mine, goal?.title) : undefined;
+    const progress = input.harness ? planetProgress(mine, scope) : undefined;
     const r = planetRadius(tokensToday(a, now)) * (dense ? DENSE_SHRINK : 1);
     const pct = progress !== undefined ? ` ${Math.round(progress * 100)}%` : '';
     const running = progress !== undefined && mine.some((x) => x.status === 'running');
@@ -392,9 +398,9 @@ export function systemModel(input: SystemInput): SystemModel {
           const name = chip;
           const sub = input.harness && goal ? goal.title : line.sub;
           // dev2-55: a goal the user stopped reads "Master · 내가 멈췄어요", not "2/2 끝"
-          const prog = goal?.stopped ? t('goal.stopped') : goal ? t('u.sunProg', { done: goal.done, total: goal.total }) : '';
+          const prog = goal?.stopped ? t('goal.stopped') : goal ? t('u.sunProg', { done: goal.done, total: goal.total }) + droppedNote(goal.dropped) : '';
           const extra = { word: line.chip, ...(input.harness && goal ? { detail: goal.title, progress: prog } : line.detail ? { detail: line.detail } : {}), ...latestOf(leadAgent) };
-          return { id: leadBlock.id, name, tone, glyph: GLYPH[tone], sub, chip: '', ...extra, label: [leadBlock.name, chip, chipSr(line.chip), input.harness && goal ? (goal.stopped ? t('goal.stopped') : t('u.sunGoal', { done: goal.done, total: goal.total })) : leadBlock.task].filter(Boolean).join(', ') };
+          return { id: leadBlock.id, name, tone, glyph: GLYPH[tone], sub, chip: '', ...extra, label: [leadBlock.name, chip, chipSr(line.chip), input.harness && goal ? (goal.stopped ? t('goal.stopped') : t('u.sunGoal', { done: goal.done, total: goal.total }) + droppedNote(goal.dropped)) : leadBlock.task].filter(Boolean).join(', ') };
         })()
       : // dev3-46: no lead agent here — the center planet is still Master (selectable: its panel explains and offers chat / setup)
         { id: masterSel(input.officeId), name: chip, tone: 'rest', glyph: GLYPH.rest, sub: chipWord('sleeping'), word: 'sleeping', chip: '', label: [chip, t('u.masterIdle')].join(', ') };
