@@ -6,6 +6,7 @@ import { relTime } from '../time.ts';
 import { REMOTE } from '../remote/mode.ts';
 import { StatusTile } from '../universe/icons.tsx';
 import { QuestionCard } from '../universe/QuestionCard.tsx';
+import { TeamApprovalCard } from '../universe/TeamApproval.tsx';
 import { DeniedCard } from '../universe/DeniedCard.tsx';
 import type { PermissionWait } from '../universe/masterFlow.ts';
 
@@ -22,6 +23,7 @@ const KIND_KEY: Record<InboxKind, Key> = {
   'goal-escalated': 'ib.k.escalated',
   'task-failed': 'ib.k.failed',
   'user-denied': 'ib.k.denied',
+  'team-approval': 'ib.k.team',
 };
 const STUCK: ReadonlySet<InboxKind> = new Set(['goal-escalated', 'task-failed']);
 
@@ -53,6 +55,8 @@ export function InboxRow({ item, officeId, project, now, index = 0 }: { item: In
       {!REMOTE && item.kind === 'permission' && item.perm && <QuestionCard officeId={officeId} wait={item.perm as PermissionWait} compact />}
       {/* dev2-52: the user said no to a command — try another way / drop the task, right here */}
       {!REMOTE && item.kind === 'user-denied' && item.denied && <DeniedCard officeId={officeId} taskId={item.denied.taskId} command={item.denied.command} />}
+      {/* dev2-56: a team made outside the app, never OK'd — the roles and [맡기기] right here */}
+      {!REMOTE && item.kind === 'team-approval' && item.team && <TeamApprovalCard officeId={officeId} prefix={item.team.prefix} roles={item.team.roles} />}
       {!REMOTE && (
         <div className="dh-btns">
           <button type="button" className="btn primary" onClick={() => openInboxItem(officeId, item)}>

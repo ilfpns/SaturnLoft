@@ -25,6 +25,11 @@ export interface BusOptions {
   logLimit?: number;
   /** 에이전트의 오피스를 정한다 (name/meta가 바뀔 때마다). 없으면 office를 붙이지 않음 */
   office?: (agent: AgentState, lookup: (id: string) => AgentState | undefined) => AgentOffice;
+  /**
+   * dev2-56 (qa-38 A2): agents a live source still lists right now (herdr panes, idle or not). The sweeper never takes these
+   * offline or prunes them, however quiet they are — herdr only sends an event when a pane's state changes
+   */
+  alive?: () => ReadonlySet<string>;
 }
 
 /** ts 오름차순을 유지하며 끼워 넣는다. 같은 ts는 들어온 순서대로. */
@@ -62,6 +67,7 @@ export class Bus {
   private readonly logLimit: number;
   private pricing: PricingTable;
   private readonly officeOf: BusOptions['office'];
+  private readonly alive: BusOptions['alive'];
   /** 아직 없는 에이전트에 대한 name/meta 갱신 (생기면 적용) */
   private readonly pendingMeta = new Map<string, { name?: string; meta?: Record<string, unknown> }>();
   private timer: NodeJS.Timeout | undefined;
@@ -75,6 +81,7 @@ export class Bus {
     this.logLimit = Math.max(1, opts.logLimit ?? LOG_LIMIT);
     this.pricing = opts.pricing ?? DEFAULT_PRICING;
     this.officeOf = opts.office;
+    this.alive = opts.alive;
   }
 
   /** 단가표 교체 (설정 파일의 pricing 덮어쓰기). 이미 있는 usage의 비용도 다시 계산한다. */
@@ -229,7 +236,18 @@ export class Bus {
    */
   sweep(): void {
     const now = this.now();
+    const alive = this.alive?.();
     for (const agent of [...this.agents.values()]) {
+      if (alive?.has(agent.id) && agent.status !== 'offline') {
+        // still listed (herdr pane): quiet is not gone. A busy state still settles to idle
+        if (BUSY_KINDS.has(agent.status) && now - agent.lastTs >= this.idleAfterMs) {
+          agent.status = 'idle';
+          agent.detail = undefined;
+          agent.statusSince = now;
+          this.emitter.emit('agent', agent);
+        }
+        continue;
+      }
       if (agent.status === 'offline') {
         const since = agent.statusSince ?? agent.lastTs;
         if (now - since >= this.pruneAfterMs) this.remove(agent.id);

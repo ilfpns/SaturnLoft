@@ -5,7 +5,7 @@ import { pickMainAgent } from './control.ts';
 import { byOrder, isProgressMessage, upsertEvent, type ProgressEvent } from './universe/masterFlow.ts';
 import { localizeTask } from './views/taskTitle.ts';
 import { subscribeLang } from './i18n/index.ts';
-import type { AgentEvent, AgentState, Conflict, Gate, HarnessRuntimeState, RepoState, ServerMessage, Task } from '@oma/shared';
+import type { AgentEvent, AgentOffice, AgentState, Conflict, Gate, HarnessRuntimeState, RepoState, ServerMessage, Task } from '@oma/shared';
 
 /** home = phone home (remote mode only, "needs you" first) · phone = Settings > Phone access (laptop only) */
 export type View = 'lobby' | 'office' | 'dashboard' | 'graph' | 'connections' | 'home' | 'phone';
@@ -100,6 +100,8 @@ export interface Data {
   gates: Record<string, Gate[]>;
   /** 오피스 id → 충돌 목록 (해결 필요 + 자동 처리 기록, 검사할 때마다 WS로) */
   conflicts: Record<string, Conflict[]>;
+  /** dev2-56 (qa-38 A1): projects the server keeps listed (team or goal history) even with no live agent */
+  projects: AgentOffice[];
   /**
    * office id → the server inbox ("waiting for you", plan-16 S2): its count and the herdr agents whose permission question is
    * one of its items. The one source for every waiting count (qa-28 M2) — `/api/inbox/count` on connect, then ws `inbox`
@@ -139,8 +141,11 @@ export function reduceMessage(d: Data, msg: ServerMessage): Partial<Data> {
       if (msg.repos) next.repos = Object.fromEntries(msg.repos.map((r) => [r.officeId, r]));
       next.runtimes = Object.fromEntries((msg.runtimes ?? []).map((r) => [r.officeId, r]));
       if (msg.conflicts) next.conflicts = msg.conflicts;
+      next.projects = msg.projects ?? [];
       return next;
     }
+    case 'projects':
+      return { projects: msg.projects };
     case 'agent': {
       const a = msg.agent;
       const firstSeen = a.id in d.agents || d.firstSeen.includes(a.id) ? d.firstSeen : [...d.firstSeen, a.id];
@@ -309,6 +314,7 @@ export const useStore = create<Store>((set) => ({
   runtimes: {},
   gates: {},
   conflicts: {},
+  projects: [],
   inbox: {},
   connected: false,
   serverVersion: null,

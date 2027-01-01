@@ -11,6 +11,7 @@ import { useStore } from '../store.ts';
 import { noteHarnessStatus, NotRepoText } from './NotRepo.tsx';
 import { GitInitOffer } from './GitInit.tsx';
 import { useOfficeRoles } from '../officeRoles.ts';
+import { startLead } from '../universe/leadRole.ts';
 
 /**
  * 오피스 하네스 (H1): 아직 `.oma/`가 없으면 3단계 설정 (소개·herdr 확인 → 팀 고르기 → 확인, brief-10 §3-11) → 만든 파일 목록, 있으면 읽기 전용 역할 목록.
@@ -86,7 +87,7 @@ export function HarnessDialog({ officeId, onClose, onFirstTask }: { officeId: st
       onClose();
       useStore.getState().openAssign(officeId);
     });
-  if (result) return <InitDone result={result} onRoles={() => (setStatus(result.status), setResult(undefined))} onClose={onClose} onFirstTask={firstTask} />;
+  if (result) return <InitDone officeId={officeId} result={result} onRoles={() => (setStatus(result.status), setResult(undefined))} onClose={onClose} onFirstTask={firstTask} />;
   if (!status.initialized) return <Onboarding officeId={officeId} status={status} onDone={setResult} onClose={onClose} />;
   return <RoleList officeId={officeId} status={status} onClose={onClose} />;
 }
@@ -391,12 +392,39 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
   );
 }
 
-function InitDone({ result, onRoles, onClose, onFirstTask }: { result: HarnessInitResult; onRoles: () => void; onClose: () => void; onFirstTask: () => void }) {
+/** qa-38 B2 (dev2-56): the wizard's last step starts Master, so the first goal can talk to it right away */
+export type LeadStart = 'starting' | 'started' | 'trust' | { failed: string } | undefined;
+
+export function leadStartText(s: LeadStart): { text: string; warn: boolean } | undefined {
+  if (!s) return undefined;
+  if (s === 'starting') return { text: t('mc.starting'), warn: false };
+  if (s === 'started') return { text: t('hx.leadStarted'), warn: false };
+  if (s === 'trust') return { text: t('roles.trustPending'), warn: true };
+  return { text: t('hx.leadFailed', { error: s.failed }), warn: true };
+}
+
+function InitDone({ officeId, result, onRoles, onClose, onFirstTask }: { officeId: string; result: HarnessInitResult; onRoles: () => void; onClose: () => void; onFirstTask: () => void }) {
   const go = useRef<HTMLButtonElement>(null);
   useEffect(() => go.current?.focus(), []);
+  const [lead, setLead] = useState<LeadStart>();
+  const asked = useRef(false);
+  // without a running herdr there's nothing to start (the wizard's "set up anyway" path)
+  const herdr = useHerdrCheck();
+  const herdrOk = !!herdr.check && herdr.check.installed !== false && herdrState(herdr.check) !== 'stopped';
+  useEffect(() => {
+    if (asked.current || !herdrOk) return;
+    asked.current = true;
+    setLead('starting');
+    startLead(officeId).then(
+      (r) => setLead(!r ? undefined : r.state === 'trust-pending' ? 'trust' : 'started'),
+      (e: Error) => setLead({ failed: e.message }),
+    );
+  }, [officeId, herdrOk]);
+  const note = leadStartText(lead);
   return (
     <Modal title={t('hx.ready')} onClose={onClose}>
       <p className="modal-summary">{t('hx.readyNext')}</p>
+      {note && <p className={`note small${note.warn ? ' warn' : ''}`} role="status">{note.text}</p>}
       {/* onb-3 U9: the file list is for developers */}
       <More screen="harness-done-details" title={t('gi.details')}>
         <p className="note small">{t('hx.created')}</p>

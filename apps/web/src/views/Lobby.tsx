@@ -236,7 +236,8 @@ export function Lobby() {
   const current = useStore((s) => s.officeId);
   const enterOffice = useStore((s) => s.enterOffice);
   const now = useNow(5000);
-  const offices = useMemo(() => buildOffices(agents, now, pinned), [agents, now, pinned]);
+  const kept = useStore((s) => s.projects);
+  const offices = useMemo(() => buildOffices(agents, now, pinned, kept), [agents, now, pinned, kept]);
   const empty = useStationEmpty();
   // 확인이 필요한 오피스가 맨 앞 (그 안에서는 원래 순서)
   const sorted = useMemo(() => [...offices].sort((a, b) => Number(b.waiting + b.errors > 0) - Number(a.waiting + a.errors > 0)), [offices]);

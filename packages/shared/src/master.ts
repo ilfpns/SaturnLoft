@@ -1,5 +1,6 @@
 import type { Msg } from './messages.ts';
 import type { EffortTier } from './plan.ts';
+import type { TeamRoleSummary } from './roles.ts';
 
 /**
  * NS1a — Master 대화의 카드·진행 줄 (plan-16 D108/D117/D118, brief-34 §3-2–3-4, brief-34-coord harness reply #3).
@@ -35,6 +36,7 @@ export type ProgressKind =
   | 'merge.done'
   | 'goal.done'
   | 'goal.stopped'
+  | 'team.approval'
   | 'question.asked'
   | 'question.answered';
 
@@ -216,7 +218,9 @@ export type InboxKind =
   | 'goal-escalated'
   | 'task-failed'
   /** dev2-51: the user said no to an agent's command; the task waits for "try another way" or "drop it" */
-  | 'user-denied';
+  | 'user-denied'
+  /** dev2-56 (qa-38 B1): a team made outside the app, never OK'd — "이 팀에 일을 맡길까요?" before the first task goes out */
+  | 'team-approval';
 
 /** 항목의 버튼 하나: 이 API를 부르면 답이 된다 (웹은 label만 그린다) */
 export interface InboxAction {
@@ -257,6 +261,8 @@ export interface InboxItem {
   perm?: PermissionWait;
   /** user-denied: the held task and the refused command (the row offers "try another way" / "drop the task") */
   denied?: { taskId: string; command: string; agent?: string };
+  /** team-approval: each role and what it may do (write · git · paths), the lead first */
+  team?: { prefix?: string; roles: TeamRoleSummary[] };
 }
 
 /** Master 머리 상태 칩 (서버가 정한다, 영어 소문자 그대로) */

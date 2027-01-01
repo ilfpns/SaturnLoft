@@ -27,6 +27,7 @@ export const SRV_KO = {
   'task.serial': '다른 작업을 하는 중이에요. 작업용 사본이 없어서, 파일을 고치는 작업은 한 번에 하나씩 해요',
   'task.skippedByUser': '내가 건너뛰었어요',
   'task.goalStopped': '내가 마지막 작업을 빼서 목표를 멈췄어요',
+  'task.teamApproval': '아직 승인하지 않은 팀이에요. [맡기기]를 누르면 일을 보내요',
   'task.roleErrors': '역할 설정에 고칠 곳이 있어요. 고칠 때까지 새 작업은 맡기지 않아요: {errors}',
   'task.budgetStop': '오늘 {today} / 예산 {limit}라서 새 작업은 맡기지 않아요 (내일이 되거나 예산을 올리면 이어서 해요)',
   'task.agentListFailed': 'herdr agent list가 실패했어요',
@@ -81,6 +82,9 @@ export const SRV_KO = {
   'task.userDenied': '내가 거절함: {command}. 다른 방법을 알려 주거나 작업을 빼 주세요',
   'inbox.btnSkipTask': '작업 빼기',
   'inbox.userDenied': '거절한 작업: {title}',
+  'inbox.teamApproval': '이 팀에 일을 맡길까요?',
+  'inbox.teamApprovalWhy': '앱 밖에서 만든 팀이라 아직 승인하지 않았어요. 역할마다 할 수 있는 일을 보고 정해 주세요',
+  'inbox.btnEntrust': '맡기기',
   'task.reworkAsked': '결과를 보고 고칠 점을 보냈어요. 같은 담당이 다시 해요',
   'master.noQuestion': '그 질문을 찾지 못했어요',
   'master.questionAnswered': '이미 답한 질문이에요',
@@ -210,6 +214,7 @@ export const SRV_KO = {
   'attn.goal-escalated': '목표가 막혔어요',
   'attn.contract-review': '계약 승인 대기',
   'attn.role-changed': '역할 파일이 바뀌었어요',
+  'attn.team-approval': '팀 승인을 기다려요',
 
   // ─── worktree / merge reasons ───
   'wt.dirty': '{path}에 commit 안 한 변경 {n}개가 있어요 ({branch}). 정리하거나 commit한 뒤 다시 실행해 주세요',

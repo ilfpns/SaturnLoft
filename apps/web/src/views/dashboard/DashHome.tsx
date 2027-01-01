@@ -147,7 +147,8 @@ export function DashHome() {
   const inboxItems = useInboxItems();
   const pinned = useStore((s) => s.mainPinned);
   const now = useNow(15_000);
-  const offices = useMemo(() => buildOffices(agents, now, pinned), [agents, now, pinned]);
+  const kept = useStore((s) => s.projects);
+  const offices = useMemo(() => buildOffices(agents, now, pinned, kept), [agents, now, pinned, kept]);
   const repos = useStore((s) => s.repos);
   // projects without a harness: today / yesterday commit counts from git (read-only), refreshed each minute
   const [counts, setCounts] = useState<Record<string, { today?: number; yesterday?: number; week?: number }>>({});

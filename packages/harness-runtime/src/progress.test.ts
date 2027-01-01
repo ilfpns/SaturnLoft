@@ -183,18 +183,41 @@ describe('progress tracker (D118)', () => {
     expect(e).toMatchObject({ id: 'task:plan-g-1', kind: 'task.failed', data: { title: 'Greet helper', plan: 'plan', cause: 'agent', tried: 2, failure: { cause: 'agent', actions: [{ id: 'retry' }, { id: 'stop' }] } } });
   });
 
+  it('dev2-56 (qa-38 B4): the merge card waits until every work task of the goal is finished (done / skipped)', () => {
+    const tr = new ProgressTracker(() => 1);
+    tr.goalCreated('g-1', [], { goal: 'g' });
+    const gate: Gate = { id: 'gate-1', office: 'o', kind: 'merge-main', taskIds: ['a'], summary: '', status: 'pending', createdAt: 0 };
+    const tasks = (b: Task['status'], c: Task['status']) => [
+      task({ id: 'plan-g-1', kind: 'plan', status: 'done' }),
+      task({ id: 'a', status: 'done', mergedAs: 'x1' }),
+      task({ id: 'b', status: b }),
+      task({ id: 'c', status: c }),
+      task({ id: 'rev-a', reviewOf: 'a', status: 'running' }), // review tasks don't count
+    ];
+    expect(tr.onGates([gate], tasks('running', 'queued'))).toEqual([]); // task 1 of 3 merged: no card yet
+    expect(tr.onGates([{ ...gate, taskIds: ['a', 'b'] }], tasks('done', 'failed'))).toEqual([]);
+    expect(tr.onGates([{ ...gate, taskIds: ['a', 'b'] }], tasks('done', 'skipped'))).toMatchObject([{ id: 'merge:gate-1', kind: 'merge.waiting', data: { taskIds: ['a', 'b'] } }]);
+    // goal-less chat tasks: the whole tracked batch
+    const t2 = new ProgressTracker(() => 1);
+    t2.goalCreated(undefined, ['x', 'y'], { goal: 'g' });
+    const g2: Gate = { ...gate, id: 'gate-2', taskIds: ['x'] };
+    const loose = (y: Task['status']) => [task({ id: 'x', planGoalId: undefined, status: 'done' }), task({ id: 'y', planGoalId: undefined, status: y })];
+    expect(t2.onGates([g2], loose('running'))).toEqual([]);
+    expect(t2.onGates([g2], loose('done'))).toMatchObject([{ kind: 'merge.waiting' }]);
+  });
+
   it('goals without a lead plan track their tasks directly; merge gate lines only with chat tasks', () => {
     const tr = new ProgressTracker(() => 1);
     tr.goalCreated(undefined, ['t9'], { goal: 'g' });
     expect(tr.onTask(task({ id: 't9', planGoalId: undefined, status: 'running' }))[0]!.id).toBe('task:t9');
     const gate = (status: Gate['status'], taskIds: string[]): Gate => ({ id: 'gate-1', office: 'o', kind: 'merge-main', taskIds, summary: '', status, createdAt: 0 });
-    const tasks = [task({ id: 't9', planGoalId: undefined }), task({ id: 'other', planGoalId: 'g-x' })];
+    const tasks = [task({ id: 't9', planGoalId: undefined, status: 'done' }), task({ id: 'other', planGoalId: 'g-x', status: 'done' })];
     expect(tr.onGates([gate('pending', ['other'])], tasks)).toEqual([]);
     expect(tr.onGates([gate('pending', ['t9', 'other'])], tasks)).toMatchObject([{ id: 'merge:gate-1', kind: 'merge.waiting', data: { taskIds: ['t9'] } }]);
     expect(tr.onGates([gate('pending', ['t9'])], tasks)).toEqual([]);
     // qa-30 A1: another chat task joins the pending gate (or its commits change) → the waiting line updates, so the card refetches
     tr.goalCreated(undefined, ['t10'], { goal: 'g2' });
-    const more = [...tasks, task({ id: 't10', planGoalId: undefined })];
+    const more = [...tasks, task({ id: 't10', planGoalId: undefined, status: 'done' })];
     const det = (shorts: string[]) => ({ from: 'oma/integration', to: 'main', commits: shorts.map((short) => ({ short, subject: short })), files: [], tests: [], reviews: [] });
     expect(tr.onGates([gate('pending', ['t9', 't10'])], more)).toMatchObject([{ id: 'merge:gate-1', kind: 'merge.waiting', data: { taskIds: ['t9', 't10'] } }]);
     expect(tr.onGates([gate('pending', ['t9', 't10'])], more)).toEqual([]);

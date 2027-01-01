@@ -55,7 +55,7 @@ describe('qa-28 M2: every waiting count follows the server inbox', () => {
   });
 
   it('store: /api/inbox/count + ws `inbox` set the counts; a stopped runtime drops its count', () => {
-    const empty: Data = { agents: {}, tasks: [], events: [], firstSeen: [], repos: {}, runtimes: {}, gates: {}, conflicts: {}, inbox: {} };
+    const empty: Data = { agents: {}, tasks: [], events: [], firstSeen: [], repos: {}, runtimes: {}, gates: {}, conflicts: {}, projects: [], inbox: {} };
     const head = { chip: 'blocked', phase: 'waiting', next: 'open-inbox' } as const;
     const d1 = { ...empty, ...reduceMessage(empty, { type: 'inbox', officeId: 'o1', count: 4, head, asking: ['shop-dev'] }) };
     expect(d1.inbox).toEqual({ o1: { n: 4, asking: ['shop-dev'] } });

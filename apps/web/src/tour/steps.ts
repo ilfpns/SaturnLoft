@@ -37,7 +37,7 @@ export interface TourStep extends StepLike {
 function currentOffice(): string | null {
   const s = useStore.getState();
   if (s.officeId) return s.officeId;
-  return pickStartOffice(buildOffices(s.agents, Date.now(), s.mainPinned), s.lastOfficeId) ?? null;
+  return pickStartOffice(buildOffices(s.agents, Date.now(), s.mainPinned, s.projects), s.lastOfficeId) ?? null;
 }
 
 /** Universe, project level, no panel open */

@@ -361,6 +361,11 @@ export function saveRole(officeId: string, draft: RoleDraft, editing?: string): 
   return editing ? postJson(officeUrl(officeId, `/roles/${encodeURIComponent(editing)}`), draft, true, 'PUT') : postJson(officeUrl(officeId, '/roles'), draft);
 }
 
+/** dev2-56 (qa-38 A1): take a kept project (team or goal history) off the project list */
+export function forgetProject(officeId: string): Promise<{ ok: true }> {
+  return postJson(`/api/projects/${encodeURIComponent(officeId)}`, undefined, true, 'DELETE');
+}
+
 export function deleteRole(officeId: string, name: string): Promise<{ removed: string }> {
   return postJson(officeUrl(officeId, `/roles/${encodeURIComponent(name)}`), undefined, true, 'DELETE');
 }

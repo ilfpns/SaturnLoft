@@ -223,7 +223,9 @@ export type ServerMessage =
   /** tasks: 외부 하네스 Task + 오피스 하네스 Task(office 있음) */
   /** version: 서버 빌드 버전 (`<package version>+<git short hash>`) — 페이지 빌드와 다르면 새로고침 안내 */
   /** conflicts: 오피스 id → 충돌 목록 (불러온 오피스만) */
-  | { type: 'snapshot'; agents: AgentState[]; tasks: Task[]; repos?: RepoState[]; runtimes?: HarnessRuntimeState[]; conflicts?: Record<string, Conflict[]>; version?: string }
+  | { type: 'snapshot'; agents: AgentState[]; tasks: Task[]; repos?: RepoState[]; runtimes?: HarnessRuntimeState[]; conflicts?: Record<string, Conflict[]>; /** kept projects (dev2-56) */ projects?: AgentOffice[]; version?: string }
+  /** dev2-56 (qa-38 A1): projects kept listed (team or goal history) with or without a live agent — the whole list on change */
+  | { type: 'projects'; projects: AgentOffice[] }
   | { type: 'agent'; agent: AgentState }
   | { type: 'event'; event: AgentEvent }
   | { type: 'tasks'; tasks: Task[] }
