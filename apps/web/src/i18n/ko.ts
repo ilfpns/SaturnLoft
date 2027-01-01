@@ -2537,6 +2537,8 @@ export const ko: Record<keyof typeof en, string> = {
   'rm.failedTag': '실패했어요',
   'rm.failedHint': '노트북의 작업 화면에서 다시 시도하거나 작업을 빼 주세요.',
   'rm.mergeHint': '노트북에서 바뀐 내용을 보고 합쳐 주세요.',
+  // dev-94 (qa-42 N3): a goal count when every task was dropped
+  'goal.allDropped': '작업을 모두 뺐어요',
   // @end-ui
 };
 

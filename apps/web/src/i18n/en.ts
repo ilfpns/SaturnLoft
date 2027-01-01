@@ -2537,6 +2537,8 @@ export const en = {
   'rm.failedTag': 'Failed',
   'rm.failedHint': 'Retry it or drop it in Tasks on your laptop.',
   'rm.mergeHint': 'See the changes and add them on your laptop.',
+  // dev-94 (qa-42 N3): a goal count when every task was dropped
+  'goal.allDropped': 'All tasks dropped',
   // @end-ui
 };
 

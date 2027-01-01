@@ -5,7 +5,7 @@ import { formatUsd, officeHasApi, pickMainAgent } from '../control.ts';
 import { compact } from '../views/dashboardModel.ts';
 import { goalPanel } from '../views/taskGoal.ts';
 import { stoppedByUser } from '../views/goalDone.ts';
-import { blockGoal, droppedNote, goalWork } from '../views/blockModel.ts';
+import { blockGoal, goalCountText, goalWork } from '../views/blockModel.ts';
 import { ResizablePanel } from '../components/ResizablePanel.tsx';
 import { REMOTE } from '../remote/mode.ts';
 import { Ticks } from '../views/dashboard/Ticks.tsx';
@@ -21,6 +21,7 @@ import { tokensToday, TONE_HEX } from './model.ts';
 import { newAgents } from './masterFlow.ts';
 import { TeamList } from './RoleScale.tsx';
 import { MergeAskCard } from './MasterCards.tsx';
+import { mergeReady } from './mergeReady.ts';
 import { fetchGates } from '../api.ts';
 
 /**
@@ -157,7 +158,8 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
     return { id, name: a.name, tone: toneOf(a.status), task: task?.title, word: chipWord(chipOf(a.status, { queued: !!task && (task.status === 'pending' || task.status === 'queued') })) };
   });
   const pending = runtimes[officeId]?.gatesPending ?? 0;
-  const mergeIds = REMOTE ? [] : (gatesAll[officeId] ?? []).filter((g) => g.kind === 'merge-main' && g.status === 'pending').map((g) => g.id);
+  // dev-94 (qa-38 B4): the goal tab asks to merge only once the goal's work is finished, like the chat
+  const mergeIds = REMOTE ? [] : (gatesAll[officeId] ?? []).filter((g) => g.kind === 'merge-main' && g.status === 'pending' && mergeReady(g, mine)).map((g) => g.id);
   const pct = goal ? Math.round(goal.progress * 100) : undefined;
   // brief-34 §3-1 team tab: every agent of this project but Master (workers on the goal first)
   const prefix = runtimes[officeId]?.prefix;
@@ -214,7 +216,8 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
               <span className="mp-pill ez-ell" title={title}>
                 {t('mp.pillGoal', { title: title.split('\n')[0]! })}
               </span>
-              <span className="mp-pill">{t('mp.pillTasks', { done: goal.done, total: goal.total }) + droppedNote(goal.dropped)}</span>
+              {/* the stop has its own pill next to it: the count pill doesn't repeat it (dev-94) */}
+              <span className="mp-pill">{goalCountText({ total: goal.total, dropped: goal.dropped }, t('mp.pillTasks', { done: goal.done, total: goal.total }))}</span>
               {goal.stopped || stoppedByUser(onGoal) ? <span className="mp-pill">{t('mp.pillStopped')}</span> : age && <span className="mp-pill">{age}</span>}
             </div>
           )}
@@ -257,7 +260,7 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
             <>
               <div className="mp-mid">
                 <span className="mp-pct">{pct}%</span>
-                <span className="ez-dim">{(goal.stopped ? t('goal.stoppedCount', { done: goal.done, n: goal.total }) : t('tgp.count', { done: goal.done, n: goal.total, running: goal.running })) + droppedNote(goal.dropped)}</span>
+                <span className="ez-dim">{goalCountText(goal, goal.stopped ? t('goal.stoppedCount', { done: goal.done, n: goal.total }) : t('tgp.count', { done: goal.done, n: goal.total, running: goal.running }))}</span>
               </div>
               <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={t('mp.mainGoal')}>
                 <Ticks n={40} ratio={goal.progress} height={26} />
