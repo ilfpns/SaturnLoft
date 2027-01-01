@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentEvent, AgentState } from '@oma/shared';
 import { EVENT_LIMIT, reduceMessage, useStore, type Data } from './store.ts';
 import type { ServerMessage } from '@oma/shared';
-import { backoffDelay } from './ws.ts';
+import { backoffDelay, retryDelay } from './ws.ts';
 import { durationKo, relTime } from './time.ts';
 import { herdrLine } from './meta.ts';
 
@@ -55,6 +55,13 @@ describe('reduceMessage', () => {
   it('tasks replaces tasks', () => {
     const d = apply(empty, { type: 'tasks', tasks: [{ id: 't', title: 'T', deps: [], status: 'pending' }] });
     expect(d.tasks).toHaveLength(1);
+  });
+});
+
+describe('retryDelay (app-7)', () => {
+  it('backs off normally, and only slowly while the desktop app says its server is down', () => {
+    expect([0, 1, 2].map((a) => retryDelay(a, false))).toEqual([1000, 2000, 4000]);
+    expect([0, 1, 2].map((a) => retryDelay(a, true))).toEqual([10000, 10000, 10000]);
   });
 });
 

@@ -43,3 +43,36 @@ describe('pageTitle', () => {
     for (const v of ['lobby', 'office', 'dashboard', 'graph', 'connections', 'phone', 'help'] as const) expect(pageTitle(v, 'x')).not.toMatch(/—| - /);
   });
 });
+
+describe('desktop server state (app-7)', () => {
+  it('accepts only the three states the shell sends', async () => {
+    const { serverStateOf } = await import('./desktopShell.ts');
+    expect(serverStateOf('up')).toBe('up');
+    expect(serverStateOf('restarting')).toBe('restarting');
+    expect(serverStateOf('stopped')).toBe('stopped');
+    expect(serverStateOf('down')).toBeNull();
+    expect(serverStateOf(undefined)).toBeNull();
+    expect(serverStateOf({ detail: 'up' })).toBeNull();
+  });
+
+  it('notifies subscribers on a change only', async () => {
+    const { getServerState, setServerState, subscribeServerState } = await import('./desktopShell.ts');
+    let n = 0;
+    const off = subscribeServerState(() => n++);
+    setServerState('restarting');
+    setServerState('restarting');
+    expect(getServerState()).toBe('restarting');
+    setServerState('up');
+    off();
+    setServerState('stopped');
+    expect(n).toBe(2);
+    setServerState('up');
+  });
+
+  it('the Space level title matches the nav word', () => {
+    setLang('en');
+    expect(pageTitle('lobby')).toBe('Universe · SaturnLoft');
+    setLang('ko');
+    expect(pageTitle('lobby')).toBe('우주 · SaturnLoft');
+  });
+});

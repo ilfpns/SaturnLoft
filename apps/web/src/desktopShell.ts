@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import type { ServerInfo } from '@oma/shared';
 import type { View } from './store.ts';
 import { t } from './i18n/index.ts';
@@ -31,7 +32,8 @@ export function isDesktopServer(): boolean {
 }
 
 const VIEW_LABEL: Partial<Record<View, () => string>> = {
-  lobby: () => t('tab.lobby'),
+  // app-7 (qa-41 N5): the Space level of the Universe; the nav calls it "Universe" (KO 우주 either way)
+  lobby: () => t('u.tab'),
   office: () => t('u.tab'),
   dashboard: () => t('tab.dashboard'),
   graph: () => t('tab.graph'),
@@ -45,4 +47,41 @@ export function pageTitle(view: View, project?: string | null): string {
   const label = VIEW_LABEL[view]?.();
   const withProject = view === 'office' || view === 'graph';
   return [withProject && project ? project : null, label, 'SaturnLoft'].filter(Boolean).join(' · ');
+}
+
+/**
+ * app-7: the desktop shell tells the page what its server is doing (Rust runs
+ * `window.dispatchEvent(new CustomEvent('oma:server-state', { detail }))` in the page; the page never calls the app).
+ * restarting = the app is bringing it back by itself (quiet banner, no button) · stopped = it gave up ([다시 켜기]) ·
+ * up = back: reconnect now instead of waiting out the backoff.
+ */
+export const SERVER_STATE_EVENT = 'oma:server-state';
+export type ServerState = 'up' | 'restarting' | 'stopped';
+
+export function serverStateOf(detail: unknown): ServerState | null {
+  return detail === 'up' || detail === 'restarting' || detail === 'stopped' ? detail : null;
+}
+
+let serverState: ServerState = 'up';
+const subs = new Set<() => void>();
+
+export function setServerState(s: ServerState): void {
+  if (s === serverState) return;
+  serverState = s;
+  for (const f of subs) f();
+}
+
+export function getServerState(): ServerState {
+  return serverState;
+}
+
+export function subscribeServerState(f: () => void): () => void {
+  subs.add(f);
+  return () => {
+    subs.delete(f);
+  };
+}
+
+export function useServerState(): ServerState {
+  return useSyncExternalStore(subscribeServerState, getServerState, getServerState);
 }

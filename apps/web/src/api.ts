@@ -64,6 +64,11 @@ export class ApiError extends Error {
 
 let session: Promise<string> | undefined;
 
+/** app-7: forget the token (the WebSocket reconnected, so the server may be a new process with a new token) */
+export function resetSessionToken(): void {
+  session = undefined;
+}
+
 /** 서버 프로세스마다 바뀌는 세션 토큰 (서버가 다시 뜨면 403 → 한 번 다시 받는다) */
 function sessionToken(fresh = false): Promise<string> {
   if (fresh || !session) session = getJson<{ token: string }>('/api/session').then((r) => r.token);

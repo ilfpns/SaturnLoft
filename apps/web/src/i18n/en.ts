@@ -1190,6 +1190,7 @@ export const en = {
   'conn.reconnect': "Reconnect",
   'conn.bannerApp': "The SaturnLoft server stopped.",
   'conn.restartApp': "Restart",
+  'conn.restartingApp': "Starting the server again…",
   'dash.summary': "{n} agents\u00a0· working {working}\u00a0· tokens {tokens}",
   'dash.viewSettings': "View settings",
   'dash.filtered': "Filters on",

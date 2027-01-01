@@ -1,9 +1,9 @@
-import { loadServerKind } from './desktopShell.ts';
+import { loadServerKind, SERVER_STATE_EVENT, serverStateOf, setServerState } from './desktopShell.ts';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import { useStore } from './store.ts';
-import { connectWs } from './ws.ts';
+import { connectWs, reconnectNow, setRetryPaused } from './ws.ts';
 import { setLang, useLang } from './i18n/index.ts';
 import { getToken, isPairPath, REMOTE, installRemoteFetch } from './remote/mode.ts';
 import { PairPage } from './remote/PairPage.tsx';
@@ -38,6 +38,15 @@ if (typeof MutationObserver === 'function') installScrollFade();
 if (!pairing && (!REMOTE || getToken())) connectWs();
 // desktop app (app-5): is this page served by the app's own server? Read once while it is up
 if (!pairing && !REMOTE) void loadServerKind();
+// app-7: the desktop shell reports its server's state; reconnect the moment it is back, retry slowly while it isn't
+if (!pairing && !REMOTE)
+  window.addEventListener(SERVER_STATE_EVENT, (e) => {
+    const s = serverStateOf((e as CustomEvent).detail);
+    if (!s) return;
+    setServerState(s);
+    setRetryPaused(s !== 'up');
+    if (s === 'up') reconnectNow();
+  });
 
 if (import.meta.env.DEV) {
   // 디버그·스크린샷 스크립트용

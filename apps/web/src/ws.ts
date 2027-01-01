@@ -3,6 +3,7 @@ import { useStore } from './store.ts';
 import { getToken, phaseForClose, REMOTE, REMOTE_WS_OFF, revoked, useRemoteSession } from './remote/mode.ts';
 import { usePhoneStatus } from './remote/status.ts';
 import { loadInboxCounts } from './inbox.ts';
+import { resetSessionToken } from './api.ts';
 
 const MAX_DELAY = 10_000;
 
@@ -17,6 +18,18 @@ function defaultUrl(): string {
 }
 
 let retryNow: (() => void) | undefined;
+/** app-7: while the desktop app says its server is restarting / stopped, retry only slowly (each failed try is a
+ * console error); it says "up" when it is back and we reconnect at once */
+let paused = false;
+
+export function setRetryPaused(p: boolean): void {
+  paused = p;
+}
+
+/** delay before the next try after a close */
+export function retryDelay(attempt: number, isPaused: boolean): number {
+  return isPaused ? MAX_DELAY : backoffDelay(attempt);
+}
 
 /** 끊김 배너 "다시 연결": 백오프를 기다리지 않고 바로 다시 붙는다 (연결 중이면 아무것도 안 함) */
 export function reconnectNow(): void {
@@ -29,11 +42,17 @@ export function connectWs(url: string = defaultUrl()): () => void {
   let attempt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
+  /** the connection was lost at least once since the last open (reconnectNow resets attempt, not this) */
+  let dropped = false;
   const { apply, setConnected } = useStore.getState();
 
   const open = () => {
     ws = new WebSocket(url);
     ws.onopen = () => {
+      // app-7 (qa-38 A10 / qa-41 N3): a server that came back has a new CSRF session token; drop the old one now
+      // instead of letting the next POST fail with a 403 first
+      if (dropped) resetSessionToken();
+      dropped = false;
       attempt = 0;
       // phone (remote listener): the token goes in the first message, never in the URL (b40-api)
       if (REMOTE) ws?.send(JSON.stringify({ type: 'auth', token: getToken() ?? '' }));
@@ -58,6 +77,7 @@ export function connectWs(url: string = defaultUrl()): () => void {
       }
     };
     ws.onclose = (e) => {
+      dropped = true;
       setConnected(false);
       if (stopped) return;
       if (REMOTE) {
@@ -68,7 +88,7 @@ export function connectWs(url: string = defaultUrl()): () => void {
         // phone access off on the laptop: keep the token, say so, keep retrying (sec-16 S16-4)
         if (e.code === REMOTE_WS_OFF) useRemoteSession.getState().setOff(true);
       }
-      timer = setTimeout(open, backoffDelay(attempt++));
+      timer = setTimeout(open, retryDelay(attempt++, paused));
     };
     ws.onerror = () => ws?.close();
   };

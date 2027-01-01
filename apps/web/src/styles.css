@@ -4701,6 +4701,12 @@ table.branches {
   color: #eef0f6;
   font-size: 14px;
 }
+/* app-7: the desktop app is already restarting its server — a neutral line, not an alarm */
+.disconnected-banner.quiet {
+  background: #161b27;
+  border-bottom-color: #2a3045;
+  color: #c9cede;
+}
 .disconnected-banner code {
   font-size: 13px;
 }

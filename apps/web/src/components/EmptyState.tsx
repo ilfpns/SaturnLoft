@@ -1,4 +1,4 @@
-import { DESKTOP_RESTART_PATH, isDesktopServer } from '../desktopShell.ts';
+import { DESKTOP_RESTART_PATH, isDesktopServer, useServerState } from '../desktopShell.ts';
 import { useCallback, type ReactNode } from 'react';
 import { useStore } from '../store.ts';
 import { SaturnMark } from './Brand.tsx';
@@ -94,7 +94,15 @@ export function EmptyState({ overlay = false }: { overlay?: boolean }) {
 
 /** 서버와 3초 넘게 끊겼을 때 헤더 아래 전체 폭 배너 (마지막 화면은 그대로, brief-10 §3-17) */
 export function DisconnectedBanner({ onReconnect }: { onReconnect?: () => void }) {
-  // app-5: the desktop app owns its server; no terminal advice there, [다시 켜기] asks the app to start it again
+  // app-5: the desktop app owns its server; no terminal advice there, [다시 켜기] asks the app to start it again.
+  // app-7: while the app is already restarting it, a quiet line and no button
+  const serverState = useServerState();
+  if (isDesktopServer() && serverState === 'restarting')
+    return (
+      <div className="disconnected-banner quiet" role="status">
+        <span className="disconnected-text">{t('conn.restartingApp')}</span>
+      </div>
+    );
   if (isDesktopServer())
     return (
       <div className="disconnected-banner" role="alert">
