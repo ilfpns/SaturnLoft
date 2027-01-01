@@ -178,8 +178,8 @@ describe('dev-86: the reply from the lead\'s own Claude transcript', () => {
 
   it('found by the session id under the cwd folder; a newer session file in the same folder is tried too', async () => {
     const projects = join(root, 'projects');
-    const cwd = '/Users/me/Develops/Orca_projects/toy';
-    expect(claudeProjectDir(cwd)).toBe('-Users-me-Develops-Orca-projects-toy');
+    const cwd = '/Users/me/my_projects/toy';
+    expect(claudeProjectDir(cwd)).toBe('-Users-me-my-projects-toy');
     const dir = join(projects, claudeProjectDir(cwd));
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, '7ebaf66d-facb-4b21-becf-7a4799ae1c40.jsonl'), jsonl);

@@ -72,8 +72,8 @@ describe('lock', () => {
 
   it('qa-23 M3: the same machine under another hostname spelling (.local / .lan) with a dead pid is reclaimed', async () => {
     await mkdir(join(dir, '.oma'));
-    await lockFile({ pid: 999999, host: 'Sehyeonui-MacBookAir.lan' });
-    expect(await acquireLock(dir, env(5, new Set([5]), { host: 'Sehyeonui-MacBookAir.local' }))).toMatchObject({ ok: true, reclaimed: true });
+    await lockFile({ pid: 999999, host: 'Alices-MacBook-Air.lan' });
+    expect(await acquireLock(dir, env(5, new Set([5]), { host: 'Alices-MacBook-Air.local' }))).toMatchObject({ ok: true, reclaimed: true });
     // same stable host id beats a renamed host
     await lockFile({ pid: 999999, host: 'old-name', hostId: 'abc' });
     expect(await acquireLock(dir, env(6, new Set([6]), { host: 'new-name', hostId: 'abc' }))).toMatchObject({ ok: true, reclaimed: true });
