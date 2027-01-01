@@ -16,9 +16,12 @@ export function gettingStartedSteps(s: { agents: number; teamMode: boolean; hand
   return [s.agents > 0, s.teamMode, s.handedOff];
 }
 
-/** step 2 done: the open project has its own team here (another SaturnLoft's lock doesn't count). No project open: any */
-export function teamOn(runtimes: Record<string, { state: string }>, officeId: string | null): boolean {
-  const own = (id: string) => !!runtimes[id] && runtimes[id].state !== 'locked';
+/**
+ * step 2 done: the open project has its own team here (another SaturnLoft's lock doesn't count), and the user OK'd it
+ * (dev2-56, qa-38 B1: a team made outside the app isn't "connected" before [맡기기]). No project open: any
+ */
+export function teamOn(runtimes: Record<string, { state: string; teamApproval?: boolean }>, officeId: string | null): boolean {
+  const own = (id: string) => !!runtimes[id] && runtimes[id].state !== 'locked' && !runtimes[id].teamApproval;
   return officeId ? own(officeId) : Object.keys(runtimes).some(own);
 }
 
@@ -28,6 +31,7 @@ export function GettingStarted() {
   const agents = useStore((s) => Object.values(s.agents).filter((a) => a.status !== 'offline').length);
   // qa-27 B4/U15: this project's own team (not any project's, not one another SaturnLoft holds) — step 3 waits for it
   const teamMode = useStore((s) => teamOn(s.runtimes, officeId));
+  const teamPending = useStore((s) => !!(officeId && s.runtimes[officeId]?.teamApproval));
   // per project like step 2 (another project's job doesn't tick this one, qa-27 B4)
   const handedOff = useStore((s) => s.tasks.some((x) => !!x.office && (!officeId || x.office === officeId)));
   // qa-27 B3: another SaturnLoft runs this project — it isn't a first run; the takeover banner says what's going on
@@ -72,7 +76,7 @@ export function GettingStarted() {
                 </button>
               </>
             ))}
-            {row(1, t('gs.s2'), t('gs.s2done'), <Step2Todo info={notRepo.info} officeId={officeId} disabled={!officeId || notRepo.loading} onTurnOn={() => setDialog('team')} />)}
+            {row(1, t('gs.s2'), t('gs.s2done'), teamPending ? <span className="gs-notrepo">{t('gs.s2approve')}</span> : <Step2Todo info={notRepo.info} officeId={officeId} disabled={!officeId || notRepo.loading} onTurnOn={() => setDialog('team')} />)}
             {row(2, t('gs.s3'), t('gs.s3done'), (
               <button type="button" className="btn sm" disabled={!officeId || !teamMode} onClick={() => officeId && useStore.getState().openAssign(officeId)}>
                 {t('gs.s3do')}

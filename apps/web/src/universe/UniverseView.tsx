@@ -78,7 +78,8 @@ export function UniverseView({ active }: { active: boolean }) {
   const [, setTick] = useState(0);
   const empty = useStationEmpty();
 
-  const offices = useMemo(() => buildOffices(agents, now, pinned), [agents, now, pinned]);
+  const kept = useStore((s) => s.projects);
+  const offices = useMemo(() => buildOffices(agents, now, pinned, kept), [agents, now, pinned, kept]);
   const galaxy = useMemo(() => galaxyModel(offices), [offices]);
   const here = useMemo(() => (officeId ? agentsInOffice(agents, officeId) : {}), [agents, officeId]);
   const mainId = pickMainAgent(here, pinned);

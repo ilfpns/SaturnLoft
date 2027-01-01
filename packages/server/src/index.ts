@@ -1,4 +1,4 @@
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { DEFAULT_PRICING } from '@oma/shared';
 import { buildApp } from './app.ts';
 import { Bus } from './bus.ts';
@@ -16,6 +16,7 @@ import { serverVersion } from './version.ts';
 import type { AgentOffice, RepoState } from '@oma/shared';
 import { createLicenseProvider } from '@oma/ee/license';
 import { LicenseService } from './license/service.ts';
+import { ProjectList } from './projects.ts';
 
 const HOST = '127.0.0.1';
 const port = Number(process.env.OMA_PORT ?? 4317);
@@ -43,14 +44,19 @@ const bus = new Bus({
   pricing: { ...DEFAULT_PRICING, ...(await connections.pricing()) },
   // 오피스 = 작업 폴더의 git 최상위 (서브에이전트는 부모, cwd 없으면 공용 라운지)
   office: (agent, lookup) => officeFor(agent, lookup, gitRoot),
+  // qa-38 A2: a pane herdr still lists stays online however long it sits idle
+  alive: () => new Set(adapters.herdr.currentPanes().map((p) => p.agentId)),
 });
 // 오피스(git 최상위)마다 저장소 상태 — 읽기 전용 git/gh만 (GitRunner 화이트리스트)
 const repoListeners = new Set<(repo: RepoState) => void>();
 const runner = new GitRunner();
+// qa-38 A1: projects with a team or goal history stay listed (user-owned ~/.oh-my-agents/projects.json)
+const projects = new ProjectList({ file: join(dirname(connections.path), 'projects.json') });
 const repos = new RepoWatcher({
   runner,
   offices: () => {
     const map = new Map<string, AgentOffice>();
+    for (const p of projects.list()) map.set(p.id, p);
     for (const a of bus.snapshot().agents) if (a.office?.path) map.set(a.office.id, a.office);
     return [...map.values()];
   },
@@ -92,6 +98,7 @@ const { app, runtimes, conflicts } = await buildApp({
     return gitActions;
   },
   info: { port },
+  projects,
   ...(webDir ? { webDir } : {}),
   ...(license ? { license } : {}),
   herdrPanes: () => adapters.herdr.currentPanes(),

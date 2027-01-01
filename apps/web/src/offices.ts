@@ -47,10 +47,11 @@ export function agentsInOffice(agents: Record<string, AgentState>, officeId: str
 }
 
 /**
- * 오피스 목록: 보이는 에이전트가 하나라도 있는 오피스만.
+ * 오피스 목록: 보이는 에이전트가 하나라도 있는 오피스 + 서버가 남겨 두는 프로젝트 (팀이나 목표 기록이 있는 곳 — dev2-56, qa-38 A1:
+ * 에이전트가 30분 넘게 조용해도 목록에서 빠지지 않는다. 사용자가 뺄 때까지).
  * 정렬: 대기/오류가 있는 오피스 → 일하는 수 → 인원 → 이름.
  */
-export function buildOffices(agents: Record<string, AgentState>, now: number, pinned: string | null = null): OfficeSummary[] {
+export function buildOffices(agents: Record<string, AgentState>, now: number, pinned: string | null = null, kept: readonly AgentOffice[] = []): OfficeSummary[] {
   const map = new Map<string, OfficeSummary>();
   for (const a of Object.values(agents)) {
     if (!visibleInOffice(a, now)) continue;
@@ -67,6 +68,7 @@ export function buildOffices(agents: Record<string, AgentState>, now: number, pi
     if (a.status === 'error') s.errors++;
     if (a.status === 'done') s.done = (s.done ?? 0) + 1;
   }
+  for (const o of kept) if (!map.has(o.id)) map.set(o.id, { ...o, agentIds: [], total: 0, working: 0, waiting: 0, errors: 0, done: 0 });
   const list = [...map.values()];
   for (const s of list) {
     const main = pickMainAgent(agentsInOffice(agents, s.id), pinned);

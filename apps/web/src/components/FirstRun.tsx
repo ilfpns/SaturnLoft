@@ -17,7 +17,8 @@ export interface FirstRunSteps {
 /** 시작하기 3단계: 에이전트 찾기 · 하네스 켜기 · 첫 일 맡기기 */
 export function firstRunSteps(s: Pick<Data, 'agents' | 'runtimes' | 'tasks'>, officeId?: string | null): FirstRunSteps {
   // 하네스: 지금 프로젝트 기준 (프로젝트를 안 골랐으면 아무 프로젝트나). 다른 SaturnLoft가 잡은(locked) 것은 세지 않는다
-  const own = Object.entries(s.runtimes).filter(([, r]) => r.state !== 'locked');
+  // dev2-56: a team waiting for the user's OK (made outside the app) isn't connected yet
+  const own = Object.entries(s.runtimes).filter(([, r]) => r.state !== 'locked' && !r.teamApproval);
   return {
     agents: Object.keys(s.agents).length,
     harness: officeId ? own.some(([id]) => id === officeId) : own.length > 0,

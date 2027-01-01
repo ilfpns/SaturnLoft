@@ -59,7 +59,9 @@ export type TaskAttention =
   | 'goal-escalated'
   | 'contract-review'
   | 'role-changed'
-  | 'protected-review';
+  | 'protected-review'
+  /** dev2-56 (qa-38 B1): a team made outside the app, never OK'd — nothing is sent until the user says [맡기기] */
+  | 'team-approval';
 
 /** 대시보드 "주의 필요"에 올리는 하네스 알림 */
 export const HUMAN_ATTENTIONS: readonly TaskAttention[] = ['needs-human', 'merge-conflict', 'gate-failed', 'approval-waiting', 'stalled', 'budget-stop', 'plan-invalid', 'awaiting-approval', 'goal-escalated', 'contract-review', 'role-changed', 'protected-review'];
@@ -249,6 +251,8 @@ export interface HarnessRuntimeState {
   takeover?: HarnessTakeoverView;
   /** D78 (dev-79): when this server reconnected the approved team by itself (the web shows "reconnected [Stop]") */
   reconnectedAt?: number;
+  /** dev2-56 (qa-38 B1): a team made outside the app, never OK'd — no work goes out until the user's [맡기기] */
+  teamApproval?: true;
 }
 
 export type GateKind = 'merge-main' | 'push' | 'pr';

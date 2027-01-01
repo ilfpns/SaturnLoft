@@ -48,6 +48,7 @@ import { dirname, join } from 'node:path';
 import { RemoteManager, type RemoteManagerOptions } from './remote/manager.ts';
 import type { EventStream } from './remote/listener.ts';
 import { registerRemoteRoutes } from './routes/remote.ts';
+import { hasTeamOrHistory, ProjectList } from './projects.ts';
 
 export interface AppOptions {
   bus?: Bus;
@@ -106,6 +107,8 @@ export interface AppOptions {
   webDir?: string;
   /** Team-feature license (ee/). Only passed when ee is on (OMA_EE=1 / config ee.enabled) — otherwise no /api/license, no network */
   license?: LicenseService;
+  /** dev2-56 (qa-38 A1): projects kept listed (team or goal history) — default `<harnessHome>/projects.json`, memory without it */
+  projects?: ProjectList;
   /** Phone access (B40) overrides for tests: data folder (default: config.json's folder), fake interfaces, loopback listen */
   remote?: Partial<Pick<RemoteManagerOptions, 'dir' | 'interfaces' | 'listenOn' | 'now' | 'checkMs' | 'home' | 'tailscaleIps' | 'wifiSsid'>>;
 }
@@ -215,8 +218,11 @@ export async function buildApp(
   registerConnectionRoutes(app, store, apiKey, emit, (id) => bus.remove(id), guard);
   registerRepoRoutes(app, opts.repos ?? EMPTY_REPOS);
   if (opts.license) registerLicenseRoutes(app, opts.license, guard);
+  // qa-38 A1: kept projects (team or goal history) are offices too, with or without a live agent
+  const projects = opts.projects ?? new ProjectList(opts.harnessHome ? { file: join(opts.harnessHome, 'projects.json') } : {});
   const offices = () => {
     const map = new Map<string, AgentOffice>();
+    for (const p of projects.list()) map.set(p.id, p);
     for (const a of bus.snapshot().agents) if (a.office) map.set(a.office.id, a.office);
     return [...map.values()];
   };
@@ -292,10 +298,29 @@ export async function buildApp(
     const i = await runtimeInfo(id);
     return isOmaError(i) ? undefined : { root: i.root, prefix: i.config.prefix, roles: await i.roles() };
   };
+  // qa-38 A1: an office with a project team (role files, an approved team) or goal / task history is kept in the project list
+  const keepChecked = new Set<string>();
+  const maybeKeep = async (o: AgentOffice | undefined, force = false) => {
+    if (!o?.path || projects.has(o.id) || (!force && keepChecked.has(o.id))) return;
+    keepChecked.add(o.id);
+    if (hasTeamOrHistory(o.path) || (await store.teamRecord(o.path).catch(() => undefined))) projects.keep(o);
+  };
+  bus.on('agent', (a) => void maybeKeep(a.office));
+  // qa-38 B1: no D78 record for this repo = a team nobody approved here (read at most every 2 s — the runtime asks each tick)
+  const teamSeen = new Map<string, { at: number; hold: boolean }>();
+  const teamUnapproved = async (root: string) => {
+    let c = teamSeen.get(root);
+    if (!c || Date.now() - c.at >= 2000) {
+      c = { at: Date.now(), hold: !(await store.teamRecord(root).catch(() => undefined)) };
+      teamSeen.set(root, c);
+    }
+    return c.hold ? msg('task.teamApproval') : undefined;
+  };
   /** offices set up in this session: their first runtime start isn't a "reconnect" */
   const justSetUp = new Set<string>();
   const approveTeamOf = async (id: string) => {
     const i = await teamInfo(id);
+    teamSeen.clear();
     if (i) await teamTrust.approve(i);
   };
   const autoStarter: AutoStarter = new AutoStarter({
@@ -308,7 +333,7 @@ export async function buildApp(
     },
     settings: { get: (root) => store.autoStart(root), set: (root, on) => store.setAutoStart(root, on) },
     // D78 (dev-79): the consent is the approved team record (same autoStart store) — matching team = no question
-    team: { check: (i) => teamTrust.check(i), approve: (i, keep) => teamTrust.approve(i, keep), forget: (root) => teamTrust.forget(root), roleApproved: (i, role) => teamTrust.roleApproved(i, role), approveRole: (i, role) => teamTrust.approveRole(i, role) },
+    team: { check: (i) => teamTrust.check(i), approve: (i, keep) => (teamSeen.clear(), teamTrust.approve(i, keep)), forget: (root) => (teamSeen.clear(), teamTrust.forget(root)), roleApproved: (i, role) => teamTrust.roleApproved(i, role), approveRole: (i, role) => teamTrust.approveRole(i, role) },
     onReconnect: (id) => runtimes.noteReconnected(id),
     ...(roleTrust ? { roleHeld: async (root: string, role: string) => !!(await roleTrust.hold(root, role)), acceptRoleFile: (root: string, role: string) => roleTrust.accept(root, role) } : {}),
     summaryLang: () => store.uiLang(),
@@ -390,6 +415,8 @@ export async function buildApp(
       dailyCaps: async () => (await store.harnessSettings(root)).dailyCaps,
       redact: redactSecrets,
       ...(roleTrust ? { roleHold: (role: RoleDef) => roleTrust.hold(root, role.name) } : {}),
+      // qa-38 B1: a team with no approval record (made outside the app, never OK'd) gets no work until [맡기기] (D78 store)
+      ...(opts.harnessHome ? { teamHold: () => teamUnapproved(root) } : {}),
       ...(roleGuard ? { guard: { write: (name: string, policy: GuardPolicy) => roleGuard.writePolicy(root, name, policy), read: (name: string) => roleGuard.readPolicy(root, name) } } : {}),
     }),
     onAssign: (agentId, a) => {
@@ -402,6 +429,7 @@ export async function buildApp(
     // 오피스 첫 활성화 → 충돌 점검
     onStarted: (officeId) => {
       void conflicts?.scan(officeId);
+      void maybeKeep(offices().find((o) => o.id === officeId), true);
       // D78: an approved team reconnects by itself (server start, restart, takeover) — not right after the wizard made it
       if (!justSetUp.delete(officeId)) void autoStarter.reconnect(officeId);
     },
@@ -567,8 +595,16 @@ export async function buildApp(
   const snapshot = (): ServerMessage => {
     const snap = bus.snapshot();
     const rt = runtimes.snapshot();
-    return { type: 'snapshot', agents: snap.agents.map(wireAgent), tasks: [...snap.tasks, ...rt.tasks], repos: opts.repos?.list() ?? [], runtimes: rt.runtimes, conflicts: scanner.snapshot(), version: info.version };
+    return { type: 'snapshot', agents: snap.agents.map(wireAgent), tasks: [...snap.tasks, ...rt.tasks], repos: opts.repos?.list() ?? [], runtimes: rt.runtimes, conflicts: scanner.snapshot(), projects: projects.list(), version: info.version };
   };
+  projects.onChange = (list) => broadcast({ type: 'projects', projects: list });
+  // the user takes a kept project off the list (it comes back only with a new team / goal there)
+  app.delete('/api/projects/:id', { preHandler: guard }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    if (!projects.forget(id)) return reply.code(404).send({ error: 'unknown project' });
+    keepChecked.add(id);
+    return { ok: true };
+  });
   app.get('/ws', { websocket: true }, (socket) => {
     clients.add(socket);
     socket.on('close', () => clients.delete(socket));

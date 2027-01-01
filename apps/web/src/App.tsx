@@ -222,7 +222,7 @@ function AppMain() {
   useEffect(() => {
     const pick = (s: ReturnType<typeof useStore.getState>) => {
       if ((s.view !== 'office' && s.view !== 'graph') || s.officeId || Object.keys(s.agents).length === 0) return;
-      const start = pickStartOffice(buildOffices(s.agents, Date.now(), s.mainPinned), s.lastOfficeId);
+      const start = pickStartOffice(buildOffices(s.agents, Date.now(), s.mainPinned, s.projects), s.lastOfficeId);
       if (!start) return;
       if (s.view === 'office') s.enterOffice(start);
       else useStore.setState({ officeId: start });
@@ -236,7 +236,7 @@ function AppMain() {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const missing = (s: ReturnType<typeof useStore.getState>) =>
-      s.loaded && s.connected && s.view === 'office' && staleOfficeFallback(buildOffices(s.agents, Date.now(), s.mainPinned), s.officeId);
+      s.loaded && s.connected && s.view === 'office' && staleOfficeFallback(buildOffices(s.agents, Date.now(), s.mainPinned, s.projects), s.officeId);
     const check = (s: ReturnType<typeof useStore.getState>) => {
       if (!missing(s)) {
         clearTimeout(timer);
@@ -310,7 +310,7 @@ function AppMain() {
       if (e.key === 'Escape' && s.view !== 'office' && !(s.view === 'lobby' && !s.classicView)) s.setView('office');
       // [ ] → 이전/다음 오피스
       if ((e.key === '[' || e.key === ']') && (s.view === 'office' || s.view === 'lobby')) {
-        const next = neighborOffice(buildOffices(s.agents, Date.now(), s.mainPinned), s.officeId, e.key === ']' ? 1 : -1);
+        const next = neighborOffice(buildOffices(s.agents, Date.now(), s.mainPinned, s.projects), s.officeId, e.key === ']' ? 1 : -1);
         if (next) s.enterOffice(next);
       }
     };

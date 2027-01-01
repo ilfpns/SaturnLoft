@@ -120,6 +120,26 @@ describe('Bus.sweep', () => {
     expect(changed).toHaveLength(2);
   });
 
+  it('dev2-56 (qa-38 A2): an agent a live source still lists (idle herdr pane) never goes offline or gets pruned; an unlisted one does', () => {
+    let t = 0;
+    const listed = new Set(['pane']);
+    const bus = new Bus({ now: () => t, alive: () => listed });
+    bus.emit(ev({ agentId: 'pane', kind: 'idle', ts: 0 }));
+    bus.emit(ev({ agentId: 'gone', kind: 'idle', ts: 0 }));
+    bus.emit(ev({ agentId: 'busy', kind: 'thinking', ts: 0 }));
+    listed.add('busy');
+    t = 3 * 60 * 60_000;
+    bus.sweep();
+    bus.sweep();
+    const byId = Object.fromEntries(bus.snapshot().agents.map((a) => [a.id, a.status]));
+    expect(byId).toEqual({ pane: 'idle', gone: 'offline', busy: 'idle' }); // a quiet busy pane still settles to idle
+    // herdr stops listing it → the usual path
+    listed.delete('pane');
+    t += 31 * 60_000;
+    bus.sweep();
+    expect(bus.snapshot().agents.find((a) => a.id === 'pane')!.status).toBe('offline');
+  });
+
   it('a new event revives an offline agent', () => {
     const { bus, set } = clockBus();
     bus.emit(ev({ kind: 'thinking', ts: 0 }));

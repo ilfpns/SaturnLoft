@@ -92,6 +92,11 @@ export interface HarnessRuntimeOptions {
    */
   roleHold?: (role: RoleDef) => Promise<string | Msg | undefined>;
   /**
+   * dev2-56 (qa-38 B1): the whole team waits for the user's OK — a team made outside the app whose roles were never approved.
+   * Set → no task (plan tasks included) goes to any pane until it clears; each waiting task says why
+   */
+  teamHold?: () => Promise<Msg | undefined>;
+  /**
    * 사용자가 승인한 orchestration (홈 `~/.oh-my-agents`, sec-25 S25-4). 있으면 `.oma/config.json`의 값은 쓰지 않는다
    * (다르면 runtimeState.orchestrationPending). 없으면(테스트·단독 실행) `.oma/config.json` 값
    */
@@ -191,7 +196,7 @@ export const SCREEN_TAIL_LINES = 20;
 const attentionMsg = (a: TaskAttention): Msg => msg(`attn.${a}` as SrvCode);
 
 /** 대기 중인 Task의 배정 알림 (배정이 되거나 상황이 바뀌면 지운다) */
-const WAIT_ATTENTIONS: ReadonlySet<TaskAttention | undefined> = new Set(['no-agent-for-role', 'agent-busy', 'agent-blocked', 'dispatch-failed', 'herdr-missing', 'budget-stop', 'rate-limited', 'role-error', 'conflict-hold', 'runner-unavailable']);
+const WAIT_ATTENTIONS: ReadonlySet<TaskAttention | undefined> = new Set(['no-agent-for-role', 'agent-busy', 'agent-blocked', 'dispatch-failed', 'herdr-missing', 'budget-stop', 'rate-limited', 'role-error', 'conflict-hold', 'runner-unavailable', 'team-approval']);
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
@@ -308,6 +313,8 @@ export class HarnessRuntime {
   private readonly policyTask = new Map<string, string>();
   private config: HarnessConfig | null = null;
   private budget: HarnessBudget = { todayUsd: 0, limitUsd: null, state: 'none' };
+  /** the last tick's team hold (dev2-56): a team nobody approved here gets no work */
+  private teamHeld = false;
   private roleErrors: string[] = [];
   private stateKey = '';
   private ticking: Promise<void> | undefined;
@@ -431,6 +438,7 @@ export class HarnessRuntime {
     s.limits = this.limits.active();
     if (this.roleErrors.length) s.roleErrors = [...this.roleErrors];
     if (this.orchestrationPending) s.orchestrationPending = { ...this.orchestrationPending };
+    if (this.teamHeld) s.teamApproval = true;
     if (this.wt) {
       s.worktrees = true;
       s.gatesPending = this.gateList.filter((g) => g.status === 'pending').length;
@@ -718,8 +726,10 @@ export class HarnessRuntime {
     }
     const today = officeCostToday(this.opts.ctx.agents(), this.officeId, this.now());
     this.budget = budgetState(today, this.config?.dailyBudgetUsd ?? null);
+    // dev2-56 (qa-38 B1): the team still waits for the user's OK (the web's "team connected" step waits for it too)
+    if (this.opts.teamHold) this.teamHeld = !!(await this.opts.teamHold().catch(() => undefined));
     const s = this.runtimeState();
-    const key = JSON.stringify([s.budget?.state, s.budget?.todayUsd.toFixed(2), s.budget?.limitUsd, s.limits?.map((l) => [l.kind, l.until]), s.roleErrors, s.orchestrationPending]);
+    const key = JSON.stringify([s.budget?.state, s.budget?.todayUsd.toFixed(2), s.budget?.limitUsd, s.limits?.map((l) => [l.kind, l.until]), s.roleErrors, s.orchestrationPending, s.teamApproval]);
     if (key !== this.stateKey) {
       const first = this.stateKey === '';
       this.stateKey = key;
@@ -866,6 +876,18 @@ export class HarnessRuntime {
       if (changed) await this.persist();
       return;
     }
+    const team = this.opts.teamHold ? await this.opts.teamHold().catch(() => undefined) : undefined;
+    if (!!team !== this.teamHeld) {
+      this.teamHeld = !!team;
+      this.opts.onState?.(this.runtimeState());
+    }
+    if (team) {
+      for (const t of ready) if (t.status === 'queued') changed = this.flag(t, 'team-approval', team) || changed;
+      if (changed) await this.persist();
+      return;
+    }
+    // the user OK'd the team: its mark goes even if a task now waits for something else
+    for (const t of this.state.tasks) if (t.attention === 'team-approval') changed = this.update(t, {}, ['attention', 'reason']) || changed;
     if (this.budget.state === 'stop') {
       const why = msg('task.budgetStop', { today: usd(this.budget.todayUsd), limit: usd(this.budget.limitUsd ?? 0) });
       for (const t of ready) changed = this.flag(t, 'budget-stop', why) || changed;

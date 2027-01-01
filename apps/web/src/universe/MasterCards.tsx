@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useState } from 'react';
-import type { FailureAction, FailureInfo, Msg, TaskStatus } from '@oma/shared';
+import type { FailureAction, FailureInfo, Msg, TaskStatus, TeamRoleSummary } from '@oma/shared';
 import { focusAgentPane } from '../api.ts';
 import { QuestionCard } from './QuestionCard.tsx';
 import { DeniedCard, isDenied } from './DeniedCard.tsx';
+import { TeamApprovalCard } from './TeamApproval.tsx';
 import { useStore } from '../store.ts';
 import { msgText, t } from '../i18n/index.ts';
 import { relTime } from '../time.ts';
@@ -32,6 +33,7 @@ const DOT: Partial<Record<ProgressKind, ChatDot>> = {
   'chat.proposal.invalid': 'fail',
   'role.rejected': 'next',
   'goal.stopped': 'next',
+  'team.approval': 'wait',
   'task.working': 'now',
   'task.dispatched': 'now',
   'test.failed': 'fail',
@@ -107,6 +109,8 @@ export function eventText(e: ProgressEvent): string {
       return t(d.mergeWaiting ? 'ev.goalDoneWaiting' : 'ev.goalDone', { done: num(d.criteriaPassed), total: num(d.criteria) });
     case 'goal.stopped':
       return t('ev.goalStopped', { done: num(d.done), total: num(d.total) });
+    case 'team.approval':
+      return t(str(d.state) === 'waiting' ? 'ev.teamWaiting' : 'ev.teamApproved');
     case 'question.asked':
       return t('ev.question', { text: str(d.text) });
     case 'question.answered':
@@ -123,8 +127,9 @@ export function failureOf(e: ProgressEvent): FailureInfo | undefined {
 }
 
 /** which events become a card instead of a line */
-export function cardKind(e: ProgressEvent): 'proposal' | 'merge' | 'merge-done' | 'permission' | 'failure' | undefined {
+export function cardKind(e: ProgressEvent): 'proposal' | 'merge' | 'merge-done' | 'permission' | 'failure' | 'team' | undefined {
   if (e.kind === 'chat.proposal') return 'proposal';
+  if (e.kind === 'team.approval' && str(e.data?.state) === 'waiting') return 'team';
   if (failureOf(e)) return 'failure';
   if (e.kind === 'merge.waiting') return 'merge';
   if (e.kind === 'merge.done') return 'merge-done';
@@ -480,5 +485,6 @@ export function EventCard({ kind, officeId, e, now }: { kind: NonNullable<Return
   if (kind === 'merge') return <MergeView officeId={officeId} e={e} />;
   if (kind === 'merge-done') return <MergeDoneView e={e} now={now} />;
   if (kind === 'failure') return <FailureView officeId={officeId} e={e} now={now} />;
+  if (kind === 'team') return <TeamApprovalCard officeId={officeId} prefix={str(e.data?.prefix) || undefined} roles={(e.data?.roles as TeamRoleSummary[] | undefined) ?? []} />;
   return <PermissionView officeId={officeId} e={e} />;
 }
