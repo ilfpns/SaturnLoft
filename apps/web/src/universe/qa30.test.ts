@@ -37,7 +37,7 @@ describe('qa-30 A1: the chat merge card approves only what it showed', () => {
     answer = { refused: { error: 'changed', errorMsg: { code: 'master.mergeChanged' } } };
     await expect(approveMergeCard('o1', 'merge-main-1', 'old')).rejects.toMatchObject({ message: '바뀐 내용이 있어요. 다시 확인해 주세요', status: 409 });
     setLang('en', false);
-    await expect(approveMergeCard('o1', 'merge-main-1', 'old')).rejects.toThrow('Something changed — please check it again');
+    await expect(approveMergeCard('o1', 'merge-main-1', 'old')).rejects.toThrow('Something changed. Please check it again');
   });
 });
 
@@ -57,8 +57,8 @@ describe('qa-30 A2: a failed planner task shows in the chat', () => {
   };
   it('line text says the plan could not be made (EN / KO)', () => {
     setLang('en', false);
-    expect(eventText(ev({ title: 'Greet helper', plan: 'plan' }))).toBe("Couldn't make a plan — Greet helper");
-    expect(eventText(ev({ title: 'Greet helper' }))).toBe('Stuck — Greet helper');
+    expect(eventText(ev({ title: 'Greet helper', plan: 'plan' }))).toBe("Couldn't make a plan: Greet helper");
+    expect(eventText(ev({ title: 'Greet helper' }))).toBe('Stuck: Greet helper');
     setLang('ko', false);
     expect(eventText(ev({ title: 'Greet helper', plan: 'replan' }))).toBe('계획을 세우지 못했어요: Greet helper');
   });
@@ -67,7 +67,7 @@ describe('qa-30 A2: a failed planner task shows in the chat', () => {
     const e = ev({ title: 'Greet helper', plan: 'plan', failure });
     expect(cardKind(e)).toBe('failure');
     const out = renderToStaticMarkup(createElement(EventCard, { kind: 'failure', officeId: 'o1', e, now: 5 }));
-    expect(out).toContain('Couldn&#x27;t make a plan — Greet helper');
+    expect(out).toContain('Couldn&#x27;t make a plan: Greet helper');
     expect(out).toContain('Try again');
     expect(out).toContain('Nothing has been added yet');
   });

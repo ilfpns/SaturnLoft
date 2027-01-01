@@ -27,8 +27,8 @@ describe('NS1a progress lines', () => {
   it('line text (EN / KO), dots by state — not colour alone', () => {
     setLang('en', false);
     expect(eventText(ev('p', 'plan.ready', 1, { tasks: 3 }))).toBe('Split into 3 tasks');
-    expect(eventText(ev('t', 'task.working', 1, { title: 'Checkout' }, { agent: 'app-dev' }))).toBe('app-dev is working on it — Checkout');
-    expect(eventText(ev('h', 'held', 1, { reason: { code: 'chat.leadWaiting' } }))).toContain('Paused — Master is waiting');
+    expect(eventText(ev('t', 'task.working', 1, { title: 'Checkout' }, { agent: 'app-dev' }))).toBe('app-dev is working on it: Checkout');
+    expect(eventText(ev('h', 'held', 1, { reason: { code: 'chat.leadWaiting' } }))).toContain('Paused: Master is waiting');
     setLang('ko', false);
     expect(eventText(ev('m', 'merge.waiting', 1))).toBe('내 승인을 기다려요');
     expect(eventText(ev('t', 'test.failed', 1, { title: '로그인', tried: 2 })).replace(/\u00a0/g, ' ')).toBe('테스트 실패 (2번 해 봤어요): 로그인');
@@ -71,7 +71,7 @@ describe('NS1a cards render plain text with the right buttons', () => {
     expect(open).toContain('later step');
     const done = html(ev('proposal:3', 'chat.proposal', 1, { proposalId: 'app-master:3', goal: 'Onboarding', criteria: [], roles: [], state: 'accepted' }));
     expect(done).toContain('mc-card folded');
-    expect(done).toContain('Made it a goal — Onboarding');
+    expect(done).toContain('Made it a goal: Onboarding');
   });
   it('permission: command in a mono box, one-time allow only when allowed (else the refusal), never "always"', () => {
     setLang('ko', false);
@@ -102,6 +102,6 @@ describe('NS1a cards render plain text with the right buttons', () => {
     expect(out).not.toContain('<dt>Details</dt>');
     expect(out).toContain('>Coupons<');
     expect(out).not.toContain('>Acceptance criteria');
-    expect(eventText(ev('t', 'task.working', 1, { title: 'Coupons\n\nAcceptance criteria …' }, { agent: 'app-dev' }))).toBe('app-dev is working on it — Coupons');
+    expect(eventText(ev('t', 'task.working', 1, { title: 'Coupons\n\nAcceptance criteria …' }, { agent: 'app-dev' }))).toBe('app-dev is working on it: Coupons');
   });
 });

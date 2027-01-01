@@ -1,4 +1,4 @@
-import type { ChatEntry, ChatView, AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RoleScaleDown, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff, Msg, HerdrCheck, IntegrationPreview, HarnessTakeoverStatus, HarnessUserSettings, HarnessOrchestration, OfficeInbox, GitInitPreview, GitInitResult, TeamChange } from '@oma/shared';
+import type { ChatEntry, ChatView, AutoStartPlan, AutoStartStatus, OfficeRoles, PaneStartPlan, PaneStartResult, RoleDraft, RoleScaleAsk, RoleScaleDown, RolePreview, SkillStatus, Conflict, OfficeConflicts, Gate, GateKind, ServerInfo, HarnessRuntimeState, OfficeTasks, Task, TaskFiles, TaskPatch, ChangeGroup, CommitDraft, GitActionPreview, GitActionRequest, GitActionResult, GitActionsInfo, HarnessInitRequest, HarnessInitResult, HarnessStatus, PrefixCheck, RepoCommitDetail, RepoDiff, Msg, HerdrCheck, IntegrationPreview, HarnessTakeoverStatus, HarnessUserSettings, HarnessOrchestration, OfficeInbox, GitInitPreview, GitInitResult, TeamChange } from '@oma/shared';
 import { getLang, msgText, subscribeLang } from './i18n/index.ts';
 
 /** 오류 본문 → 지금 언어 문구 (서버가 코드를 보냈으면 번역) */
@@ -384,7 +384,7 @@ export function startPane(officeId: string, name: string): Promise<PaneStartResu
 }
 
 /** "한 명 더" (dev2-46): one more pane of an approved write role → `<prefix>-<role>-N` */
-export function scaleRole(officeId: string, name: string, approve = false): Promise<PaneStartResult> {
+export function scaleRole(officeId: string, name: string, approve = false): Promise<PaneStartResult | RoleScaleAsk> {
   // dev3-57: approve = the user pressed [띄우기] on "한 명 더 띄울까요?" (OKs this role only, not the team)
   return postJson(officeUrl(officeId, `/roles/${encodeURIComponent(name)}/scale`), approve ? { approve: true } : {});
 }

@@ -98,8 +98,8 @@ describe('sec-29 UI (dev-76)', () => {
     try {
       setLang('en', false);
       const html = renderToStaticMarkup(createElement(TakeoverBanner, { officeId: 'o1', runtime: locked({ takeover: { outgoing: { phase: 'waiting', since: 1, awaitingConfirm: true } } }) }));
-      expect(html).toContain('someone has to press [Hand over] on its screen');
-      expect(en['tk.forceConfirm']).toBe('The other SaturnLoft isn’t responding — take the lock?'.replace('’', "'"));
+      expect(html).toContain('Someone has to press [Hand over] on its screen');
+      expect(en['tk.forceConfirm']).toBe("The other SaturnLoft isn't responding. Take the lock?");
       expect(ko['tk.forceConfirm']).toBe('다른 SaturnLoft가 응답하지 않아요. 잠금을 가져올까요?');
     } finally {
       setLang(before, false);
