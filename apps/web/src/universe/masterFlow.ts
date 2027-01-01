@@ -38,6 +38,7 @@ export type ProgressKind =
   | 'merge.done'
   | 'goal.done'
   | 'goal.stopped'
+  | 'team.approval'
   | 'question.asked'
   | 'question.answered';
 

@@ -206,6 +206,20 @@ export class ProgressTracker {
     return out;
   }
 
+  /** every work task of the goals (or the tracked goal-less batch) these tasks belong to is done or skipped */
+  private workFinished(ids: readonly string[], tasks: readonly Task[]): boolean {
+    const work = (t: Task) => !t.kind && !t.reviewOf && !t.contractOf;
+    const goals = new Set<string>();
+    let loose = false;
+    for (const id of ids) {
+      const t = tasks.find((x) => x.id === id);
+      if (t?.planGoalId) goals.add(t.planGoalId);
+      else loose = true;
+    }
+    const open = (t: Task) => work(t) && t.status !== 'done' && t.status !== 'skipped';
+    return !tasks.some((t) => open(t) && ((t.planGoalId && goals.has(t.planGoalId)) || (loose && !t.planGoalId && this.tasks.has(t.id))));
+  }
+
   /** main 합치기 게이트 → 승인 줄·완료 줄 (대화 목표의 Task가 들어 있을 때만). merge.done 데이터는 부르는 쪽이 채운다 */
   onGates(gates: readonly Gate[], tasks: readonly Task[]): ProgressEvent[] {
     const out: ProgressEvent[] = [];
@@ -218,6 +232,8 @@ export class ProgressTracker {
       if (!mine.length) continue;
       const kind: ProgressKind | undefined = g.status === 'pending' ? 'merge.waiting' : g.status === 'approved' ? 'merge.done' : undefined;
       if (!kind) continue;
+      // qa-38 B4 (dev2-56): the chat asks to merge a goal only once all its work is finished — not after task 1 of 3
+      if (kind === 'merge.waiting' && !this.workFinished(mine, tasks)) continue;
       const prev = this.last.get(`merge:${g.id}`);
       // qa-30 A1: a waiting line follows the gate — another task joining (or new commits) updates it, so the card refetches
       const commits = (g.detail?.commits ?? []).map((c) => c.short);

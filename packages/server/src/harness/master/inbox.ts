@@ -1,5 +1,6 @@
 import { goalTitle, HUMAN_ATTENTIONS, msg, type FailCause, type Gate, type HarnessGoal, type HarnessRuntimeState, type InboxAction, type InboxItem, type MasterHead, type PermissionWait, type ProgressEvent, type QuestionData, type RoleDef, type Task } from '@oma/shared';
 import { failCause, failureInfo } from '@oma/harness-runtime';
+import { roleSummary } from '../oma/teamTrust.ts';
 
 /**
  * "지금 확인할 것" 함 (plan-16 §5.1 D109, brief-34 §3-1) — 순수 함수.
@@ -44,6 +45,24 @@ export function buildInbox(i: InboxInput): InboxItem[] {
       link: { kind: 'gate', id: g.id },
       taskIds: [...g.taskIds],
       feedId: `merge:${g.id}`,
+    });
+  }
+
+  // dev2-56 (qa-38 B1): a team made outside the app and never OK'd — one card before any work goes out (the lead first)
+  const teamWait = i.tasks.filter((t) => t.attention === 'team-approval' && t.status === 'queued');
+  if (teamWait.length) {
+    const roles = [...(i.roles ?? [])].sort((a, b) => Number(!!b.orchestrator) - Number(!!a.orchestrator) || a.name.localeCompare(b.name)).map(roleSummary);
+    items.push({
+      id: 'team-approval',
+      kind: 'team-approval',
+      risk: 'high',
+      since: Math.min(...teamWait.map((t) => t.createdAt ?? i.now)),
+      what: msg('inbox.teamApproval'),
+      why: msg('inbox.teamApprovalWhy'),
+      ifIgnored: msg('inbox.ignoreGoal'),
+      primary: act('approve', msg('inbox.btnEntrust'), `${off}/autostart/approve-team`, {}),
+      taskIds: teamWait.map((t) => t.id),
+      team: { ...(i.runtime?.prefix ? { prefix: i.runtime.prefix } : {}), roles },
     });
   }
 

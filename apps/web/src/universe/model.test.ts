@@ -150,7 +150,10 @@ describe('zoom', () => {
 
 describe('chipOf (qa-19 C1)', () => {
   it('thinking = planning for any agent (dashboard and universe use the same word); busy Master = planning', () => {
-    expect(chipOf('thinking')).toBe('planning');
+    // qa-38 A4 (dev2-56): a thinking worker is working; planning = Master, or the agent running the plan task
+    expect(chipOf('thinking')).toBe('working');
+    expect(chipOf('thinking', { lead: true })).toBe('planning');
+    expect(chipOf('thinking', { planTask: true })).toBe('planning');
     expect(chipOf('tool')).toBe('working');
     expect(chipOf('writing', { lead: true })).toBe('planning');
     expect(chipOf('idle', { queued: true })).toBe('queued');

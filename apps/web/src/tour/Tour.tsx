@@ -219,7 +219,9 @@ function TourRun() {
   const bodyKey = useEmpty
     ? s.empty!.body
     : found && !found.shape
-      ? s.missing
+      ? phone && s.phoneMissing
+        ? s.phoneMissing
+        : s.missing
       : s.when && found?.shape && document.querySelector(s.when.has)
         ? s.when.body
         : phone && s.phoneBody

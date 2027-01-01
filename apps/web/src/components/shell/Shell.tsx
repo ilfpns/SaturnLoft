@@ -14,6 +14,7 @@ import { MenuButton, type MenuItem } from '../ui.tsx';
 import { Icon, SaturnIcon, type IconName } from './icons.tsx';
 import { OfficePicker } from './OfficePicker.tsx';
 import { REASON_KEYS, REMOTE } from '../../remote/mode.ts';
+import { forgetProject } from '../../api.ts';
 import { RemoteChip } from '../../remote/RemoteChrome.tsx';
 import { markPauseSeen, pauseEventKey, pauseNeedsHint, pauseSeen, phonePause, usePhoneStatus } from '../../remote/status.ts';
 
@@ -64,7 +65,8 @@ function useOffices() {
   const agents = useStore((s) => s.agents);
   const pinned = useStore((s) => s.mainPinned);
   const now = useNow(5000);
-  return useMemo(() => buildOffices(agents, now, pinned), [agents, now, pinned]);
+  const kept = useStore((s) => s.projects);
+  return useMemo(() => buildOffices(agents, now, pinned, kept), [agents, now, pinned, kept]);
 }
 
 export function Rail() {
@@ -319,6 +321,8 @@ export function Head() {
   const runtime = useStore((s) => (s.officeId ? s.runtimes[s.officeId] : undefined));
   const offices = useOffices();
   const current = offices.find((o) => o.id === officeId);
+  // qa-38 A1: a kept project with no agent here right now can be taken off the list
+  const forgettable = useStore((s) => view === 'office' && !!officeId && s.projects.some((p) => p.id === officeId)) && current?.total === 0;
   const classic = useStore((s) => s.classicView);
   const dense = useStore((s) => s.denseView);
   const gsHidden = useStore((s) => s.gettingStartedHidden);
@@ -361,6 +365,23 @@ export function Head() {
     ...(universe && !REMOTE && gsHidden ? [{ label: t('gs.menu'), onClick: () => s().setGettingStartedHidden(false) }] : []),
     ...(universe ? [{ label: `${dense ? '✓ ' : ''}${t('u.dense')}`, onClick: () => s().setDenseView(!dense) }] : []),
     ...(!REMOTE ? [{ label: `${classic ? '✓ ' : ''}${t('u.classic')}`, onClick: () => s().setClassicView(!classic) }] : []),
+    ...(!REMOTE && forgettable && officeId
+      ? [
+          {
+            label: t('proj.forget'),
+            onClick: () => {
+              const name = current?.name ?? '';
+              void forgetProject(officeId).then(
+                () => {
+                  s().setView('lobby');
+                  s().notify(t('proj.forgot', { name }));
+                },
+                (e: Error) => s().notify(e.message),
+              );
+            },
+          },
+        ]
+      : []),
   ];
 
   return (

@@ -577,3 +577,79 @@ describe('dev3-54 (qa-33): a pending team change holds every start path; a delet
     expect((await app!.inject(`/api/offices/${OFFICE}/roles`)).json<OfficeRoles>().retired).toBeUndefined();
   });
 });
+
+describe('dev2-56 (qa-38 B1): a team made outside the app, never OK\'d', () => {
+  it('gets no work until [맡기기]: the task waits, the inbox and the Master chat ask once (each role and what it may do), the OK sends it', async () => {
+    await app!.close();
+    const store = new ConnectionStore(join(dir, 'c.json'));
+    const service = new OmaService({ runner: new GitRunner(), offices: () => [{ id: OFFICE, name: 'demo', path: root }] });
+    const built = await buildApp({
+      connections: store,
+      harnessOffices: service,
+      herdr,
+      harnessHome: join(dir, 'ohome'),
+      runtimeOptions: { scanMs: 0, runtime: { tickMs: 0, watch: false } },
+      conflictOptions: { home, intervalMs: 0 },
+      skillOptions: { home },
+      actionRoutes: { sessionToken: TOKEN, origins: new Set([ORIGIN]) },
+    });
+    app = built.app;
+    await init();
+    // the same role files, but nobody approved this team here (as if written by hand outside the app)
+    await store.setTeamRecord(root, undefined);
+    await new Promise((r) => setTimeout(r, 2100)); // the hold is read at most every 2 s
+    const posted = await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/goals`, headers: H, payload: { goal: 'Fix the login redirect' } });
+    const id = (posted.json() as { tasks: { id: string }[] }).tasks[0]!.id;
+    type Tasks = { tasks: { id: string; status: string; attention?: string }[]; runtime: { teamApproval?: boolean } };
+    const tasks = async () => {
+      await built.runtimes.running(OFFICE)?.tick(); // no tick timer in this test
+      return (await app!.inject(`/api/offices/${OFFICE}/tasks`)).json() as Tasks;
+    };
+    let t = await tasks();
+    for (let i = 0; i < 50 && t.tasks.find((x) => x.id === id)?.attention !== 'team-approval'; i++) t = await tasks();
+    expect(t.tasks.find((x) => x.id === id)).toMatchObject({ status: 'queued', attention: 'team-approval' });
+    expect(t.runtime.teamApproval).toBe(true);
+    expect(calls.some((c) => c[0] === 'agent' && (c[1] === 'prompt' || c[1] === 'start'))).toBe(false); // nothing sent, nothing started
+    const inbox = (await app!.inject(`/api/offices/${OFFICE}/inbox`)).json() as { items: { kind: string; team?: { prefix?: string; roles: { name: string; git: string; write: boolean; orchestrator: boolean }[] }; primary?: { url: string } }[] };
+    const card = inbox.items.find((x) => x.kind === 'team-approval')!;
+    expect(card.team).toMatchObject({ prefix: 'rdemo' });
+    expect(card.team!.roles[0]).toMatchObject({ name: 'master', orchestrator: true }); // the lead first
+    expect(card.team!.roles.find((r) => r.name === 'git')).toMatchObject({ git: 'write' });
+    expect(card.primary!.url).toBe(`/api/offices/${OFFICE}/autostart/approve-team`);
+    type Feed = { events: { id: string; kind: string; data?: { state?: string; roles?: { name: string }[] } }[] };
+    const line = async (state: string) => {
+      for (let i = 0; i < 100; i++) {
+        const e = ((await app!.inject(`/api/offices/${OFFICE}/master/feed`)).json() as Feed).events.find((x) => x.id === 'team:approval');
+        if (e?.data?.state === state) return e;
+        await new Promise((r) => setTimeout(r, 30));
+      }
+      return undefined;
+    };
+    const chat = await line('waiting');
+    expect(chat).toMatchObject({ kind: 'team.approval', data: { state: 'waiting' } });
+    expect(chat!.data!.roles!.map((r) => r.name)).toEqual(['master', 'dev', 'git']);
+    // [맡기기]: CSRF-guarded; the same D78 record the wizard writes
+    expect((await app!.inject({ method: 'POST', url: card.primary!.url, payload: {} })).statusCode).toBe(403);
+    expect((await app!.inject({ method: 'POST', url: card.primary!.url, headers: H, payload: {} })).statusCode).toBe(200);
+    expect(await store.teamRecord(root)).toMatchObject({ prefix: 'rdemo' });
+    t = await tasks();
+    for (let i = 0; i < 50 && t.tasks.find((x) => x.id === id)?.attention === 'team-approval'; i++) t = await tasks();
+    expect(t.tasks.find((x) => x.id === id)?.attention).not.toBe('team-approval');
+    expect(t.runtime.teamApproval).toBeUndefined();
+    expect(((await app!.inject(`/api/offices/${OFFICE}/inbox`)).json() as { items: { kind: string }[] }).items.some((x) => x.kind === 'team-approval')).toBe(false);
+    expect((await line('approved'))?.data?.state).toBe('approved');
+  }, 20_000);
+
+  it('a team the wizard made is approved: no hold, no card', async () => {
+    await app!.close();
+    const store = new ConnectionStore(join(dir, 'c.json'));
+    const service = new OmaService({ runner: new GitRunner(), offices: () => [{ id: OFFICE, name: 'demo', path: root }] });
+    app = (await buildApp({ connections: store, harnessOffices: service, herdr, harnessHome: join(dir, 'ohome'), runtimeOptions: { scanMs: 0, runtime: { tickMs: 0, watch: false } }, conflictOptions: { home, intervalMs: 0 }, skillOptions: { home }, actionRoutes: { sessionToken: TOKEN, origins: new Set([ORIGIN]) } })).app;
+    await init();
+    await app!.inject({ method: 'POST', url: `/api/offices/${OFFICE}/goals`, headers: H, payload: { goal: 'Fix it' } });
+    for (let i = 0; i < 5; i++) await app!.inject(`/api/offices/${OFFICE}/tasks`);
+    const t = (await app!.inject(`/api/offices/${OFFICE}/tasks`)).json() as { tasks: { attention?: string }[]; runtime: { teamApproval?: boolean } };
+    expect(t.tasks.some((x) => x.attention === 'team-approval')).toBe(false);
+    expect(t.runtime.teamApproval).toBeUndefined();
+  });
+});

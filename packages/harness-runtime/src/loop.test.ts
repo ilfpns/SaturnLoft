@@ -396,6 +396,26 @@ describe('H7c goal loop', () => {
     await rt.stop();
   });
 
+  it('dev2-56 (qa-38 B1): a team nobody approved gets no work (plan task included) until the OK; then it goes out and the mark clears', async () => {
+    const h = fakeHerdr(['hdemo-master', 'hdemo-dev']);
+    let held = true;
+    const states: boolean[] = [];
+    const rt = make(h, [master, role('dev')], { teamHold: async () => (held ? { code: 'task.teamApproval' } : undefined), onState: (s) => states.push(!!s.teamApproval) });
+    await rt.start();
+    const [p] = await rt.plan('Fix it');
+    for (let i = 0; i < 4; i++) await rt.tick();
+    expect(get(rt, p!.id)).toMatchObject({ status: 'queued', attention: 'team-approval', reasonMsg: { code: 'task.teamApproval' } });
+    expect(rt.runtimeState().teamApproval).toBe(true);
+    expect(h.status.get('hdemo-master')).toBe('idle'); // nothing was sent
+    held = false;
+    await rt.tick();
+    expect(get(rt, p!.id)).toMatchObject({ status: 'running', assigneeName: 'hdemo-master' });
+    expect(get(rt, p!.id).attention).toBeUndefined();
+    expect(rt.runtimeState().teamApproval).toBeUndefined();
+    expect(states.at(-1)).toBe(false);
+    await rt.stop();
+  });
+
   it('dev2-54: replan cap already used — dropping the last (refused) task stops the goal instead of "막혔어요"', async () => {
     const h = fakeHerdr(['hdemo-master', 'hdemo-dev']);
     const rt = make(h, [master, role('dev')]);

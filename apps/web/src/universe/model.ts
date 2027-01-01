@@ -340,7 +340,8 @@ export function systemModel(input: SystemInput): SystemModel {
   // tag status line (brief-30 §7): English chip word first, then the detail in the UI language ("waiting · 2분", "queued")
   const statusLine = (a: AgentState, lead: boolean, task: string | undefined, pct: string): { chip: ChipKey; sub: string; detail?: string } => {
     const open = input.tasks.filter((x) => x.assignee === a.id && (x.status === 'pending' || x.status === 'queued' || x.status === 'running'));
-    const chip = chipOf(a.status, { lead: lead && input.harness, queued: input.harness && open.length > 0 && !open.some((x) => x.status === 'running') });
+    const planTask = input.harness && open.some((x) => x.status === 'running' && (x.kind === 'plan' || x.kind === 'replan'));
+    const chip = chipOf(a.status, { lead: lead && input.harness, queued: input.harness && open.length > 0 && !open.some((x) => x.status === 'running'), planTask });
     const detail = chip === 'waiting' ? durationKo(now - (a.statusSince ?? a.lastTs)) : chip === 'queued' || (lead && input.harness) ? undefined : task ? `${task}${pct}` : undefined;
     return { chip, sub: detail ? `${chipWord(chip)}\u00a0· ${detail}` : chipWord(chip), ...(detail ? { detail } : {}) };
   };

@@ -9,6 +9,7 @@ import { useNotRepo } from '../components/NotRepo.tsx';
 import { GitInitMade, GitInitOffer } from '../components/GitInit.tsx';
 import { relTime } from '../time.ts';
 import { LucideIcon } from './icons.tsx';
+import { leadRoleName } from './leadRole.ts';
 import { askRework, fetchFeed, orderAt, type ProgressEvent } from './masterFlow.ts';
 import { cardKind, ChatActionsContext, dotOf, EventCard, eventText, MergeAskCard, openLink, type ChatDot } from './MasterCards.tsx';
 import type { Gate } from '@oma/shared';
@@ -63,14 +64,7 @@ export function feedAllowed(view: ChatView | undefined): boolean {
   return !!view && view.reason?.code !== 'chat.noHarness';
 }
 
-/** the lead's role file name from its herdr name (`<prefix>-<role>`), else the office's orchestrator role */
-export function leadRoleName(lead: string | undefined, roles: { prefix: string; roles: { role?: { name: string; orchestrator: boolean } }[] }): string | undefined {
-  if (lead && lead.startsWith(`${roles.prefix}-`)) {
-    const name = lead.slice(roles.prefix.length + 1);
-    if (roles.roles.some((r) => r.role?.name === name)) return name;
-  }
-  return roles.roles.find((r) => r.role?.orchestrator)?.role?.name;
-}
+export { leadRoleName };
 
 /**
  * qa-28 N3: "Start Master" right here — one click starts the lead's terminal (the server still refuses on open

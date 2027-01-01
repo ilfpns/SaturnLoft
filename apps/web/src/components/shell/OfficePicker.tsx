@@ -105,8 +105,12 @@ export function OfficePicker({ offices }: { offices: readonly OfficeSummary[] })
         </span>
         <span className="office-btn-text rail-text">
           <span className="office-btn-name">{name}</span>
-          {/* dev-88 C24: an empty chip says "프로젝트 고르기" once (no second "프로젝트" line) */}
-          {current && <small>{projectStatusLine(current)}</small>}
+          {/* dev-88 C24: an empty chip says "프로젝트 고르기" once (no second "프로젝트" line); dev3-58 R8: the line has a title */}
+          {current &&
+            (() => {
+              const line = projectStatusLine(current);
+              return <small title={line}>{line}</small>;
+            })()}
         </span>
         <span className="caret rail-text" aria-hidden="true">
           ⌄

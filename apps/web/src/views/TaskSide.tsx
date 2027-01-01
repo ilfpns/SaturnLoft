@@ -54,6 +54,7 @@ export const ATTENTION_LABEL: Record<TaskAttention, string> = labels({
   'contract-review': 'ta.contractReview',
   'role-changed': 'ta.roleChanged',
   'protected-review': 'ta.protectedReview',
+  'team-approval': 'ta.teamApproval',
 });
 
 /** Attention chip text; 'herdr-missing' follows the shared herdr check (installed → "waiting for herdr", N-7) */

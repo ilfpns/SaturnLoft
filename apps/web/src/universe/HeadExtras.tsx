@@ -38,7 +38,8 @@ function useOfficesNow() {
   const agents = useStore((s) => s.agents);
   const pinned = useStore((s) => s.mainPinned);
   const now = useNow(5000);
-  return useMemo(() => buildOffices(agents, now, pinned), [agents, now, pinned]);
+  const kept = useStore((s) => s.projects);
+  return useMemo(() => buildOffices(agents, now, pinned, kept), [agents, now, pinned, kept]);
 }
 
 /** live agents of a project, lead first, then by status (needs you first) */

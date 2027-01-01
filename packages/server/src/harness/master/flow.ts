@@ -23,6 +23,7 @@ import {
 } from '@oma/harness-runtime';
 import { isOmaError, omaError, type OmaError } from '../oma/service.ts';
 import { buildInbox, masterHead } from './inbox.ts';
+import { roleSummary } from '../oma/teamTrust.ts';
 
 /**
  * NS1a (plan-16 §0.5 · D108 · D117 · D118, brief-34 M1–M3·§3-4) — Master 대화의 서버 쪽:
@@ -403,6 +404,9 @@ export class MasterFlow {
     if (task.status === 'failed') await this.refreshCtx(officeId, s, rt);
     const out = [...s.tracker.onTask(task), ...s.tracker.onGoals(rt.goals(), rt.tasks(), rt.gates())];
     await this.emit(officeId, s, out);
+    await this.noteTeamApproval(officeId, s, rt);
+    // qa-38 B4: the goal's last work task finished → its merge card may show now (the gate itself may not change again)
+    if ((task.status === 'done' || task.status === 'skipped') && s.tracker.isTracked(task) && rt.gates().some((g) => g.kind === 'merge-main' && g.status === 'pending')) await this.onGatesNow(officeId, rt.gates(), rt);
     // D111: 끝난 작업의 needs-decision → Master 먼저 (기준·권한·비용·보호 파일은 사용자)
     if ((task.status === 'done' || task.status === 'failed') && task.summary && !task.kind && !task.reviewOf) await this.noteQuestions(officeId, s, task, rt);
     await this.pumpQuestions(officeId, s, rt);
@@ -413,6 +417,28 @@ export class MasterFlow {
       else await this.clearPermission(officeId, s, task.assigneeName);
     }
     void this.track(this.refreshInbox(officeId));
+  }
+
+  /**
+   * dev2-56 (qa-38 B1): a team made outside the app and never OK'd — one card in the chat ("이 팀에 일을 맡길까요?", each role and
+   * what it may do) while any task waits on it; [맡기기] is the inbox's approve-team call. After the OK the line says so
+   */
+  private async noteTeamApproval(officeId: string, s: OfficeState, rt: HarnessRuntime): Promise<void> {
+    const waiting = rt.tasks().filter((t) => t.attention === 'team-approval' && t.status === 'queued');
+    const prev = s.tracker.get('team:approval');
+    if (!waiting.length && prev?.data?.state !== 'waiting') return;
+    const prefix = rt.runtimeState().prefix;
+    if (!waiting.length) {
+      const e = s.tracker.put('team:approval', { kind: 'team.approval', data: { ...prev?.data, state: 'approved', prefix } });
+      if (e) await this.emit(officeId, s, [e]);
+      return;
+    }
+    // the role files as they are now (the card lists what each may do) — read here, not from the failure-card context
+    const o = await this.opts.office(officeId);
+    const defs = isOmaError(o) ? [] : await o.roles().catch(() => [] as RoleDef[]);
+    const roles = [...defs].sort((a, b) => Number(!!b.orchestrator) - Number(!!a.orchestrator) || a.name.localeCompare(b.name)).map(roleSummary);
+    const e = s.tracker.put('team:approval', { kind: 'team.approval', data: { state: 'waiting', prefix, roles, taskIds: waiting.map((t) => t.id) } });
+    if (e) await this.emit(officeId, s, [e]);
   }
 
   /** 런타임 게이트 알림 (app의 onGates) */
