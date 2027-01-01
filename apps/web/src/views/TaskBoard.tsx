@@ -12,6 +12,7 @@ import { useStore } from '../store.ts';
 import { Ticks } from './dashboard/Ticks.tsx';
 import { taskProgress } from './taskGoal.ts';
 import { breakable } from '../components/breakable.tsx';
+import { taskWorkerName } from '../taskWorker.ts';
 
 const COLUMN_TONE: Record<BoardColumn, Tone> = { todo: 'rest', doing: 'work', approval: 'wait', done: 'done' };
 const COLUMN_LABEL: Record<BoardColumn, string> = labels({ todo: 'tb.todo', doing: 'tb.doing', approval: 'tb.approval', done: 'tb.done' });
@@ -41,10 +42,11 @@ function failedLine(task: Task, herdr: ReturnType<typeof useLastHerdrCheck>): st
 }
 
 type Who = Pick<AgentState, 'id' | 'source' | 'name' | 'status'>;
+// dev-91: the worker's name comes from taskWorkerName (the live agent first), as on every other view
 
 function Assignee({ task, agents }: { task: Task; agents: Record<string, AgentState> }) {
   const a = task.assignee ? agents[task.assignee] : undefined;
-  const name = task.assigneeName ?? a?.name ?? task.assignee ?? task.role;
+  const name = taskWorkerName(task, agents) ?? task.role;
   if (!name) return null;
   const star: Who | undefined = task.assignee ? { id: task.assignee, source: a?.source ?? 'webhook', name, status: a?.status ?? 'offline' } : undefined;
   return (
@@ -65,7 +67,7 @@ function TaskCard({ task, tasks, agents, onOpen }: { task: Task; tasks: readonly
   const waitingOn = task.status === 'pending' || task.status === 'queued' ? task.deps.map((d) => tasks.find((x) => x.id === d)).filter((x): x is Task => !!x && x.status !== 'done') : [];
   const line =
     waitingOn.length > 0
-      ? t('tb.after', { names: waitingOn.map((x) => x.assigneeName ?? x.title).join(', ') })
+      ? t('tb.after', { names: waitingOn.map((x) => taskWorkerName(x, agents) ?? x.title).join(', ') })
       : task.status === 'running'
         ? (task.detail ?? (task.phase ? PHASE_LABEL[task.phase] : undefined))
         : task.status === 'done' && task.test?.ok && task.test.command
