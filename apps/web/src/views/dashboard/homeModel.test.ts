@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentState, Gate, Task } from '@oma/shared';
 import { cellsOf, homeModel } from './homeModel.ts';
+import { t } from '../../i18n/index.ts';
 import type { OfficeSummary } from '../../offices.ts';
 
 const office = { id: 'o1', name: 'acme', path: '/x' };
@@ -66,7 +67,7 @@ describe('dashboard v3 model', () => {
     const m = homeModel({ agents, tasks: [], runtimes: {}, offices: [sum], now: NOW, gates });
     expect(m.waiting.gates.map((x) => x.gate.id)).toEqual(['g1']);
     expect(m.waiting.did).toEqual([
-      { ts: NOW - 1000, kind: 'merge', text: 'oma/integration → main' },
+      { ts: NOW - 1000, kind: 'merge', text: t('gate.routeMerge') }, // qa-42 N4: plain words, not 'oma/integration → main',
       { ts: NOW - 60_000, kind: 'reply', text: 'q: Use a coupon once?' },
     ]);
   });
