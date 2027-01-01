@@ -2180,6 +2180,7 @@ export const ko: Record<keyof typeof en, string> = {
   'gs.s3': "첫 일 맡기기",
   'gs.s3do': "무엇을 맡길까요?",
   'gs.s3done': "끝냈어요",
+  'gs.s3held': "맡긴 일이 팀 승인을 기다리고 있어요. 2단계처럼 [맡기기]를 누르면 시작해요",
   'as.title': '무엇을 맡길까요?',
   'as.sub2': "평소 말하듯 한 줄이면 돼요.",
   'as.ex1': '예: 결제 화면에 쿠폰 입력칸을 추가해 줘',
@@ -2433,6 +2434,7 @@ export const ko: Record<keyof typeof en, string> = {
   'mc.diffTitle': '바뀐 내용',
   'mc.diffNone': '보여 줄 바뀐 줄이 없어요 (이미 합쳤거나 이름만 바뀌었어요).',
   'u.gateWaitingN': '{n}개 기다려요',
+  'u.gateCountN': '{n}개',
   'mp.approvals': '승인할 것',
   // dev-88
   'ib.k.choice': '답 고르기',

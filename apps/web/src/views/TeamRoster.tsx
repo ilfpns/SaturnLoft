@@ -15,6 +15,7 @@ import { formatDuration } from '../control.ts';
 import { detailText } from '../i18n/index.ts';
 import { toneOf } from '../components/ui.tsx';
 import { StatusTile } from '../universe/icons.tsx';
+import { taskWorkerName } from '../taskWorker.ts';
 
 /** where a Task is in its run (dev3-47 roster): dispatched / working / testing / review / merge, or held */
 export type RosterPhase = 'dispatched' | 'work' | 'test' | 'review' | 'merge' | 'hold';
@@ -50,7 +51,8 @@ export function rosterRows(roles: OfficeRoles, agents: Record<string, AgentState
     if (!r.role) continue;
     for (const p of r.panes) {
       const a = byPane.get(p.name);
-      const mine = tasks.filter((x) => x.assigneeName === p.name || (a && x.assignee === a.id));
+      // dev-91: the task's live worker decides the row (a stale stored name never puts it on another pane's row)
+      const mine = tasks.filter((x) => taskWorkerName(x, agents) === p.name || (a && x.assignee === a.id));
       const cur = mine.find((x) => x.status === 'running') ?? mine.find((x) => x.status === 'queued' && x.attention);
       const held = cur?.attention && HELD.has(cur.attention) ? (cur.reasonMsg ? msgText(cur.reasonMsg, cur.reason) : (cur.reason ?? cur.attention)) : undefined;
       const phase: RosterPhase | undefined = !cur ? undefined : held ? 'hold' : cur.status === 'queued' ? 'dispatched' : (cur.phase ?? 'work');

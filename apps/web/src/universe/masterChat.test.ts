@@ -86,13 +86,13 @@ describe('dev3-46 / brief-34 §3-2: message kinds', () => {
     const held = html({ id: 'u', at: 1, from: 'user', mode: 'chat', text: 'go', state: 'held', reasonMsg: { code: 'chat.leadWaiting' } });
     expect(held).toContain('class="mc-bubble"');
     expect(held).toContain('mc-dot wait');
-    expect(held).toContain('Paused — Master is waiting for you');
+    expect(held).toContain('Paused: Master is waiting for you');
     expect(html({ id: 'q', at: 1, from: 'user', mode: 'chat', text: 'later', state: 'queued' })).toContain('Sends when Master is free');
     expect(html({ id: 's', at: 1, sentAt: 1, from: 'user', mode: 'chat', text: 'hi', state: 'sent' })).toContain('mc-dot now');
     const goal = html({ id: 'g', at: 1, from: 'user', mode: 'goal', text: 'add coupons', state: 'sent', taskIds: ['plan-g1'] });
     expect(goal).toContain('mc-dot done');
     expect(goal).toContain('View the task');
-    expect(html({ id: 'x', at: 1, from: 'user', mode: 'chat', text: 'hi', state: 'sent', check: 'mixed' })).toContain('check the pane');
+    expect(html({ id: 'x', at: 1, from: 'user', mode: 'chat', text: 'hi', state: 'sent', check: 'mixed' })).toContain('Check the pane');
     // answered → no "answering" line
     const items = chatItems([{ id: 'a', at: 1, sentAt: 1, from: 'user', mode: 'chat', text: 'q', state: 'sent' }, { id: 'b', at: 2, from: 'master', text: 'r', replyTo: 'a' }], 3);
     expect(items.map((i) => i.kind)).toEqual(['mine', 'reply']);

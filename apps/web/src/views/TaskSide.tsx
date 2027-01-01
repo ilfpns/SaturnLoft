@@ -20,6 +20,7 @@ import { openPane } from './AutoStart.tsx';
 import { RoleChangeReview } from './ChangeReview.tsx';
 import { ResultSummary } from './ResultSummary.tsx';
 import { TEAM_APPROVAL_CODE, showTeamChange } from './TeamReconnect.tsx';
+import { taskWorkerName } from '../taskWorker.ts';
 
 export const STATUS_LABEL: Record<TaskStatus, string> = labels({
   pending: 'ts.pending',
@@ -292,7 +293,8 @@ export function TaskSide({
   const others = tasks.filter((t) => t.id !== task.id);
 
   const assignee = task.assignee ? agents[task.assignee] : undefined;
-  const assigneeName = task.assigneeName ?? assignee?.name ?? task.assignee;
+  // dev-91: the live agent's name first, the stored one only when it has gone
+  const assigneeName = taskWorkerName(task, agents);
   const showAssignee = () => {
     if (!assignee) return;
     enterOffice(officeOf(assignee).id);

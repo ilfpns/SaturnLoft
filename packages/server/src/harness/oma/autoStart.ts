@@ -1,4 +1,4 @@
-import { AUTO_START_MAX_PANES, ROLE_MAX_PANES, koText, resultFormatText, msg, type AutoStartAgent, type AutoStartPlace, type AutoStartPlan, type AutoStartPlanItem, type AutoStartStatus, type Msg, type PaneStartResult, type RoleDef, type RoleScaleDown, type SummaryLang, type TeamCheckView } from '@oma/shared';
+import { AUTO_START_MAX_PANES, ROLE_MAX_PANES, koText, resultFormatText, msg, type AutoStartAgent, type AutoStartPlace, type AutoStartPlan, type AutoStartPlanItem, type AutoStartStatus, type Msg, type PaneStartResult, type RoleDef, type RoleScaleAsk, type RoleScaleDown, type SummaryLang, type TeamCheckView } from '@oma/shared';
 import { isRoleAgent, OMA_DIR, type HerdrPane } from '@oma/harness-core';
 import { HerdrDispatcher, judgeScreen, SCREEN_LINES, TASKS_DIR, type AutoStartNote, type AutoStartPort, type HerdrExec, type ScreenVerdict } from '@oma/harness-runtime';
 import { agentStartArgv, commandMsg, herdrErrorMsg, herdrNotRunning, showCommand, type PaneStarter } from './paneStart.ts';
@@ -580,7 +580,7 @@ export class AutoStarter {
    * 승인된 쓰기 역할에 pane 하나 더: `<prefix>-<role>-N` (N = 2..ROLE_MAX_PANES 중 빈 번호). 역할 탭 "띄우기"와 같은 길
    * (PaneStarter: 일반 승인 모드, role-guard 훅, 충돌 점검) + 같은 핸드셰이크. 팀 기록은 바꾸지 않는다 (역할이 늘지 않음)
    */
-  async scale(officeId: string, name: string, opts: { approve?: boolean } = {}): Promise<PaneStartResult | OmaError> {
+  async scale(officeId: string, name: string, opts: { approve?: boolean } = {}): Promise<PaneStartResult | RoleScaleAsk | OmaError> {
     if (!this.herdr) return omaError(503, msg('role.noHerdr'));
     const locked = await this.lockedOut(officeId);
     if (locked) return locked;
@@ -598,7 +598,11 @@ export class AutoStarter {
     // OKs exactly this role as it is now (not the team) and accepts its file if it changed outside the app. The role file was
     // parsed and checked to get here (a broken one is 404 above); the new pane starts like any other (no bypass, no auto trust)
     if (!approved || held) {
-      if (!opts.approve) return omaError(403, msg(held ? 'scale.roleChanged' : 'scale.notApproved', { role: role.name, agent: `${info.prefix}-${role.name}` }));
+      if (!opts.approve) {
+        // qa-40 c1: the question is a normal answer (200), not a 403 the browser logs as an error
+        const m = msg(held ? 'scale.roleChanged' : 'scale.notApproved', { role: role.name, agent: `${info.prefix}-${role.name}` });
+        return { ask: m.code as RoleScaleAsk['ask'], message: koText(m), messageMsg: m };
+      }
       if (!approved && !(this.opts.team?.approveRole && (await this.opts.team.approveRole(info, role.name).catch(() => false)))) return omaError(403, msg('scale.notApproved', { role: role.name, agent: `${info.prefix}-${role.name}` }));
       if (held) await this.opts.acceptRoleFile?.(info.root, role.name);
       this.opts.log?.('harness role OK for one more', { office: officeId, role: role.name, fileAccepted: held });

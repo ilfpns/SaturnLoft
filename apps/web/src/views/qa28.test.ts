@@ -70,7 +70,7 @@ describe('qa-28 M2: every waiting count follows the server inbox', () => {
     const list = [{ officeId: 'o1', n: 2 }, { officeId: 'o3', n: 1 }];
     expect(inboxEntries(list, { o1: [item, { ...item, id: 'failed:permission', kind: 'task-failed' }] }).map((e) => e.key)).toEqual(['o1:escalated:g1', 'o1:failed:permission', 'o3:count']);
     const html = withLang('en', () => renderToStaticMarkup(createElement(InboxRow, { item, officeId: 'o1', project: 'shop', now: 61_000 })));
-    expect(html).toContain('Add a greet() helper — stuck');
+    expect(html).toContain('Add a greet() helper: stuck');
     expect(html).toContain('Stuck');
     expect(html).toContain('shop');
     expect(withLang('ko', () => renderToStaticMarkup(createElement(InboxRow, { item, officeId: 'o1', now: 61_000 })))).toContain('막혔어요');

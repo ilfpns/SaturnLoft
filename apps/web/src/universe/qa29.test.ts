@@ -36,7 +36,7 @@ describe('qa-29 B1: the S5 failure card in the Master chat', () => {
     const e = failed(failure());
     expect(cardKind(e)).toBe('failure');
     const out = html(e);
-    expect(out).toContain('Stuck — Add greet() helper');
+    expect(out).toContain('Stuck: Add greet() helper');
     expect(out).not.toContain('Acceptance criteria');
     expect(out).toContain('The tests did not pass');
     expect(out).toMatch(/mc-card-note warn mc-guarantee">Nothing has been added yet\. Your project is unchanged/);
