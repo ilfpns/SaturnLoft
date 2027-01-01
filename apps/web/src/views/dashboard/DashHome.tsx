@@ -17,6 +17,7 @@ import { chipOf, chipWord } from '../../universe/chips.ts';
 import { TONE_HEX } from '../../universe/model.ts';
 import { StatusTile } from '../../universe/icons.tsx';
 import type { Tone } from '../../components/ui.tsx';
+import { gateRoute } from '../gateRoute.ts';
 import { ACCEPT_RE, homeModel, localDay0, localWeek0, type DidKind } from './homeModel.ts';
 import { fetchCommitCounts, fetchGates } from '../../api.ts';
 import { noTestCommand, ranTests, type Gate } from '@oma/shared';
@@ -63,7 +64,9 @@ function GateList({ gate }: { gate: Gate }) {
   const unreviewed = d.reviews.length === 0 || d.reviews.some((r) => r.blocking === null);
   return (
     <div className="dh-gate">
-      <div className="dh-gate-br mono breakable">{breakable(`${d.from} → ${d.to}`)}</div>
+      <div className={`dh-gate-br breakable${gate.kind === 'merge-main' ? '' : ' mono'}`} title={`${d.from} → ${d.to}`}>
+        {breakable(gateRoute(gate)!)}
+      </div>
       <ul className="dh-gate-list">
         <li>{t('dh.gFiles', { n: d.files.length })}</li>
         {ranTests(d.tests).length > 0 && <li className={failed ? 'bad' : ''}>{failed ? t('dh.gTestsFail', { n: failed }) : t('dh.gTestsOk')}</li>}

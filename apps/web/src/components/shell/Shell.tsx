@@ -355,7 +355,8 @@ export function Head() {
     // brief-30 §20-1: < 760 px the Universe / Activity tabs and the rail footer live here
     ...(universe && phone ? [{ label: t('shell.viewLog'), onClick: () => s().setOfficeMode('log') }, { label: t('shell.langSwitch', { lang: selfName(getLang() === 'ko' ? 'en' : 'ko') }), onClick: () => setLang(getLang() === 'ko' ? 'en' : 'ko') }] : []),
     // dev-89: the menu's Help opens the plain-language page (the "?" key keeps the shortcut list)
-    { label: t('shell.help'), onClick: () => s().setView('help') },
+    // qa-42 N6: a phone has no keyboard shortcuts, so the item is just "도움말" there
+    { label: REMOTE || phone ? t('shell.helpPhone') : t('shell.help'), onClick: () => s().setView('help') },
     ...(view !== 'lobby' ? [{ label: classic ? t('topbar.lobbyAll') : t('u.toSpace'), onClick: () => s().setView('lobby') }] : []),
     ...(!REMOTE && classic ? [{ label: t('fr.menu'), onClick: () => s().setFirstRunHidden(false) }] : []),
     ...(view === 'office' && hasRepo ? [{ label: t('shell.openRepo'), onClick: () => s().setRepoOpen(true) }] : []),

@@ -7,6 +7,7 @@ import { useLastHerdrCheck } from '../components/HerdrStatus.tsx';
 import { BOARD_COLUMNS, buildBoard, columnCount, goalTaskId, taskTimeline, testCantRun, testGateFailed, type BoardColumn } from './taskBoard.ts';
 import { attentionLabel, failedStepWord, PHASE_LABEL } from './TaskSide.tsx';
 import { GATE_QUESTION } from './GatesPanel.tsx';
+import { gateRoute } from './gateRoute.ts';
 import { labels, msgText, t } from '../i18n/index.ts';
 import { useStore } from '../store.ts';
 import { Ticks } from './dashboard/Ticks.tsx';
@@ -146,7 +147,7 @@ export function TaskBoard({
                   <span className="tb-title">{GATE_QUESTION[g.kind]}</span>
                   <span className="tb-who">
                     <span aria-hidden>♛</span>
-                    {g.detail ? breakable(`${g.detail.from} → ${g.detail.to}`) : msgText(g.summaryMsg, g.summary)}
+                    {g.detail ? breakable(gateRoute(g)!) : msgText(g.summaryMsg, g.summary)}
                   </span>
                   {gateLine(g) && <span className="tb-line">{gateLine(g)}</span>}
                   <div className="tb-btns">

@@ -13160,6 +13160,12 @@ button.cx2-row-btn {
   align-items: center;
   gap: 16px;
 }
+/* qa-42: "나중에" is a short word; keep its tap area at least 40 px wide (390 rule) */
+.cx2-next-btns > .link-btn {
+  min-width: 40px;
+  min-height: 40px;
+  justify-content: center;
+}
 .cx2-caret[aria-expanded='true'] span {
   display: inline-block;
   transform: rotate(180deg);

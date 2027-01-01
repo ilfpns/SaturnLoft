@@ -2,6 +2,7 @@ import { ADAPTER_DETAIL, costToday, dayKey, DAILY_KEEP_DAYS, weekDayKeys, type A
 import { toneOf, type Tone } from '../../components/ui.tsx';
 import { officeOf, type OfficeSummary } from '../../offices.ts';
 import { detailText } from '../../i18n/index.ts';
+import { gateRoute } from '../gateRoute.ts';
 import { goalScope, planetProgress, tokensToday } from '../../universe/model.ts';
 import { goalPanel } from '../taskGoal.ts';
 import { blockGoal } from '../blockModel.ts';
@@ -158,7 +159,7 @@ export function homeModel(input: {
   for (const [officeId, list] of Object.entries(input.gates ?? {})) {
     for (const g of list) {
       if (g.status === 'pending') gates.push({ officeId, name: officeName.get(officeId) ?? officeId, gate: g });
-      else if (g.decidedAt !== undefined && g.decidedAt >= day0) did.push({ ts: g.decidedAt, kind: g.status === 'approved' ? 'merge' : 'reject', text: g.detail ? `${g.detail.from} → ${g.detail.to}` : g.summary });
+      else if (g.decidedAt !== undefined && g.decidedAt >= day0) did.push({ ts: g.decidedAt, kind: g.status === 'approved' ? 'merge' : 'reject', text: gateRoute(g) ?? g.summary });
     }
   }
   gates.sort((a, b) => a.gate.createdAt - b.gate.createdAt);

@@ -370,15 +370,16 @@ function TurnOnDialog({ ifaces, current, port, busy, error, onCancel, onConfirm 
     i.kind === 'tailscale' ? (
       <span className="pa-facts">{t('ph.tailscaleDesc')}</span>
     ) : (
-      <span className="pa-facts">
-        {i.group === 'other' ? t('ph.otherDesc') : t('ph.lanWhere')} ·{' '}
+      // qa-42 N5: separate items (no " · " left dangling at a line end when the row wraps)
+      <span className="pa-facts pa-facts-list">
+        <span>{i.group === 'other' ? t('ph.otherDesc') : t('ph.lanWhere')}</span>
         <span className="pa-warn">
           <span className="pa-warn-tile" aria-hidden>
             !
           </span>
           {t('ph.notEncrypted')}
         </span>
-        {i.group !== 'other' && <> · {t('ph.noInstall')}</>}
+        {i.group !== 'other' && <span>{t('ph.noInstall')}</span>}
       </span>
     );
 

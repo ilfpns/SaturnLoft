@@ -188,6 +188,7 @@ export function RemoteHome() {
           </button>
         ))}
         {/* qa-27 B1: a harness task that stopped for a person (view-only here: it opens the project) */}
+        {/* qa-42 N2: it says why (the same plain reason the laptop shows) and where to act, like a failed card */}
         {m.humans.map((x) => (
           <button key={`${x.office}:${x.id}`} type="button" className="rm-card rm-err rm-human" onClick={() => x.office && useStore.getState().enterOffice(x.office)}>
             <span className="rm-card-head">
@@ -202,6 +203,8 @@ export function RemoteHome() {
                 {t('ta.needsHuman')}
               </Tag>
             </span>
+            {(x.reasonMsg || x.reason) && <span className="rm-question">{breakable(msgText(x.reasonMsg, x.reason))}</span>}
+            <span className="rm-meta">{t('rm.failedHint')}</span>
           </button>
         ))}
         {/* dev-92: a failed task with its reason; retry or drop it happens on the laptop (view only here: it opens the project) */}

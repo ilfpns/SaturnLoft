@@ -41,13 +41,22 @@ export function openInboxItem(officeId: string, item: Pick<InboxItem, 'kind' | '
  * One "waiting for you" item from the server inbox (qa-28 M2): what · kind · how long · project, and [Open] (laptop).
  * Dashboard "Waiting" card and the Waiting popover; the answers themselves stay in Tasks and the Master panel
  */
+/** qa-42 N6: the row's tag already says "실패했어요", so a one-task failure's title is just the task ("…: 실패했어요 · 실패했어요" read twice) */
+export function inboxRowTitle(item: Pick<InboxItem, 'what'>): string {
+  const p = item.what.params;
+  if (item.what.code === 'inbox.failedOne' && typeof p?.title === 'string' && p.title) return p.title;
+  if (item.what.code === 'inbox.failedMany' && typeof p?.n === 'number') return t('ib.failedMany', { n: p.n });
+  return msgText(item.what);
+}
+
 export function InboxRow({ item, officeId, project, now, index = 0 }: { item: InboxItem; officeId: string; project?: string | undefined; now: number; index?: number }) {
+  const title = inboxRowTitle(item);
   return (
     <div className="dh-item wpop-item ib-item" data-kind={item.kind} style={{ '--wi': index } as CSSProperties}>
       <div className="dh-item-h">
         <StatusTile tone={STUCK.has(item.kind) ? 'err' : 'wait'} />
         <b className="ez-ell" title={msgText(item.what)}>
-          {msgText(item.what)}
+          {title}
         </b>
         {/* dev-88 C11: a numbered question is "pick an answer", not "allow a command" */}
         <span className="dh-warn">{t(item.kind === 'permission' && item.perm?.kind === 'choice' ? 'ib.k.choice' : KIND_KEY[item.kind])}</span>
