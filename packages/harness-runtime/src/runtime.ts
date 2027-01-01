@@ -701,7 +701,10 @@ export class HarnessRuntime {
     // dev2-54 / dev2-55 (user decision): the user dropping the goal's last open work task (held, queued, pending or failed; the
     // inbox, the denied card or the task panel all land here) stops the goal. The harness's own skips (replan) never come here
     const stops = next.status === 'skipped' && !task.kind && !task.contractOf ? this.lastOpenOf(task) : undefined;
-    if (stops) Object.assign(next, reasonOf(msg('task.goalStopped')));
+    // dev-94 (qa-42 N1): a direct (unsplit) goal has no planned goal to stop, but dropping its last open task still ends it as
+    // stopped by the user (the same marker the views read), like a planned goal
+    const stopsDirect = !stops && next.status === 'skipped' && !task.kind && !task.contractOf && !task.reviewOf && this.lastOpenOfBatch(task);
+    if (stops || stopsDirect) Object.assign(next, reasonOf(msg('task.goalStopped')));
     Object.assign(task, next);
     for (const k of Object.keys(task) as (keyof Task)[]) if (!(k in next)) delete task[k];
     // the goal is stopped before the task goes out, so whoever hears about the task (Master chat) already sees the stop
@@ -2093,6 +2096,13 @@ export class HarnessRuntime {
    * dev2-54: the goal `task` belongs to, when `task` is its last open work task (every other one is done or skipped) and the goal
    * is running, escalated or waiting for its preview approval. Any other task still queued, running, pending or failed keeps today's path
    */
+  /** dev-94: a goal-less batch (a direct goal) and this is its last open work task */
+  private lastOpenOfBatch(task: Task): boolean {
+    const batch = task.goalBatch?.id;
+    if (task.planGoalId || !batch) return false;
+    return !this.state.tasks.some((t) => t.goalBatch?.id === batch && !t.planGoalId && !t.kind && !t.reviewOf && !t.contractOf && t.id !== task.id && t.status !== 'done' && t.status !== 'skipped');
+  }
+
   private lastOpenOf(task: Task): HarnessGoal | undefined {
     const goal = this.goalOf(task.planGoalId);
     if (!goal || (goal.state !== 'running' && goal.state !== 'escalated' && goal.state !== 'preview')) return undefined;

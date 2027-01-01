@@ -306,6 +306,27 @@ describe('H7c goal loop', () => {
     await rt.stop();
   });
 
+  // dev-94 (qa-42 N1): a direct (unsplit) goal has no planned goal, yet dropping its only task stops it like a planned one
+  it('dev-94: a direct goal — dropping its last open task marks the stop; another direct goal is not affected', async () => {
+    // no worker pane: both tasks stay queued (a running task can't be dropped from here)
+    const h = fakeHerdr([]);
+    const rt = make(h, [role('dev')]);
+    await rt.start();
+    const [a] = await rt.plan('Fix the footer');
+    const [b] = await rt.plan('Tidy the header');
+    expect(a!.planGoalId).toBeUndefined();
+    expect(a!.goalBatch?.id).toBe(a!.id);
+    expect(await rt.patch(a!.id, { status: 'skipped' })).toMatchObject({ status: 'skipped', reasonMsg: { code: 'task.goalStopped' } });
+    // the other goal is still open: its own drop also stops only itself
+    expect(get(rt, b!.id).status).not.toBe('skipped');
+    expect(await rt.patch(b!.id, { status: 'skipped' })).toMatchObject({ reasonMsg: { code: 'task.goalStopped' } });
+    // queued again → the stop marker goes (the goal runs again)
+    expect(await rt.patch(a!.id, { status: 'queued' })).toMatchObject({ status: 'queued' });
+    await idle(rt);
+    expect(get(rt, a!.id).reasonMsg?.code).not.toBe('task.goalStopped');
+    await rt.stop();
+  });
+
   // dev2-54 (qa-37 O1, user decision): dropping the goal's last open task (a refused one) stops the goal
   it('dev2-54: single-task goal — dropping the refused task stops the goal: no end-state check, no replan, no escalation, no round; re-queueing it runs the goal again', async () => {
     const h = fakeHerdr(['hdemo-master', 'hdemo-dev']);

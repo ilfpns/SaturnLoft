@@ -2,7 +2,7 @@ import type { HarnessBudget } from '@oma/shared';
 import { formatUsd } from '../control.ts';
 import { t } from '../i18n/index.ts';
 import type { GoalPanel } from './taskGoal.ts';
-import { droppedNote } from './blockModel.ts';
+import { goalCountText } from './blockModel.ts';
 import { Ticks } from './dashboard/Ticks.tsx';
 
 /**
@@ -27,7 +27,7 @@ export function TaskGoalPanel({ goal, lead, budget, direct = false }: { goal: Go
       </header>
       <div className="tgp-mid">
         <span className="tgp-pct">{pct}%</span>
-        <span className="tgp-count">{(goal.stopped ? t('goal.stoppedCount', { done: goal.done, n: goal.total }) : t('tgp.count', { done: goal.done, n: goal.total, running: goal.running })) + droppedNote(goal.dropped)}</span>
+        <span className="tgp-count">{goalCountText(goal, goal.stopped ? t('goal.stoppedCount', { done: goal.done, n: goal.total }) : t('tgp.count', { done: goal.done, n: goal.total, running: goal.running }))}</span>
       </div>
       {/* brief-34 §3-7: done work that still waits for the user's merge into main stays below 100% */}
       {goal.next === 'merge-approval' && <p className="tgp-next">{t('tgp.nextMerge')}</p>}

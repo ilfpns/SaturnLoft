@@ -197,6 +197,15 @@ export const goalCount = (list: readonly Task[]): Pick<BlockGoal, 'done' | 'tota
 /** " · 1개 뺌" after a count when the goal has dropped tasks (dev-90) */
 export const droppedNote = (dropped: number | undefined): string => (dropped ? `\u00a0· ${t('goal.dropped', { n: dropped })}` : '');
 
+/**
+ * a goal count as the views show it: `count` plus " · 1개 뺌". dev-94 (qa-42 N3): with every task dropped there is nothing to
+ * count ("0개 중 0개 끝냈어요 · 1개 뺌"), so it says "작업을 모두 뺐어요" (after "내가 멈췄어요" when the goal stopped)
+ */
+export function goalCountText(g: { total: number; dropped?: number | undefined; stopped?: true | undefined }, count: string): string {
+  if (g.total === 0 && g.dropped) return g.stopped ? `${t('goal.stopped')}\u00a0· ${t('goal.allDropped')}` : t('goal.allDropped');
+  return count + droppedNote(g.dropped);
+}
+
 /** 목표 칩: 가장 최근 작업의 목표(없으면 제목) · 끝난 수 / 전체. 리뷰 작업은 세지 않는다 */
 /**
  * qa-26 M1: the lead's plan gives every task its own `goal` (the task objective); the user's goal is `goalBatch` (id = the plan

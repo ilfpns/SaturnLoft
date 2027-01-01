@@ -12,15 +12,18 @@ import { LucideIcon } from './icons.tsx';
 import { leadRoleName } from './leadRole.ts';
 import { askRework, fetchFeed, orderAt, type ProgressEvent } from './masterFlow.ts';
 import { cardKind, ChatActionsContext, dotOf, EventCard, eventText, MergeAskCard, openLink, type ChatDot } from './MasterCards.tsx';
-import type { Gate } from '@oma/shared';
+import type { Gate, Task } from '@oma/shared';
+import { mergeReady } from './mergeReady.ts';
 
 /**
  * dev-88 B3: main merges waiting with no card in this chat (a goal sent from the Tasks page, or while Master was off)
- * → a merge card at the end of the chat, so the user can merge where they are
+ * → a merge card at the end of the chat, so the user can merge where they are.
+ * dev-94 (qa-42, qa-38 B4 again): not while the goal still has work left. The runtime holds the chat's card back until then,
+ * and this fallback used to show it anyway (the card at task 1 of 3)
  */
-export function orphanMerges(gates: readonly Gate[] | undefined, events: readonly ProgressEvent[]): string[] {
+export function orphanMerges(gates: readonly Gate[] | undefined, events: readonly ProgressEvent[], tasks: readonly Task[] = []): string[] {
   const carded = new Set(events.filter((e) => e.kind === 'merge.waiting').map((e) => (typeof e.data?.gateId === 'string' ? e.data.gateId : e.link?.id)));
-  return (gates ?? []).filter((g) => g.kind === 'merge-main' && g.status === 'pending' && !carded.has(g.id)).map((g) => g.id);
+  return (gates ?? []).filter((g) => g.kind === 'merge-main' && g.status === 'pending' && !carded.has(g.id) && mergeReady(g, tasks)).map((g) => g.id);
 }
 
 /** how often the panel re-reads the chat: quickly while a message waits or a reply is due, slowly otherwise */
@@ -203,7 +206,8 @@ export function MasterChatBox({ officeId, goalActive = false, goals = 0 }: { off
   // qa-29 N2: the footer's "Waiting N" is the same number as the rail / Waiting popover (the server inbox + questions)
   const waitingN = useStore((s) => waitingFor(s.agents, s.runtimes, officeId, s.tasks, s.inbox).n);
   const gates = useStore((s) => s.gates[officeId]);
-  const orphans = useMemo(() => orphanMerges(gates, events), [gates, events]);
+  const officeTasks = useStore((s) => s.tasks);
+  const orphans = useMemo(() => orphanMerges(gates, events, officeTasks.filter((x) => x.office === officeId)), [gates, events, officeTasks, officeId]);
   useEffect(() => {
     if (!feedOk) return;
     let alive = true;
