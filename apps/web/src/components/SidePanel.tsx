@@ -220,7 +220,9 @@ export function SidePanel({ agentId }: { agentId: string }) {
                 question && (
                   <div className="ez-card">
                     <Label>{t('ez.asking')}</Label>
-                    <p className="ez-quote breakable">“{breakable(question)}”</p>
+                    {/* dev-92: the phone can't read the pane's screen; the bare "waits for my answer" isn't a question to quote */}
+                    {REMOTE && question === t('ad.herdrBlocked') ? null : <p className="ez-quote breakable">“{breakable(question)}”</p>}
+                    {REMOTE && <p className="ez-dim">{t(question === t('ad.herdrBlocked') ? 'ez.askPhone' : 'ez.answerOnLaptop')}</p>}
                   </div>
                 )
               )}

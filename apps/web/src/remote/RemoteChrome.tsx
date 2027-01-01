@@ -165,10 +165,11 @@ function MorePage({ onClose, onAddHome }: { onClose: () => void; onAddHome: () =
           className="rm-row"
           onClick={() => {
             onClose();
-            useStore.getState().setHelpOpen(true);
+            // dev-92: the plain-language help page (#/help); the shortcut list means nothing without a keyboard
+            useStore.getState().setView('help');
           }}
         >
-          <span className="rm-row-main">{t('shell.help')}</span>
+          <span className="rm-row-main">{t('hp.title')}</span>
           <span className="rm-chev" aria-hidden>
             ›
           </span>

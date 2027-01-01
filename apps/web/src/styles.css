@@ -14337,6 +14337,13 @@ button.cx2-row-btn {
   margin: 0 0 12px;
   color: var(--muted);
 }
+/* dev-92: phone remote note (it can only look) */
+.hp-note {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
 .hp-tools {
   display: flex;
   flex-wrap: wrap;
