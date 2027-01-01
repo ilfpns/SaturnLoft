@@ -154,9 +154,10 @@ function StatusSeg({ value, onChange, counts }: { value: ActivityGroup | null; o
         const on = i === idx;
         const k = g.key ?? 'all';
         return (
-          <button key={k} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} className={`aseg-btn ${on ? 'on' : ''}`} onClick={() => pick(i)}>
+          // dev-88 B7: these count log lines, not agents (the header counts agents) — the number says so
+          <button key={k} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} className={`aseg-btn ${on ? 'on' : ''}`} title={t('shell.segLines', { n: counts[k] ?? 0 })} onClick={() => pick(i)}>
             <span className="aseg-w">{SEG_WORD[k]!()}</span>
-            <span className="aseg-n">{counts[k] ?? 0}</span>
+            <span className="aseg-n">{t('shell.segN', { n: counts[k] ?? 0 })}</span>
           </button>
         );
       })}

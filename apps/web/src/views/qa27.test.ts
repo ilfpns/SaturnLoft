@@ -82,8 +82,8 @@ describe('qa-27 U6/U12/U13/U14', () => {
     expect(html).not.toContain('aria-modal');
   });
   it('U13: KO headings are Korean; status chips are Korean too (dev-85)', () => {
-    expect([ko['dov.needsTitle'], ko['dh.now'], ko['tb.todo'], ko['tb.doing'], ko['tb.approval'], ko['tb.done']]).toEqual(['기다리는 에이전트', '일하는 에이전트', '대기', '하는 중', '승인 대기', '끝']);
-    expect(ko['rm.needsYou']).toContain('기다리는 에이전트');
+    expect([ko['dov.needsTitle'], ko['dh.now'], ko['tb.todo'], ko['tb.doing'], ko['tb.approval'], ko['tb.done']]).toEqual(['나를 기다리는 것', '에이전트', '대기', '하는 중', '승인 대기', '끝']);
+    expect(ko['rm.needsYou']).toContain('나를 기다리는 것');
     expect([ko['chip.waiting'], ko['chip.sleeping'], ko['chip.done']]).toEqual(['기다리는 중', '쉬는 중', '끝']);
     expect([en['chip.waiting'], en['chip.sleeping'], en['chip.done']]).toEqual(['waiting', 'sleeping', 'done']);
   });

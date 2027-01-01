@@ -139,10 +139,10 @@ export function Rail() {
             const label = item.label();
             // 하네스가 없는 프로젝트면 "작업"은 흐리게 + 설명 (숨기지 않는다, brief-27 §3-4)
             const dim = item.view === 'graph' && !hasHarness;
-            const tip = dim ? `${label} — ${t(universe ? 'u.teamModeOff' : 'shell.tasksOff')}` : label;
+            const tip = dim ? `${label}: ${t(universe ? 'u.teamModeOff' : 'shell.tasksOff')}` : label;
             return (
               <li key={item.view}>
-                <button type="button" data-tour={tourName(item.view, universe)} className={`rail-item ${on ? 'on' : ''}${dim ? ' dim' : ''}`} aria-current={on ? 'page' : undefined} title={dim && universe ? `${tip}\n${t('tip.harness')}` : tip} aria-label={item.view === 'phone' ? markLabel(tip) : b && !(universe && item.view === 'office') ? `${tip} — ${b.label}` : tip} onClick={() => go(item.view)}>
+                <button type="button" data-tour={tourName(item.view, universe)} className={`rail-item ${on ? 'on' : ''}${dim ? ' dim' : ''}`} aria-current={on ? 'page' : undefined} title={dim && universe ? `${tip}\n${t('tip.harness')}` : tip} aria-label={item.view === 'phone' ? markLabel(tip) : b && !(universe && item.view === 'office') ? `${tip}, ${b.label}` : tip} onClick={() => go(item.view)}>
                   {universe && item.view === 'office' ? <SaturnIcon /> : <Icon name={item.icon} />}
                   <span className="rail-text">{label}</span>
                   {item.view === 'phone' && <PhoneMarkIcon mark={phoneMark} />}
@@ -173,7 +173,7 @@ export function Rail() {
             const b = badge(item.view);
             const label = item.label();
             return (
-              <button key={item.view} type="button" data-tour={item.view === 'connections' || item.view === 'phone' ? 'nav-more' : undefined} className={`tab-item ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} aria-label={item.view === 'phone' ? markLabel(label) : b ? `${label} — ${b.label}` : label} onClick={() => go(item.view)}>
+              <button key={item.view} type="button" data-tour={item.view === 'connections' || item.view === 'phone' ? 'nav-more' : undefined} className={`tab-item ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} aria-label={item.view === 'phone' ? markLabel(label) : b ? `${label}, ${b.label}` : label} onClick={() => go(item.view)}>
                 <span className="tab-ico">
                   {item.view === 'office' ? <SaturnIcon size={20} /> : <Icon name={item.icon} />}
                   {item.view === 'phone' && <PhoneMarkIcon mark={phoneMark} />}
@@ -260,7 +260,8 @@ function ModeTabs() {
  * buttons, step the head down one class at a time (see styles.css "head fit steps"); re-fit on resize, content change
  * (names, chip counts, language) and after the entrance animations. Past the last step the crumb clips with "…".
  */
-const HEAD_FIT = ['hf-words', 'hf-find', 'hf-chips', 'hf-assign', 'hf-phone', 'hf-root'] as const;
+// dev-88 A11: words go from the empty (0) chips first, then from all chips
+const HEAD_FIT = ['hf-zero', 'hf-words', 'hf-find', 'hf-chips', 'hf-assign', 'hf-phone', 'hf-root'] as const;
 function useHeadFit(ref: RefObject<HTMLElement | null>, on: boolean) {
   useLayoutEffect(() => {
     const head = ref.current;

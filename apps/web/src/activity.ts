@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentState } from '@oma/shared';
+import { ADAPTER_DETAIL, type AgentEvent, type AgentState } from '@oma/shared';
 import { toneOf, type Tone } from './components/ui.tsx';
 import { STATUS_LABELS } from './office/palette.ts';
 import { detailText } from './i18n/index.ts';
@@ -34,6 +34,8 @@ export function officeActivity(agents: Record<string, AgentState>, events: reado
   return rows.slice(0, limit);
 }
 
+const WAIT_DETAILS: ReadonlySet<string> = new Set([ADAPTER_DETAIL.herdrBlocked]);
+
 /**
  * dev2-54 (qa-37 O2): the activity bar's one line. A "waiting" row for an agent that isn't waiting any more (it was answered
  * or refused) gives way to what the agent is doing now, at the time that state began
@@ -42,7 +44,9 @@ export function latestLine(rows: readonly ActivityRow[], agents: Record<string, 
   const row = rows[0];
   const a = row ? agents[row.agentId] : undefined;
   if (!row || !a || row.tone !== 'wait' || a.status === 'waiting-user' || toneOf(a.status) === 'wait') return row;
-  return { ...row, key: `${row.key}|now`, ts: Math.max(row.ts, a.statusSince ?? a.lastTs), tone: toneOf(a.status), text: detailText(a.detail) || STATUS_LABELS[a.status] };
+  // dev-88 A7: the agent may still carry the waiting note as its detail after the answer → the state word, not "기다려요" again
+  const detail = a.detail && !WAIT_DETAILS.has(a.detail) ? detailText(a.detail) : undefined;
+  return { ...row, key: `${row.key}|now`, ts: Math.max(row.ts, a.statusSince ?? a.lastTs), tone: toneOf(a.status), text: detail || STATUS_LABELS[a.status] };
 }
 
 /** 상태 묶음 (대시보드 필터·하네스 없는 오피스 묶음과 같은 셋) */

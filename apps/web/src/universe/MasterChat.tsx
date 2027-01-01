@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { ChatEntry, ChatView } from '@oma/shared';
 import { ChatPostError, fetchChat, fetchRoles, focusAgentPane, planPaneStart, postChat, startPane } from '../api.ts';
 import { useStore } from '../store.ts';
@@ -10,7 +10,17 @@ import { GitInitMade, GitInitOffer } from '../components/GitInit.tsx';
 import { relTime } from '../time.ts';
 import { LucideIcon } from './icons.tsx';
 import { askRework, fetchFeed, orderAt, type ProgressEvent } from './masterFlow.ts';
-import { cardKind, ChatActionsContext, dotOf, EventCard, eventText, openLink, type ChatDot } from './MasterCards.tsx';
+import { cardKind, ChatActionsContext, dotOf, EventCard, eventText, MergeAskCard, openLink, type ChatDot } from './MasterCards.tsx';
+import type { Gate } from '@oma/shared';
+
+/**
+ * dev-88 B3: main merges waiting with no card in this chat (a goal sent from the Tasks page, or while Master was off)
+ * → a merge card at the end of the chat, so the user can merge where they are
+ */
+export function orphanMerges(gates: readonly Gate[] | undefined, events: readonly ProgressEvent[]): string[] {
+  const carded = new Set(events.filter((e) => e.kind === 'merge.waiting').map((e) => (typeof e.data?.gateId === 'string' ? e.data.gateId : e.link?.id)));
+  return (gates ?? []).filter((g) => g.kind === 'merge-main' && g.status === 'pending' && !carded.has(g.id)).map((g) => g.id);
+}
 
 /** how often the panel re-reads the chat: quickly while a message waits or a reply is due, slowly otherwise */
 export const CHAT_POLL_FAST_MS = 2500;
@@ -131,15 +141,20 @@ export type ChatItem =
 /** a progress line the Master chat shows (question lines of untracked tasks carry `inChat: false`) */
 export const inChat = (e: ProgressEvent): boolean => !(e.kind === 'pane.waitingPermission' && e.data?.inChat === false);
 
+const firstLine = (s: string) => s.split('\n')[0]!.trim();
+
 /** chat entries and NS1a progress events in one list, by time (events by `orderAt`; a line updates in place) */
 export function timeline(entries: readonly ChatEntry[], events: readonly ProgressEvent[], now = Date.now(), awaiting?: string | null): ChatItem[] {
   const timed: { at: number; i: number; item: ChatItem }[] = [];
   let i = 0;
   const base = chatItems(entries, now, awaiting);
   for (const item of base) timed.push({ at: item.kind === 'card' ? orderAt(item.card.event) : item.kind === 'progress' ? item.at : item.e.at, i: i++, item });
+  // dev-88 C18: an accepted proposal already says "목표로 만들었어요: X" → its goal.created line would say it twice
+  const accepted = new Set(events.filter((e) => e.kind === 'chat.proposal' && e.data?.state === 'accepted' && typeof e.data.goal === 'string').map((e) => firstLine(e.data!.goal as string)));
   for (const e of events) {
     // dev2-49: a question from a task the chat doesn't follow (API / Tasks-box goal) lives in the inbox and the panels only
     if (!inChat(e)) continue;
+    if (e.kind === 'goal.created' && typeof e.data?.goal === 'string' && accepted.has(firstLine(e.data.goal))) continue;
     const kind = cardKind(e);
     const item: ChatItem = kind ? { kind: 'card', key: `ev:${e.id}`, card: { type: kind, event: e } } : { kind: 'progress', key: `ev:${e.id}`, dot: dotOf(e), text: eventText(e), at: e.at, event: e };
     timed.push({ at: orderAt(e), i: i++, item });
@@ -193,6 +208,8 @@ export function MasterChatBox({ officeId, goalActive = false, goals = 0 }: { off
   const events = useStore((s) => s.progress[officeId]) ?? NO_EVENTS;
   // qa-29 N2: the footer's "Waiting N" is the same number as the rail / Waiting popover (the server inbox + questions)
   const waitingN = useStore((s) => waitingFor(s.agents, s.runtimes, officeId, s.tasks, s.inbox).n);
+  const gates = useStore((s) => s.gates[officeId]);
+  const orphans = useMemo(() => orphanMerges(gates, events), [gates, events]);
   useEffect(() => {
     if (!feedOk) return;
     let alive = true;
@@ -337,6 +354,9 @@ export function MasterChatBox({ officeId, goalActive = false, goals = 0 }: { off
         {items.map((it) => (
           <ChatItemView key={it.key} item={it} now={now} officeId={officeId} {...(view?.lead ? { lead: view.lead } : {})} />
         ))}
+        {orphans.map((id) => (
+          <MergeAskCard key={`merge:${id}`} officeId={officeId} gateId={id} />
+        ))}
       </ol>
       <div className="mc-foot">
         {confirm ? (
@@ -362,12 +382,12 @@ export function MasterChatBox({ officeId, goalActive = false, goals = 0 }: { off
               <select className="select mc-rework-pick" value={rework.taskId} aria-label={t('mc.reworkTo')} onChange={(e) => setRework({ ...rework, taskId: e.target.value })}>
                 {rework.taskIds.map((id) => (
                   <option key={id} value={id}>
-                    {id}
+                    {taskTitle(id) ?? id}
                   </option>
                 ))}
               </select>
             ) : (
-              <b className="mono-sm">{rework.taskId}</b>
+              <b className="ez-ell">{taskTitle(rework.taskId) ?? t('mc.viewTask')}</b>
             )}
             <button type="button" className="link-btn" onClick={() => (setRework(null), setText(''))}>
               {t('common.cancel')}
@@ -400,7 +420,7 @@ export function MasterChatBox({ officeId, goalActive = false, goals = 0 }: { off
           </p>
         )}
         <div className="mc-hint">
-          <span>{t('mc.hint')}</span>
+          <span className="mc-keys">{t('mc.hint')}</span>
           <span className="mc-hint-r">{t('mc.counts', { goals, n: waitingN })}</span>
           {/* plan-16 Q5: the chat / send-as-goal toggle stays an advanced item under "···" */}
           {!chatOff && (
@@ -465,8 +485,8 @@ export function ChatItemView({ item, now, officeId, lead }: { item: ChatItem; no
         </button>
       )}
       {item.taskIds?.map((id) => (
-        <button key={id} type="button" className="link-btn mc-prog-link" onClick={() => useStore.getState().openTask(officeId, id)}>
-          {t('mc.task', { id })}
+        <button key={id} type="button" className="link-btn mc-prog-link ez-ell" onClick={() => useStore.getState().openTask(officeId, id)}>
+          {taskLinkText(id, item.taskIds!.length)}
         </button>
       ))}
       <span className="mc-time">{relTime(item.at, now)}</span>
@@ -476,11 +496,21 @@ export function ChatItemView({ item, now, officeId, lead }: { item: ChatItem; no
 
 const NO_EVENTS: ProgressEvent[] = [];
 
+/** dev-88 B14: a task link says what the task is, never its internal id ("goal-cac037") */
+function taskTitle(id: string): string | undefined {
+  const title = useStore.getState().tasks.find((x) => x.id === id)?.title;
+  return title ? title.split('\n')[0]!.trim() || undefined : undefined;
+}
+export function taskLinkText(id: string, count: number): string {
+  const title = count > 1 ? taskTitle(id) : undefined;
+  return title ?? t('mc.viewTask');
+}
+
 /** "Open terminal" under a reply note: herdr focuses the lead's pane (a failure says so in place) */
 function OpenLeadTerminal({ officeId, lead }: { officeId: string; lead: string }) {
   const [err, setErr] = useState<string>();
   return (
-    <p className="mc-note-act">
+    <p className="mc-note-act term-act">
       <button type="button" className="btn sm" onClick={() => void focusAgentPane(officeId, lead).then(() => setErr(undefined), (e: Error) => setErr(t('auto.focusFailed', { error: e.message })))}>
         {t('auto.openPane')}
       </button>

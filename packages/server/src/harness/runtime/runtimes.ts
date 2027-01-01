@@ -806,6 +806,13 @@ export class HarnessRuntimes {
     return isOmaError(d) ? d : redactDeep(d);
   }
 
+  async gateDiff(officeId: string, gateId: string): Promise<{ files: string[]; diff: string } | OmaError> {
+    const r = await this.get(officeId);
+    if (isOmaError(r)) return r;
+    const d = await r.gateDiff(gateId);
+    return isOmaError(d) ? d : redactDeep(d);
+  }
+
   async setPaused(officeId: string, paused: boolean): Promise<HarnessRuntimeState | OmaError> {
     const r = await this.get(officeId);
     if (isOmaError(r)) return r;

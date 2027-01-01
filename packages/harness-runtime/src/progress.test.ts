@@ -268,3 +268,15 @@ describe('progress store', () => {
     expect(await readdir(other)).toEqual([]);
   });
 });
+
+describe('dev-88 A3: the same question on the next task is a new line for that task', () => {
+  it('put() keeps the task id current even when the rest of the line is the same', () => {
+    const tr = new ProgressTracker(() => 1);
+    const line = (taskId: string) => ({ kind: 'pane.waitingPermission' as const, agent: 'shop-dev', taskId, data: { state: 'waiting', question: 'Run this?' } });
+    expect(tr.put('perm:shop-dev', line('cp2'))?.taskId).toBe('cp2');
+    expect(tr.put('perm:shop-dev', line('cp2'))).toBeUndefined();
+    expect(tr.put('perm:shop-dev', line('cp3'))?.taskId).toBe('cp3');
+    expect(tr.get('perm:shop-dev')?.taskId).toBe('cp3');
+  });
+});
+

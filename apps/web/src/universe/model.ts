@@ -412,7 +412,7 @@ export function systemModel(input: SystemInput): SystemModel {
   const model: SystemModel = { officeId: input.officeId, harness: input.harness, orbits, planets, links, dense, order: ranked.map((x) => x.id) };
   if (sun) model.sun = sun;
   if (goal) model.goal = goal;
-  if (input.harness) model.gate = { pending: input.gatesPending, label: t('u.gate'), sub: input.gatesPending > 0 ? t('u.gateWaiting', { n: input.gatesPending }) : t('u.gateNone') };
+  if (input.harness) model.gate = { pending: input.gatesPending, label: t('u.gate'), sub: input.gatesPending > 0 ? t('u.gateWaitingN', { n: input.gatesPending }) : t('u.gateNone') }; // dev-88 A6: the chip already says 승인 대기
   return model;
 }
 
@@ -426,10 +426,15 @@ export interface FocusModel {
   question?: string;
 }
 
+/** a finished task stays a moon this long */
+export const RECENT_MOON_MS = 30 * 60_000;
+
 export function focusModel(a: AgentState, tasks: readonly Task[], now: number): FocusModel {
   const files = (a.work?.touchedFiles ?? []).slice(0, FOCUS_FILES).map((f) => ({ path: f.path, ago: Math.max(0, now - f.lastTs) }));
+  // dev-88 A15: moons are the agent's open work and what it finished lately; an old done task or a held / failed one
+  // that is over no longer hangs around the planet
   const moons = tasks
-    .filter((x) => x.assignee === a.id && x.status !== 'skipped')
+    .filter((x) => x.assignee === a.id && (OPEN.has(x.status) || (x.status === 'done' && now - (x.endedAt ?? x.createdAt ?? 0) < RECENT_MOON_MS)))
     .sort((x, y) => Number(OPEN.has(y.status)) - Number(OPEN.has(x.status)) || (y.createdAt ?? 0) - (x.createdAt ?? 0))
     .slice(0, FOCUS_MOONS)
     .map((x) => ({ title: x.title, done: x.status === 'done' }));

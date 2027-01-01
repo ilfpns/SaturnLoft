@@ -10,7 +10,7 @@ export const termTip = (k: TermKey): string => t(`term.${k}Tip` as Key);
 export function Term({ k, children }: { k: TermKey; children?: string }) {
   const tip = termTip(k);
   return (
-    <span className="term" title={tip} tabIndex={0} aria-label={`${children ?? t(`term.${k}` as Key)} — ${tip}`}>
+    <span className="term" title={tip} tabIndex={0} aria-label={`${children ?? t(`term.${k}` as Key)}: ${tip}`}>
       {children ?? t(`term.${k}` as Key)}
     </span>
   );

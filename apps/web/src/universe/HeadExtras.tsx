@@ -278,9 +278,9 @@ export function StatusChips() {
           <button
             key={g.key}
             type="button"
-            className={`hx-chip ${on ? 'on' : ''}`}
+            className={`hx-chip ${on ? 'on' : ''}${n === 0 ? ' zero' : ''}`}
             aria-pressed={on}
-            aria-label={`${label}${on ? ` — ${t('hx.clearHint')}` : ''}`}
+            aria-label={`${label}${on ? `, ${t('hx.clearHint')}` : ''}`}
             title={label}
             onMouseEnter={(e) => n > 0 && setHover({ key: g.key, el: e.currentTarget })}
             onMouseLeave={() => setHover(null)}

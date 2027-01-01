@@ -48,9 +48,13 @@ export function TipLayer() {
     }
     const scan = () => {
       const found = new Map<string, { rect: Rect; clear: Rect[] }>();
+      // dev-88 A12: with a dialog open, only what is in the top dialog can have a tip (the board card behind it is covered)
+      const dialogs = [...document.querySelectorAll('.modal-back:not(.exit-ghost) .modal, .modal-back:not(.exit-ghost) [role="dialog"]')];
+      const top = dialogs[dialogs.length - 1];
       for (const el of document.querySelectorAll('[data-tip]')) {
         const id = el.getAttribute('data-tip')!;
         if (found.has(id) || !(TIP_IDS as readonly string[]).includes(id)) continue;
+        if (top && !top.contains(el)) continue;
         const r = onScreen(el);
         if (!r) continue;
         // the primary buttons of the card / dialog it sits in stay uncovered

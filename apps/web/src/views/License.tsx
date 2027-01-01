@@ -115,7 +115,7 @@ export function License() {
                 <th>{t('lic.lastCheck')}</th>
                 <td>
                   {relTime(s.lastCheck, Date.now())}
-                  {s.detail && <span className="muted"> — {s.detail}</span>}
+                  {s.detail && <span className="muted"> · {s.detail}</span>}
                 </td>
               </tr>
             )}

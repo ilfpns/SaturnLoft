@@ -17,6 +17,7 @@ export interface RuntimeSource {
   contractDecision?(officeId: string, taskId: string, body: unknown): Promise<Task | OmaError>;
   protectedDecision?(officeId: string, taskId: string, body: unknown): Promise<Task | OmaError>;
   protectedDiff?(officeId: string, taskId: string): Promise<{ files: string[]; diff: string } | OmaError>;
+  gateDiff?(officeId: string, gateId: string): Promise<{ files: string[]; diff: string } | OmaError>;
   restartBranch?(officeId: string, taskId: string): Promise<Task | OmaError>;
   files(officeId: string, taskId: string): Promise<TaskFiles | OmaError>;
   gates?(officeId: string): Promise<Gate[] | OmaError>;
@@ -46,6 +47,7 @@ const send = <T extends object>(reply: FastifyReply, r: T | OmaError) => (isOmaE
  * GET   /api/offices/:id/tasks/:taskId/files      → 지시·결과 파일 (읽기 전용)
  * POST  /api/offices/:id/harness/pause|resume     (CSRF)
  * GET   /api/offices/:id/gates                    → Gate[]
+ * GET   /api/offices/:id/gates/:gateId/diff       → main 합치기가 더할 줄 { files, diff } (읽기 전용, dev-88 B5)
  * POST  /api/offices/:id/gates { kind: push|pr }  → 게이트 만들기 (CSRF)
  * POST  /api/offices/:id/gates/:gateId/approve { note? } | reject { reason }  (CSRF, merge-main 승인은 main 머지)
  *       approve?soft=1 → 거절(409)도 200 { refused: { error, errorMsg? } }
@@ -102,6 +104,7 @@ export function registerRuntimeRoutes(app: FastifyInstance, rt: RuntimeSource, g
       return isOmaError(r) ? reply.code(r.status).send(errBody(r)) : { gates: r };
     });
     app.post<P>('/api/offices/:id/gates', { preHandler: guard }, async (req, reply) => send(reply, await gateAction(req.params.id, 'create', undefined, req.body)));
+    if (rt.gateDiff) app.get<PG>('/api/offices/:id/gates/:gateId/diff', async (req, reply) => send(reply, await rt.gateDiff!(req.params.id, req.params.gateId)));
     for (const action of ['approve', 'reject'] as const) {
       app.post<PG & { Querystring: { soft?: string } }>(`/api/offices/:id/gates/:gateId/${action}`, { preHandler: guard }, async (req, reply) => {
         const r = await gateAction(req.params.id, action, req.params.gateId, req.body);

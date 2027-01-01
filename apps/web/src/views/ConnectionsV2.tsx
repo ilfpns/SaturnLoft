@@ -104,7 +104,8 @@ export function ConnectionsV2(p: ConnectionsV2Props) {
   const all = p.sources ?? [];
   const byId = (id: string) => all.find((s) => s.id === id);
   // §41-4 the webhook is "connected" only once it has received an event (it has agents)
-  const isOn = (s: SourceStatus) => (s.id === 'webhook' ? p.count('webhook') > 0 : s.id === 'api-key' ? p.keys.length > 0 : p.connected(s));
+  // dev-88 B11: a key whose check failed doesn't count as connected (p.connected knows the failed keys)
+  const isOn = (s: SourceStatus) => (s.id === 'webhook' ? p.count('webhook') > 0 : p.connected(s));
   const on = all.filter(isOn);
   const presets = p.sources === null ? [] : unusedPresets(p.keys);
 

@@ -71,7 +71,7 @@ describe('dev2-54 O2: the activity bar after a refusal', () => {
   it('still waiting → the waiting line stays, worded once (no "herdr:" prefix, so no double colon)', () => {
     const agents = { g: agent('waiting-user', log) };
     const line = withLang('ko', () => latestLine(officeActivity(agents, []), agents))!;
-    expect(line.text).toBe('터미널에서 승인이나 답을 기다려요');
+    expect(line.text).toBe('내 승인이나 답을 기다려요');
     expect(`gamma-dev: ${line.text}`.split(':').length).toBe(2);
     expect(withLang('en', () => latestLine(officeActivity(agents, []), agents))!.text).toBe('Waiting for approval or an answer in the terminal');
   });

@@ -24,7 +24,8 @@ const HANGUL = /[가-힣]/;
  * Strings another developer is editing right now (dev3-56 Master panel `mp.*`). They keep their dash until that task lands;
  * everything else in the KO catalogs is dash-free (dev2-51: the permission / question strings are done)
  */
-const SKIPPED = (k: string) => k.startsWith('mp.');
+// dev-88: nothing is skipped any more (the mp.* keys are dash-free too)
+const SKIPPED = (_k: string) => false;
 
 describe('dev-85 item 8: no dash phrasing in the KO UI strings', () => {
   it('ko.ts and the server KO catalog have no "—" (or a spaced " - " joiner between words)', () => {

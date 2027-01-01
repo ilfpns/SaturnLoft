@@ -110,7 +110,7 @@ export function FirstRun() {
             <span className="first-run-text">
               <b>
                 {r.title}
-                {r.ok && <span className="sr-only"> — {t('fr.doneWord')}</span>}
+                {r.ok && <span className="sr-only"> · {t('fr.doneWord')}</span>}
               </b>
               <span>{r.sub}</span>
             </span>

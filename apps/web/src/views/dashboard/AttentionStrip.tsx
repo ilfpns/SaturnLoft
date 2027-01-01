@@ -66,7 +66,7 @@ function harnessCopy(it: HarnessAttentionItem, now: number): { title: string; su
     return { title: it.title, sub: `${it.step ? failedStepWord({ id: it.step, ...(it.outside ? { outside: true as const } : {}) }) : t('ta.gateFailed')}${reason ? ` · ${reason}` : ''}${ago}` };
   }
   const left = it.until !== undefined ? ` · ${t('att.left', { d: leftKo(it.until - now) })}` : '';
-  return { title: `${it.title} · ${it.officeName}`, sub: `${harnessKindLabel(it.kind)} — ${it.text}${ago}${left}` };
+  return { title: `${it.title} · ${it.officeName}`, sub: `${harnessKindLabel(it.kind)}: ${it.text}${ago}${left}` };
 }
 
 /** 맨 위 "확인 필요" 카드 줄 (brief-10 §3-5): 사람이 지금 봐야 할 것만 (에이전트 + 오피스 하네스). 0이면 블록을 숨긴다.

@@ -125,6 +125,8 @@ export const TOUR_STEPS: TourStep[] = [
     title: 'tour.handoff.title',
     body: 'tour.handoff.body',
     missing: 'tour.handoff.later',
+    // dev-88 B8: an empty app has no project to hand work to yet, so the stop says when the button comes
+    empty: { title: 'tour.handoff.title', body: 'tour.handoff.later' },
     glyph: 'sun',
     screen: 'universe',
     targets: [{ find: '[data-tour~="handoff"]', pad: 4 }],
@@ -148,8 +150,10 @@ export const TOUR_STEPS: TourStep[] = [
   {
     id: 'waiting',
     title: 'tour.waiting.title',
-    body: 'tour.waiting.body',
-    missing: 'tour.waiting.body',
+    // dev-88 B8: "the yellow number" only when a number is there; otherwise where it will show
+    body: 'tour.waiting.none',
+    when: { has: '[data-tour~="waiting-badge"]', body: 'tour.waiting.body' },
+    missing: 'tour.waiting.none',
     glyph: 'wait',
     screen: 'any',
     // the yellow count (a pill) when something waits, else the menu item; a phone has no rail → the Waiting sheet

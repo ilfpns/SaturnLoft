@@ -172,7 +172,7 @@ export function TeamChangeCard({ officeId, onToast }: { officeId: string; onToas
   return (
     <div ref={cardRef} className="rt-warn cr-card team-change" role="status">
       <p className="cr-line">
-        <b>{t('rc.changedTitle')}</b> — <span className="cr-weaker">{t('rc.changedWeaker', { list: weaker })}</span>
+        <b>{t('rc.changedTitle')}</b>: <span className="cr-weaker">{t('rc.changedWeaker', { list: weaker })}</span>
       </p>
       {open && (
         <ul className="cr-list">

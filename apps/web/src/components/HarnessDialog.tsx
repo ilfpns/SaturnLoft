@@ -221,15 +221,15 @@ function Onboarding({ officeId, status, onDone, onClose }: { officeId: string; s
             </div>
             {!prefixReady && check?.for === prefix && (
               <p className="note err-text" role="alert">
-                {check.error !== undefined ? msgText(check.errorMsg, check.error) : t('hx.prefixTaken', { by: check.takenBy ?? '' })} — {t('hx.fixInAdvanced')}
+                {check.error !== undefined ? msgText(check.errorMsg, check.error) : t('hx.prefixTaken', { by: check.takenBy ?? '' })}. {t('hx.fixInAdvanced')}
               </p>
             )}
             {budgetValue === undefined && (
               <p className="note err-text" role="alert">
-                {t('hx.budgetInvalid')} — {t('hx.fixInAdvanced')}
+                {t('hx.budgetInvalid')}. {t('hx.fixInAdvanced')}
               </p>
             )}
-            <More screen="harness-advanced" title={`${t('hx.advanced')} — ${advancedSummary({ lang, prefix, testCommand, budget: budgetValue })}`}>
+            <More screen="harness-advanced" title={`${t('hx.advanced')}: ${advancedSummary({ lang, prefix, testCommand, budget: budgetValue })}`}>
               <div className="modal-form hx-adv">
                 <label>
                   {t('hx.userLang')}

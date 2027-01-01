@@ -10,7 +10,8 @@ import { layoutTasks } from './taskLayout.ts';
 import { acceptLocalOrchestration, approveGate, fetchGates, fetchHarness, fetchOfficeTasks, guardedFetch, setHarnessPaused } from '../api.ts';
 import { CopyButton } from '../components/CopyButton.tsx';
 import { attentionLabel, LOUD_ATTENTIONS, PHASE_LABEL, STATUS_LABEL, TaskFilesModal, TaskSide } from './TaskSide.tsx';
-import { GATE_QUESTION, GatesPanel } from './GatesPanel.tsx';
+import { GatesPanel } from './GatesPanel.tsx';
+import { MergeConfirm } from './GateDiff.tsx';
 import { ConflictsPanel } from './ConflictsPanel.tsx';
 import { RolesPanel } from './RolesPanel.tsx';
 import { AutoStartBar, AutoStartDialog, useAutoStart } from './AutoStart.tsx';
@@ -614,9 +615,7 @@ export function TaskGraph() {
       {harnessOpen && officeId && <HarnessDialog officeId={officeId} onClose={() => setHarnessOpen(false)} />}
       {filesFor && officeId && <TaskFilesModal officeId={officeId} taskId={filesFor.id} {...(filesFor.focus ? { focus: filesFor.focus } : {})} onClose={() => setFilesFor(null)} />}
       {confirmGate && (
-        <ConfirmModal title={GATE_QUESTION[confirmGate.kind]} confirmLabel={t('tb.mergeConfirm')} onClose={() => setConfirmGate(null)} onConfirm={() => void approveMerge(confirmGate)}>
-          {t('tb.mergeBody', { from: confirmGate.detail?.from ?? 'oma/integration', to: confirmGate.detail?.to ?? 'main' })}
-        </ConfirmModal>
+        <MergeConfirm to={confirmGate.detail?.to ?? 'main'} onClose={() => setConfirmGate(null)} onConfirm={() => void approveMerge(confirmGate)} />
       )}
       {confirmClear && (
         <ConfirmModal title={t('tg.clearTitle')} confirmLabel={t('tg.clearAll')} onClose={() => setConfirmClear(false)} onConfirm={() => void clearAll()}>

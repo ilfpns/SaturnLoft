@@ -7500,8 +7500,13 @@ button.tb-card:focus-visible {
   color: var(--muted);
   font: 11px var(--mono);
   letter-spacing: 0.02em;
+  /* dev-88 A11: the status line ends before the chevron ("에이전트 3명˅" ran under it) */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .rail .office-btn .caret {
+  flex: none;
   color: var(--muted);
   font-size: 12px;
 }
@@ -11464,6 +11469,12 @@ kbd,
   .shell.u-mode .head .head-tabs {
     display: none;
   }
+  /* dev-88 A11: the tabs row is hidden here, so the head is one row (it kept an empty 40 px second row) */
+  .shell.u-mode .head {
+    grid-template-rows: 52px;
+    height: auto;
+    min-height: 0;
+  }
   .shell.u-mode .logs {
     display: none;
   }
@@ -12672,7 +12683,7 @@ html.dh-minanim .dh-card {
 }
 /* not enough room for the words: chips keep tile + number (the word stays in title / aria-label) */
 @media (max-width: 1419px) {
-  .hx-chips .hx-chip-w {
+  .hx-chips .hx-chip.zero .hx-chip-w {
     display: none;
   }
 }
@@ -12768,8 +12779,13 @@ html.dh-minanim .dh-card {
   flex-shrink: 0;
   min-width: max-content;
 }
+.head.hf-zero .hx-chips .hx-chip.zero .hx-chip-w,
 .head.hf-words .hx-chips .hx-chip-w {
   display: none;
+}
+/* dev-88 A11: "나를 기다려요" is not a second "waiting" chip: it has a yellow outline (two yellow bells looked the same) */
+.hx-chips .hx-chip-you {
+  box-shadow: inset 0 0 0 1px var(--st-wait);
 }
 .head.hf-find .hx-findbox {
   justify-content: center;
@@ -14180,4 +14196,18 @@ button.cx2-row-btn {
   min-width: 0;
   resize: vertical;
   font: inherit;
+}
+
+/* dev-88 B12: a phone or tablet has no terminal and no Enter / Shift+Enter: hide those actions and hints on touch */
+@media (hover: none) and (pointer: coarse) {
+  .term-act,
+  .mc-hint .mc-keys {
+    display: none !important;
+  }
+}
+
+/* dev-88 A13: Korean titles wrap between words ("오 / 류" broke inside a word); a long unbroken run still wraps */
+:lang(ko) :is(h1, h2, h3, h4, .ez-name, .mc-card-title, .mc-card-goal, .tb-card-title, .dh-item-h b, .qc-question, .u-card b) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
