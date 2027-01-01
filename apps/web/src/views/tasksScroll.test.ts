@@ -8,7 +8,7 @@ const flat = css.replace(/\s+/g, ' ');
 
 describe('qa-33 M2: Tasks page scrolls', () => {
   it('the Tasks view is a page scroller like Dashboard / Connections', () => {
-    expect(tsx).toContain('<section className="view view-scroll view-graph tasks">');
+    expect(tsx).toContain('<section className={`view view-scroll view-graph tasks${');
     expect(flat).toMatch(/\.view-scroll \{ overflow-y: auto; \}/);
   });
   it('the board keeps a usable height; at ≤ 1100 the columns grow and nothing clips them', () => {

@@ -396,6 +396,8 @@ export function TaskGraph() {
   });
   // 하네스가 없고 작업도 없으면 그래프 자리에 안내 카드 (외부 하네스가 Task를 올렸으면 그래프만). 일 맡기기는 창으로 (brief-27)
   const noHarness = mode === 'legacy' && tasks.length === 0;
+  const storeLoaded = useStore((s) => s.loaded);
+  const loadingView = tasks.length === 0 && (!storeLoaded || mode === 'loading');
   // M8: a harness exists but `.oma/` is committed → explain + fix instead of "Set up the harness"
   // qa-25 N2: a folder that isn't a git repository root can't have a harness → say so instead of "Set up the harness"
   const [committed, setCommitted] = useState(false);
@@ -433,7 +435,8 @@ export function TaskGraph() {
   ];
   const menuBadge = (runtime?.gatesPending ?? 0) + openConflicts;
   return (
-    <section className="view view-scroll view-graph tasks">
+    // dev3-58 (app-1 R3): in Graph mode a phone gives the graph the screen (goal card one line, no roster; styles.css)
+    <section className={`view view-scroll view-graph tasks${viewMode === 'graph' && !noHarness && tasks.length > 0 ? ' tasks-graph' : ''}`}>
       <header className="tasks-head">
         {/* universe mode: "‹ Dashboard  project  Tasks" (no top bar on this page, brief-27 §3-8) */}
         {!classic && (
@@ -514,7 +517,12 @@ export function TaskGraph() {
       {classic && (mode === 'harness' || mode === 'locked' || mode === 'unreachable') && tasks.length > 0 && <GoalPanel tasks={tasks} budget={budget} />}
       <div className="graph-wrap">
         <div className="graph-area" data-tour="tasks">
-          {noHarness ? (
+          {/* dev3-58 (app-1 R5): the first data isn't here yet → say so, not "no tasks" or "connect your team" */}
+          {loadingView ? (
+            <div className="empty" role="status" aria-busy="true">
+              <p>{t('common.loading')}</p>
+            </div>
+          ) : noHarness ? (
             officeId && notRepo ? (
               <NotRepoCard
                 info={notRepo}
@@ -593,6 +601,8 @@ export function TaskGraph() {
             </ReactFlow>
           )}
         </div>
+        {/* dev3-58 (app-1 R6): ≤ 900 the panel floats over the board — dim the board behind it; a tap there closes it */}
+        {mode === 'harness' && officeId && selected && <button type="button" className="task-scrim" tabIndex={-1} aria-label={t('rp.closePanel')} onClick={() => setSelectedId(null)} />}
         <Presence value={mode === 'harness' && officeId && selected ? { officeId, task: selected } : null}>
           {(p) => (
             <TaskSide

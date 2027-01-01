@@ -21,6 +21,8 @@ export interface TourStep extends StepLike {
   empty?: { title: Key; body: Key };
   /** phone (≤ 720 px, decided once per run): a body for the phone layout (qa-29 C1: "menu", not "sidebar") */
   phoneBody?: Key;
+  /** phone: the `missing` text for the phone layout (dev3-58, app-1 R10: the hand-off button is a "+" there) */
+  phoneMissing?: Key;
   /** dropped on a phone: its target isn't shown there (qa-29 N8: the status chips) */
   phoneSkip?: boolean;
   /** a richer body that is only true when `has` is on screen (e.g. the panel's "Talk to Master" button, dev3-46) */
@@ -125,6 +127,9 @@ export const TOUR_STEPS: TourStep[] = [
     title: 'tour.handoff.title',
     body: 'tour.handoff.body',
     missing: 'tour.handoff.later',
+    // a phone header shows the hand-off action as an icon-only "+" (app-1 R10): the copy names that
+    phoneBody: 'tour.handoff.phone',
+    phoneMissing: 'tour.handoff.phoneLater',
     glyph: 'sun',
     screen: 'universe',
     targets: [{ find: '[data-tour~="handoff"]', pad: 4 }],

@@ -6669,6 +6669,43 @@ button.tb-card:focus-visible {
   .tb {
     grid-template-columns: minmax(0, 1fr);
   }
+  /* dev3-58 (app-1 R3): Graph mode on a phone — the goal card is one line (title · %), the roster waits on Board, and the
+     graph takes the rest of the screen (touching the graph pans it, so the page must not need scrolling to reach it) */
+  .tasks.tasks-graph .roster {
+    display: none;
+  }
+  .tasks.tasks-graph .tgp {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+    padding: 10px 14px;
+  }
+  .tasks.tasks-graph .tgp-top {
+    padding: 0;
+    border: 0;
+  }
+  .tasks.tasks-graph :is(.tgp-k, .tgp-sub, .tgp-cost, .tgp-count, .tgp [role='progressbar']) {
+    display: none;
+  }
+  .tasks.tasks-graph .tgp-title {
+    margin: 0;
+    font-size: 14.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tasks.tasks-graph .tgp-pct {
+    font-size: 20px;
+  }
+  .tasks.tasks-graph .tgp-next {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  .tasks.tasks-graph .graph-wrap {
+    flex: 1 1 0;
+    min-height: 320px;
+  }
   .dash,
   .tasks {
     padding: 16px;
@@ -6741,6 +6778,9 @@ button.tb-card:focus-visible {
   color: var(--dim);
   font-variant-numeric: tabular-nums;
 }
+.task-scrim {
+  display: none;
+}
 @media (max-width: 900px) {
   .tasks .task-side {
     position: absolute;
@@ -6749,6 +6789,17 @@ button.tb-card:focus-visible {
     bottom: 12px;
     width: min(440px, calc(100% - 24px));
     z-index: 30;
+  }
+  /* dev3-58 (app-1 R6): the board behind the floating panel is dimmed and a tap on it closes the panel */
+  .tasks .task-scrim {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 29;
+    padding: 0;
+    border: 0;
+    background: rgb(4 6 12 / 55%);
+    cursor: default;
   }
 }
 
@@ -7500,8 +7551,13 @@ button.tb-card:focus-visible {
   color: var(--muted);
   font: 11px var(--mono);
   letter-spacing: 0.02em;
+  /* dev3-58 (app-1 R8, qa-38 A11): "waiting · 5 agents" never runs past the chip or under its chevron */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .rail .office-btn .caret {
+  flex: none;
   color: var(--muted);
   font-size: 12px;
 }
@@ -7941,6 +7997,8 @@ button.tb-card:focus-visible {
 .log-full .log-row {
   min-height: 40px;
   transition: background-color 120ms;
+  /* dev3-58 (app-1 R9): on a very wide window a row stays readable (time, name, text and [Open] close together) */
+  max-width: 1200px;
 }
 .log-full .log-row:hover {
   background: #151925;
@@ -11534,6 +11592,10 @@ kbd,
   .shell.u-mode .view {
     bottom: var(--content-bottom);
   }
+  /* dev3-58 (app-1 R4, qa-38 A5): a side panel / sheet ends above the tab bar too — its last button is never under it */
+  .shell.u-mode .side {
+    bottom: var(--tabbar-h) !important;
+  }
   /* universe: the zoom dial sits centred, 12 px above the tab bar */
   .shell.u-mode .u-dial {
     left: 50%;
@@ -12053,19 +12115,42 @@ pre.mc-out {
 }
 .mc-hint {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 2px 10px;
   color: var(--dim);
   font-size: 11.5px;
 }
+/* dev3-58 (app-1 R7, qa-38 A5): nothing breaks mid-phrase. Without room, the key hint is its own line and the counts with
+   "···" go to the next line on the right, each whole ("…" only if the hint alone is wider than the panel) */
+.mc-hint > span:first-child {
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .mc-hint-r {
+  flex: none;
   margin-left: auto;
   font-family: var(--mono);
+  white-space: nowrap;
 }
 .mc-more {
   position: relative;
+  flex: none;
+}
+/* a phone has no Shift+Enter: no key hint there */
+@media (max-width: 599px) {
+  .mc-hint > span:first-child {
+    display: none;
+  }
 }
 .mc-more summary {
+  /* dev3-58: "···" sits in the middle of its (44 px touch) box, on the footer line, not above it */
+  display: grid;
+  place-items: center;
   list-style: none;
   cursor: pointer;
   padding: 0 4px;
@@ -13179,6 +13264,14 @@ button.cx2-row-btn {
   .cx2-next-btns {
     flex-basis: 100%;
   }
+  /* dev3-58 (app-1 R1): a row's action ("Connect your agent team →") goes under the text, so the text keeps the width */
+  .cx2-on-row .cx2-acts {
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
+  .cx2-on-row .cx2-acts:empty {
+    display: none;
+  }
   .cx2-next-btns > .btn,
   .cx2-next-btns > a.btn {
     flex: 1;
@@ -13514,10 +13607,9 @@ button.cx2-row-btn {
   margin: 0;
   padding: 0 0 4px;
   display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(260px, 320px);
+  /* dev3-58 (qa-38 A8): cards wrap onto the next row instead of running past the right edge (no scrollbar shows here) */
+  grid-template-columns: repeat(auto-fill, minmax(240px, 320px));
   gap: 10px;
-  overflow-x: auto;
 }
 .roster-card {
   width: 100%;
@@ -13599,9 +13691,7 @@ button.cx2-row-btn {
 /* phones: one line per agent (role · state · Task) */
 @media (max-width: 599px) {
   .roster-list {
-    grid-auto-flow: row;
-    grid-auto-columns: auto;
-    overflow: visible;
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
   }
   .roster-card {
@@ -14127,6 +14217,19 @@ button.cx2-row-btn {
   display: grid;
   gap: 8px;
   min-width: 0;
+}
+/* dev3-58 (app-1 R4): on a phone the answer buttons ("Run it this once", "Don't") stay in view at the bottom of the sheet
+   while the question is on screen, instead of waiting below the fold */
+@media (max-width: 599px) {
+  .qc > .mc-btns {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin: 0 -6px;
+    padding: 8px 6px;
+    background: var(--glass-strong, #0f121b);
+    box-shadow: 0 -10px 14px -10px rgb(0 0 0 / 60%);
+  }
 }
 .qc .mc-cmd {
   max-height: 220px;

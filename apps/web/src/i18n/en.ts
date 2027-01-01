@@ -2382,6 +2382,8 @@ export const en = {
   "tour.handoff.title": "Hand off work here",
   "tour.handoff.body": "Press **Hand off to Master** and say it in one line. Master splits it and always asks before adding to your project.",
   "tour.handoff.later": "Later, once a project is open, a **Hand off to Master** button appears at the top. One line is enough.",
+  "tour.handoff.phone": "Press the **+** button at the top (Hand off to Master) and say it in one line. Master splits it and always asks before adding to your project.",
+  "tour.handoff.phoneLater": "Later, once a project is open, the **+** button at the top hands work to Master. One line is enough.",
   "tour.tasks.title": "Approvals live in Tasks",
   "tour.tasks.body": "Hard-to-undo steps wait here. Your project stays as it is until you press **Approve**.",
   "tour.waiting.title": "What needs you",

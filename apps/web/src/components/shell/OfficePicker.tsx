@@ -105,7 +105,10 @@ export function OfficePicker({ offices }: { offices: readonly OfficeSummary[] })
         </span>
         <span className="office-btn-text rail-text">
           <span className="office-btn-name">{name}</span>
-          <small>{current ? projectStatusLine(current) : t(classic ? 'tab.office' : 'u.project')}</small>
+          {(() => {
+            const line = current ? projectStatusLine(current) : t(classic ? 'tab.office' : 'u.project');
+            return <small title={line}>{line}</small>;
+          })()}
         </span>
         <span className="caret rail-text" aria-hidden="true">
           ⌄

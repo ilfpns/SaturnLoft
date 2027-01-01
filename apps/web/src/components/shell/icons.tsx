@@ -1,11 +1,23 @@
 import saturn32 from '../../assets/brand/saturn-32.svg?raw';
 
+/** a whole circle as two half arcs around its exact center (dev3-58: no "start at the node, almost-closed arc" shortcut) */
+const ring = (cx: number, cy: number, r: number): string => `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`;
+const n2 = (v: number): string => String(Math.round(v * 100) / 100);
+/** a line between two circles (radius r), from edge to edge */
+const link = (ax: number, ay: number, bx: number, by: number, r: number): string => {
+  const d = Math.hypot(bx - ax, by - ay);
+  const ux = ((bx - ax) / d) * r;
+  const uy = ((by - ay) / d) * r;
+  return `M${n2(ax + ux)} ${n2(ay + uy)}L${n2(bx - ux)} ${n2(by - uy)}`;
+};
+
 /** 셸 선 아이콘 (18px, currentColor 선). 직접 그린 단순 도형 */
 const PATHS = {
   lobby: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
   office: 'M3 6h18v13H3zM3 10h18M8 6V4h8v2',
   dashboard: 'M4 6h16M4 12h16M4 18h10',
-  graph: 'M6 7a2 2 0 1 0 0-.01M18 7a2 2 0 1 0 0-.01M12 18a2 2 0 1 0 0-.01M7.5 8.5l3.2 7.6M16.5 8.5l-3.2 7.6M8 7h8',
+  // Tasks: three nodes (6,7) (18,7) (12,18), r 2, joined edge to edge
+  graph: ring(6, 7, 2) + ring(18, 7, 2) + ring(12, 18, 2) + link(6, 7, 18, 7, 2) + link(6, 7, 12, 18, 2) + link(18, 7, 12, 18, 2),
   connections: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4',
   help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17.2v.1',
   globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.7 3.6 5.7 3.6 9s-1.1 6.3-3.6 9c-2.5-2.7-3.6-5.7-3.6-9S9.5 5.7 12 3z',
@@ -17,7 +29,8 @@ const PATHS = {
   chevronUp: 'M6 15l6-6 6 6',
   chevronDown: 'M6 9l6 6 6-6',
   close: 'M6 6l12 12M18 6L6 18',
-  git: 'M6 3v12M18 9a3 3 0 1 0 0-.01M6 21a3 3 0 1 0 0-.01M18 12c0 4-6 3-11 7',
+  // branch: trunk into the circle at (6,18), a branch from the circle at (18,9) that ends on the trunk circle's edge
+  git: `M6 3v12${ring(6, 18, 3)}${ring(18, 9, 3)}M18 12c0 3.5-4.5 4-9.32 4.66`,
   home: 'M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-5h4v5',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   phone: 'M7.5 3h9v18h-9zM11 18h2',
@@ -29,7 +42,7 @@ const PATHS = {
   check: 'M5 12.5l4.5 4.5L19 7.5',
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
   lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
-} as const;
+};
 
 export type IconName = keyof typeof PATHS;
 
