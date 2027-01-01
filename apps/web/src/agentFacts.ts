@@ -3,6 +3,7 @@ import { contextRatio } from './control.ts';
 import { tokensToday } from './universe/model.ts';
 import { costToday } from '@oma/shared';
 import { detailText } from './i18n/index.ts';
+import { statusOf, type SummaryStatus } from './views/resultSummaryModel.ts';
 
 /**
  * The agent panel's compact facts (dev3-47): only rows that have data — no empty placeholders.
@@ -62,14 +63,18 @@ export function currentTask(a: AgentState, tasks: readonly Task[]): Task | undef
   return mine.find((t) => t.status === 'running') ?? mine.filter((t) => t.status === 'queued' || t.status === 'pending').sort((x, y) => (y.createdAt ?? 0) - (x.createdAt ?? 0))[0];
 }
 
-/** first useful line of the newest finished Task's result summary ("status: …" value, else the first text line) */
-export function lastResultLine(a: AgentState, tasks: readonly Task[]): { text: string; taskId: string } | undefined {
+/**
+ * first useful line of the newest finished Task's result summary ("status: …" value, else the first text line).
+ * `status`: the plain word for it (dev2-60: a known result word like "implemented", else the task's own done / failed);
+ * the worker's free text is only the row's tooltip, and the task panel's result summary
+ */
+export function lastResultLine(a: AgentState, tasks: readonly Task[]): { text: string; taskId: string; status: SummaryStatus } | undefined {
   const done = tasks.filter((t) => isMine(a, t) && t.summary && (t.status === 'done' || t.status === 'failed')).sort((x, y) => (y.endedAt ?? 0) - (x.endedAt ?? 0))[0];
   if (!done?.summary) return undefined;
   const lines = done.summary.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
   const status = lines.find((l) => /^[-*]?\s*\**status\**\s*:/i.test(l));
   const text = (status ? status.replace(/^[-*]?\s*\**status\**\s*:\s*/i, '') : lines[0]) ?? '';
-  return text ? { text: text.slice(0, 140), taskId: done.id } : undefined;
+  return text ? { text: text.slice(0, 140), taskId: done.id, status: statusOf(text).status ?? (done.status === 'done' ? 'done' : 'failed') } : undefined;
 }
 
 export interface FactLabels {
@@ -80,6 +85,8 @@ export interface FactLabels {
   duration: (ms: number) => string;
   files: (paths: string[]) => string;
   tools: (n: number) => string;
+  /** the last result in plain words (dev2-60) */
+  result: (s: SummaryStatus) => string;
 }
 
 /**
@@ -92,7 +99,7 @@ export function agentFacts(a: AgentState, ctx: { tasks: readonly Task[]; now: nu
   const task = currentTask(a, ctx.tasks);
   if (task) add({ key: 'task', value: `${task.title} · ${task.status === 'running' && task.phase ? L.phase(task.phase) : L.status(task.status)}`, title: task.title, taskId: task.id });
   const res = lastResultLine(a, ctx.tasks);
-  if (res) add({ key: 'result', value: res.text, taskId: res.taskId });
+  if (res) add({ key: 'result', value: L.result(res.status), title: res.text, taskId: res.taskId });
   if (a.status === 'waiting-user' || a.status === 'error') {
     const d = detailText(str(a.detail));
     if (d) add({ key: 'reason', ...shortLineFact(d) });
