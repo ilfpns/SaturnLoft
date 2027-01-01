@@ -2534,6 +2534,18 @@ export class HarnessRuntime {
     return this.gateList.map((g) => ({ ...g }));
   }
 
+  /**
+   * dev-88 B5: the changed lines a main merge would add (read-only `git diff to...from` over the gate's files, 256 KB).
+   * After the merge the branches meet and the diff is empty: the UI says so and keeps the file list
+   */
+  async gateDiff(gateId: string): Promise<{ files: string[]; diff: string } | RuntimeError> {
+    const gate = this.gateList.find((g) => g.id === gateId);
+    if (!gate) return { error: 'unknown gate', status: 404 };
+    if (gate.kind !== 'merge-main' || !gate.detail || !this.wt) return { error: 'gate has no changes to show', status: 409 };
+    const files = gate.detail.files.map((f) => f.path);
+    return { files, diff: await this.wt.diffText(gate.detail.to, gate.detail.from, files, 256 * 1024) };
+  }
+
   /** push·PR 게이트 만들기 (게이트 탭 버튼). 같은 종류가 대기 중이면 그것 */
   async createGate(kind: unknown): Promise<Gate | RuntimeError> {
     if (!this.wt) return omaErr(409, msg('gate.noWorktree'));

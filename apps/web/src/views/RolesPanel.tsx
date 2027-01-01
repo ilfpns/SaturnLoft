@@ -126,7 +126,7 @@ function RoleForm({ officeId, initial, editing, onDone, onCancel, onToast }: { o
               {(['none', 'read', 'write'] as const).map((g) => (
                 <option key={g} value={g}>
                   {/* EN은 값과 이름이 같다 — "none — none"이 되지 않게 (qa-10 N7) */}
-                  {GIT_LABEL[g] === g ? g : `${g} — ${GIT_LABEL[g]}`}
+                  {GIT_LABEL[g] === g ? g : `${g}: ${GIT_LABEL[g]}`}
                   {g === 'write' ? ` (${t('roles.gitWriteNote')})` : ''}
                 </option>
               ))}
@@ -164,7 +164,7 @@ function RoleForm({ officeId, initial, editing, onDone, onCancel, onToast }: { o
         <div className={`role-preview${fresh ? '' : ' stale'}`}>
           <h4 className="modal-sub">
             {t('roles.preview')} <span className="mono-sm">{preview.p.file || `(${t('roles.nameError')})`}</span>
-            {!fresh && <span className="muted small"> — {t('roles.stale')}</span>}
+            {!fresh && <span className="muted small"> · {t('roles.stale')}</span>}
           </h4>
           <Issues list={[...preview.p.issues, ...preview.p.overlaps]} />
           <pre className="modal-pre role-file">{preview.p.text}</pre>
@@ -257,7 +257,7 @@ function RoleCard({ row, herdr, prefix, busy, auto, onEdit, onStart, onDelete }:
  */
 function StartConfirm({ plan, busy, onClose, onConfirm }: { plan: PaneStartPlan; busy: boolean; onClose: () => void; onConfirm: () => void }) {
   return (
-    <Modal title={`${t('roles.start')} — ${plan.agent}`} onClose={onClose}>
+    <Modal title={`${t('roles.start')}: ${plan.agent}`} onClose={onClose}>
       <p className="modal-summary">{t('roles.startLead')}</p>
       {plan.blockers.length > 0 && (
         <div className="note err-text">
@@ -276,7 +276,7 @@ function StartConfirm({ plan, busy, onClose, onConfirm }: { plan: PaneStartPlan;
         <pre className="modal-pre role-cmd">{(plan.commandsMsg?.map((m) => msgText(m)) ?? plan.commands).join('\n')}</pre>
         {plan.permissionMode && (
           <p className="note small">
-            {t('roles.permMode')} <code>{plan.permissionMode}</code> — {plan.permissionMode === 'auto' ? t('roles.permAuto') : t('auto.permNormal')}
+            {t('roles.permMode')} <code>{plan.permissionMode}</code>: {plan.permissionMode === 'auto' ? t('roles.permAuto') : t('auto.permNormal')}
           </p>
         )}
         <p className="note small muted">{t('roles.trustNote')}</p>

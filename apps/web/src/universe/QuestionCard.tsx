@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { focusAgentPane } from '../api.ts';
 import { useStore } from '../store.ts';
-import { msgText, t } from '../i18n/index.ts';
+import { msgText, t, type Key } from '../i18n/index.ts';
 import { hasTeam } from '../officeRoles.ts';
 import { answerPermission, fetchFeed, type PermissionWait, type ProgressEvent } from './masterFlow.ts';
 
@@ -25,6 +25,19 @@ export function waitOf(events: readonly ProgressEvent[] | undefined, agent: stri
 }
 
 const loading = new Set<string>();
+/** dev-88 C22: Claude's warning notes in plain words (the terminal's English stays in the tooltip) */
+const NOTES: readonly [RegExp, Key][] = [
+  [/brace expansion/i, 'qc.n.brace'],
+  [/command substitution|\$\(|backtick/i, 'qc.n.subst'],
+  [/redirect/i, 'qc.n.redirect'],
+  [/newline|multiple lines|multi-line/i, 'qc.n.newline'],
+  [/glob|wildcard/i, 'qc.n.glob'],
+];
+export function noteText(note: string): string {
+  const hit = NOTES.find(([re]) => re.test(note));
+  return hit ? t(hit[1]) : note;
+}
+
 /** the feed of a project with an agent team, loaded once if no panel did (lines then follow over ws) */
 export function useAgentWait(officeId: string | undefined, agent: string | undefined): PermissionWait | undefined {
   const events = useStore((s) => (officeId ? s.progress[officeId] : undefined));
@@ -63,7 +76,7 @@ export function QuestionCard({ officeId, wait: w, compact = false }: { officeId:
   const choice = w.kind === 'choice';
   const textOpt = choice ? w.options?.find((o) => o.text) : undefined;
   const terminal = (
-    <button type="button" className="btn sm quiet" onClick={() => void focusAgentPane(officeId, agent).catch(() => undefined)}>
+    <button type="button" className="btn sm quiet term-act" onClick={() => void focusAgentPane(officeId, agent).catch(() => undefined)}>
       {t('mc.permTerminal')}
     </button>
   );
@@ -83,8 +96,8 @@ export function QuestionCard({ officeId, wait: w, compact = false }: { officeId:
       )}
       {!choice && w.command && <pre className="mc-cmd">{w.command}</pre>}
       {!choice && w.notes?.map((n) => (
-        <p key={n} className="qc-note">
-          <span className="mc-who">{t('qc.note')}</span> {n}
+        <p key={n} className="qc-note" title={n}>
+          <span className="mc-who">{t('qc.note')}</span> {noteText(n)}
         </p>
       ))}
       {w.question && (

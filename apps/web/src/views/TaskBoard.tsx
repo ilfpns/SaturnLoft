@@ -131,7 +131,7 @@ export function TaskBoard({
   return (
     <div className="tb" role="list" aria-label={t('tb.label')}>
       {BOARD_COLUMNS.map((col) => (
-        <section key={col} className={`tb-col tb-${col}`} role="listitem" aria-label={`${COLUMN_LABEL[col]} — ${t('tb.colCount', { n: columnCount(board, col, inbox) })}`}>
+        <section key={col} className={`tb-col tb-${col}`} role="listitem" aria-label={`${COLUMN_LABEL[col]}, ${t('tb.colCount', { n: columnCount(board, col, inbox) })}`}>
           <h2 className="tb-head">
             <StatusDot tone={COLUMN_TONE[col]} glyph={COLUMN_GLYPH[col]} />
             {COLUMN_LABEL[col]}

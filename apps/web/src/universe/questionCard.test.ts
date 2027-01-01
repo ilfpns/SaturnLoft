@@ -164,7 +164,7 @@ describe('dev2-53: the Master chat shows the denied card for a refused chat-goal
 describe('dev2-53 qa-36 cosmetics', () => {
   it('KO "Waiting Agents" is Korean; a refused task header says "내가 거절했어요"', async () => {
     const { ko } = await import('../i18n/ko.ts');
-    expect([ko['cp.attention'], ko['shell.needsYou'], ko['u.needsYou']]).toEqual(['기다리는 에이전트', '기다리는 에이전트', '기다리는 에이전트 · {n}']);
+    expect([ko['cp.attention'], ko['shell.needsYou'], ko['u.needsYou']]).toEqual(['나를 기다리는 것', '나를 기다리는 것', '나를 기다리는 것\u00a0· {n}']);
     expect(ko['dn.header']).toBe('내가 거절했어요');
   });
 });

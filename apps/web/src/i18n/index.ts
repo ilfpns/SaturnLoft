@@ -218,5 +218,9 @@ const AD_BY_WIRE = new Map<string, Key>([
 export function detailText(s: string | undefined): string | undefined {
   if (s === undefined) return s;
   const k = AD_BY_WIRE.get(s);
-  return k ? t(k) : s;
+  if (k) return t(k);
+  // dev-88 C17: an API key check answers "HTTP 401" — say what it means
+  const http = /^HTTP (\d{3})$/.exec(s);
+  if (http) return http[1] === '401' || http[1] === '403' ? t('ad.badKey') : t('ad.httpFail', { status: http[1]! });
+  return s;
 }

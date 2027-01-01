@@ -81,7 +81,9 @@ export class ProgressTracker {
       const v = line[k] ?? prev?.[k];
       if (v !== undefined) (next as unknown as Record<string, unknown>)[k] = v;
     }
-    if (prev && prev.kind === next.kind && JSON.stringify(prev.data ?? null) === JSON.stringify(next.data ?? null) && prev.agent === next.agent) return undefined;
+    // dev-88 A3: the same question line on another task (the agent asks again on its next task) is a new line — its
+    // task changed, so "open the task" must go to the one asking now, not the finished one
+    if (prev && prev.kind === next.kind && JSON.stringify(prev.data ?? null) === JSON.stringify(next.data ?? null) && prev.agent === next.agent && prev.taskId === next.taskId && prev.goalId === next.goalId) return undefined;
     this.last.set(id, next);
     return next;
   }

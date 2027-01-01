@@ -127,24 +127,24 @@ function NextAction({ agent }: { agent: AgentState }) {
       return where ? (
         <div className="ez-next">
           {pane && officeId && !REMOTE && (
-            <button type="button" className="btn primary lg block" onClick={() => void focusAgentPane(officeId, pane).catch(() => undefined)}>
+            <button type="button" className="btn primary lg block term-act" onClick={() => void focusAgentPane(officeId, pane).catch(() => undefined)}>
               {t('mc.permTerminal')}
             </button>
           )}
-          <p className="ez-dim ez-center">{where}</p>
+          <p className="ez-dim ez-center term-act">{where}</p>
         </div>
       ) : null;
     return (
       <div className="ez-next">
-        <CopyButton text={cmd} className="btn primary lg block" label={agent.status === 'waiting-user' ? t('ez.answerCopy') : t('ez.openCopy')} />
-        <p className="ez-dim ez-center">{where ?? t('ez.copyHint')}</p>
+        <CopyButton text={cmd} className="btn primary lg block term-act" label={agent.status === 'waiting-user' ? t('ez.answerCopy') : t('ez.openCopy')} />
+        <p className="ez-dim ez-center term-act">{where ?? t('ez.copyHint')}</p>
       </div>
     );
   }
   if (!cmd) return null;
   return (
     <div className="ez-next">
-      <CopyButton text={cmd} className="btn block" label={t('ez.openCopy')} />
+      <CopyButton text={cmd} className="btn block term-act" label={t('ez.openCopy')} />
     </div>
   );
 }

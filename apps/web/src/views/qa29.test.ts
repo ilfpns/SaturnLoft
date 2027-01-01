@@ -68,7 +68,7 @@ describe('qa-29 N2: the Master footer and the Tasks approval column agree with t
   it('the board renders the escalated goal card and the count "4 tasks"', () => {
     const html = withLang('en', () => renderToStaticMarkup(createElement(TaskBoard, { tasks, gates: [gate([])], inbox: items, agents: {}, onOpen: () => undefined, onApprove: () => undefined, onReview: () => undefined })));
     expect(html).toContain('Release prep — stuck');
-    expect(html).toContain('approval — 4 tasks');
+    expect(html).toContain('approval, 4 tasks');
   });
 
   it('Master footer "Waiting N" = the same number as the rail (inbox), not the queued chat messages', () => {

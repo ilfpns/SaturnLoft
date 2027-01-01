@@ -75,7 +75,7 @@ export function OmaSettingsChange({ officeId, pending, onToast }: { officeId: st
   return (
     <div className="rt-warn cr-card" role="status">
       <p className="cr-line">
-        <b>{t('cr.omaTitle')}</b> — {weaker ? <span className="cr-weaker">{t('cr.weaker', { list: weaker })}</span> : t('cr.notWeaker')}
+        <b>{t('cr.omaTitle')}</b>: {weaker ? <span className="cr-weaker">{t('cr.weaker', { list: weaker })}</span> : t('cr.notWeaker')}
       </p>
       {open && (
         <ul className="cr-list">

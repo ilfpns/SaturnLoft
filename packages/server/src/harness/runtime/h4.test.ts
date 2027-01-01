@@ -389,6 +389,11 @@ describe('HarnessRuntime H4 (worktrees, gates)', () => {
     expect(gates[0]!.detail!.tests).toHaveLength(2);
     expect(rt.runtimeState().gatesPending).toBe(1);
     expect(await git(root, 'ls-tree', '--name-only', 'main')).toBe('shared.txt\n'); // 아직 main은 그대로
+    // dev-88 B5: "바뀐 내용 보기" reads the changed lines the merge would add (read-only)
+    const diff = await rt.gateDiff(gates[0]!.id);
+    expect(diff).toMatchObject({ files: expect.arrayContaining(['a.txt', 'b.txt']) });
+    expect(!('error' in diff) && diff.diff).toMatch(/diff --git a\/a\.txt b\/a\.txt[\s\S]*\+A/);
+    expect(await rt.gateDiff('nope')).toMatchObject({ status: 404 });
 
     const ok = await rt.approveGate(gates[0]!.id, {});
     expect(ok).toMatchObject({ status: 'approved' });
@@ -1051,8 +1056,8 @@ describe('HarnessRuntime H4 (worktrees, gates)', () => {
     const gate = rt.gates()[0]!;
     await writeFile(join(root, 'shared.txt'), 'dirty main\n');
     const refused = await rt.approveGate(gate.id, {});
-    expect(refused).toMatchObject({ status: 409, error: 'main 작업 폴더에 commit 안 한 변경이 있어요' });
-    expect(rt.gates()[0]).toMatchObject({ status: 'pending', reason: 'main 작업 폴더에 commit 안 한 변경이 있어요' });
+    expect(refused).toMatchObject({ status: 409, error: 'main 작업 폴더에 저장 기록으로 안 남긴 변경이 있어요' });
+    expect(rt.gates()[0]).toMatchObject({ status: 'pending', reason: 'main 작업 폴더에 저장 기록으로 안 남긴 변경이 있어요' });
     expect(await git(root, 'ls-tree', '--name-only', 'main')).toBe('shared.txt\n');
 
     expect(await rt.rejectGate(gate.id, {})).toMatchObject({ status: 400 });

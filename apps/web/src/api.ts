@@ -218,6 +218,11 @@ export function fetchTaskFiles(officeId: string, taskId: string): Promise<TaskFi
 }
 
 /** P2 보호 파일 변경 (D101): 차이 보기 · 머지/거절 */
+/** dev-88 B5: the changed lines a main merge would add */
+export function fetchGateDiff(officeId: string, gateId: string): Promise<{ files: string[]; diff: string }> {
+  return getJson(officeUrl(officeId, `/gates/${encodeURIComponent(gateId)}/diff`));
+}
+
 export function fetchProtectedDiff(officeId: string, taskId: string): Promise<{ files: string[]; diff: string }> {
   return getJson(officeUrl(officeId, `/tasks/${encodeURIComponent(taskId)}/protected`));
 }

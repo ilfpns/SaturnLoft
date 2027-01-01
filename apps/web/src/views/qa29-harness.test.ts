@@ -34,8 +34,8 @@ describe('qa-29 N7: "finished" only after the merge into the project is approved
   it('the chat goal line says it waits for the approval while it does', () => {
     const e = (data: Record<string, unknown>): ProgressEvent => ({ id: 'goal:g1', kind: 'goal.done', at: 1, firstAt: 1, data });
     withLang('en', () => {
-      expect(eventText(e({ criteriaPassed: 1, criteria: 1, mergeWaiting: true }))).toBe('Work finished — waiting for your approval to add it to the project (criteria 1/1)');
-      expect(eventText(e({ criteriaPassed: 1, criteria: 1 }))).toBe('Goal finished — criteria 1/1');
+      expect(eventText(e({ criteriaPassed: 1, criteria: 1, mergeWaiting: true }))).toBe('Work finished. Waiting for your approval to add it to the project (1 of 1 checks met)');
+      expect(eventText(e({ criteriaPassed: 1, criteria: 1 }))).toBe('Goal finished (1 of 1 checks met)');
     });
     withLang('ko', () => expect(eventText(e({ criteriaPassed: 1, criteria: 1, mergeWaiting: true }))).toContain('합치기 승인을 기다려요'));
   });
