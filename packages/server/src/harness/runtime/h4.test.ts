@@ -333,6 +333,30 @@ describe('HarnessRuntime H4 (worktrees, gates)', () => {
     await rt.stop();
   });
 
+  it('dev2-57 (qa-39 B1): the test command cannot run (npm not found) → the task waits for the user with the plain cause; no retry, no goal round', async () => {
+    const h = fakeHerdr(['h4-worker']);
+    let runs = 0;
+    const cantRun = async (): Promise<TaskTestResult> => (runs++, { ok: false, command: 'npm test', code: 127, tail: 'sh: npm: command not found', ms: 1, cantRun: { tool: 'npm' } });
+    const rt = make(h, [t('a')], { runTest: cantRun });
+    await rt.start();
+    await rt.plan('one');
+    await rt.tick();
+    await rt.settle();
+    await finishWork(rt, h, 'a', { 'a.txt': 'a\n' });
+    for (let i = 0; i < 4; i++) {
+      await rt.tick();
+      await rt.settle();
+    }
+    expect(get(rt, 'a')).toMatchObject({ status: 'failed', attention: 'needs-human', attempts: 1, reasonMsg: { code: 'task.testCantRun', params: { tool: 'npm' } }, fallbackOutput: 'sh: npm: command not found' });
+    expect(get(rt, 'a').reason).toBe('테스트를 돌리지 못했어요: npm을 찾지 못했어요. 터미널에서 npm이 되는지 확인해 주세요');
+    expect(get(rt, 'a').phase).toBeUndefined();
+    expect(runs).toBe(1); // not re-sent to the worker, not re-run by itself
+    expect(h.status.get('h4-worker')).toBe('idle');
+    // [다시 시도] (the user fixed PATH) → back to the worker as usual
+    expect(await rt.patch('a', { status: 'queued' })).toMatchObject({ status: 'queued' });
+    await rt.stop();
+  });
+
   it('two write tasks run in parallel in separate worktrees → test → merge → merge-main gate → approve → main has both', async () => {
     const h = fakeHerdr(['h4-worker', 'h4-worker-2']);
     const rt = make(h, [t('a'), t('b')]);

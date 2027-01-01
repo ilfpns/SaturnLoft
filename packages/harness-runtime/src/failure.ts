@@ -44,8 +44,9 @@ export function failureInfo(t: Task, c: FailureContext): FailureInfo {
     actions.push({ id: 'open-budget', label: msg('fail.btnBudget'), why: msg('fail.why.budget'), open: { kind: 'budget' } });
   } else {
     const dirty = t.reasonMsg?.code === 'wt.dirty' || t.reasonMsg?.code === 'wt.holderDirty';
-    actions.push({ id: 'open-terminal', label: msg('fail.btnTerminal'), why: msg(dirty ? 'fail.why.dirty' : 'fail.why.environment'), open: { kind: 'terminal', ...(t.assigneeName ? { id: t.assigneeName } : {}) } });
-    actions.push(retry());
+    const setupCode = t.reasonMsg?.code === 'task.testCantRun' || t.reasonMsg?.code === 'task.testCantRunCmd';
+    actions.push({ id: 'open-terminal', label: msg('fail.btnTerminal'), why: msg(dirty ? 'fail.why.dirty' : setupCode ? 'fail.why.testSetup' : 'fail.why.environment'), open: { kind: 'terminal', ...(t.assigneeName ? { id: t.assigneeName } : {}) } });
+    actions.push(retry(setupCode ? msg('fail.why.testSetupRetry') : undefined));
   }
   actions.push(stop);
 
@@ -54,9 +55,11 @@ export function failureInfo(t: Task, c: FailureContext): FailureInfo {
   const projectUnchanged = !c.gates.some((g) => g.kind === 'merge-main' && g.status === 'approved' && g.taskIds.includes(t.id));
   const guarantee = nothingMerged && projectUnchanged ? msg('fail.nothingMerged') : projectUnchanged ? msg('fail.projectUnchanged') : undefined;
   const params: Record<string, string> = { ...(t.test?.command ? { command: t.test.command } : {}), ...(t.assigneeName ? { agent: t.assigneeName } : {}) };
+  // dev2-57: a test command that couldn't run says so plainly ("테스트를 돌리지 못했어요: npm을 찾지 못했어요…")
+  const setup = t.reasonMsg && (t.reasonMsg.code === 'task.testCantRun' || t.reasonMsg.code === 'task.testCantRunCmd') ? t.reasonMsg : undefined;
   return {
     cause,
-    reason: msg(`fail.reason.${cause}` as 'fail.reason.agent', params),
+    reason: setup ?? msg(`fail.reason.${cause}` as 'fail.reason.agent', params),
     ...(t.reasonMsg ? { detail: t.reasonMsg } : t.reason ? { detail: t.reason } : {}),
     tried: { attempts: t.attempts ?? 0, ...(c.goal ? { replans: c.goal.replans } : {}) },
     nothingMerged,

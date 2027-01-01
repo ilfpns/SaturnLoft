@@ -23,6 +23,13 @@ export interface InboxInput {
 
 const RISK = { high: 0, medium: 1, low: 2 } as const;
 
+/** dev2-57 (qa-39 B1): several tasks whose test command couldn't run for the same reason → that plain sentence, not "실행 환경에 문제가 있어요" */
+function sharedSetup(ts: readonly Task[]): Task['reasonMsg'] {
+  const first = ts[0]?.reasonMsg;
+  if (!first || (first.code !== 'task.testCantRun' && first.code !== 'task.testCantRunCmd')) return undefined;
+  return ts.every((t) => JSON.stringify(t.reasonMsg) === JSON.stringify(first)) ? first : undefined;
+}
+
 export function buildInbox(i: InboxInput): InboxItem[] {
   const off = `/api/offices/${encodeURIComponent(i.officeId)}`;
   const task = (id: string) => `${off}/tasks/${encodeURIComponent(id)}`;
@@ -199,7 +206,7 @@ export function buildInbox(i: InboxInput): InboxItem[] {
       risk: 'medium',
       since: Math.min(...ts.map((t) => t.endedAt ?? t.createdAt ?? i.now)),
       what: one ? msg('inbox.failedOne', { title: one.title }) : msg('inbox.failedMany', { n: ts.length }),
-      why: failure?.reason ?? msg(`fail.reason.${cause}` as 'fail.reason.agent'),
+      why: failure?.reason ?? sharedSetup(ts) ?? msg(`fail.reason.${cause}` as 'fail.reason.agent'),
       ifIgnored: msg('inbox.ignoreGoal'),
       ...(one && failure
         ? {

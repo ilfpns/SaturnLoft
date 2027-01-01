@@ -78,6 +78,16 @@ describe('inbox (D109)', () => {
     expect(buildInbox(base)).toEqual([]);
   });
 
+  it('dev2-57 (qa-39 B1): a test command that could not run is a setup row with the plain cause (one task, or several with the same cause)', () => {
+    const cant = { status: 'failed' as const, attention: 'needs-human' as const, reasonMsg: { code: 'task.testCantRun' as const, params: { tool: 'npm' } } };
+    const [one] = buildInbox({ ...base, tasks: [task('a', cant)] });
+    expect(one).toMatchObject({ id: 'failed:environment', why: { code: 'task.testCantRun', params: { tool: 'npm' } }, failure: { cause: 'environment' } });
+    const [two] = buildInbox({ ...base, tasks: [task('a', cant), task('b', cant)] });
+    expect(two).toMatchObject({ id: 'failed:environment', count: 2, why: { code: 'task.testCantRun', params: { tool: 'npm' } } });
+    const [mixed] = buildInbox({ ...base, tasks: [task('a', cant), task('b', { ...cant, reasonMsg: { code: 'task.testCantRun' as const, params: { tool: 'pnpm' } } })] });
+    expect(mixed!.why).toEqual({ code: 'fail.reason.environment' });
+  });
+
   it('qa-28 N1: an escalated chat goal is named by its first line, never the acceptance criteria', () => {
     const chat = 'Add a greet() helper\n\nAcceptance criteria the user confirmed in chat:\n- npm test passes';
     const [old] = buildInbox({ ...base, goals: [goal({ state: 'escalated', escalation: 'replan-cap', goal: chat })] });

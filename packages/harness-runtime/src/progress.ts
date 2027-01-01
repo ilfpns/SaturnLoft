@@ -23,6 +23,8 @@ const ENV: ReadonlySet<TaskAttention> = new Set(['herdr-missing', 'no-agent-for-
 /** 실패 원인 6종 (D113) */
 export function failCause(t: Task): FailCause {
   const code = t.reasonMsg?.code;
+  // dev2-57 (qa-39 B1): the test command couldn't run here (npm not found…) — setup, not the worker
+  if (code === 'task.testCantRun' || code === 'task.testCantRunCmd') return 'environment';
   if (code === 'task.testFailed' || code === 'task.testTimeout') return 'test';
   if (t.attention === 'merge-conflict') return 'conflict';
   if (t.attention === 'budget-stop' || t.attention === 'rate-limited') return 'budget';
