@@ -10603,6 +10603,10 @@ html.dh-resizing * {
 }
 .dh-hours i {
   flex: 1 1 0;
+  /* app-6: full height scaled to the value (--v, 0..1) so updates ease on the compositor */
+  height: 100%;
+  transform: scaleY(var(--v, 1));
+  transform-origin: bottom;
   border-radius: 2px 2px 0 0;
   background: #262c3d;
 }
@@ -11193,6 +11197,10 @@ kbd,
 .dh-bar i {
   display: block;
   height: 100%;
+  /* app-6: full width scaled to the value (--v, 0..1) so updates ease on the compositor */
+  width: 100%;
+  transform: scaleX(var(--v, 1));
+  transform-origin: left;
   border-radius: 3px;
   background: #8b92a6;
 }
@@ -11641,12 +11649,13 @@ kbd,
   outline: none;
   box-shadow: inset 0 0 0 2px #8fb2ff;
 }
-/* §20-4: bars ease to their new length / height (not while a gutter is dragged) */
-.dh-bar i {
-  transition: width 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-.dh-week-col i,
+/* §20-4: bars ease to their new length / height (not while a gutter is dragged). app-6: the live ones (tool bars,
+   hours) ease a transform, which needs no layout; the week columns change rarely and keep their height transition */
+.dh-bar i,
 .dh-hours i {
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.dh-week-col i {
   transition: height 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 html.dh-resizing * {
@@ -14336,6 +14345,13 @@ button.cx2-row-btn {
 .hp-intro {
   margin: 0 0 12px;
   color: var(--muted);
+}
+/* dev-92: phone remote note (it can only look) */
+.hp-note {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
 }
 .hp-tools {
   display: flex;

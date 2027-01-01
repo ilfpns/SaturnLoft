@@ -95,7 +95,8 @@ function BarRows({ rows, fmt, rest }: { rows: { name: string; v: number }[]; fmt
         <div key={r.name} className="dh-bar-row">
           <span className="ez-ell">{r.name}</span>
           <span className="dh-bar" aria-hidden>
-            <i className={i === 0 ? 'top' : ''} style={{ width: `${Math.max(2, (r.v / top) * 100)}%` }} />
+            {/* app-6: length as a scale (compositor-only easing; a width transition re-laid out the page on every update) */}
+            <i className={i === 0 ? 'top' : ''} style={{ '--v': Math.max(0.02, r.v / top) } as CSSProperties} />
           </span>
           <span className="dh-bar-v">{fmt(r.v)}</span>
         </div>
@@ -519,7 +520,8 @@ export function DashHome() {
           <div className="dh-hours" role="img" aria-label={t('dh.byHour')}>
             {m.tokens.hours.map((v, h) => {
               const max = Math.max(1, ...m.tokens.hours);
-              return <i key={h} className={h === m.tokens.hour ? 'now' : ''} style={{ height: `${Math.max(2, (v / max) * 72)}px` }} />;
+              // app-6: height as a scale; the current hour grows with every event and a height transition re-laid out the page
+              return <i key={h} className={h === m.tokens.hour ? 'now' : ''} style={{ '--v': Math.max(2, (v / max) * 72) / 72 } as CSSProperties} />;
             })}
           </div>
           <div className="dh-axis mono" aria-hidden>
