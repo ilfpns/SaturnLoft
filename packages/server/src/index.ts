@@ -97,7 +97,8 @@ const { app, runtimes, conflicts } = await buildApp({
     });
     return gitActions;
   },
-  info: { port },
+  // desktop app sidecar (apps/desktop): the web app shows "restart" instead of terminal advice when disconnected
+  info: { port, ...(process.env.OMA_DESKTOP === '1' ? { desktop: true } : {}) },
   projects,
   ...(webDir ? { webDir } : {}),
   ...(license ? { license } : {}),

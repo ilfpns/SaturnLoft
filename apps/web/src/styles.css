@@ -11942,6 +11942,9 @@ html.dh-resizing * {
   font-size: 13.5px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  /* app-5 (qa-39 D7): WebKit applies the inherited text-wrap: pretty inside this shrink-to-fit bubble and wraps a line
+     early (Chromium doesn't); plain wrapping keeps the two engines the same */
+  text-wrap: wrap;
 }
 /* Master: left plain text with the agent-output tag */
 .mc-reply {

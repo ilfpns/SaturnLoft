@@ -123,6 +123,8 @@ export interface ServerInfo {
   node?: string;
   /** OS family: `macOS` / `Linux` / `Windows` (or the raw platform) — "Report a bug" prefill */
   os?: string;
+  /** started by the desktop app (OMA_DESKTOP=1): the app, not a terminal, owns this server */
+  desktop?: boolean;
 }
 
 /** GET /api/herdr — live herdr check (harness wizard step 0, graph banner "Check again") */

@@ -22,6 +22,7 @@ import { chordTarget } from './shortcuts.ts';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { t } from './i18n/index.ts';
 import { DisconnectedBanner, EmptyState } from './components/EmptyState.tsx';
+import { pageTitle } from './desktopShell.ts';
 import { AssignDialog } from './components/AssignDialog.tsx';
 import { FirstRun } from './components/FirstRun.tsx';
 import { useDisconnected, useStationEmpty } from './hooks.ts';
@@ -140,6 +141,10 @@ function AppMain() {
   // 메인 에이전트는 오피스마다 따로
   const mainId = useStore((s) => pickMainAgent(s.officeId ? agentsInOffice(s.agents, s.officeId) : s.agents, s.mainPinned));
   const disconnected = useDisconnected();
+  // app-5: the page title follows the view and project (browser tab; the desktop window title copies it)
+  useEffect(() => {
+    if (!REMOTE) document.title = pageTitle(view, classicTitle);
+  }, [view, classicTitle]);
   const connected = useStore((s) => s.connected);
   const empty = useStationEmpty();
   // 실패한 뷰 조각을 새로 만들 때마다 올려 다시 그린다

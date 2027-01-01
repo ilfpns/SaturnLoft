@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react';
+import { OPEN_SETTINGS_EVENT } from '../desktopShell.ts';
 import { useStore } from '../store.ts';
 import { getLang, selfName, setLang, t, type Lang } from '../i18n/index.ts';
 
@@ -29,6 +30,18 @@ export function AboutMenu({ children, className = 'about-btn', label }: { childr
   // universe mode (brief-27 §3-9): the popover is "Settings" with About as its first tab
   const tabbed = !useStore((s) => s.classicView);
   const [tab, setTab] = useState<'about' | 'display'>('about');
+
+  // app-5: the desktop menu's Settings ⌘, opens this popover on its Display tab (narrow layout: the drawer first)
+  useEffect(() => {
+    const onOpen = () => {
+      const menu = document.querySelector<HTMLElement>('.head-menu');
+      if (menu && menu.offsetParent !== null && !useStore.getState().drawerOpen) useStore.getState().setDrawerOpen(true);
+      if (tabbed) setTab('display');
+      setOpen(true);
+    };
+    window.addEventListener(OPEN_SETTINGS_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_SETTINGS_EVENT, onOpen);
+  }, [tabbed]);
 
   useEffect(() => {
     if (!open) return;

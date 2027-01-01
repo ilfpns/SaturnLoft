@@ -1186,6 +1186,8 @@ export const ko: Record<keyof typeof en, string> = {
   'about.reload': "새로고침",
   'about.coffee': '개발자에게 커피 사주기',
   'conn.reconnect': "다시 연결",
+  'conn.bannerApp': "서버가 멈췄어요.",
+  'conn.restartApp': "다시 켜기",
   'dash.summary': '에이전트 {n}명\u00a0· 일하는 중 {working}명\u00a0· 토큰 {tokens}',
   'dash.viewSettings': "보기 설정",
   'dash.filtered': '필터를 켰어요',

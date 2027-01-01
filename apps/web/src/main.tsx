@@ -1,3 +1,4 @@
+import { loadServerKind } from './desktopShell.ts';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
@@ -35,6 +36,8 @@ if (typeof MutationObserver === 'function') installScrollFade();
 
 // React 바깥에서 한 번만 연결 (StrictMode의 이중 effect와 무관하게). 짝 맺기 페이지는 아직 토큰이 없어 연결하지 않는다
 if (!pairing && (!REMOTE || getToken())) connectWs();
+// desktop app (app-5): is this page served by the app's own server? Read once while it is up
+if (!pairing && !REMOTE) void loadServerKind();
 
 if (import.meta.env.DEV) {
   // 디버그·스크린샷 스크립트용

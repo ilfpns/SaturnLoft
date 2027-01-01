@@ -152,6 +152,7 @@ export async function buildApp(
     ...(opts.license ? { ee: true } : {}),
     node: opts.info?.node ?? process.version,
     os: opts.info?.os ?? osFamily(),
+    ...(opts.info?.desktop ? { desktop: true } : {}),
   };
   // One origin set for the gate and the action routes. When the server serves the web build itself (CLI),
   // its own address (actual port, incl. the port-fallback case) is an allowed origin too.
