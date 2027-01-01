@@ -44,7 +44,7 @@ describe('qa-29 N7: "finished" only after the merge into the project is approved
 describe('qa-29 N5 / C4 / B2 copy', () => {
   it('an untracked file in the way is named in plain words (no git text)', () => {
     const m = { code: 'wt.untrackedInTheWay', params: { files: 'src/app.ts' } } as const;
-    withLang('en', () => expect(msgText(m as never)).toBe("your project folder has a file with the same name that isn't recorded yet: src/app.ts — move or delete it, then approve again"));
+    withLang('en', () => expect(msgText(m as never)).toBe("your project folder has a file with the same name that isn't recorded yet: src/app.ts. Move or delete it, then approve again"));
     withLang('ko', () => expect(msgText(m as never)).toContain('src/app.ts'));
   });
   it('the D78 confirm no longer blames an agent for a change the user made', () => {

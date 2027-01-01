@@ -64,7 +64,7 @@ describe('inbox (D109)', () => {
     for (const i of items) expect(i.ifIgnored.code, i.id).toMatch(/^inbox\.ignore/);
   });
 
-  it('a single failed task gets [다시 해 보기] (PATCH queued) and [이 작업 빼고 계속]; refused permission prompts have no allow button', () => {
+  it('a single failed task gets [다시 시도] (PATCH queued) and [이 작업 빼고 계속]; refused permission prompts have no allow button', () => {
     const [f] = buildInbox({ ...base, tasks: [task('f', { status: 'failed', attention: 'needs-human' })] });
     expect(f).toMatchObject({ id: 'failed:agent', primary: { id: 'retry', method: 'PATCH', url: '/api/offices/o/tasks/f', body: { status: 'queued' } }, secondary: { id: 'stop' }, failure: { cause: 'agent', actions: [{ id: 'retry', why: { code: 'fail.why.agent' } }, { id: 'stop' }] } });
     // 예산: 추천이 화면 열기 → primary 없음 (failure.actions로 그린다), secondary = 그만두기

@@ -21,6 +21,7 @@ import { useNow, useStationEmpty } from '../hooks.ts';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
 import { HarnessDialog } from '../components/HarnessDialog.tsx';
 import { EmptyCard, EmptyState, HARNESS_README_URL } from '../components/EmptyState.tsx';
+import { teamActivity } from './taskBoard.ts';
 import { harnessChip, HerdrBanner, HerdrDownBanner, useLastHerdrCheck } from '../components/HerdrStatus.tsx';
 import { locale, msgText, t } from '../i18n/index.ts';
 import { tRich } from '../i18n/rich.tsx';
@@ -388,6 +389,8 @@ export function TaskGraph() {
 
   const paused = runtime?.state === 'paused';
   const chip = harnessChip(paused, runtime?.herdrMissing, herdrCheck);
+  // dev2-59: while running, say what is true (working / something needs you / idle), not always "팀이 일하는 중"
+  const activity = useMemo(() => teamActivity(tasks, runtime?.gatesPending ?? 0), [tasks, runtime?.gatesPending]);
   // brief-27 §3-6 goal panel (universe mode; classic keeps the old page)
   const classic = useStore((s) => s.classicView);
   const goalView = useMemo(() => (mode === 'harness' ? goalPanel(tasks, { gates: gates ?? undefined, gatesPending: runtime?.gatesPending }) : undefined), [mode, tasks, gates, runtime?.gatesPending]);
@@ -456,8 +459,8 @@ export function TaskGraph() {
           </button>
         ) : mode === 'harness' && runtime ? (
           <>
-            <StatusPill tone={chip === 'paused' ? 'rest' : chip === 'noHerdr' ? 'wait' : 'work'} title={t('tg.rtTip', { p: runtime.prefix })}>
-              {chip === 'paused' ? t('tb.harnessPaused') : chip === 'noHerdr' ? t('tb.harnessNoHerdr') : t('tb.harnessRunning')}
+            <StatusPill tone={chip === 'paused' ? 'rest' : chip === 'noHerdr' ? 'wait' : activity === 'working' ? 'work' : activity === 'needsYou' ? 'wait' : 'rest'} title={t('tg.rtTip', { p: runtime.prefix })}>
+              {chip === 'paused' ? t('tb.harnessPaused') : chip === 'noHerdr' ? t('tb.harnessNoHerdr') : activity === 'working' ? t('tb.harnessRunning') : activity === 'needsYou' ? t('tb.teamNeedsYou') : t('tb.teamIdle')}
             </StatusPill>
             {budget && <BudgetMeter budget={budget} />}
             <LimitChips limits={runtime.limits ?? []} now={now} />
