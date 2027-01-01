@@ -78,6 +78,17 @@ export function ShortcutHelp() {
         {/* onb-4: the guided tour again, from Help (laptop only) */}
         {!REMOTE && (
           <p className="help-foot">
+            {/* dev-89: the plain-language help page */}
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => {
+                setOpen(false);
+                useStore.getState().setView('help');
+              }}
+            >
+              {t('keys.fullHelp')}
+            </button>
             <button
               type="button"
               className="link-btn"

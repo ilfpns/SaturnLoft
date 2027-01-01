@@ -292,16 +292,18 @@ export function statusOrbit(tone: Tone): number {
 }
 
 /**
- * Work progress (harness): finished share of this agent's tasks in the current goal, the running task counted by its phase.
+ * Work progress (harness): finished share of this agent's tasks in the current goal, the running task counted by its phase
+ * (dropped tasks don't count).
  * undefined when there is nothing to measure (dashed ring)
  */
 export function planetProgress(mine: readonly Task[], goalTitle: string | undefined): number | undefined {
   const scoped = goalTitle ? mine.filter((x) => (x.goal ?? x.title) === goalTitle) : mine;
-  const list = (scoped.length ? scoped : mine).filter((x) => !x.reviewOf);
+  // dev-89 (dev2-55 issue 1): a dropped (skipped) task is neither done nor left to do; only dropped work → no ring
+  const list = (scoped.length ? scoped : mine).filter((x) => !x.reviewOf && x.status !== 'skipped');
   if (list.length === 0) return undefined;
   let done = 0;
   for (const x of list) {
-    if (x.status === 'done' || x.status === 'skipped') done += 1;
+    if (x.status === 'done') done += 1;
     else if (x.status === 'running') done += x.phase ? PHASE_FRAC[x.phase] : 0.25;
   }
   return Math.max(0, Math.min(1, done / list.length));

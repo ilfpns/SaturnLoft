@@ -46,6 +46,7 @@ const routes = {
   block: retryableLazy(() => import('./views/BlockView.tsx').then((m) => ({ default: m.BlockView }))),
   universe: retryableLazy(() => import('./universe/UniverseView.tsx').then((m) => ({ default: m.UniverseView }))),
   phone: retryableLazy(() => import('./remote/PhoneAccess.tsx').then((m) => ({ default: m.PhoneAccess }))),
+  help: retryableLazy(() => import('./views/HelpPage.tsx').then((m) => ({ default: m.HelpPage }))),
   home: retryableLazy(() => import('./remote/RemoteHome.tsx').then((m) => ({ default: m.RemoteHome }))),
 };
 const PRELOAD_DELAY_MS = 1500;
@@ -328,6 +329,7 @@ function AppMain() {
   const BlockView = routes.block.get();
   const UniverseView = routes.universe.get();
   const PhoneAccess = routes.phone.get();
+  const HelpPage = routes.help.get();
   const RemoteHome = routes.home.get();
   const onOffice = view === 'office';
   // universe view: one zoomable picture for the lobby (galaxy) and the office (system → close-up), brief-25
@@ -358,6 +360,8 @@ function AppMain() {
             {view === 'graph' && <TaskGraph />}
             {view === 'connections' && !REMOTE && <Connections />}
             {view === 'phone' && !REMOTE && <PhoneAccess />}
+            {/* dev-89: plain-language help (#/help) */}
+            {view === 'help' && <HelpPage />}
             {view === 'home' && REMOTE && <RemoteHome />}
           </Suspense>
         </RouteBoundary>
