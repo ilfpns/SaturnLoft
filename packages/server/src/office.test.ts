@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LOUNGE_OFFICE, type AgentState } from '@oma/shared';
-import { agentCwd, createGitRootLookup, officeFor, officeId } from './office.ts';
+import { agentCwd, createGitRootLookup, officeFor, officeId, runGit } from './office.ts';
 import { Bus } from './bus.ts';
 import { parseMeminfo, parseVmStat } from './system.ts';
 
@@ -53,10 +53,23 @@ describe('officeFor', () => {
   });
 
   it('real git: this repo subfolder resolves to the repo root', () => {
-    const lookup = createGitRootLookup();
+    // dev-93: the real git call, with room for a busy machine (the 1 s limit is for the live bus, tested below)
+    const lookup = createGitRootLookup((cwd) => runGit(cwd, 30_000));
     const root = lookup(process.cwd());
     expect(root && process.cwd().startsWith(root)).toBe(true);
     expect(lookup('/definitely/not/a/dir')).toBeUndefined();
+  });
+
+  it('dev-93: a git that timed out is asked again; a real answer is kept', () => {
+    const answers: (string | undefined | null)[] = [null, '/w/oma', '/w/other'];
+    let calls = 0;
+    const lookup = createGitRootLookup(() => answers[calls++]);
+    expect(lookup('/w/oma/src')).toBeUndefined();
+    expect(lookup('/w/oma/src')).toBe('/w/oma');
+    expect(lookup('/w/oma/src')).toBe('/w/oma');
+    expect(calls).toBe(2);
+    // a 1 ms limit can't finish: that is "don't know" (null), not "not a repo"
+    expect(runGit(process.cwd(), 1)).toBeNull();
   });
 });
 

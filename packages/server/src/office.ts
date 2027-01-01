@@ -48,26 +48,34 @@ export function officeFor(
 /**
  * `git -C <cwd> rev-parse --show-toplevel` 결과를 경로별로 캐시한다. git이 아니거나 실패하면 undefined.
  * 에이전트마다 cwd가 몇 개 안 되고 결과가 바뀌지 않아 동기 호출(1초 제한)로 한 번만 묻는다.
+ * dev-93: `run`이 null(시간 초과, 답을 모름)이면 캐시하지 않는다. 부하로 git이 늦었다고 그 폴더를 영원히 "git 아님"으로 두지 않고
+ * 다음 이벤트에서 다시 묻는다
  */
-export function createGitRootLookup(run: (cwd: string) => string | undefined = runGit): (cwd: string) => string | undefined {
+export function createGitRootLookup(run: (cwd: string) => string | undefined | null = runGit): (cwd: string) => string | undefined {
   const cache = new Map<string, string | undefined>();
   return (cwd) => {
     if (cache.has(cwd)) return cache.get(cwd);
     const root = run(cwd);
+    if (root === null) return undefined;
     cache.set(cwd, root);
     return root;
   };
 }
 
-function runGit(cwd: string): string | undefined {
+/** the bus asks synchronously, so a hung git (network drive) must not block for long */
+export const GIT_ROOT_TIMEOUT_MS = 1000;
+
+/** the repo root, undefined = not a git folder (or git failed), null = git didn't answer in time (ask again later) */
+export function runGit(cwd: string, timeoutMs = GIT_ROOT_TIMEOUT_MS): string | undefined | null {
   try {
     const out = execFileSync('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], {
-      timeout: 1000,
+      timeout: timeoutMs,
       stdio: ['ignore', 'pipe', 'ignore'],
       encoding: 'utf8',
     }).trim();
     return out || undefined;
-  } catch {
-    return undefined;
+  } catch (e) {
+    const err = e as { code?: string; signal?: string };
+    return err.code === 'ETIMEDOUT' || err.signal === 'SIGTERM' ? null : undefined;
   }
 }
