@@ -14393,3 +14393,11 @@ button.cx2-row-btn {
   flex-wrap: wrap;
   gap: 8px 16px;
 }
+
+/* qa-40 m2: a failed task's reason and its advice are read whole in the task panel (no "터미널에서 …" cut) */
+.notice.notice-wrap .notice-sub {
+  white-space: normal;
+  overflow: visible;
+  display: block;
+  -webkit-line-clamp: unset;
+}

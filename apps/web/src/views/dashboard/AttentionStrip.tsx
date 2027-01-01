@@ -63,7 +63,7 @@ function harnessCopy(it: HarnessAttentionItem, now: number): { title: string; su
   }
   if (it.kind === 'gate-failed') {
     const reason = shortReason(it.text);
-    return { title: it.title, sub: `${it.step ? failedStepWord({ id: it.step, ...(it.outside ? { outside: true as const } : {}) }) : t('ta.gateFailed')}${reason ? ` · ${reason}` : ''}${ago}` };
+    return { title: it.title, sub: `${it.step ? failedStepWord({ id: it.step, ...(it.outside ? { outside: true as const } : {}), ...(it.cantRun ? { cantRun: true as const } : {}) }) : t('ta.gateFailed')}${reason ? ` · ${reason}` : ''}${ago}` };
   }
   const left = it.until !== undefined ? ` · ${t('att.left', { d: leftKo(it.until - now) })}` : '';
   return { title: `${it.title} · ${it.officeName}`, sub: `${harnessKindLabel(it.kind)}: ${it.text}${ago}${left}` };

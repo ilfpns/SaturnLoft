@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { REMOTE } from '../remote/mode.ts';
 import { QuestionCard, useAgentWait } from '../universe/QuestionCard.tsx';
 import { DeniedCard, isDenied } from '../universe/DeniedCard.tsx';
-import type { AgentSource, HerdrCheck, Task, TaskAttention, TaskFiles, TaskPatch, TaskPhase, TaskStatus } from '@oma/shared';
+import { msg, type AgentSource, type HerdrCheck, type Task, type TaskAttention, type TaskFiles, type TaskPatch, type TaskPhase, type TaskStatus } from '@oma/shared';
 import { decideProtected, fetchHarness, fetchProtectedDiff, fetchTaskFiles, patchOfficeTask, restartTaskBranch } from '../api.ts';
 import { useStore } from '../store.ts';
 import { useEscLayer } from '../escape.ts';
@@ -14,7 +14,7 @@ import { usePresenceProps } from '../components/Presence.tsx';
 import { useEnterPhase, useExitGhost, useSwapMotion } from '../presence.ts';
 import { officeOf } from '../offices.ts';
 import { relTime } from '../time.ts';
-import { taskTimeline, type StepId, type StepState, type TimelineStep } from './taskBoard.ts';
+import { taskTimeline, testCantRun, type StepId, type StepState, type TimelineStep } from './taskBoard.ts';
 import { focusTarget } from './autoStartModel.ts';
 import { openPane } from './AutoStart.tsx';
 import { RoleChangeReview } from './ChangeReview.tsx';
@@ -74,9 +74,9 @@ export const PHASE_LABEL: Record<TaskPhase, string> = labels({ work: 'tp.work', 
 
 const STEP_LABEL: Record<StepId, string> = labels({ assigned: 'tb.stAssigned', work: 'tb.stWork', test: 'tb.stTest', review: 'tb.stReview', merge: 'tb.stMerge' });
 export const STEP_FAILED: Record<StepId, string> = labels({ assigned: 'tb.stAssignedFail', work: 'tb.stWorkFail', test: 'tb.stTestFail', review: 'tb.stReviewFail', merge: 'tb.stMergeFail' });
-/** a failed step's word: "Rejected by you" (P2), "Stopped: files outside its area" (owns, qa-28 N4), else "<step> failed" */
-export function failedStepWord(st: Pick<TimelineStep, 'id' | 'byUser' | 'outside'>): string {
-  return st.byUser ? t('tb.stRejectedByMe') : st.outside ? t('tb.stOutsideArea') : STEP_FAILED[st.id];
+/** a failed step's word: "Rejected by you" (P2), "Stopped: files outside its area" (owns, qa-28 N4), "Couldn't run the tests" (qa-40 m2), else "<step> failed" */
+export function failedStepWord(st: Pick<TimelineStep, 'id' | 'byUser' | 'outside' | 'cantRun'>): string {
+  return st.byUser ? t('tb.stRejectedByMe') : st.outside ? t('tb.stOutsideArea') : st.cantRun ? t('tb.testCantRun') : STEP_FAILED[st.id];
 }
 const STEP_STATE: Record<StepState, string> = labels({ done: 'tb.stateDone', failed: 'tb.stateFailed', current: 'tb.stateCurrent', todo: 'tb.stateTodo', skipped: 'tb.stateSkipped' });
 const STEP_TONE: Record<StepState, Tone> = { done: 'done', failed: 'err', current: 'work', todo: 'rest', skipped: 'rest' };
@@ -307,6 +307,9 @@ export function TaskSide({
   // 검사·리뷰·합치기에서 실패했으면 그 단계 이름 (알림 이름보다 쉽다)
   const failedStep = failed ? taskTimeline(task).find((st) => st.state === 'failed') : undefined;
   const failedStepLabel = failedStep && (failedStep.byUser || failedStep.outside || (failedStep.id !== 'work' && failedStep.id !== 'assigned')) ? failedStepWord(failedStep) : undefined;
+  // qa-40 m2: a test that never ran is titled so; the advice under it is whole (the notice wraps)
+  const cantRun = testCantRun(task);
+  const cantRunWhy = cantRun && task.reasonMsg ? msgText(msg(task.reasonMsg.code === 'task.testCantRun' ? 'task.testCantRunWhy' : 'task.testCantRunCmdWhy', task.reasonMsg.params)) : undefined;
   const when = task.endedAt ?? task.startedAt;
   const noticeSub = [task.test && !task.test.ok && task.test.command ? task.test.command : undefined, when !== undefined ? relTime(when, Date.now()) : undefined].filter(Boolean).join(' · ');
 
@@ -325,10 +328,13 @@ export function TaskSide({
       {failed ? (
         <Notice
           tone="err"
+          className="notice-wrap"
           title={
             isDenied(task) ? (
               // dev2-53 (qa-36): a task the user said no to isn't a failure
               <b>{t('dn.header')}</b>
+            ) : cantRun ? (
+              <b>{t('tb.testCantRun')}</b>
             ) : (
               <>
                 <b>{t('tb.failedTitle')}</b>
@@ -336,7 +342,7 @@ export function TaskSide({
               </>
             )
           }
-          sub={isDenied(task) ? reason : (task.attention || failedStepLabel) && reason ? `${reason}${noticeSub ? ` · ${noticeSub}` : ''}` : noticeSub}
+          sub={isDenied(task) ? reason : cantRunWhy ? `${cantRunWhy}${noticeSub ? ` · ${noticeSub}` : ''}` : (task.attention || failedStepLabel) && reason ? `${reason}${noticeSub ? ` · ${noticeSub}` : ''}` : noticeSub}
         />
       ) : task.attention ? (
         <Notice
@@ -382,6 +388,12 @@ export function TaskSide({
           {failed && (
             <button className="btn primary ez-grow" type="button" title={t('ts.retryTip')} disabled={busy} onClick={() => void save({ status: 'queued' })}>
               {t('common.retry')}
+            </button>
+          )}
+          {/* qa-40 m1: dropping the task is a visible button here too ("작업 빼기", the same word as the chat and the inbox) */}
+          {failed && !isDenied(task) && (
+            <button className="btn ghost" type="button" title={t('ts.skipTip')} disabled={busy} onClick={() => void save({ status: 'skipped' })}>
+              {t('ts.skip')}
             </button>
           )}
           {assignee && (
@@ -555,7 +567,7 @@ export function TaskSide({
                 {t('ts.other')}
               </button>
             )}
-            {(task.status === 'queued' || task.status === 'failed' || task.status === 'pending') && (
+            {(task.status === 'queued' || task.status === 'pending') && (
               <button className="btn ghost sm" type="button" onClick={() => void save({ status: 'skipped' })}>
                 {t('ts.skip')}
               </button>

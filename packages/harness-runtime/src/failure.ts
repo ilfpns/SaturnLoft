@@ -56,7 +56,8 @@ export function failureInfo(t: Task, c: FailureContext): FailureInfo {
   const guarantee = nothingMerged && projectUnchanged ? msg('fail.nothingMerged') : projectUnchanged ? msg('fail.projectUnchanged') : undefined;
   const params: Record<string, string> = { ...(t.test?.command ? { command: t.test.command } : {}), ...(t.assigneeName ? { agent: t.assigneeName } : {}) };
   // dev2-57: a test command that couldn't run says so plainly ("테스트를 돌리지 못했어요: npm을 찾지 못했어요…")
-  const setup = t.reasonMsg && (t.reasonMsg.code === 'task.testCantRun' || t.reasonMsg.code === 'task.testCantRunCmd') ? t.reasonMsg : undefined;
+  // qa-40 m8: a plan that failed its checks says what was wrong with it (not "작업자가 일을 끝내지 못했어요")
+  const setup = t.reasonMsg && (t.reasonMsg.code === 'task.testCantRun' || t.reasonMsg.code === 'task.testCantRunCmd' || t.attention === 'plan-invalid') ? t.reasonMsg : undefined;
   return {
     cause,
     reason: setup ?? msg(`fail.reason.${cause}` as 'fail.reason.agent', params),
