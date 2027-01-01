@@ -33,6 +33,7 @@ import { registerChatRoutes } from './routes/chat.ts';
 import { ChatService, type ChatServiceOptions } from './harness/chat/service.ts';
 import { RoleService } from './harness/oma/roles.ts';
 import { herdrNotRunning, noWorkspace, PaneStarter } from './harness/oma/paneStart.ts';
+import { Background, settleAll } from './background.ts';
 import { AutoStarter, type AutoStarterOptions, type AutoStartRuntimeView } from './harness/oma/autoStart.ts';
 import { TeamTrust } from './harness/oma/teamTrust.ts';
 import { installSkill, skillStatus, type SkillOptions } from './harness/oma/skill.ts';
@@ -205,6 +206,8 @@ export async function buildApp(
     },
   );
   const emit = (e: Parameters<Bus['emit']>[0]) => void bus.emit(e);
+  // dev-93: work started after a request already answered (notes, scans, ticks, reconnects) — close() waits for it
+  const bg = new Background((err) => app.log.warn({ err }, 'background work failed'));
   registerWebhookRoutes(app, emit);
 
   const fetchOpt = opts.fetch ? { fetch: opts.fetch } : {};
@@ -306,7 +309,7 @@ export async function buildApp(
     keepChecked.add(o.id);
     if (hasTeamOrHistory(o.path) || (await store.teamRecord(o.path).catch(() => undefined))) projects.keep(o);
   };
-  bus.on('agent', (a) => void maybeKeep(a.office));
+  bus.on('agent', (a) => bg.run(maybeKeep(a.office)));
   // qa-38 B1: no D78 record for this repo = a team nobody approved here (read at most every 2 s — the runtime asks each tick)
   const teamSeen = new Map<string, { at: number; hold: boolean }>();
   const teamUnapproved = async (root: string) => {
@@ -349,9 +352,9 @@ export async function buildApp(
         busyAgents: new Set(r.tasks().flatMap((t) => (t.status === 'running' && t.assigneeName ? [t.assigneeName] : []))),
       };
     },
-    onChange: (id) => void runtimes.running(id)?.tick(),
+    onChange: (id) => bg.run(runtimes.running(id)?.tick()),
     // dev2-46: `master` is defined below; this runs only after a request
-    onScaled: (id, agent, role) => void master.noteAgentAdded(id, agent, role).catch(() => undefined),
+    onScaled: (id, agent, role) => bg.run(master.noteAgentAdded(id, agent, role)),
     log: (msg, extra) => app.log.info(extra ?? {}, msg),
     ...opts.autoStartOptions,
   });
@@ -396,16 +399,16 @@ export async function buildApp(
     ...(herdrExec ? { autoStart: (officeId: string, prefix: string) => autoStarter.port(officeId, prefix) } : {}),
     onTask: (officeId, task) => {
       broadcast({ type: 'task', officeId, task });
-      void master.onTask(officeId, task, runtimes.running(officeId));
+      bg.run(master.onTask(officeId, task, runtimes.running(officeId)));
     },
     onState: (runtime) => broadcast({ type: 'harness-runtime', officeId: runtime.officeId, runtime }),
     onGates: (officeId, gates) => {
       broadcast({ type: 'gates', officeId, gates });
-      void master.onGates(officeId, gates, runtimes.running(officeId));
+      bg.run(master.onGates(officeId, gates, runtimes.running(officeId)));
     },
     // 이어받기 (dev-73): 로컬 화면이 열려 있으면 보유자가 10초 [거절] 기회를 준다. 넘겨주면 그 오피스의 자동 시작을 멈춘다
     screens: () => clients.size,
-    onHandedOver: (id) => void autoStarter.cancel(id),
+    onHandedOver: (id) => bg.run(autoStarter.cancel(id)),
     takeoverConfirm: { get: (root: string) => store.takeoverConfirm(root), set: (root: string, on: boolean) => store.setTakeoverConfirm(root, on) },
     ...(opts.runtimeGit === false ? {} : { git: opts.runtimeGit ?? new GitRunner() }),
     // 오피스 캐릭터 "지금 하는 일": meta.harnessTask (null = 뗌)
@@ -429,10 +432,10 @@ export async function buildApp(
     summaryLang: () => store.uiLang(),
     // 오피스 첫 활성화 → 충돌 점검
     onStarted: (officeId) => {
-      void conflicts?.scan(officeId);
-      void maybeKeep(offices().find((o) => o.id === officeId), true);
+      bg.run(conflicts?.scan(officeId));
+      bg.run(maybeKeep(offices().find((o) => o.id === officeId), true));
       // D78: an approved team reconnects by itself (server start, restart, takeover) — not right after the wizard made it
-      if (!justSetUp.delete(officeId)) void autoStarter.reconnect(officeId);
+      if (!justSetUp.delete(officeId)) bg.run(autoStarter.reconnect(officeId));
     },
     ...opts.runtimeOptions,
   });
@@ -478,7 +481,7 @@ export async function buildApp(
           // D78: finishing the wizard approves this team — reopening the project later reconnects without asking
           await approveTeamOf(id).catch(() => undefined);
           justSetUp.add(id);
-          void runtimes.get(id);
+          bg.run(runtimes.get(id));
         }
         return r;
       },
@@ -494,7 +497,7 @@ export async function buildApp(
         const i = await runtimeInfo(id);
         return isOmaError(i) ? i : { root: i.root, localOrchestration: (i.readConfig ? await i.readConfig().catch(() => null) : i.config)?.orchestration };
       },
-      changed: (id) => void runtimes.running(id)?.tick(),
+      changed: (id) => bg.run(runtimes.running(id)?.tick()),
       // dev3-55: the role-trust card listed this role's team change → approve exactly that role (never the whole team)
       roleAccepted: async (id, role) => {
         const i = await teamInfo(id);
@@ -530,7 +533,7 @@ export async function buildApp(
     ...(opts.herdrPanes ? { panes: opts.herdrPanes } : {}),
     ...(paneStarter ? { starter: paneStarter } : {}),
     // 역할이 바뀌면 다시 점검 (dev-21 메모 4)
-    onChange: (id) => void scanner.scan(id),
+    onChange: (id) => bg.run(scanner.scan(id)),
     // 손으로 띄운 담당도 핸드셰이크
     onStarted: (id, prefix, role, root, r) => autoStarter.adopt(id, prefix, role, root, r),
     ...(onRoleWritten ? { onRoleWritten } : {}),
@@ -653,6 +656,8 @@ export async function buildApp(
     await scanner.stop();
     autoStarter.stop();
     master.stop();
+    // dev-93: let in-flight handshakes, notes, scans and ticks finish before the runtimes stop (capped, never hangs a close)
+    await settleAll([autoStarter, bg]);
     await runtimes.stop();
     for (const off of offs) off();
     for (const ws of clients) ws.close();

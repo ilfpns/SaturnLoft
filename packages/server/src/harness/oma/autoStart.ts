@@ -4,6 +4,7 @@ import { HerdrDispatcher, judgeScreen, SCREEN_LINES, TASKS_DIR, type AutoStartNo
 import { agentStartArgv, commandMsg, herdrErrorMsg, herdrNotRunning, showCommand, type PaneStarter } from './paneStart.ts';
 import { isOmaError, omaError, type OmaError } from './service.ts';
 import { pendingRoles } from './teamTrust.ts';
+import { Background } from '../../background.ts';
 
 /**
  * 빠진 역할 자동 시작 (dev2-20, D49).
@@ -171,9 +172,12 @@ export class AutoStarter {
   private readonly maxPanes: number;
   private readonly now: () => number;
   private timer: NodeJS.Timeout | undefined;
+  /** dev-93: work started without waiting (handshake, start run, poll, kick), so close() can wait for it */
+  private readonly bg: Background;
 
   constructor(private readonly opts: AutoStarterOptions) {
     this.maxPanes = opts.maxPanes ?? AUTO_START_MAX_PANES;
+    this.bg = new Background((err) => opts.log?.('harness autostart background work failed', { error: err instanceof Error ? err.message : String(err) }));
     this.now = opts.now ?? Date.now;
   }
 
@@ -184,6 +188,15 @@ export class AutoStarter {
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
+  }
+
+  /** dev-93: handshakes, starts and polls still running (the server's close waits for them, see `settleAll`) */
+  get busy(): boolean {
+    return this.bg.busy;
+  }
+
+  settle(deadline: number): Promise<void> {
+    return this.bg.settle(deadline);
   }
 
   private office(officeId: string, prefix: string): OfficeState {
@@ -224,7 +237,7 @@ export class AutoStarter {
     if (a && a.state !== 'connected') return noteOf(a);
     // 연결됐던 담당이 사라졌다 → 다시 띄울 수 있게 잊는다
     if (a) o.agents.delete(name);
-    if (this.herdr) void this.kick(officeId);
+    if (this.herdr) this.bg.run(this.kick(officeId));
     // dev3-52 (qa-31 #8): auto-start is on but waits for the team change to be approved — say that, not "no agent for role"
     if (this.herdr && o.teamBlocked) return { attention: 'no-agent-for-role', reason: msg('task.roleNeedsApproval', { role: role.name, name }) };
     return undefined;
@@ -257,7 +270,7 @@ export class AutoStarter {
   teamApproved(officeId: string): void {
     const o = this.offices.get(officeId);
     if (o) o.lastKick = 0;
-    if (this.herdr) void this.kick(officeId).then(() => this.opts.onChange?.(officeId));
+    if (this.herdr) this.bg.run(this.kick(officeId).then(() => this.opts.onChange?.(officeId)));
   }
 
   /** consent = the approved team still matches (D78), or the plain per-repo flag when no TeamTrust is wired */
@@ -306,7 +319,7 @@ export class AutoStarter {
       return false;
     }
     this.opts.log?.('harness autostart (consented)', { office: officeId, agents: plan.items.map((i) => i.agent) });
-    void this.run(officeId, startable, plan.items);
+    this.bg.run(this.run(officeId, startable, plan.items));
     return true;
   }
 
@@ -506,7 +519,7 @@ export class AutoStarter {
       }
       for (const it of plan.items) o.agents.delete(it.agent);
       launched = true;
-      void this.run(officeId, info, plan.items);
+      this.bg.run(this.run(officeId, info, plan.items));
       return this.status(officeId);
     } finally {
       if (!launched) this.claimed.delete(officeId);
@@ -563,7 +576,7 @@ export class AutoStarter {
     else if (r.state === 'trust-pending') {
       this.set(officeId, o, { ...base, state: 'trust-pending', messageMsg: msg('auto.trustWait', { agent: r.agent }), message: koText(msg('auto.trustWait', { agent: r.agent })) });
       this.ensureTimer();
-    } else void this.handshake(officeId, o, base, role, root);
+    } else this.bg.run(this.handshake(officeId, o, base, role, root));
   }
 
   // ─── "한 명 더" (dev2-46) ─────────────────────────
@@ -881,7 +894,7 @@ export class AutoStarter {
   private ensureTimer(): void {
     const ms = this.opts.pollMs ?? 2000;
     if (ms <= 0 || this.timer || !this.hasWaiting()) return;
-    this.timer = setInterval(() => void this.poll(), ms);
+    this.timer = setInterval(() => this.bg.run(this.poll()), ms);
     this.timer.unref();
   }
 
