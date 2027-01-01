@@ -81,7 +81,7 @@ describe('links (brief-31) and chip words (brief-30 §7)', () => {
   const agents = rec(mk('lead', 'thinking'), mk('a', 'tool'), mk('b', 'idle'), mk('c', 'waiting-user', { statusSince: 1000 - 120_000 }), mk('d', 'error'));
   it('real hand-offs only: Master → worker, dependsOn owner → owner, last → merge; pulse only while the sender is busy', () => {
     const tasks = [task('t1', 'a', 'running'), task('t2', 'b', 'queued', { deps: ['t1'] }), task('t3', 'c', 'running')];
-    const m = systemModel({ officeId: 'o1', agents, tasks, mainId: 'lead', gatesPending: 1, harness: true, now: 1000 });
+    const m = systemModel({ officeId: 'o1', agents, tasks, mainId: 'lead', gatesPending: 1, mergeTaskIds: ['t2', 't3'], harness: true, now: 1000 });
     const by = Object.fromEntries(m.links.map((l) => [l.id, l]));
     expect(Object.keys(by).sort()).toEqual(['a->b', `b->${GATE_END}`, `c->${GATE_END}`, 'lead->a', 'lead->c'].sort());
     expect(by['lead->a']!.live).toBe(true);

@@ -29,6 +29,7 @@ import { breakable } from '../components/breakable.tsx';
 import { useInboxItems } from '../inbox.ts';
 import { inboxEntries, openInboxItem } from '../views/InboxRow.tsx';
 import type { InboxItem } from '@oma/shared';
+import { pendingMergeTaskIds } from '../views/blockModel.ts';
 import { fetchFeed, newAgents } from './masterFlow.ts';
 
 /**
@@ -87,6 +88,8 @@ export function UniverseView({ active }: { active: boolean }) {
   const harness = !!(officeId && runtimes[officeId]);
   const officeRoles = useOfficeRoles(harness ? officeId : null);
   const gatesPending = officeId ? (runtimes[officeId]?.gatesPending ?? 0) : 0;
+  const officeGates = useStore((s) => (officeId ? s.gates[officeId] : undefined));
+  const mergeTaskIds = useMemo(() => pendingMergeTaskIds(officeGates), [officeGates]);
   // qa-28 M1: agents added from a Master proposal keep a green border until their first task ends. The feed is read once
   // per project with a team (the Master panel may never have been opened); ws `progress` keeps it current after that
   const feed = useStore((s) => (officeId ? s.progress[officeId] : undefined));
@@ -111,6 +114,7 @@ export function UniverseView({ active }: { active: boolean }) {
             tasks,
             mainId,
             gatesPending,
+            mergeTaskIds,
             harness,
             firstSeen,
             now,
@@ -119,7 +123,7 @@ export function UniverseView({ active }: { active: boolean }) {
             ...(fresh.size ? { isNew: (a) => fresh.has(a.name) } : {}),
           })
         : null,
-    [officeId, here, tasks, mainId, gatesPending, harness, firstSeen, now, denseView, officeRoles, fresh],
+    [officeId, here, tasks, mainId, gatesPending, mergeTaskIds, harness, firstSeen, now, denseView, officeRoles, fresh],
   );
   // dev3-48: the selected agent left the picture (its pane closed → offline). If it was Master, keep the Master panel on the
   // center planet (the lead may be gone, the chat / cards stay); any other agent's close-up closes

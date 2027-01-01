@@ -222,6 +222,8 @@ export interface SystemInput {
   tasks: readonly Task[];
   mainId: string | undefined;
   gatesPending: number;
+  /** dev2-60: task ids in pending merge-main gates (only their workers draw the merge wire) */
+  mergeTaskIds?: readonly string[] | undefined;
   harness: boolean;
   firstSeen?: readonly string[];
   now?: number;
@@ -333,6 +335,7 @@ export function systemModel(input: SystemInput): SystemModel {
     tasks: input.tasks,
     mainId: input.mainId,
     gatesPending: input.harness ? input.gatesPending : 0,
+    mergeTaskIds: input.mergeTaskIds,
     ...(input.firstSeen ? { firstSeen: input.firstSeen } : {}),
     ...(input.harness ? {} : { status: { availW: 1000, narrow: false } }),
   });

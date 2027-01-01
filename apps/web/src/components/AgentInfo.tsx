@@ -5,6 +5,7 @@ import { officeHasApi, formatDuration, formatUsd } from '../control.ts';
 import { compact } from '../views/dashboardModel.ts';
 import { PHASE_LABEL, STATUS_LABEL } from '../views/TaskSide.tsx';
 import { agentFacts, type Fact, type FactKey } from '../agentFacts.ts';
+import type { SummaryStatus } from '../views/resultSummaryModel.ts';
 import { permissionLine, resolveRole, type AgentRole } from '../agentRole.ts';
 import { roleDefs, useOfficeRoles } from '../officeRoles.ts';
 import { REMOTE } from '../remote/mode.ts';
@@ -79,6 +80,9 @@ const FACT_LABEL: Record<FactKey, string> = {
   mode: 'af.mode',
 };
 
+/** dev2-60: the worker's result word ("implemented", "done — tests pass") in plain words; its text stays in the tooltip */
+const RESULT_WORD = { done: 'af.resDone', failed: 'af.resFailed', partial: 'af.resPartial', blocked: 'af.resBlocked' } as const satisfies Record<SummaryStatus, string>;
+
 export const factLabels = {
   status: (s: TaskStatus) => STATUS_LABEL[s],
   phase: (p: string) => PHASE_LABEL[p as TaskPhase] ?? p,
@@ -87,6 +91,7 @@ export const factLabels = {
   duration: (ms: number) => formatDuration(ms),
   files: (paths: string[]) => paths.map((p) => p.split('/').pop()).join(', '),
   tools: (n: number) => t('af.toolsN', { n }),
+  result: (s: SummaryStatus) => t(RESULT_WORD[s]),
 };
 
 /** dev3-47: compact facts — rows with no data are hidden */

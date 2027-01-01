@@ -49,7 +49,7 @@ export const SRV_KO = {
   'task.commitFailed': '저장 기록을 남기지 못했어요: {error}',
   'task.noChanges': '바뀐 게 없어요. {branch}에 {integration}보다 앞선 저장 기록이 없어서 합치지 않았어요',
   'task.testTimeout': '테스트 시간이 다 됐어요',
-  'task.testFailed': '테스트가 실패했어요 (exit {code})',
+  'task.testFailed': '테스트가 통과하지 못했어요',
   'task.testCantRun': '테스트를 돌리지 못했어요: {tool:obj} 찾지 못했어요. 터미널에서 {tool:subj} 되는지 확인해 주세요',
   'task.testCantRunCmd': '테스트를 돌리지 못했어요: 테스트 명령을 실행할 수 없어요 ({command}). 터미널에서 되는지 확인해 주세요',
   // dev2-58 (qa-40 m2): the same advice without the lead words, under a "테스트를 돌리지 못했어요" title

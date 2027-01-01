@@ -11,7 +11,7 @@ import { Icon, LogoMark } from '../components/shell/icons.tsx';
 import { ZoomBar } from '../components/shell/ZoomBar.tsx';
 import { ConnTagChip, kindName } from '../components/Kind.tsx';
 import { BETA_SOURCES } from '../connectors.ts';
-import { BLOCK_STAR_EYES, BLOCK_STAR_ROWS, BLOCK_V_TEXT_H, buildBlocks, droppedNote, fitTask, wirePath, wireStyle, type Block, type BlockGraph, type StatusGroupKey, type StatusSection } from './blockModel.ts';
+import { BLOCK_STAR_EYES, BLOCK_STAR_ROWS, BLOCK_V_TEXT_H, buildBlocks, droppedNote, pendingMergeTaskIds, fitTask, wirePath, wireStyle, type Block, type BlockGraph, type StatusGroupKey, type StatusSection } from './blockModel.ts';
 
 /**
  * 오피스 "블록 보기" (brief-13 §3-3, 시안 n8n 프레임 3): 점 격자 우주 위 블록 + 곡선 선.
@@ -358,6 +358,8 @@ export function BlockView() {
   const pinned = useStore((s) => s.mainPinned);
   const firstSeen = useStore((s) => s.firstSeen);
   const runtime = useStore((s) => (s.officeId ? s.runtimes[s.officeId] : undefined));
+  const officeGates = useStore((s) => (s.officeId ? s.gates[s.officeId] : undefined));
+  const mergeTaskIds = useMemo(() => pendingMergeTaskIds(officeGates), [officeGates]);
   const selected = useStore((s) => s.selectedAgentId);
   const [harnessOpen, setHarnessOpen] = useState(false);
   const fitEl = useRef<HTMLDivElement>(null);
@@ -374,8 +376,8 @@ export function BlockView() {
   const pad = harness ? FIT_PAD_NARROW : narrow ? FIT_PAD_NARROW : FIT_PAD_STATUS;
   const availW = Math.max(0, fitW - pad * 2 - GRAPH_PAD);
   const graph = useMemo(
-    () => buildBlocks({ agents, tasks, mainId, gatesPending: runtime?.gatesPending ?? 0, firstSeen, vertical: narrow, ...(harness ? {} : { status: { availW, narrow } }) }),
-    [agents, tasks, mainId, runtime?.gatesPending, firstSeen, narrow, harness, availW],
+    () => buildBlocks({ agents, tasks, mainId, gatesPending: runtime?.gatesPending ?? 0, mergeTaskIds, firstSeen, vertical: narrow, ...(harness ? {} : { status: { availW, narrow } }) }),
+    [agents, tasks, mainId, runtime?.gatesPending, mergeTaskIds, firstSeen, narrow, harness, availW],
   );
   const toolsBottom = useBottom(toolsRef, harness);
   const hintH = useHeight(hintRef, !harness);
