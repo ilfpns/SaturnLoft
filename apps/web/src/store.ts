@@ -8,7 +8,7 @@ import { subscribeLang } from './i18n/index.ts';
 import type { AgentEvent, AgentOffice, AgentState, Conflict, Gate, HarnessRuntimeState, RepoState, ServerMessage, Task } from '@oma/shared';
 
 /** home = phone home (remote mode only, "needs you" first) · phone = Settings > Phone access (laptop only) */
-export type View = 'lobby' | 'office' | 'dashboard' | 'graph' | 'connections' | 'home' | 'phone';
+export type View = 'lobby' | 'office' | 'dashboard' | 'graph' | 'connections' | 'home' | 'phone' | 'help';
 /**
  * 오피스 화면 안의 보기 (머리 줄 탭): 우주 · 기록 (brief-25). 예전 보기를 켜면 정거장 · 블록 · 기록 (brief-13 §3-1)
  */

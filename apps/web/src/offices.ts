@@ -196,7 +196,7 @@ export function otherOfficeAlerts(offices: readonly OfficeSummary[], current: st
 
 // ─── URL 해시 ────────────────────────────────────────────
 
-export type Route = { view: 'lobby' } | { view: 'office'; officeId?: string } | { view: 'dashboard' | 'graph' | 'connections' | 'home' | 'phone' };
+export type Route = { view: 'lobby' } | { view: 'office'; officeId?: string } | { view: 'dashboard' | 'graph' | 'connections' | 'home' | 'phone' | 'help' };
 
 /** #/office/<id>, #/lobby, #/dashboard, #/graph, #/connections. 모르는 값이면 undefined */
 export function parseHash(hash: string): Route | undefined {
@@ -204,7 +204,7 @@ export function parseHash(hash: string): Route | undefined {
   const [head, arg] = parts;
   if (!head) return undefined;
   if (head === 'office') return arg ? { view: 'office', officeId: arg } : { view: 'office' };
-  if (head === 'lobby' || head === 'dashboard' || head === 'graph' || head === 'connections' || head === 'home' || head === 'phone') return { view: head };
+  if (head === 'lobby' || head === 'dashboard' || head === 'graph' || head === 'connections' || head === 'home' || head === 'phone' || head === 'help') return { view: head };
   return undefined;
 }
 

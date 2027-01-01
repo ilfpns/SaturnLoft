@@ -332,7 +332,7 @@ export function Head() {
   useLang();
   const s = useStore.getState;
   const phone = useMedia('(max-width: 759px)');
-  const here = view === 'phone' ? t('ph.title') : (navItems(!classic).find((n) => n.view === view)?.label() ?? '');
+  const here = view === 'phone' ? t('ph.title') : view === 'help' ? t('hp.title') : (navItems(!classic).find((n) => n.view === view)?.label() ?? '');
   // paused after a restart / idle-off / network change: a toast once per reason + a header hint (b40-api, qa-16 N3)
   // once per pause event (reason + server time) across reloads and tabs (qa-17 B3)
   const pauseKey = usePhoneStatus((p) => (REMOTE ? null : pauseEventKey(p.status)));
@@ -354,7 +354,8 @@ export function Head() {
   const more: MenuItem[] = [
     // brief-30 §20-1: < 760 px the Universe / Activity tabs and the rail footer live here
     ...(universe && phone ? [{ label: t('shell.viewLog'), onClick: () => s().setOfficeMode('log') }, { label: t('shell.langSwitch', { lang: selfName(getLang() === 'ko' ? 'en' : 'ko') }), onClick: () => setLang(getLang() === 'ko' ? 'en' : 'ko') }] : []),
-    { label: t('shell.help'), onClick: () => s().setHelpOpen(true) },
+    // dev-89: the menu's Help opens the plain-language page (the "?" key keeps the shortcut list)
+    { label: t('shell.help'), onClick: () => s().setView('help') },
     ...(view !== 'lobby' ? [{ label: classic ? t('topbar.lobbyAll') : t('u.toSpace'), onClick: () => s().setView('lobby') }] : []),
     ...(!REMOTE && classic ? [{ label: t('fr.menu'), onClick: () => s().setFirstRunHidden(false) }] : []),
     ...(view === 'office' && hasRepo ? [{ label: t('shell.openRepo'), onClick: () => s().setRepoOpen(true) }] : []),
@@ -490,7 +491,7 @@ function RailFoot() {
           <span className="foot-val">{selfName(lang)}</span>
         </button>
       </div>
-      <button type="button" className="foot-btn" data-tour="help" onClick={() => useStore.getState().setHelpOpen(true)} title={t('shell.help')} aria-label={t('shell.help')} aria-keyshortcuts="?">
+      <button type="button" className={`foot-btn${useStore.getState().view === 'help' ? ' on' : ''}`} data-tour="help" onClick={() => useStore.getState().setView('help')} title={t('shell.help')} aria-label={t('shell.help')}>
         <LucideIcon name="book-open" size={16} />
         <span className="foot-text">{t('u.help')}</span>
         <kbd className="foot-kbd" aria-hidden>
