@@ -20,6 +20,8 @@ import { chipOf, chipSr, chipWord, type ChipKey } from './chips.ts';
 import { tokensToday, TONE_HEX } from './model.ts';
 import { newAgents } from './masterFlow.ts';
 import { TeamList } from './RoleScale.tsx';
+import { MergeAskCard } from './MasterCards.tsx';
+import { fetchGates } from '../api.ts';
 
 /**
  * Main goal panel (brief-30 §25-4 / §28-3): what opens when you click the sun (Master) in the Project view.
@@ -43,6 +45,20 @@ export const panelChip = (lead: AgentState | undefined, harness: boolean): ChipK
 
 /** dev3-56: the header chip in the UI language ("쉬는 중" on a Korean screen — never a raw English word there) */
 export const panelChipText = (k: ChipKey): string => (getLang() === 'ko' ? chipSr(k) : chipWord(k));
+
+/**
+ * dev-88 B13: the team role of an agent: its herdr pane name is `<prefix>-<role>` or `<prefix>-<role>-<n>`.
+ * undefined = not a team member (an unnamed pane, a bare transcript session, another team's pane)
+ */
+export function teamRole(a: Pick<AgentState, 'name' | 'meta'>, prefix: string | undefined): string | undefined {
+  if (!prefix) return undefined;
+  const h = a.meta?.herdr;
+  const pane = typeof h === 'object' && h !== null && typeof (h as { name?: unknown }).name === 'string' ? (h as { name: string }).name : undefined;
+  const name = pane ?? (a.name.startsWith(`${prefix}-`) && !/\s/.test(a.name) ? a.name : undefined);
+  if (!name?.startsWith(`${prefix}-`)) return undefined;
+  const role = name.slice(prefix.length + 1).replace(/-\d+$/, '');
+  return /^[a-z0-9][a-z0-9-]*$/.test(role) ? role : undefined;
+}
 
 /** no task of the goal moved for this long (and none is running) → the pill says so instead of counting on */
 export const GOAL_STALL_MS = 6 * 60 * 60_000;
@@ -97,6 +113,19 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
   useEffect(() => {
     if (chatFocus) setTab('chat');
   }, [chatFocus]);
+  // dev-88 B3: the merge cards need the gates (the Tasks page loads them too; ws 'gates' keeps them fresh)
+  const pendingN = officeId ? (runtimes[officeId]?.gatesPending ?? 0) : 0;
+  useEffect(() => {
+    if (!officeId || REMOTE || pendingN === 0) return;
+    let alive = true;
+    fetchGates(officeId).then(
+      (r) => alive && useStore.getState().apply({ type: 'gates', officeId, gates: r.gates }),
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [officeId, pendingN]);
   if (!officeId) return null;
   const goal = goalPanel(mine, { gates: gatesAll[officeId], gatesPending: runtimes[officeId]?.gatesPending });
   const title = blockGoal(mine)?.title;
@@ -116,14 +145,19 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
     return { id, name: a.name, tone: toneOf(a.status), task: task?.title, word: chipWord(chipOf(a.status, { queued: !!task && task.status !== 'running' && task.status !== 'done' })) };
   });
   const pending = runtimes[officeId]?.gatesPending ?? 0;
+  const mergeIds = REMOTE ? [] : (gatesAll[officeId] ?? []).filter((g) => g.kind === 'merge-main' && g.status === 'pending').map((g) => g.id);
   const pct = goal ? Math.round(goal.progress * 100) : undefined;
   // brief-34 §3-1 team tab: every agent of this project but Master (workers on the goal first)
+  const prefix = runtimes[officeId]?.prefix;
   const team = Object.values(agentsInOffice(agents, officeId))
     .filter((a) => a.id !== leadId && a.status !== 'offline')
+    // dev-88 B13: only the team's own panes (an unnamed pane or a bare transcript session is not a member)
+    .filter((a) => !prefix || !!teamRole(a, prefix))
     .sort((x, y) => Number(workers.includes(y.id)) - Number(workers.includes(x.id)) || x.name.localeCompare(y.name))
     .map((a) => {
       const r = rows.find((x) => x.id === a.id);
-      return r ?? { id: a.id, name: a.name, tone: toneOf(a.status), task: undefined as string | undefined, word: chipWord(chipOf(a.status)) };
+      const role = teamRole(a, prefix);
+      return { ...(r ?? { id: a.id, name: a.name, tone: toneOf(a.status), task: undefined as string | undefined, word: chipWord(chipOf(a.status)) }), role };
     });
   const age = goalAgePill(onGoal, now);
   const subtitle = [master ? sourceName(master.source) : undefined, t('mp.role')].filter(Boolean).join(' · ');
@@ -189,7 +223,7 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
                     {fresh.has(r.name) && <span className="mc-tag mp-new">{t('u.newAgent')}</span>}
                   </b>
                   <span className="ez-ell ez-dim" title={r.task}>
-                    {r.task?.split('\n')[0] ?? '—'}
+                    {r.task?.split('\n')[0] ?? (r.role ? t('mp.roleIs', { role: r.role }) : '')}
                   </span>
                   <span className="mp-word" style={{ color: r.tone === 'rest' || r.tone === 'done' ? undefined : TONE_HEX[r.tone] }}>
                     {r.word}
@@ -224,19 +258,25 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
               </>
             )}
           </p>
-          {pending > 0 && (
-            <ul className="mp-rows">
-              <li>
-                <button type="button" className="mp-row" onClick={() => useStore.getState().openTask(officeId, undefined, 'gates')}>
-                  <StatusTile tone="wait" />
-                  <b>merge</b>
-                  <span className="ez-ell ez-dim">{t('u.gateWaiting', { n: pending })}</span>
-                  <span className="mp-word" style={{ color: TONE_HEX.wait }}>
-                    {chipWord('approval')}
-                  </span>
-                </button>
-              </li>
+          {/* dev-88 B3: a waiting merge is a card with [합치기] here too (was a "merge · 승인 대기" row with no button) */}
+          {mergeIds.length > 0 ? (
+            <ul className="mc-list mp-merge">
+              {mergeIds.map((id) => (
+                <MergeAskCard key={id} officeId={officeId} gateId={id} />
+              ))}
             </ul>
+          ) : (
+            pending > 0 && (
+              <ul className="mp-rows">
+                <li>
+                  <button type="button" className="mp-row" onClick={() => useStore.getState().openTask(officeId, undefined, 'gates')}>
+                    <StatusTile tone="wait" />
+                    <b>{t('mp.approvals')}</b>
+                    <span className="ez-ell ez-dim">{t('u.gateWaitingN', { n: pending })}</span>
+                  </button>
+                </li>
+              </ul>
+            )
           )}
           {!REMOTE && (
             <button type="button" className="btn mp-tasks" onClick={() => useStore.getState().openTask(officeId)}>

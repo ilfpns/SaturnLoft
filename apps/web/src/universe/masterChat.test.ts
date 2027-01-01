@@ -91,7 +91,7 @@ describe('dev3-46 / brief-34 §3-2: message kinds', () => {
     expect(html({ id: 's', at: 1, sentAt: 1, from: 'user', mode: 'chat', text: 'hi', state: 'sent' })).toContain('mc-dot now');
     const goal = html({ id: 'g', at: 1, from: 'user', mode: 'goal', text: 'add coupons', state: 'sent', taskIds: ['plan-g1'] });
     expect(goal).toContain('mc-dot done');
-    expect(goal).toContain('Task plan-g1');
+    expect(goal).toContain('View the task');
     expect(html({ id: 'x', at: 1, from: 'user', mode: 'chat', text: 'hi', state: 'sent', check: 'mixed' })).toContain('check the pane');
     // answered → no "answering" line
     const items = chatItems([{ id: 'a', at: 1, sentAt: 1, from: 'user', mode: 'chat', text: 'q', state: 'sent' }, { id: 'b', at: 2, from: 'master', text: 'r', replyTo: 'a' }], 3);

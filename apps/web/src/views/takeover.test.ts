@@ -83,7 +83,7 @@ describe('sec-29 UI (dev-76)', () => {
       const html = renderToStaticMarkup(createElement(IncomingNotice, { name: 'tk1', inc: { host: 'mac-b', handAt: 0, needsConfirm: true }, now: 1000, onAccept: () => undefined, onReject: () => undefined }));
       expect(html).toContain(ko['tk.accept']);
       expect(html).toContain(ko['tk.reject']);
-      expect(html).toContain('mac-b의 SaturnLoft가 이 프로젝트 하네스를 이어받으려 해요');
+      expect(html).toContain('mac-b의 SaturnLoft가 이 프로젝트의 에이전트 팀을 이어받으려 해요');
       expect(html).not.toContain('초 뒤 넘겨줘요');
       // the normal case keeps the countdown and has no [Hand over]
       const plain = renderToStaticMarkup(createElement(IncomingNotice, { inc: { host: 'mac-b', handAt: 9000 }, now: 1000, onAccept: () => undefined, onReject: () => undefined }));

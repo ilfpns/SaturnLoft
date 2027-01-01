@@ -62,7 +62,7 @@ describe('StatusPill / StatusDot (colour + glyph + word)', () => {
     // dev-85: the chip word is in the UI language (KO: 끝); screen readers get the UI language too
     expect(html(createElement(AgentPill, { status: 'error' }))).toContain('aria-label="막힘"');
     expect(html(createElement(AgentPill, { status: 'done' }))).toContain('끝</span>');
-    expect(html(createElement(AgentPill, { status: 'waiting-user' }))).toContain('aria-label="응답 대기"');
+    expect(html(createElement(AgentPill, { status: 'waiting-user' }))).toContain('aria-label="기다리는 중"');
   });
   it('a dot without a neighbouring word gets an accessible label', () => {
     expect(html(createElement(StatusDot, { tone: 'err' }))).toContain('aria-hidden="true"');

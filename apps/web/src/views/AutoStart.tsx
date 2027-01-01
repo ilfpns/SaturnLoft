@@ -150,7 +150,7 @@ export function AutoStartBar({ officeId, status, now, onOffer, onToast, onChange
                 </button>
               )}
               {(a.state === 'trust-pending' || (a.state === 'failed' && a.paneId)) && (
-                <button className="btn sm" type="button" onClick={() => void openPane(officeId, a.agent, onToast)}>
+                <button className="btn sm term-act" type="button" onClick={() => void openPane(officeId, a.agent, onToast)}>
                   {t('auto.openPane')}
                 </button>
               )}
@@ -234,7 +234,7 @@ export function AutoStartDialog({ officeId, onClose, onStarted, onToast }: { off
               {plan.teamPending?.team.state === 'changed' && (
                 <div className="rt-warn cr-card autostart-team">
                   <p className="cr-line">
-                    <b>{t('auto.teamPendingTitle')}</b> — <span className="cr-weaker">{t('rc.changedWeaker', { list: teamWeakerList(plan.teamPending.team.changes) })}</span>
+                    <b>{t('auto.teamPendingTitle')}</b>: <span className="cr-weaker">{t('rc.changedWeaker', { list: teamWeakerList(plan.teamPending.team.changes) })}</span>
                   </p>
                   <ul className="cr-list">
                     {plan.teamPending.team.changes
@@ -268,7 +268,7 @@ export function AutoStartDialog({ officeId, onClose, onStarted, onToast }: { off
                       {i.permissionMode && (
                         <>
                           {' '}
-                          · {t('roles.permMode')} <code>{i.permissionMode}</code> — {t('auto.permNormal')}
+                          · {t('roles.permMode')} <code>{i.permissionMode}</code>: {t('auto.permNormal')}
                         </>
                       )}
                     </div>

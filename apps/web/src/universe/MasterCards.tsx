@@ -8,6 +8,7 @@ import { useStore } from '../store.ts';
 import { msgText, t } from '../i18n/index.ts';
 import { relTime } from '../time.ts';
 import { ResultSummary } from '../views/ResultSummary.tsx';
+import { GateDiffModal, MergeConfirm } from '../views/GateDiff.tsx';
 import { acceptProposal, approveMergeCard, dismissProposal, fetchMergeCard, runFailureAction, type MergeCard, type MergeDoneData, type PermissionWait, type ProgressEvent, type NewRoleCard, type ProgressKind, type ProposalCard } from './masterFlow.ts';
 
 /**
@@ -70,7 +71,8 @@ export function eventText(e: ProgressEvent): string {
     case 'pane.started':
       return t('ev.paneStarted', { agent: who });
     case 'pane.waitingPermission':
-      return t(str(d.state) === 'waiting' ? 'ev.permWaiting' : 'ev.permDone', { agent: who });
+      // dev-88 C11: a numbered question (choice) was answered, not a permission
+      return t(str(d.state) === 'waiting' ? 'ev.permWaiting' : d.kind === 'choice' ? 'ev.choiceDone' : 'ev.permDone', { agent: who });
     case 'goal.created':
       return t('ev.goalCreated', { goal: first(d.goal) || title });
     case 'plan.ready':
@@ -268,8 +270,18 @@ function ProposalView({ officeId, e, now }: { officeId: string; e: ProgressEvent
 
 /** "바뀐 내용을 프로젝트에 합칠까요?" (brief-34 M3) — main merges always ask (D108) */
 function MergeView({ officeId, e }: { officeId: string; e: ProgressEvent }) {
-  const gateId = str(e.data?.gateId) || e.link?.id || '';
+  return <MergeAskCard officeId={officeId} gateId={str(e.data?.gateId) || e.link?.id || ''} at={e.at} />;
+}
+
+/**
+ * dev-88 B3: the merge card for one waiting main merge, wherever the user is (the chat line's card, the 대화 tab for a
+ * goal the chat never followed, the 목표 tab). [합치기] asks once with the same question as the Tasks page;
+ * [바뀐 내용 보기] opens the changed lines (B5)
+ */
+export function MergeAskCard({ officeId, gateId, at = 0 }: { officeId: string; gateId: string; at?: number }) {
   const [card, setCard] = useState<MergeCard>();
+  const [confirm, setConfirm] = useState(false);
+  const [diff, setDiff] = useState(false);
   const [busy, error, run] = useBusy();
   const { rework } = useContext(ChatActionsContext);
   // qa-30 A1: the card follows the gate — the line updates (e.at) and the gate itself (tasks · commits) from ws `gates`
@@ -284,7 +296,7 @@ function MergeView({ officeId, e }: { officeId: string; e: ProgressEvent }) {
     return () => {
       alive = false;
     };
-  }, [officeId, gateId, e.at, gateKey, again]);
+  }, [officeId, gateId, at, gateKey, again]);
   if (!card) return <li className="mc-card">{t('ev.mergeWaiting')}</li>;
   const tests = card.tests.filter((x) => x.ok).length;
   const reviewed = card.reviews.length > 0 && card.reviews.every((r) => r.blocking === 0);
@@ -295,7 +307,8 @@ function MergeView({ officeId, e }: { officeId: string; e: ProgressEvent }) {
       <ul className="mc-card-list plain">
         <li>{t('mc.mergeFiles', { n: card.files.total, a: card.files.added, m: card.files.changed, d: card.files.deleted })}</li>
         <li>{[card.tests.length ? t('mc.mergeTests', { n: tests, total: card.tests.length }) : '', reviewed ? t('mc.mergeReviewed') : ''].filter(Boolean).join(' · ') || t('mc.mergeNoChecks')}</li>
-        {card.revertible && <li className="mc-card-strong">{t('mc.mergeRevert')}</li>}
+        {/* dev-88 B6: no undo button exists, so the card says how undo works (the confirm says the same) */}
+        <li className="mc-card-note">{t('mc.mergeRevert')}</li>
       </ul>
       <details className="mc-card-dev">
         <summary>{t('mc.mergeDev')}</summary>
@@ -320,25 +333,28 @@ function MergeView({ officeId, e }: { officeId: string; e: ProgressEvent }) {
           <button type="button" className="btn sm quiet" onClick={() => rework(card.taskIds)}>
             {t('mc.mergeRework')}
           </button>
-          <button type="button" className="btn sm" onClick={() => useStore.getState().openTask(officeId, undefined, 'gates')}>
+          <button type="button" className="btn sm" onClick={() => setDiff(true)}>
             {t('mc.mergeView')}
           </button>
-          {/* bound to what this card shows: changed since → refused, the card reloads (qa-30 A1) */}
-          <button
-            type="button"
-            className="btn sm primary"
-            disabled={busy}
-            onClick={() =>
-              void run(() =>
-                approveMergeCard(officeId, card.gateId, card.rev).catch((err: unknown) => {
-                  setAgain((n) => n + 1);
-                  throw err;
-                }),
-              )
-            }
-          >
+          <button type="button" className="btn sm primary" disabled={busy} onClick={() => setConfirm(true)}>
             {t('mc.mergeGo')}
           </button>
+          {/* bound to what this card shows: changed since → refused, the card reloads (qa-30 A1) */}
+          {confirm && (
+            <MergeConfirm
+              to={card.to}
+              onClose={() => setConfirm(false)}
+              onConfirm={() =>
+                void run(() =>
+                  approveMergeCard(officeId, card.gateId, card.rev).catch((err: unknown) => {
+                    setAgain((n) => n + 1);
+                    throw err;
+                  }),
+                )
+              }
+            />
+          )}
+          {diff && <GateDiffModal officeId={officeId} gateId={card.gateId} onClose={() => setDiff(false)} />}
         </div>
       ) : (
         <p className="mc-card-note">{card.status === 'approved' ? t('ev.mergeDone') : t('mc.mergeRejected')}</p>
@@ -459,11 +475,11 @@ function FailureView({ officeId, e, now }: { officeId: string; e: ProgressEvent;
       )}
       {pick && (
         <div className="mc-btns">
-          <button type="button" className="btn sm primary" disabled={busy} onClick={() => press(pick)}>
+          <button type="button" className={`btn sm primary${pick.open?.kind === 'terminal' ? ' term-act' : ''}`} disabled={busy} onClick={() => press(pick)}>
             {msgText(pick.label, '')}
           </button>
           {rest.map((a) => (
-            <button key={a.id} type="button" className={`btn sm${a.id === 'stop' ? ' quiet' : ''}`} disabled={busy} onClick={() => press(a)}>
+            <button key={a.id} type="button" className={`btn sm${a.id === 'stop' ? ' quiet' : ''}${a.open?.kind === 'terminal' ? ' term-act' : ''}`} disabled={busy} onClick={() => press(a)}>
               {msgText(a.label, '')}
             </button>
           ))}

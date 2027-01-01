@@ -133,7 +133,7 @@ describe('harness 3-step wizard', () => {
     setLang('en', false);
     expect(advancedSummary({ lang: { user: 'en', worker: 'en' }, prefix: 'my-app', testCommand: 'npm test', budget: null })).toBe('Language (English) · Name (my-app) · Test (npm test) · Daily budget (none)');
     setLang('ko', false);
-    expect(advancedSummary({ lang: { user: 'ko', worker: 'en' }, prefix: 'my-app', testCommand: '', budget: 5 })).toBe('언어(한국어) · 이름(my-app) · 테스트(없음) · 하루 예산 ($5)');
+    expect(advancedSummary({ lang: { user: 'ko', worker: 'en' }, prefix: 'my-app', testCommand: '', budget: 5 })).toBe('언어 한국어 · 이름 my-app · 테스트 없음 · 하루 예산 $5');
     setLang('en', false);
   });
 });

@@ -99,7 +99,7 @@ export function TaskTimeline({ task }: { task: Task }) {
           <span className="tl-step-name">
             {st.state === 'failed' ? failedStepWord(st) : st.state === 'skipped' ? t('tb.stMergeNone') : st.state === 'current' && st.id === 'work' ? t('tb.stWorking') : STEP_LABEL[st.id]}
             {st.id === 'review' && reviewerRole && <span className="role-of"> · {reviewerRole}</span>}
-            <span className="sr-only"> — {STEP_STATE[st.state]}</span>
+            <span className="sr-only"> · {STEP_STATE[st.state]}</span>
           </span>
           {st.ts !== undefined && <span className="tl-step-ts">{hhmm(st.ts)}</span>}
         </li>
@@ -349,7 +349,7 @@ export function TaskSide({
                 {t('ts.reviewTeamChange')}
               </button>
             ) : paneAgent ? (
-              <button className="btn sm" type="button" onClick={() => void openPane(officeId, paneAgent, onToast)}>
+              <button className="btn sm term-act" type="button" onClick={() => void openPane(officeId, paneAgent, onToast)}>
                 {t('auto.openPane')}
               </button>
             ) : undefined

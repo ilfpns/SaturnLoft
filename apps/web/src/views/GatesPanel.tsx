@@ -6,6 +6,7 @@ import { approveGate, createGate, discardIntegration, fetchGates, fetchIntegrati
 import { ActionDialogs, ActionToasts, Modal, useActionCtl } from '../components/RepoActions.tsx';
 import { More, Notice, StatusDot, StatusPill } from '../components/ui.tsx';
 import { labels, msgText, t } from '../i18n/index.ts';
+import { GateDiffModal, MergeConfirm } from './GateDiff.tsx';
 
 export const GATE_KIND_LABEL: Record<GateKind, string> = labels({ 'merge-main': 'gate.mergeMain', push: 'gate.push', pr: 'act.pr' });
 /** 승인 질문 (brief-10 §3-15) — 보드·대시보드·승인 화면이 같은 한 벌을 쓴다 */
@@ -130,6 +131,7 @@ function GateChanges({ d }: { d: GateDetail }) {
  * lead = 화면의 첫 대기 카드만 초록 주 버튼 (화면당 하나)
  */
 function GateCard({
+  officeId,
   gate,
   repo,
   now,
@@ -138,6 +140,7 @@ function GateCard({
   onApprove,
   onReject,
 }: {
+  officeId: string;
   gate: Gate;
   repo: RepoState | undefined;
   now: number;
@@ -149,7 +152,10 @@ function GateCard({
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
   const [changes, setChanges] = useState(false);
+  // dev-88 B5: a main merge's "바뀐 내용 보기" opens the changed lines; commits · tests · reviews stay under 자세히
+  const [diff, setDiff] = useState(false);
   const d = gate.detail;
+  const lines = gate.kind === 'merge-main' && !!d;
   const pending = gate.status === 'pending';
   const hasChanges = !!d && (d.commits.length + d.files.length + d.tests.length + d.reviews.length > 0 || gate.kind === 'merge-main');
   // push·PR (detail 없음): 올릴 커밋이 있으면 저장소 패널의 커밋 탭으로
@@ -178,9 +184,14 @@ function GateCard({
           <button className={`btn ${lead ? 'primary' : ''}`} type="button" disabled={busy} onClick={() => onApprove(gate)}>
             {gate.kind === 'merge-main' ? t('ez.approveMerge') : gate.kind === 'push' ? t('ez.approvePush') : t('ez.approvePr')}
           </button>
+          {lines && (
+            <button className="btn" type="button" onClick={() => setDiff(true)}>
+              {t('ez.seeChanges')}
+            </button>
+          )}
           {d && hasChanges && (
-            <button className="btn" type="button" aria-expanded={changes} onClick={() => setChanges((v) => !v)}>
-              {changes ? t('ez.hideChanges') : t('ez.seeChanges')}
+            <button className={lines ? 'btn quiet' : 'btn'} type="button" aria-expanded={changes} onClick={() => setChanges((v) => !v)}>
+              {lines ? t('mc.mergeDev') : changes ? t('ez.hideChanges') : t('ez.seeChanges')}
             </button>
           )}
           {repoChanges && (
@@ -219,6 +230,7 @@ function GateCard({
         </form>
       )}
       {changes && d && <GateChanges d={d} />}
+      {diff && <GateDiffModal officeId={officeId} gateId={gate.id} onClose={() => setDiff(false)} />}
       {d && (
         <div className="ez-dim mono-sm">
           {d.from} → {d.to}
@@ -296,6 +308,8 @@ export function GatesPanel({ officeId, onClose, onToast }: { officeId: string; o
   const [busy, setBusy] = useState(false);
   const [running, setRunning] = useState<Running | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // dev-88 B3: the same one confirm as the board and the Master chat card
+  const [confirm, setConfirm] = useState<Gate | null>(null);
   const now = Date.now();
 
   useEffect(() => {
@@ -341,7 +355,11 @@ export function GatesPanel({ officeId, onClose, onToast }: { officeId: string; o
     );
   }, [ctl.info, running, officeId, onToast]);
 
-  const approve = async (g: Gate) => {
+  const approve = (g: Gate) => {
+    if (g.kind === 'merge-main') setConfirm(g);
+    else void approveNow(g);
+  };
+  const approveNow = async (g: Gate) => {
     if (g.kind !== 'merge-main') {
       if (!repo) {
         onToast(t('gate.noRepo'), 'warn');
@@ -410,7 +428,7 @@ export function GatesPanel({ officeId, onClose, onToast }: { officeId: string; o
         {pending.length > 0 && (
           <ul className="gate-list">
             {pending.map((g, i) => (
-              <GateCard key={g.id} gate={g} repo={repo} now={now} lead={i === 0} busy={busy || !!running} onApprove={(x) => void approve(x)} onReject={(x, r) => void reject(x, r)} />
+              <GateCard key={g.id} officeId={officeId} gate={g} repo={repo} now={now} lead={i === 0} busy={busy || !!running} onApprove={approve} onReject={(x, r) => void reject(x, r)} />
             ))}
           </ul>
         )}
@@ -418,7 +436,7 @@ export function GatesPanel({ officeId, onClose, onToast }: { officeId: string; o
           <More screen="gates-history" title={t('ez.gatesHistory', { n: decided.length })}>
             <ul className="gate-list">
               {decided.map((g) => (
-                <GateCard key={g.id} gate={g} repo={repo} now={now} lead={false} busy={busy || !!running} onApprove={(x) => void approve(x)} onReject={(x, r) => void reject(x, r)} />
+                <GateCard key={g.id} officeId={officeId} gate={g} repo={repo} now={now} lead={false} busy={busy || !!running} onApprove={approve} onReject={(x, r) => void reject(x, r)} />
               ))}
             </ul>
           </More>
@@ -436,6 +454,7 @@ export function GatesPanel({ officeId, onClose, onToast }: { officeId: string; o
           </More>
         )}
       </Modal>
+      {confirm && <MergeConfirm to={confirm.detail?.to ?? 'main'} onClose={() => setConfirm(null)} onConfirm={() => void approveNow(confirm)} />}
       {repo && <ActionDialogs repo={repo} ctl={ctl} />}
       <ActionToasts ctl={ctl} />
     </>

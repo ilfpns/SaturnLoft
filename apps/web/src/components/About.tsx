@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import { useStore } from '../store.ts';
-import { t } from '../i18n/index.ts';
+import { getLang, selfName, setLang, t, type Lang } from '../i18n/index.ts';
+
+const LANGS: readonly Lang[] = ['ko', 'en'];
 import { useEscLayer } from '../escape.ts';
 import { usePresence } from '../presence.ts';
 import { REPO_URL, safeHttpsUrl, SPONSOR_URL } from '../config.ts';
@@ -89,12 +91,8 @@ export function AboutMenu({ children, className = 'about-btn', label }: { childr
             <>
               <AboutHead version={version} newVersion={newVersion} />
               <p className="about-tagline">{t('about.tagline')}</p>
-              {/* §3-2: one quiet license line */}
-              <p className="about-lic">
-                {t('about.license')} {link(`${REPO_URL}/blob/main/LICENSE`, 'AGPL-3.0')} {t('about.licenseCore')}
-                <span aria-hidden="true"> · </span>
-                {link(`${REPO_URL}/blob/main/ee/LICENSE.txt`, 'ELv2')} {t('about.licenseEe')}
-              </p>
+              {/* dev-88 C23: one plain link; the license names are on the page it opens (and in the tooltip) */}
+              <p className="about-lic">{link(`${REPO_URL}#license`, t('about.licenseView'))}</p>
               <div className="about-sep" role="presentation" />
               {/* §3-3: icon list — ↗ = opens a new tab, › = opens a dialog here */}
               <div className="about-list">
@@ -139,6 +137,8 @@ export function AboutMenu({ children, className = 'about-btn', label }: { childr
           )}
           {(!tabbed || tab === 'display') && (
             <>
+          {/* dev-88 B10: the language lives here too (the sidebar keeps its own switch) */}
+          <LangSetting />
           {/* Settings › Display › Classic view (brief-25 §3-7): the station office and block view, kept for one release */}
           <ClassicToggle />
           {/* Settings > Phone access (B40, laptop only — the phone never sees this menu) */}
@@ -199,6 +199,34 @@ function ClassicToggle() {
           <small className="muted">{t('u.classicSub')}</small>
         </span>
       </label>
+    </div>
+  );
+}
+
+/** dev-88 B10: 설정 › 화면 › 언어 */
+function LangSetting() {
+  const [lang, set] = useState<Lang>(getLang());
+  return (
+    <div className="about-display" role="radiogroup" aria-label={t('lang.toggle')}>
+      <span className="about-display-h">{t('lang.toggle')}</span>
+      <div className="ez-row ez-wrap">
+        {LANGS.map((l) => (
+          <label key={l} className="about-toggle about-lang" lang={l}>
+            <input
+              type="radio"
+              name="about-lang"
+              checked={lang === l}
+              onChange={() => {
+                set(l);
+                if (getLang() !== l) setLang(l);
+              }}
+            />
+            <span>
+              <b>{selfName(l)}</b>
+            </span>
+          </label>
+        ))}
+      </div>
     </div>
   );
 }

@@ -829,7 +829,9 @@ export class UniverseRenderer {
         continue;
       }
       if (h && h.done && now > h.t0 + h.D * (1 + HOP.tail) + HOP.pulse) st.hop = null;
-      if (!this.reduced) st.ang += dt * this.omega(st.shown.speed, st.R);
+      // dev-88 A14: while a planet, a label, the sun or the gate is under the pointer (or has focus) the orbits hold still,
+      // so the thing you aim at doesn't move away
+      if (!this.reduced && !this.hoverKey && !this.kbdKey) st.ang += dt * this.omega(st.shown.speed, st.R);
     }
   }
 

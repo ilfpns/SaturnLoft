@@ -31,7 +31,9 @@ const STUCK: ReadonlySet<InboxKind> = new Set(['goal-escalated', 'task-failed'])
 export function openInboxItem(officeId: string, item: Pick<InboxItem, 'kind' | 'link' | 'taskIds'>): void {
   const s = useStore.getState();
   if (item.kind === 'merge-main' || item.kind === 'gate') return s.openTask(officeId, undefined, 'gates');
-  const taskId = item.link?.kind === 'task' ? item.link.id : item.taskIds?.length === 1 ? item.taskIds[0] : undefined;
+  // dev-88 A3: a question is about what the agent runs now; a finished task from its last question is not it
+  const running = item.kind === 'permission' && item.link?.kind === 'agent' ? s.tasks.find((x) => x.office === officeId && x.status === 'running' && x.assigneeName === item.link!.id) : undefined;
+  const taskId = running?.id ?? (item.link?.kind === 'task' ? item.link.id : item.taskIds?.length === 1 ? item.taskIds[0] : undefined);
   s.openTask(officeId, taskId);
 }
 
@@ -47,7 +49,8 @@ export function InboxRow({ item, officeId, project, now, index = 0 }: { item: In
         <b className="ez-ell" title={msgText(item.what)}>
           {msgText(item.what)}
         </b>
-        <span className="dh-warn">{t(KIND_KEY[item.kind])}</span>
+        {/* dev-88 C11: a numbered question is "pick an answer", not "allow a command" */}
+        <span className="dh-warn">{t(item.kind === 'permission' && item.perm?.kind === 'choice' ? 'ib.k.choice' : KIND_KEY[item.kind])}</span>
         <span className="dh-time">{relTime(item.since, now)}</span>
       </div>
       <div className="ez-dim ez-ell">{[project, item.why && !item.perm && !item.denied ? msgText(item.why) : undefined].filter(Boolean).join(' · ')}</div>

@@ -323,7 +323,8 @@ export function DashHome() {
               {/* dev-85: KO counts like "3명" (no gap); EN "3 Agents" */}
               <Count text={String(m.now.working)} />
               {getLang() === 'ko' ? '' : ' '}
-              <small>{t(m.now.working === 1 ? 'dh.agent1' : 'dh.agentN')}</small>
+              {/* dev-88 B7: the card lists every agent, so the number says what it counts ("0명 일하는 중 · 전체 4명") */}
+              <small>{t('dh.nowWorkingOf', { n: m.now.working, total: m.now.total })}</small>
             </b>
           </div>
           <ul className="dh-rows" id="dh-now-list">

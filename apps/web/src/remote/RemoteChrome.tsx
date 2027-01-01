@@ -145,7 +145,7 @@ function MorePage({ onClose, onAddHome }: { onClose: () => void; onAddHome: () =
             ›
           </span>
         </button>
-        <button type="button" className="rm-row" onClick={() => setLang(other)} aria-label={`${t('rm.lang')}: ${selfName(lang)} — ${selfName(other)}`}>
+        <button type="button" className="rm-row" onClick={() => setLang(other)} aria-label={`${t('rm.lang')}: ${selfName(lang)} → ${selfName(other)}`}>
           <span className="rm-row-main">{t('rm.lang')}</span>
           <span className="rm-meta" lang={lang}>
             {selfName(lang)}
