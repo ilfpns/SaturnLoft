@@ -790,3 +790,45 @@
     min-width: var(--tap);
   }
 }
+
+/* app-6: tap targets of at least 40 px at phone widths (measured 16–36 px in WebKit and Chromium alike).
+   Checkboxes count through their <label>, which is the tap target. */
+@media (max-width: 599px) {
+  .hp-toc a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 40px;
+    min-width: 40px;
+  }
+  .mp-tab,
+  .about-tabs [role='tab'] {
+    min-height: 40px;
+    min-width: 40px;
+  }
+  .icon-btn.u-x,
+  .mc-send {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .mc-more > summary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .mc-more-item,
+  .about-toggle {
+    min-height: 40px;
+    align-items: center;
+  }
+  .roster-card {
+    min-height: 40px;
+  }
+  .tour-btn,
+  .hx-seg-btn,
+  .shell.u-mode .head .hx-seg-btn {
+    min-width: 40px;
+  }
+}
