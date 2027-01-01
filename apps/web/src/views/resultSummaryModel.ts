@@ -39,7 +39,7 @@ export type SummaryStatus = 'done' | 'failed' | 'partial' | 'blocked';
 
 // 한국어 값: 완료·성공·통과 / 실패·오류 / 부분·일부 / 막힘·차단 (소스에는 \u 이스케이프로 — i18n 테스트)
 const STATUS_WORDS: [SummaryStatus, RegExp][] = [
-  ['done', /^(done|complete[d]?|success(ful)?|ok|pass(ed)?|\uC644\uB8CC|\uC131\uACF5|\uD1B5\uACFC)/i],
+  ['done', /^(done|complete[d]?|implemented|fixed|finished|resolved|success(ful)?|ok|pass(ed)?|\uC644\uB8CC|\uC131\uACF5|\uD1B5\uACFC)/i],
   ['failed', /^(fail(ed|ing)?|error|\uC2E4\uD328|\uC624\uB958)/i],
   ['partial', /^(partial(ly)?|incomplete|\uBD80\uBD84|\uC77C\uBD80)/i],
   ['blocked', /^(blocked|\uB9C9\uD798|\uCC28\uB2E8)/i],

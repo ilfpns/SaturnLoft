@@ -18,7 +18,7 @@ const role = (name: string, extra: Partial<RoleDef> = {}): RoleDef => ({
 });
 const agent = (over: Partial<AgentState> = {}): AgentState => ({ id: 'a1', name: 'a1', source: 'claude-code', status: 'idle', lastTs: NOW, tokens: { in: 0, out: 0 }, log: [], office: { id: 'o1', name: 'app', path: '/x' }, ...over });
 const herdr = (name: string) => ({ meta: { herdr: { name, pane_id: 'p1' } } });
-const L = { status: (s: string) => s, phase: (p: string) => p, tokens: (n: number) => String(n), usd: (n: number) => `$${n.toFixed(2)}`, duration: (ms: number) => `${Math.round(ms / 60000)}m`, files: (p: string[]) => p.join(','), tools: (n: number) => `${n} calls` };
+const L = { status: (s: string) => s, phase: (p: string) => p, tokens: (n: number) => String(n), usd: (n: number) => `$${n.toFixed(2)}`, duration: (ms: number) => `${Math.round(ms / 60000)}m`, files: (p: string[]) => p.join(','), tools: (n: number) => `${n} calls`, result: (s: string) => `res:${s}` };
 
 describe('dev3-47: role resolution — harness role > --agent def > herdr name > none', () => {
   const roles = [role('master', { orchestrator: true, description: 'splits work' }), role('backend', { permissions: { write: true, git: 'write', paths: ['api/**'] } })];
@@ -69,7 +69,7 @@ describe('dev3-47: facts — rows with no data are hidden; paths shortened', () 
     const f = agentFacts(a, { tasks, now: NOW, api: false }, L);
     expect(f.map((x) => x.key)).toEqual(['task', 'result', 'reason', 'model', 'uptime', 'mode', 'folder', 'branch', 'files', 'tools']);
     expect(f.find((x) => x.key === 'task')).toMatchObject({ value: 'Coupons · test', taskId: 't1' });
-    expect(f.find((x) => x.key === 'result')).toMatchObject({ value: 'done — tests pass', taskId: 't0' });
+    expect(f.find((x) => x.key === 'result')).toMatchObject({ value: 'res:done', title: 'done — tests pass', taskId: 't0' });
     // dev-85: the running task's worktree and branch (the pane's cwd is the main repo)
     expect(f.find((x) => x.key === 'folder')).toMatchObject({ value: '~/app.oma-wt/app-dev', title: '/Users/me/app.oma-wt/app-dev' });
     expect(f.find((x) => x.key === 'branch')!.value).toBe('oma/app-dev-1');

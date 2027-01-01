@@ -1,4 +1,4 @@
-import { goalTitle, type AgentKind, type AgentState, type Task } from '@oma/shared';
+import { goalTitle, type AgentKind, type AgentState, type Gate, type Task } from '@oma/shared';
 import { toneOf, type Tone } from '../components/ui.tsx';
 import { STATUS_LABELS } from '../office/palette.ts';
 import { harnessTaskTitle } from '../meta.ts';
@@ -257,6 +257,8 @@ export interface BlockInput {
   mainId: string | undefined;
   /** 승인 대기 게이트 수 (> 0이면 합치기 블록) */
   gatesPending: number;
+  /** dev2-60: task ids in pending merge-main gates. Only their owners get a wire to the merge step (unknown: done work merged into the integration branch) */
+  mergeTaskIds?: readonly string[] | undefined;
   /** 블록 순서 (오피스 자리와 같은 순서) */
   firstSeen?: readonly string[];
   /** 위→아래 배치 (좁은 화면). 기본은 왼쪽→오른쪽 */
@@ -266,6 +268,11 @@ export interface BlockInput {
    * 보조 줄은 최근 활동(없으면 맡은 작업·역할) · 상태 단어, 선은 실제 작업 관계가 있을 때만 (아래로 가는 선)
    */
   status?: { availW: number; narrow: boolean };
+}
+
+/** dev2-60: the tasks in pending merge-main gates (undefined while the gate list isn't loaded) */
+export function pendingMergeTaskIds(gates: readonly Gate[] | undefined): string[] | undefined {
+  return gates ? gates.filter((g) => g.kind === 'merge-main' && g.status === 'pending').flatMap((g) => g.taskIds) : undefined;
 }
 
 export function buildBlocks(input: BlockInput): BlockGraph {
@@ -321,9 +328,12 @@ export function buildBlocks(input: BlockInput): BlockGraph {
   // 합치기 블록: 나가는 선이 없는 담당(작업이 있는 팀원)에서 들어온다. 없으면 리더에서
   const gate = input.gatesPending > 0;
   if (gate) {
-    const owners = new Set(input.tasks.map(owner).filter((x): x is string => !!x && x !== lead));
+    // dev2-60: only a worker whose work really waits for the merge approval (not every worker that ever had a task)
+    const pending = input.mergeTaskIds ? new Set(input.mergeTaskIds) : undefined;
+    const waiting = input.tasks.filter((x) => (pending ? pending.has(x.id) : x.status === 'done' && !!x.mergedAs));
+    const owners = new Set(waiting.map(owner).filter((x): x is string => !!x && x !== lead));
     const sinks = [...owners].filter((id) => !(out.get(id)?.length));
-    const froms = sinks.length ? sinks : lead ? [lead] : [];
+    const froms = sinks.length ? sinks : owners.size ? [...owners] : lead ? [lead] : [];
     for (const f of froms) add(f, MERGE_ID);
   }
 

@@ -85,7 +85,7 @@ describe('buildBlocks', () => {
   it('wire colour follows the source block (brief-13 fix §1): live → source colour dashed, stuck source → red solid, into stuck → arrowhead only', () => {
     const agents = team();
     const tasks = [task('a', 'api', 'running'), task('b', 'ui', 'running'), task('c', 'db', 'running'), task('t', 'test', 'running', ['a', 'b', 'c']), task('r', 'rev', 'queued', ['t'])];
-    const g = buildBlocks({ agents, tasks, mainId: 'lead', gatesPending: 1 });
+    const g = buildBlocks({ agents, tasks, mainId: 'lead', gatesPending: 1, mergeTaskIds: ['r'] });
     const w = Object.fromEntries(g.wires.map((x) => [x.id, x]));
     const st = (id: string) => wireStyle(w[id]!);
     expect(w['lead->api']).toMatchObject({ live: true, blocked: false, toErr: false, tone: 'think' });
@@ -113,7 +113,7 @@ describe('buildBlocks', () => {
   it('merge block after sinks when gates are pending; offline agents are not drawn', () => {
     const agents = { ...team(), gone: agent('gone', 'offline') };
     const tasks = [task('a', 'api', 'running'), task('t', 'test', 'done', ['a'])];
-    const g = buildBlocks({ agents, tasks, mainId: 'lead', gatesPending: 2 });
+    const g = buildBlocks({ agents, tasks, mainId: 'lead', gatesPending: 2, mergeTaskIds: ['a', 't'] });
     expect(g.blocks.some((b) => b.id === 'gone')).toBe(false);
     const merge = g.blocks.find((b) => b.id === MERGE_ID)!;
     expect(merge.kind).toBe('merge');
