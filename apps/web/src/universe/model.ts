@@ -2,7 +2,7 @@ import { dayKey, type AgentState, type Task, type TaskPhase } from '@oma/shared'
 import { masterSel, type OfficeSummary } from '../offices.ts';
 import { hashString } from '../office/palette.ts';
 import { toneOf, type Tone } from '../components/ui.tsx';
-import { buildBlocks, blockGoal, droppedNote, goalWork, MERGE_ID, type BlockGoal } from '../views/blockModel.ts';
+import { buildBlocks, blockGoal, goalCountText, goalWork, MERGE_ID, type BlockGoal } from '../views/blockModel.ts';
 import { detailText, t } from '../i18n/index.ts';
 import { durationKo } from '../time.ts';
 import { agentsEn, chipOf, chipSr, chipSrCount, chipWord, type ChipKey } from './chips.ts';
@@ -401,9 +401,9 @@ export function systemModel(input: SystemInput): SystemModel {
           const name = chip;
           const sub = input.harness && goal ? goal.title : line.sub;
           // dev2-55: a goal the user stopped reads "Master · 내가 멈췄어요", not "2/2 끝"
-          const prog = goal?.stopped ? t('goal.stopped') : goal ? t('u.sunProg', { done: goal.done, total: goal.total }) + droppedNote(goal.dropped) : '';
+          const prog = goal?.stopped ? t('goal.stopped') : goal ? goalCountText(goal, t('u.sunProg', { done: goal.done, total: goal.total })) : '';
           const extra = { word: line.chip, ...(input.harness && goal ? { detail: goal.title, progress: prog } : line.detail ? { detail: line.detail } : {}), ...latestOf(leadAgent) };
-          return { id: leadBlock.id, name, tone, glyph: GLYPH[tone], sub, chip: '', ...extra, label: [leadBlock.name, chip, chipSr(line.chip), input.harness && goal ? (goal.stopped ? t('goal.stopped') : t('u.sunGoal', { done: goal.done, total: goal.total }) + droppedNote(goal.dropped)) : leadBlock.task].filter(Boolean).join(', ') };
+          return { id: leadBlock.id, name, tone, glyph: GLYPH[tone], sub, chip: '', ...extra, label: [leadBlock.name, chip, chipSr(line.chip), input.harness && goal ? (goal.stopped ? t('goal.stopped') : goalCountText(goal, t('u.sunGoal', { done: goal.done, total: goal.total }))) : leadBlock.task].filter(Boolean).join(', ') };
         })()
       : // dev3-46: no lead agent here — the center planet is still Master (selectable: its panel explains and offers chat / setup)
         { id: masterSel(input.officeId), name: chip, tone: 'rest', glyph: GLYPH.rest, sub: chipWord('sleeping'), word: 'sleeping', chip: '', label: [chip, t('u.masterIdle')].join(', ') };

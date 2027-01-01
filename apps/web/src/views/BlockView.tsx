@@ -11,7 +11,7 @@ import { Icon, LogoMark } from '../components/shell/icons.tsx';
 import { ZoomBar } from '../components/shell/ZoomBar.tsx';
 import { ConnTagChip, kindName } from '../components/Kind.tsx';
 import { BETA_SOURCES } from '../connectors.ts';
-import { BLOCK_STAR_EYES, BLOCK_STAR_ROWS, BLOCK_V_TEXT_H, buildBlocks, droppedNote, pendingMergeTaskIds, fitTask, wirePath, wireStyle, type Block, type BlockGraph, type StatusGroupKey, type StatusSection } from './blockModel.ts';
+import { BLOCK_STAR_EYES, BLOCK_STAR_ROWS, BLOCK_V_TEXT_H, buildBlocks, goalCountText, pendingMergeTaskIds, fitTask, wirePath, wireStyle, type Block, type BlockGraph, type StatusGroupKey, type StatusSection } from './blockModel.ts';
 
 /**
  * 오피스 "블록 보기" (brief-13 §3-3, 시안 n8n 프레임 3): 점 격자 우주 위 블록 + 곡선 선.
@@ -419,7 +419,7 @@ export function BlockView() {
               <b className="ez-ell">{graph.goal.title}</b>
               <span className="goal-progress">
                 <StatusDot tone={graph.goal.stopped ? 'rest' : graph.goal.done >= graph.goal.total ? 'done' : 'work'} />
-                {(graph.goal.stopped ? t('goal.stoppedCount', { done: graph.goal.done, n: graph.goal.total }) : t('blk.progress', { done: graph.goal.done, total: graph.goal.total })) + droppedNote(graph.goal.dropped)}
+                {goalCountText(graph.goal, graph.goal.stopped ? t('goal.stoppedCount', { done: graph.goal.done, n: graph.goal.total }) : t('blk.progress', { done: graph.goal.done, total: graph.goal.total }))}
               </span>
             </div>
           ) : (
