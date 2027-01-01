@@ -151,6 +151,12 @@ export function TeamListView({
     setNote(undefined);
     try {
       const out = await scaleRole(officeId, r.role, approve);
+      // qa-40 c1: before the user's OK the server answers with a question (200), not an error
+      if ('ask' in out) {
+        if (!approve) setAsk({ role: r.role, agent: r.agent, changed: out.ask === 'scale.roleChanged' });
+        else setNote({ text: msgText(out.messageMsg, out.message), error: true });
+        return;
+      }
       setAsk(undefined);
       setPending((p) => [...p.filter((x) => x.name !== out.agent), { name: out.agent, at: Date.now() }]);
       setNote({ text: out.state === 'trust-pending' ? msgText(out.messageMsg, out.message) : t('sc.added', { agent: out.agent }) });

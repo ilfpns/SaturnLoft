@@ -94,7 +94,7 @@ describe('Tasks empty state for a folder that isn\'t a git repository root (qa-2
       }
       setLang('ko', false);
       expect(ko['tg.notRepoBody']).toBe('이 폴더는 git 저장소가 아니에요. 에이전트 팀은 git 저장소에서만 연결할 수 있어요.');
-      expect(en['tg.notRepoBody']).toBe("This folder isn't a git repository — an agent team needs one.");
+      expect(en['tg.notRepoBody']).toBe("This folder isn't a git repository. An agent team needs one.");
     } finally {
       setLang(before, false);
     }

@@ -12075,15 +12075,16 @@ pre.mc-out {
     opacity: 1;
   }
 }
-/* the input stays at the bottom of the panel while the messages scroll */
+/* the input stays at the bottom of the panel while the messages scroll. qa-40 c4: it reaches into the panel's bottom
+   padding (20px), so once it sticks after a long reply its help line keeps the same room above the panel's edge */
 .mc-foot {
   position: sticky;
   bottom: 0;
   z-index: 1;
   display: grid;
   gap: 6px;
-  margin: 4px -4px 0;
-  padding: 8px 4px 2px;
+  margin: 4px -4px -14px;
+  padding: 8px 4px 16px;
   background: var(--glass-strong, #0f121b);
 }
 .mc-inrow {

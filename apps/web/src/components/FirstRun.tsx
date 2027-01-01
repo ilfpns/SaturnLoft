@@ -22,7 +22,8 @@ export function firstRunSteps(s: Pick<Data, 'agents' | 'runtimes' | 'tasks'>, of
   return {
     agents: Object.keys(s.agents).length,
     harness: officeId ? own.some(([id]) => id === officeId) : own.length > 0,
-    assigned: s.tasks.some((task) => !!task.office),
+    // qa-40 m7: work held until the user OKs a team made outside the app isn't handed off yet
+    assigned: s.tasks.some((task) => !!task.office && !s.runtimes[task.office]?.teamApproval),
   };
 }
 

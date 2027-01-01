@@ -25,15 +25,29 @@ export function teamOn(runtimes: Record<string, { state: string; teamApproval?: 
   return officeId ? own(officeId) : Object.keys(runtimes).some(own);
 }
 
+/**
+ * step 3: has this project (any project when none is open) handed off a job? qa-40 m7: work held behind
+ * "이 팀에 일을 맡길까요?" (a team made outside the app, not OK'd yet) hasn't gone anywhere, so it's 'held', not done
+ */
+export function firstJob(tasks: readonly { office?: string }[], runtimes: Record<string, { teamApproval?: boolean }>, officeId: string | null): 'none' | 'held' | 'sent' {
+  const mine = tasks.filter((x) => !!x.office && (!officeId || x.office === officeId));
+  if (mine.some((x) => !runtimes[x.office!]?.teamApproval)) return 'sent';
+  return mine.length ? 'held' : 'none';
+}
+
 export function GettingStarted() {
   const hidden = useStore((s) => s.gettingStartedHidden);
   const officeId = useStore((s) => s.officeId);
   const agents = useStore((s) => Object.values(s.agents).filter((a) => a.status !== 'offline').length);
+  // qa-40 m7: the number is this project's agents, like the header (every project's only when none is open or it has none)
+  const agentsHere = useStore((s) => (officeId ? Object.values(s.agents).filter((a) => a.status !== 'offline' && a.office?.id === officeId).length : 0));
   // qa-27 B4/U15: this project's own team (not any project's, not one another SaturnLoft holds) — step 3 waits for it
   const teamMode = useStore((s) => teamOn(s.runtimes, officeId));
   const teamPending = useStore((s) => !!(officeId && s.runtimes[officeId]?.teamApproval));
   // per project like step 2 (another project's job doesn't tick this one, qa-27 B4)
-  const handedOff = useStore((s) => s.tasks.some((x) => !!x.office && (!officeId || x.office === officeId)));
+  const job = useStore((s) => firstJob(s.tasks, s.runtimes, officeId));
+  const held = job === 'held';
+  const handedOff = job === 'sent';
   // qa-27 B3: another SaturnLoft runs this project — it isn't a first run; the takeover banner says what's going on
   const heldElsewhere = useStore((s) => !!officeId && s.runtimes[officeId]?.state === 'locked');
   const [dialog, setDialog] = useState<'team' | null>(null);
@@ -68,7 +82,7 @@ export function GettingStarted() {
             </button>
           </header>
           <ol>
-            {row(0, t('gs.s1'), t('gs.s1done', { n: agents }), (
+            {row(0, t('gs.s1'), t('gs.s1done', { n: agentsHere || agents }), (
               <>
                 {t('gs.s1todo')}{' '}
                 <button type="button" className="link-btn" onClick={() => reconnectNow()}>
@@ -77,7 +91,9 @@ export function GettingStarted() {
               </>
             ))}
             {row(1, t('gs.s2'), t('gs.s2done'), teamPending ? <span className="gs-notrepo">{t('gs.s2approve')}</span> : <Step2Todo info={notRepo.info} officeId={officeId} disabled={!officeId || notRepo.loading} onTurnOn={() => setDialog('team')} />)}
-            {row(2, t('gs.s3'), t('gs.s3done'), (
+            {row(2, t('gs.s3'), t('gs.s3done'), held ? (
+              <span className="gs-notrepo">{t('gs.s3held')}</span>
+            ) : (
               <button type="button" className="btn sm" disabled={!officeId || !teamMode} onClick={() => officeId && useStore.getState().openAssign(officeId)}>
                 {t('gs.s3do')}
               </button>
