@@ -10,6 +10,10 @@ const ids = (x: ReturnType<typeof failureInfo>) => x.actions.map((a) => a.id);
 
 describe('failure standard (D113, brief-34 §3-5)', () => {
   it('one of six causes, a plain reason, what Master already tried, ordered actions with the recommendation first (why) and stop last', () => {
+    // dev2-57 (qa-39 B1/C3): a test command that couldn't run is setup, said plainly — not "작업자가 일을 끝내지 못했어요"
+    const setup = failureInfo(t({ attention: 'needs-human', reasonMsg: { code: 'task.testCantRun', params: { tool: 'npm' } } as never, test: { ok: false, command: 'npm test', code: 127, tail: 'sh: npm: command not found', ms: 1, cantRun: { tool: 'npm' } } }), ctx());
+    expect(setup).toMatchObject({ cause: 'environment', reason: { code: 'task.testCantRun', params: { tool: 'npm' } } });
+    expect(setup.actions.map((a) => [a.id, a.why?.code])).toEqual([['open-terminal', 'fail.why.testSetup'], ['retry', 'fail.why.testSetupRetry'], ['stop', undefined]]);
     const test = failureInfo(t({ reasonMsg: { code: 'task.testFailed', params: { code: 1 } } as never, test: { ok: false, command: 'npm test', code: 1, tail: 'x', ms: 1 } }), ctx());
     expect(test).toMatchObject({ cause: 'test', reason: { code: 'fail.reason.test', params: { command: 'npm test' } }, detail: { code: 'task.testFailed' }, tried: { attempts: 2 } });
     expect(ids(test)).toEqual(['retry', 'stop']);

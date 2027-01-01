@@ -96,7 +96,7 @@ export interface TaskGraph {
 /** stopped: the user dropped the goal's last task (dev2-54) — ended by the user, not done and not stuck */
 export type ProgressState = 'planning' | 'preview' | 'running' | 'stalled' | 'replanning' | 'escalated' | 'verifying' | 'done' | 'stopped';
 /** 사용자에게 올리는 고정 사유 코드 */
-export type EscalationCode = 'replan-cap' | 'criteria-conflict' | 'permission-widen' | 'task-3-fails' | 'budget-80';
+export type EscalationCode = 'replan-cap' | 'criteria-conflict' | 'permission-widen' | 'task-3-fails' | 'budget-80' | 'test-setup';
 
 /** `oma/progress-ledger/v1` — 서버가 tick마다 쓴다 (`.oma/ledger/<goalId>.progress.json`) */
 export interface ProgressLedger {

@@ -1230,6 +1230,8 @@ export const ko: Record<keyof typeof en, string> = {
   'tb.files': "파일 {n}개",
   'tb.after': '{names} 끝나면 시작해요',
   'tb.failed': "실패",
+  'tb.testCantRun': "테스트를 돌리지 못했어요",
+  'tb.failedNext': "눌러서 이유를 보고 다시 시도하거나 작업을 빼요",
   'tb.approve': "승인",
   'tb.review': "살펴보기",
   'tb.harnessSettings': "에이전트 팀 설정",

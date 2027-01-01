@@ -219,6 +219,11 @@ export interface TaskTestResult {
   /** 출력 끝부분 (~40줄) */
   tail: string;
   ms: number;
+  /**
+   * dev2-57 (qa-39 B1): the command itself couldn't run (exit 127 / 126, or the shell couldn't start it) — a setup problem on
+   * this computer, not a failing test. tool = the missing program when the output names it (`sh: npm: command not found`)
+   */
+  cantRun?: { tool?: string };
 }
 
 /** 오피스 하네스 런타임 상태 */

@@ -4,7 +4,7 @@ import { noTestCommand, ranTests, type AgentState, type Gate, type InboxItem, ty
 import { StarIcon } from '../components/StarIcon.tsx';
 import { StatusDot, type GlyphName, type Tone } from '../components/ui.tsx';
 import { useLastHerdrCheck } from '../components/HerdrStatus.tsx';
-import { BOARD_COLUMNS, buildBoard, columnCount, goalTaskId, taskTimeline, type BoardColumn } from './taskBoard.ts';
+import { BOARD_COLUMNS, buildBoard, columnCount, goalTaskId, taskTimeline, testGateFailed, type BoardColumn } from './taskBoard.ts';
 import { attentionLabel, failedStepWord, PHASE_LABEL } from './TaskSide.tsx';
 import { GATE_QUESTION } from './GatesPanel.tsx';
 import { labels, msgText, t } from '../i18n/index.ts';
@@ -33,6 +33,8 @@ function gateLine(g: Gate): string | undefined {
 
 /** 실패 줄: 검사·리뷰·합치기에서 실패했으면 그 단계 이름, 아니면 알림 이름 */
 function failedLine(task: Task, herdr: ReturnType<typeof useLastHerdrCheck>): string {
+  // dev2-57 (qa-39 B1): the test command couldn't run — say that, not "검사(테스트) 실패"
+  if (task.reasonMsg?.code === 'task.testCantRun' || task.reasonMsg?.code === 'task.testCantRunCmd') return t('tb.testCantRun');
   const step = taskTimeline(task).find((s) => s.state === 'failed');
   if (step && (step.byUser || step.outside || (step.id !== 'work' && step.id !== 'assigned'))) return failedStepWord(step);
   return task.attention ? attentionLabel(task.attention, herdr, task.reasonMsg?.code) : t('tb.failed');
@@ -77,9 +79,13 @@ function TaskCard({ task, tasks, agents, onOpen }: { task: Task; tasks: readonly
       <span className="tb-title">{task.title}</span>
       <Assignee task={task} agents={agents} />
       {failed ? (
-        <span className="tb-fail" title={msgText(task.reasonMsg, task.reason)}>
-          <StatusDot tone="err" /> {failedLine(task, herdr)}
-        </span>
+        <>
+          <span className="tb-fail" title={msgText(task.reasonMsg, task.reason)}>
+            <StatusDot tone="err" /> {failedLine(task, herdr)}
+          </span>
+          {/* qa-39 A1: what to do next, on the card itself (the task panel has the buttons) */}
+          {testGateFailed(task) && <span className="tb-line">{t('tb.failedNext')}</span>}
+        </>
       ) : task.attention && task.status !== 'done' ? (
         <span className="tb-line warn-text">{attentionLabel(task.attention, herdr, task.reasonMsg?.code)}</span>
       ) : (

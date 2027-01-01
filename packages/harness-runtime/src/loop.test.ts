@@ -416,6 +416,25 @@ describe('H7c goal loop', () => {
     await rt.stop();
   });
 
+  it('dev2-57 (qa-39 B1): the goal\'s final tests cannot run (npm not found) → asks the user ("test-setup"); no failed round, no replan loop', async () => {
+    const h = fakeHerdr(['hdemo-master', 'hdemo-dev']);
+    let runs = 0;
+    const rt = make(h, [master, role('dev')], { runTest: async (command) => (runs++, { ok: false, command, code: 127, tail: 'sh: npm: command not found', ms: 1, cantRun: { tool: 'npm' } }) });
+    await rt.start();
+    const [p] = await rt.plan('Fix it');
+    const goalId = p!.planGoalId!;
+    await drive(rt, h, (t) => (t.kind === 'plan' ? { result: 'master done\n', ...tinyPlan(goalId, 'fix-a') } : { result: 'status: done\ndev done\n' }), () => rt.goals()[0]?.state === 'escalated', 40);
+    await idle(rt);
+    const goal = rt.goals()[0]!;
+    expect(goal).toMatchObject({ state: 'escalated', escalation: 'test-setup', replans: 0 });
+    expect(goal.progress?.rounds ?? 0).toBe(1); // only the task's own done; the test run didn't count as a failed round
+    expect(goal.progress?.failuresByCriterion ?? {}).toEqual({});
+    expect(rt.tasks().some((t) => t.kind === 'replan')).toBe(false);
+    expect(runs).toBe(1);
+    expect(rt.tasks().find((t) => t.kind && t.attention === 'goal-escalated')?.reasonMsg).toMatchObject({ code: 'task.goalEscalated', params: { why: { code: 'task.testCantRun', params: { tool: 'npm' } } } });
+    await rt.stop();
+  });
+
   it('dev2-54: replan cap already used — dropping the last (refused) task stops the goal instead of "막혔어요"', async () => {
     const h = fakeHerdr(['hdemo-master', 'hdemo-dev']);
     const rt = make(h, [master, role('dev')]);
