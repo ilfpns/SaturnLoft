@@ -11829,6 +11829,20 @@ html.dh-resizing * {
   color: #c9cede;
   font: 600 11px var(--mono);
 }
+/* dev3-60: the title and tabs stay at the top of the scrolling panel. It reaches over the panel's 20px top padding and keeps
+   the body's 14px gap inside, so nothing moves while it isn't stuck; the opaque panel colour hides what scrolls under it */
+.mp-top {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 14px;
+  margin: -20px -20px 0;
+  padding: 20px 20px 0;
+  background: var(--glass-strong, #10131c);
+}
 .mp-tabs {
   display: flex;
   gap: 18px;

@@ -98,7 +98,7 @@ describe('t / msgText / pickLang', () => {
       expect(relTime(0, 2000)).toBe('just now');
       expect(msgText({ code: 'task.retrySame', params: { reason: { code: 'task.testTimeout' } } }, 'x')).toBe('Retry queued (same agent): Test timed out');
       expect(msgText(undefined, '한국어 그대로')).toBe('한국어 그대로');
-      expect(msgText({ code: 'task.needsHuman', params: { reason: { code: 'task.noResultFile' }, n: 2 } })).toBe('No result file — failed after retries (2), needs a human');
+      expect(msgText({ code: 'task.needsHuman', params: { reason: { code: 'task.noResultFile' }, n: 2 } })).toBe('No result file: failed after retries (2), needs a human');
       // 서버 메시지도 영어 복수형을 고른다 (push 확인 창 요약)
       const push = (n: number) => ({ code: 'git.pushSummary' as const, params: { n, branch: 'main', where: { code: 'git.remoteGithub' as const, params: { remote: 'origin' } } } });
       expect(msgText(push(2))).toBe('Sends 2 commits on main to GitHub (origin).');
