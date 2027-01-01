@@ -29,12 +29,33 @@ export const BAYER = [
   [15, 7, 13, 5],
 ].map((r) => r.map((v) => v / 16));
 
-/** Pixel buffer (1 cell = 2 CSS px): plot with alpha blending, then put once per frame */
+/** a pixel rectangle, inclusive; empty when x1 < x0 */
+export interface PixBox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+const EMPTY = (): PixBox => ({ x0: Infinity, y0: Infinity, x1: -1, y1: -1 });
+export const boxEmpty = (b: PixBox): boolean => b.x1 < b.x0 || b.y1 < b.y0;
+export function boxUnion(a: PixBox, b: PixBox): PixBox {
+  return { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) };
+}
+
+/**
+ * Pixel buffer (1 cell = 2 CSS px): plot with alpha blending, then put once per frame.
+ * app-4: only what was drawn is cleared and uploaded (the area touched this frame plus last frame's, to erase it),
+ * instead of the whole window-sized buffer every frame.
+ */
 export class PixBuf {
   w = 0;
   h = 0;
   img: ImageData | null = null;
   data: Uint8ClampedArray = new Uint8ClampedArray(0);
+  /** touched since the last clear() */
+  box: PixBox = EMPTY();
+  /** touched in the frame before (still on the canvas until this frame's put()) */
+  private prev: PixBox = EMPTY();
   constructor(private ctx: CanvasRenderingContext2D) {}
   resize(w: number, h: number) {
     if (w === this.w && h === this.h && this.img) return;
@@ -42,9 +63,18 @@ export class PixBuf {
     this.h = h;
     this.img = this.ctx.createImageData(Math.max(1, w), Math.max(1, h));
     this.data = this.img.data;
+    // a resized canvas is blank: nothing of the old frame to erase
+    this.box = EMPTY();
+    this.prev = EMPTY();
   }
   clear() {
-    this.data.fill(0);
+    const b = this.box;
+    if (!boxEmpty(b)) {
+      const row = this.w * 4;
+      for (let y = b.y0; y <= b.y1; y++) this.data.fill(0, y * row + b.x0 * 4, y * row + (b.x1 + 1) * 4);
+    }
+    this.prev = b;
+    this.box = EMPTY();
   }
   /** a = 0..1 (anything else is clamped; NaN draws nothing) */
   plot(x: number, y: number, c: RGB, a: number) {
@@ -52,6 +82,11 @@ export class PixBuf {
     const xi = Math.round(x);
     const yi = Math.round(y);
     if (xi < 0 || yi < 0 || xi >= this.w || yi >= this.h) return;
+    const bx = this.box;
+    if (xi < bx.x0) bx.x0 = xi;
+    if (xi > bx.x1) bx.x1 = xi;
+    if (yi < bx.y0) bx.y0 = yi;
+    if (yi > bx.y1) bx.y1 = yi;
     const i = (yi * this.w + xi) * 4;
     const d = this.data;
     const s = a > 1 ? 1 : a;
@@ -69,16 +104,24 @@ export class PixBuf {
     const oy = Math.round(cy) - sp.r;
     const n = sp.size;
     const px = sp.pixels;
+    // app-4: one colour tuple for the whole sprite (plot reads it right away), not a new array per pixel
+    const c: [number, number, number] = [0, 0, 0];
     for (let y = 0; y < n; y++)
       for (let x = 0; x < n; x++) {
         const j = (y * n + x) * 4;
         const al = px[j + 3]!;
         if (!al) continue;
-        this.plot(ox + x, oy + y, [px[j]!, px[j + 1]!, px[j + 2]!], (al / 255) * a);
+        c[0] = px[j]!;
+        c[1] = px[j + 1]!;
+        c[2] = px[j + 2]!;
+        this.plot(ox + x, oy + y, c, (al / 255) * a);
       }
   }
   put() {
-    if (this.img) this.ctx.putImageData(this.img, 0, 0);
+    if (!this.img) return;
+    const u = boxUnion(this.prev, this.box);
+    if (boxEmpty(u)) return;
+    this.ctx.putImageData(this.img, 0, 0, u.x0, u.y0, u.x1 - u.x0 + 1, u.y1 - u.y0 + 1);
   }
 }
 
@@ -90,8 +133,25 @@ export interface SphereSprite {
 }
 
 const sphereCache = new Map<string, SphereSprite>();
-const spinScratch = new Map<number, HTMLCanvasElement>();
 const SPHERE_CACHE_MAX = 600;
+/**
+ * app-4: spinning sprites keep only their computed pixels per quantized spin step (LRU) and are put into one scratch
+ * canvas per size when drawn, as before: no canvas per step (each canvas costs a backing surface in WebKit).
+ */
+const spinCache = new Map<string, ImageData>();
+const spinScratch = new Map<number, HTMLCanvasElement>();
+const SPIN_CACHE_MAX = 96;
+
+/**
+ * app-4: a spinning surface is redrawn only when it has turned by about half a pixel at the equator (0.5 / r radians),
+ * not on every frame: the same picture, a few redraws per second instead of one per frame.
+ */
+export function spinStep(ri: number): number {
+  return 0.5 / Math.max(1, ri);
+}
+export function spinQuantum(spin: number, ri: number): number {
+  return Math.round(spin / spinStep(ri));
+}
 
 /**
  * Lit, dithered pixel sphere: bright toward the light (lx, ly), shade on the far side; optional bands.
@@ -101,17 +161,44 @@ export function sphere(pal: readonly string[], r: number, lx: number, ly: number
   const ri = Math.max(1, Math.round(r));
   const la = Math.round((Math.atan2(ly, lx) / (2 * Math.PI)) * 16) & 15;
   const dq = Math.round(Math.max(0, Math.min(1, dark)) * 8);
-  // a spinning surface (brief-30 §25-1) changes every frame: drawn fresh, never cached
-  const key = spin === undefined ? `${pal.join('')}|${ri}|${la}|${dq}|${band}` : '';
-  const hit = key ? sphereCache.get(key) : undefined;
-  if (hit) return hit;
+  const base = `${pal.join('')}|${ri}|${la}|${dq}|${band}`;
   const size = ri * 2 + 1;
-  // spinning sprites reuse one scratch canvas per size (each is drawn right away, before the next one)
-  const scratch = key ? undefined : spinScratch.get(size);
-  const canvas = scratch ?? document.createElement('canvas');
-  if (!scratch) canvas.width = canvas.height = size;
-  if (!key && !scratch) spinScratch.set(size, canvas);
+  if (spin === undefined) {
+    const hit = sphereCache.get(base);
+    if (hit) return hit;
+  } else {
+    // a spinning surface (brief-30 §25-1) is drawn at its quantized spin (app-4)
+    const q = spinQuantum(spin, ri);
+    spin = q * spinStep(ri);
+    const skey = `${base}|s${q}`;
+    const scratch = spinScratch.get(size) ?? Object.assign(document.createElement('canvas'), { width: size, height: size });
+    spinScratch.set(size, scratch);
+    const sctx = scratch.getContext('2d')!;
+    const cached = spinCache.get(skey);
+    if (cached) {
+      spinCache.delete(skey);
+      spinCache.set(skey, cached);
+      sctx.putImageData(cached, 0, 0);
+      return { r: ri, size, canvas: scratch, pixels: cached.data };
+    }
+    const img = paintSphere(sctx, pal, ri, size, la, dq, band, spin);
+    if (spinCache.size >= SPIN_CACHE_MAX) spinCache.delete(spinCache.keys().next().value!);
+    spinCache.set(skey, img);
+    sctx.putImageData(img, 0, 0);
+    return { r: ri, size, canvas: scratch, pixels: img.data };
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d')!;
+  const img = paintSphere(ctx, pal, ri, size, la, dq, band, undefined);
+  ctx.putImageData(img, 0, 0);
+  const sp = { r: ri, size, canvas, pixels: img.data };
+  if (sphereCache.size >= SPHERE_CACHE_MAX) sphereCache.delete(sphereCache.keys().next().value!);
+  sphereCache.set(base, sp);
+  return sp;
+}
+
+function paintSphere(ctx: CanvasRenderingContext2D, pal: readonly string[], ri: number, size: number, la: number, dq: number, band: number, spin: number | undefined): ImageData {
   const img = ctx.createImageData(size, size);
   const ang = (la / 16) * 2 * Math.PI;
   const dx = Math.cos(ang);
@@ -142,12 +229,7 @@ export function sphere(pal: readonly string[], r: number, lx: number, ly: number
       img.data[j + 2] = c[2];
       img.data[j + 3] = 255;
     }
-  ctx.putImageData(img, 0, 0);
-  const sp = { r: ri, size, canvas, pixels: img.data };
-  if (!key) return sp;
-  if (sphereCache.size >= SPHERE_CACHE_MAX) sphereCache.delete(sphereCache.keys().next().value!);
-  sphereCache.set(key, sp);
-  return sp;
+  return img;
 }
 
 /** Ring of single pixels on a 2D context (sprite canvas) from fraction `from` to `to` (0 = top, clockwise). dash = on/off period */

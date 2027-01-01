@@ -52,6 +52,25 @@ const ARRIVE_FROM = 90;
 const SETTLE_MS = 1500;
 const SETTLE_AFTER_SYS_MS = 400;
 const clock = (): number => (typeof performance !== 'undefined' ? performance.now() : 0);
+/** app-4: how long after a pointer / wheel / key input the picture keeps drawing every frame */
+const BOOST_MS = 1200;
+/** app-4: steady-state frame rates (the picture moves slowly: full rate only while something moves or the user acts) */
+export const FPS_STEADY = 30;
+export const FPS_UNFOCUSED = 12;
+export const FPS_REDUCED = 4;
+
+/**
+ * app-4: minimum ms between drawn frames. 0 = every animation frame (a zoom, pan, orbit hop or user input in progress).
+ * Otherwise 30 fps in a focused window, 12 fps when the window is not focused (another app in front) and 4 fps under
+ * reduced motion (nothing animates then; data changes still show within a quarter second).
+ */
+export function frameInterval(s: { moving: boolean; focused: boolean; reduced: boolean }): number {
+  if (s.moving) return 0;
+  if (s.reduced) return 1000 / FPS_REDUCED;
+  return 1000 / (s.focused ? FPS_STEADY : FPS_UNFOCUSED);
+}
+
+const pageFocused = (): boolean => (typeof document !== 'undefined' && typeof document.hasFocus === 'function' ? document.hasFocus() : true);
 const RED: RGB = rgb('#e0533f');
 const WHITE: RGB = [255, 255, 255];
 /** merge marker colours (brief-30 §37 v2) */
@@ -192,6 +211,10 @@ export class UniverseRenderer {
   private settleUntil = clock() + SETTLE_MS;
   private T = 0;
   private last = 0;
+  /** app-4: user input keeps full frame rate until then (clock ms) */
+  private busyUntil = 0;
+  /** app-4: between steady-state frames the loop sleeps on a timer instead of waking every animation frame */
+  private sleepTimer: ReturnType<typeof setTimeout> | 0 = 0;
   private raf = 0;
   private active = true;
   private inView = true;
@@ -299,6 +322,7 @@ export class UniverseRenderer {
       this.io.observe(root);
     }
     document.addEventListener('visibilitychange', this.kick);
+    window.addEventListener('focus', this.onFocus);
     this.resize();
     this.kick();
   }
@@ -306,9 +330,12 @@ export class UniverseRenderer {
   destroy() {
     cancelAnimationFrame(this.raf);
     this.raf = 0;
+    if (this.sleepTimer) clearTimeout(this.sleepTimer);
+    this.sleepTimer = 0;
     this.ro?.disconnect();
     this.io?.disconnect();
     document.removeEventListener('visibilitychange', this.kick);
+    window.removeEventListener('focus', this.onFocus);
     this.root.replaceChildren();
   }
 
@@ -376,7 +403,7 @@ export class UniverseRenderer {
     }
     this.target = level;
     if (this.settling()) this.snapToTarget();
-    this.kick();
+    this.boost();
   }
 
   /** still opening: no system shown yet, or the first moments after mount / after the first system (the URL's level lands just after) */
@@ -412,15 +439,26 @@ export class UniverseRenderer {
     g.x = nx;
     g.y = ny;
     g.on = true;
+    this.boost();
   }
 
   setHover(key: string | null) {
+    if (key !== this.hoverKey) this.boost();
     this.hoverKey = key;
   }
 
   /** keyboard focus (hidden list): planet / sun id, or `o:<officeId>` */
   setKeyboardFocus(key: string | null) {
+    if (key !== this.kbdKey) this.boost();
     this.kbdKey = key;
+  }
+
+  private onFocus = () => this.boost();
+
+  /** app-4: the user is acting — draw every frame for a moment (hover rings, the galaxy's pull, pan/zoom feel) */
+  private boost() {
+    this.busyUntil = clock() + BOOST_MS;
+    this.kick();
   }
 
   /** wheel / buttons: zoom inside the level. Returns -1 / +1 when already at the limit (the caller changes level) */
@@ -435,20 +473,20 @@ export class UniverseRenderer {
     const k = next / this.uT;
     this.panT = { x: p.x - c.x - (p.x - c.x - this.panT.x) * k, y: p.y - c.y - (p.y - c.y - this.panT.y) * k };
     this.uT = next;
-    this.kick();
+    this.boost();
     return 0;
   }
 
   panBy(dx: number, dy: number) {
     this.panT = { x: this.panT.x + dx / K, y: this.panT.y + dy / K };
     this.pan = { ...this.panT };
-    this.kick();
+    this.boost();
   }
 
   resetView() {
     this.uT = 1;
     this.panT = { x: 0, y: 0 };
-    this.kick();
+    this.boost();
   }
 
   /** zoom inside the level, 100 = fitted */
@@ -533,14 +571,42 @@ export class UniverseRenderer {
   }
 
   private kick = () => {
+    // sleeping between steady frames (app-4): the clock keeps running, only wake up now
+    const sleeping = !!this.sleepTimer;
+    if (sleeping) {
+      clearTimeout(this.sleepTimer);
+      this.sleepTimer = 0;
+    }
     if (this.raf || !this.running()) return;
-    this.last = performance.now();
+    if (!sleeping) this.last = performance.now();
     this.raf = requestAnimationFrame(this.frame);
   };
+
+  /** app-4: something on screen is still in motion (then every frame is drawn) */
+  private moving(now: number): boolean {
+    if (this.settling() || now < this.busyUntil || this.pendingSys !== undefined) return true;
+    if (Math.abs(this.d - this.target) > 1e-3 || Math.abs(this.u - this.uT) > 1e-3) return true;
+    if (Math.abs(this.pan.x - this.panT.x) > 0.05 || Math.abs(this.pan.y - this.panT.y) > 0.05) return true;
+    const inset = this.target === 1 && !this.narrow ? this.panelW : 0;
+    if (Math.abs(inset - this.inset) > 0.5) return true;
+    if (this.gm.on && this.gm.v > 0.5) return true;
+    for (const st of this.states.values()) if (st.hop && !st.hop.done) return true;
+    return false;
+  }
 
   private frame = (now: number) => {
     this.raf = 0;
     if (!this.running()) return;
+    // app-4: nothing moving → draw at a steady lower rate (the loop keeps ticking, skipped frames cost nothing)
+    const every = frameInterval({ moving: this.moving(now), focused: pageFocused(), reduced: this.reduced });
+    if (every > 0 && now - this.last < every - 2) {
+      // sleep until the next frame is due (any input or change calls kick(), which wakes us at once)
+      this.sleepTimer = setTimeout(() => {
+        this.sleepTimer = 0;
+        if (!this.raf && this.running()) this.raf = requestAnimationFrame(this.frame);
+      }, Math.max(1, every - (now - this.last) - 4));
+      return;
+    }
     // one clock: performance.now; dt is clamped so a paused tab resumes without planets jumping
     const dt = Math.min(0.1, Math.max(0, (now - this.last) / 1000));
     this.last = now;
@@ -980,7 +1046,8 @@ export class UniverseRenderer {
   }
 
   private moveTag(tg: Tag, x: number, y: number, snap: boolean) {
-    const k = snap || !tg.placed || this.reduced ? 1 : TAG_LERP;
+    // app-4: the same easing per second at any frame rate (TAG_LERP was tuned per 60 fps frame)
+    const k = snap || !tg.placed || this.reduced ? 1 : 1 - Math.pow(1 - TAG_LERP, Math.min(6, this.lastDt * 60));
     const nx = tg.x + (x - tg.x) * k;
     const ny = tg.y + (y - tg.y) * k;
     // compare with what was last written: many sub-0.05 px steps used to add up to a tag painted px away from x/y (qa-25 N1)
