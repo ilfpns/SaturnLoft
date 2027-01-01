@@ -2514,6 +2514,8 @@ export const en = {
   'hp.keys.t': 'Shortcuts',
   'hp.keys.p': 'Move around with the keyboard. Press ? to see only the shortcuts.',
   'keys.fullHelp': 'Open the full help',
+  // dev-90 (qa-40 m3): dropped tasks after a goal count ("2/2 끝 · 1개 뺌")
+  'goal.dropped': '{n} dropped',
   // @end-ui
 };
 

@@ -36,12 +36,13 @@ const plainSkip = stopped.map((x) => (x.id === 'farewell' ? { ...x, reasonMsg: m
 
 describe('dev2-55: a stopped goal reads "내가 멈췄어요" wherever goal progress shows', () => {
   it('goal models: stopped, counting only the work really done (the dropped task is not progress)', () => {
-    expect(blockGoal(stopped)).toEqual({ title: 'Add greet and farewell helpers', done: 1, total: 2, stopped: true });
-    expect(goalPanel(stopped)).toMatchObject({ done: 1, total: 2, progress: 0.5, stopped: true });
+    // dev-90 (qa-40 m3): the dropped task leaves both numbers and is counted apart
+    expect(blockGoal(stopped)).toEqual({ title: 'Add greet and farewell helpers', done: 1, total: 1, dropped: 1, stopped: true });
+    expect(goalPanel(stopped)).toMatchObject({ done: 1, total: 1, dropped: 1, progress: 1, stopped: true });
     // the classic Tasks page summary counts the plan task too (as before); it still knows the goal stopped
-    expect(goalSummary(stopped)).toMatchObject({ done: 2, total: 3, pct: 67, stopped: true });
-    // a plain skip that didn't stop anything keeps today's count
-    expect(blockGoal(plainSkip)).toEqual({ title: 'Add greet and farewell helpers', done: 2, total: 2 });
+    expect(goalSummary(stopped)).toMatchObject({ done: 2, total: 2, dropped: 1, pct: 100, stopped: true });
+    // a plain skip that didn't stop anything: not stopped, and the dropped task isn't "done" either
+    expect(blockGoal(plainSkip)).toEqual({ title: 'Add greet and farewell helpers', done: 1, total: 1, dropped: 1 });
     expect(goalPanel(plainSkip)!.stopped).toBeUndefined();
   });
 
@@ -53,17 +54,17 @@ describe('dev2-55: a stopped goal reads "내가 멈췄어요" wherever goal prog
     expect(ko1.sun!.label).not.toContain('끝');
     const en1 = withLang('en', () => systemModel({ officeId: 'o1', agents, tasks: stopped, mainId: 'lead', gatesPending: 0, harness: true }));
     expect(en1.sun!.progress).toBe('Stopped by you');
-    // not stopped → today's "2/2 끝"
-    expect(withLang('ko', () => systemModel({ officeId: 'o1', agents, tasks: plainSkip, mainId: 'lead', gatesPending: 0, harness: true })).sun!.progress).toBe('2/2 끝');
+    // not stopped → the count, the dropped task said apart (dev-90)
+    expect(withLang('ko', () => systemModel({ officeId: 'o1', agents, tasks: plainSkip, mainId: 'lead', gatesPending: 0, harness: true })).sun!.progress).toBe('1/1 끝\u00a0· 1개 뺌');
   });
 
   it('Dashboard projects row and the goal panels', () => {
     const sum: OfficeSummary = { ...office, agentIds: ['lead', 'w'], total: 2, working: 0, waiting: 0, errors: 0 };
     const m = homeModel({ agents: {}, tasks: stopped, runtimes: {}, offices: [sum], now: 10 });
-    expect(m.projects[0]).toMatchObject({ id: 'o1', stopped: true, progress: 0.5 });
+    expect(m.projects[0]).toMatchObject({ id: 'o1', stopped: true, progress: 1 });
     expect(homeModel({ agents: {}, tasks: plainSkip, runtimes: {}, offices: [sum], now: 10 }).projects[0]!.stopped).toBeUndefined();
     const html = withLang('ko', () => renderToStaticMarkup(createElement(TaskGoalPanel, { goal: goalPanel(stopped)! })));
-    expect(html).toMatch(/내가 멈췄어요\s·\s2개 중 1개 끝냈어요/);
+    expect(html).toMatch(/내가 멈췄어요\s·\s1개 중 1개 끝냈어요\s·\s1개 뺌/);
     expect(withLang('en', () => t('goal.stoppedCount', { done: 1, n: 2 }))).toMatch(/^Stopped by you\s·\s1 of 2 done$/);
   });
 

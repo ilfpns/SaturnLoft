@@ -38,11 +38,12 @@ describe('qa-26 M1: goal panel for a lead-planned goal (goalBatch)', () => {
     expect(g.progress).toBeCloseTo(1 / 3);
     expect(blockGoal(tasks)).toMatchObject({ title: batch.goal, total: 3, done: 1 });
   });
-  it('≤ 95% with "next: merge — your approval" until the merge-main gate with those tasks is approved', () => {
+  // dev-90 (qa-40 c3): a finished count reads 100% while the merge waits; "next: merge" still says what is left
+  it('"next: merge — your approval" until the merge-main gate with those tasks is approved', () => {
     const done = tasks.map((x) => (x.kind || x.reviewOf ? x : { ...x, status: 'done' as const, mergedAs: 'b'.repeat(40) }));
-    expect(goalPanel(done, { gatesPending: 1 })).toMatchObject({ progress: 0.95, next: 'merge-approval', done: 3, total: 3 });
+    expect(goalPanel(done, { gatesPending: 1 })).toMatchObject({ progress: 1, next: 'merge-approval', done: 3, total: 3 });
     const gate = (status: Gate['status']): Gate => ({ id: 'merge-main-1', office: 'o', kind: 'merge-main', taskIds: ['readme', 'lint', 'version'], summary: '', status, createdAt: 1 }) as Gate;
-    expect(goalPanel(done, { gates: [gate('pending')] })).toMatchObject({ progress: 0.95, next: 'merge-approval' });
+    expect(goalPanel(done, { gates: [gate('pending')] })).toMatchObject({ progress: 1, next: 'merge-approval' });
     const ok = goalPanel(done, { gates: [gate('approved')] })!;
     expect(ok.progress).toBe(1);
     expect(ok.next).toBeUndefined();

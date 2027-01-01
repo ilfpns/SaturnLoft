@@ -5,7 +5,7 @@ import { formatUsd, officeHasApi, pickMainAgent } from '../control.ts';
 import { compact } from '../views/dashboardModel.ts';
 import { goalPanel } from '../views/taskGoal.ts';
 import { stoppedByUser } from '../views/goalDone.ts';
-import { blockGoal, currentBatch } from '../views/blockModel.ts';
+import { blockGoal, droppedNote, goalWork } from '../views/blockModel.ts';
 import { ResizablePanel } from '../components/ResizablePanel.tsx';
 import { REMOTE } from '../remote/mode.ts';
 import { Ticks } from '../views/dashboard/Ticks.tsx';
@@ -38,6 +38,19 @@ export function panelLead(agentId: string, agents: Record<string, AgentState>, o
   if (!officeId || !isMasterSel(agentId)) return undefined;
   const id = pickMainAgent(agentsInOffice(agents, officeId), pinned);
   return id ? agents[id] : undefined;
+}
+
+/** the order a 팀 row picks its task: running, then waiting its turn, then failed, then done */
+const ROW_RANK: Partial<Record<Task['status'], number>> = { running: 0, pending: 1, queued: 1, failed: 2, done: 3 };
+
+/**
+ * dev-90 (qa-40 m4): the task a 팀 row shows for a worker in this goal. A dropped task is never shown, and only a task
+ * still waiting its turn reads "순서 대기" (a failed or done one keeps the agent's own word)
+ */
+export function teamRowTask(onGoal: readonly Task[], id: string): Task | undefined {
+  return onGoal
+    .filter((x) => x.assignee === id && ROW_RANK[x.status] !== undefined)
+    .sort((x, y) => ROW_RANK[x.status]! - ROW_RANK[y.status]! || (y.createdAt ?? 0) - (x.createdAt ?? 0))[0];
 }
 
 /** the header chip: the center planet's word (a lead with a team plans; no lead = the synthetic sun's "sleeping") */
@@ -129,9 +142,8 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
   if (!officeId) return null;
   const goal = goalPanel(mine, { gates: gatesAll[officeId], gatesPending: runtimes[officeId]?.gatesPending });
   const title = blockGoal(mine)?.title;
-  // qa-26 M1: a lead-planned goal is its goalBatch (each task's own goal is its objective)
-  const batch = currentBatch(mine.filter((x) => !x.reviewOf));
-  const onGoal = batch ? batch.work : mine.filter((x) => !x.reviewOf && (!title || (x.goal ?? x.title) === title));
+  // qa-26 M1: a lead-planned goal is its goalBatch (each task's own goal is its objective); dev-90: the same tasks the rings count
+  const onGoal = goalWork(mine)?.list ?? [];
   const workers = [...new Set(onGoal.map((x) => x.assignee).filter((id): id is string => !!id && id !== leadId && !!agents[id]))];
   const now = Date.now();
   const tokens = workers.reduce((n, id) => n + tokensToday(agents[id]!, now), master ? tokensToday(master, now) : 0);
@@ -141,8 +153,8 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
   const chip = panelChip(master, !!(officeId && runtimes[officeId]));
   const rows = workers.map((id) => {
     const a = agents[id]!;
-    const task = onGoal.filter((x) => x.assignee === id).sort((x, y) => Number(y.status === 'running') - Number(x.status === 'running'))[0];
-    return { id, name: a.name, tone: toneOf(a.status), task: task?.title, word: chipWord(chipOf(a.status, { queued: !!task && task.status !== 'running' && task.status !== 'done' })) };
+    const task = teamRowTask(onGoal, id);
+    return { id, name: a.name, tone: toneOf(a.status), task: task?.title, word: chipWord(chipOf(a.status, { queued: !!task && (task.status === 'pending' || task.status === 'queued') })) };
   });
   const pending = runtimes[officeId]?.gatesPending ?? 0;
   const mergeIds = REMOTE ? [] : (gatesAll[officeId] ?? []).filter((g) => g.kind === 'merge-main' && g.status === 'pending').map((g) => g.id);
@@ -199,7 +211,7 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
               <span className="mp-pill ez-ell" title={title}>
                 {t('mp.pillGoal', { title: title.split('\n')[0]! })}
               </span>
-              <span className="mp-pill">{t('mp.pillTasks', { done: goal.done, total: goal.total })}</span>
+              <span className="mp-pill">{t('mp.pillTasks', { done: goal.done, total: goal.total }) + droppedNote(goal.dropped)}</span>
               {goal.stopped || stoppedByUser(onGoal) ? <span className="mp-pill">{t('mp.pillStopped')}</span> : age && <span className="mp-pill">{age}</span>}
             </div>
           )}
@@ -242,7 +254,7 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
             <>
               <div className="mp-mid">
                 <span className="mp-pct">{pct}%</span>
-                <span className="ez-dim">{goal.stopped ? t('goal.stoppedCount', { done: goal.done, n: goal.total }) : t('tgp.count', { done: goal.done, n: goal.total, running: goal.running })}</span>
+                <span className="ez-dim">{(goal.stopped ? t('goal.stoppedCount', { done: goal.done, n: goal.total }) : t('tgp.count', { done: goal.done, n: goal.total, running: goal.running })) + droppedNote(goal.dropped)}</span>
               </div>
               <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={t('mp.mainGoal')}>
                 <Ticks n={40} ratio={goal.progress} height={26} />
