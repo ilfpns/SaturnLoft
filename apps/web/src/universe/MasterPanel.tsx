@@ -176,33 +176,36 @@ export function MasterPanel({ agentId, officeId: here }: { agentId: string; offi
 
   return (
     <ResizablePanel kind="control" className="side ez-panel mp" label={t('mp.label')}>
-      <header className="ez-head mp-head">
-        <StatusTile tone="think" className="mp-tile" />
-        <div className="ez-grow">
-          <h2 className="ez-name">
-            {t('u.lead')} <span className="mp-badge">{t('mp.badge')}</span>
-          </h2>
-          <div className="ez-dim ez-ell" title={officeName}>
-            {subtitle}
+      {/* dev3-60: the title and tabs stay at the top while the panel scrolls (the chat opens at its newest line) */}
+      <div className="mp-top">
+        <header className="ez-head mp-head">
+          <StatusTile tone="think" className="mp-tile" />
+          <div className="ez-grow">
+            <h2 className="ez-name">
+              {t('u.lead')} <span className="mp-badge">{t('mp.badge')}</span>
+            </h2>
+            <div className="ez-dim ez-ell" title={officeName}>
+              {subtitle}
+            </div>
           </div>
-        </div>
-        {/* dev3-56: the header chip speaks the UI language (a KO screen said raw "sleeping") */}
-        <span className="mp-chip">{panelChipText(chip)}</span>
-        <button type="button" className="icon-btn u-x" onClick={() => select(null)} aria-label={t('rp.closePanel')} title={t('rp.closeEsc')}>
-          <LucideIcon name="x" size={16} />
-        </button>
-      </header>
-      <div className="mp-tabs" role="tablist" aria-label={t('mp.label')}>
-        {(['chat', 'team', 'goal'] as const).map((k) => (
-          <button key={k} type="button" role="tab" id={`mp-tab-${k}`} aria-selected={tab === k} aria-controls={`mp-pane-${k}`} className={`mp-tab ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>
-            {k === 'chat' ? t('mp.tabChat') : k === 'team' ? t('mp.tabTeam', { n: team.length }) : t('mp.tabGoal')}
-            {k === 'chat' && pending > 0 && (
-              <span className="mp-tab-n" aria-label={t('u.gateWaiting', { n: pending })}>
-                {pending}
-              </span>
-            )}
+          {/* dev3-56: the header chip speaks the UI language (a KO screen said raw "sleeping") */}
+          <span className="mp-chip">{panelChipText(chip)}</span>
+          <button type="button" className="icon-btn u-x" onClick={() => select(null)} aria-label={t('rp.closePanel')} title={t('rp.closeEsc')}>
+            <LucideIcon name="x" size={16} />
           </button>
-        ))}
+        </header>
+        <div className="mp-tabs" role="tablist" aria-label={t('mp.label')}>
+          {(['chat', 'team', 'goal'] as const).map((k) => (
+            <button key={k} type="button" role="tab" id={`mp-tab-${k}`} aria-selected={tab === k} aria-controls={`mp-pane-${k}`} className={`mp-tab ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>
+              {k === 'chat' ? t('mp.tabChat') : k === 'team' ? t('mp.tabTeam', { n: team.length }) : t('mp.tabGoal')}
+              {k === 'chat' && pending > 0 && (
+                <span className="mp-tab-n" aria-label={t('u.gateWaiting', { n: pending })}>
+                  {pending}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
       </div>
       {tab === 'chat' && (
         <div className="mp-body mp-chat" role="tabpanel" id="mp-pane-chat" aria-labelledby="mp-tab-chat">

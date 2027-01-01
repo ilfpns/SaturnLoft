@@ -593,7 +593,7 @@ export const SRV_KO = {
   'rv.runner': "runner는 auto | herdr | headless | mcp여야 해요 ('{value}')",
   'rv.orchCodexPlanner': 'Codex 리더는 목표를 나누는 계획을 맡지 않아요. 계획은 Claude planner 역할이 해요(없으면 나누지 않고 한 작업으로)',
   'rv.plannerClaude': 'planner는 지금 Claude만 지원해요. Codex는 계획 JSON 파일을 쓸 수 없어요(읽기 전용 샌드박스)',
-  'rv.model': "model 이름이 이상해요 ('{value}'). 영문·숫자로 시작하고 . _ : / [ ] - 만 쓸 수 있어요",
+  'rv.model': "model 이름이 이상해요 ('{value}'). 영문·숫자로 시작하고, 영문·숫자·하이픈과 . _ : / [ ]만 쓸 수 있어요",
   'rv.tier': "tier는 core | specialist여야 해요 ('{value}')",
   'rv.audience': "audience는 lead | user여야 해요 ('{value}')",
   'rv.retireAfter': 'retireAfterIdleMin은 1 이상의 정수여야 해요',

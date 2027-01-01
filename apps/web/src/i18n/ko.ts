@@ -1269,7 +1269,7 @@ export const ko: Record<keyof typeof en, string> = {
   'tb.stateFailed': "실패",
   'tb.stateCurrent': "지금",
   'tb.stateTodo': "아직",
-  'tb.stateSkipped': "건너뜀",
+  'tb.stateSkipped': "뺌",
   'tb.failedTitle': "실패했어요",
   'tb.showAssignee': '맡은 에이전트 보기',
   'tb.assignee': '맡은 에이전트',
