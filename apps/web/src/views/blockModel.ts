@@ -75,11 +75,13 @@ export interface Wire {
 
 export interface BlockGoal {
   title: string;
-  /** finished tasks (a stopped goal counts only the ones really done — dev2-55) */
+  /** tasks really done (dev-90: dropped ones are in neither number) */
   done: number;
   total: number;
   /** dev2-55: the user stopped this goal (dropped its last open task) — views say "내가 멈췄어요", not "N/N 끝" */
   stopped?: true;
+  /** dev-90 (qa-40 m3): dropped tasks, left out of done and total and said apart ("2/2 끝 · 1개 뺌") */
+  dropped?: number;
 }
 
 export interface BlockGraph {
@@ -182,9 +184,18 @@ const finished = (task: Task) => task.status === 'done' || task.status === 'skip
 /** dev2-54/55: a goal the user stopped (dropped its last open task) — every task finished and one carries the server's stop reason */
 export const stoppedByUser = (work: readonly Task[]): boolean => work.length > 0 && work.every(finished) && work.some((x) => x.reasonMsg?.code === 'task.goalStopped');
 
-/** a goal's count: finished tasks, or for a goal the user stopped only the ones really done */
-const goalCount = (list: readonly Task[]): Pick<BlockGoal, 'done' | 'total' | 'stopped'> =>
-  stoppedByUser(list) ? { done: list.filter((x) => x.status === 'done').length, total: list.length, stopped: true } : { done: list.filter(finished).length, total: list.length };
+/**
+ * a goal's count: tasks really done out of the ones not dropped. dev-90 (qa-40 m3): a dropped task is neither done nor left
+ * to do, so it leaves both numbers and is counted apart (the worker rings agree)
+ */
+export const goalCount = (list: readonly Task[]): Pick<BlockGoal, 'done' | 'total' | 'stopped' | 'dropped'> => {
+  const kept = list.filter((x) => x.status !== 'skipped');
+  const dropped = list.length - kept.length;
+  return { done: kept.filter((x) => x.status === 'done').length, total: kept.length, ...(dropped ? { dropped } : {}), ...(stoppedByUser(list) ? { stopped: true as const } : {}) };
+};
+
+/** " · 1개 뺌" after a count when the goal has dropped tasks (dev-90) */
+export const droppedNote = (dropped: number | undefined): string => (dropped ? `\u00a0· ${t('goal.dropped', { n: dropped })}` : '');
 
 /** 목표 칩: 가장 최근 작업의 목표(없으면 제목) · 끝난 수 / 전체. 리뷰 작업은 세지 않는다 */
 /**
@@ -202,20 +213,26 @@ export function currentBatch(tasks: readonly Task[]): { id: string; goal: string
 }
 
 export function blockGoal(tasks: readonly Task[]): BlockGoal | undefined {
+  const w = goalWork(tasks);
+  return w && { title: w.title, ...goalCount(w.list) };
+}
+
+/**
+ * the current goal and its tasks (review tasks left out): a lead-planned goal is its goalBatch work, else the newest goal
+ * sentence's tasks, else the newest task and the tasks linked to it. dev-90 (qa-40 M1): the worker rings count only these
+ */
+export function goalWork(tasks: readonly Task[]): { title: string; list: Task[] } | undefined {
   const main = tasks.filter((x) => !x.reviewOf);
   if (main.length === 0) return undefined;
   const batch = currentBatch(main);
-  if (batch) {
-    const mine = batch.work.length ? batch.work : batch.all;
-    return { title: batch.goal, ...goalCount(mine) };
-  }
+  if (batch) return { title: batch.goal, list: batch.work.length ? batch.work : batch.all };
   const newest = (list: readonly Task[]) => list.reduce((a, b) => ((b.createdAt ?? 0) >= (a.createdAt ?? 0) ? b : a));
   // 목표 문장이 있는 가장 최근 작업 (나눠진 작업들은 같은 목표를 단다), 없으면 가장 최근 작업 제목
   const withGoal = main.filter((x) => x.goal);
   const latest = newest(withGoal.length ? withGoal : main);
   // 진행은 그 목표의 작업만 센다 (qa-11 P2-C): 같은 목표 문장, 목표가 없으면 의존으로 이어진 작업 묶음
   const mine = latest.goal ? main.filter((x) => x.goal === latest.goal) : linked(main, latest.id);
-  return { title: latest.goal ?? latest.title, ...goalCount(mine) };
+  return { title: latest.goal ?? latest.title, list: mine };
 }
 
 /** id에서 의존(앞뒤 모두)으로 닿는 작업들 */

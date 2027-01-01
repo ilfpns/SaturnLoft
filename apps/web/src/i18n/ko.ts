@@ -2517,6 +2517,8 @@ export const ko: Record<keyof typeof en, string> = {
   'hp.keys.t': '단축키',
   'hp.keys.p': '키보드로 화면을 바로 옮겨요. ?를 누르면 단축키만 따로 볼 수 있어요.',
   'keys.fullHelp': '도움말 전체 보기',
+  // dev-90 (qa-40 m3): dropped tasks after a goal count ("2/2 끝 · 1개 뺌")
+  'goal.dropped': '{n}개 뺌',
   // @end-ui
 };
 

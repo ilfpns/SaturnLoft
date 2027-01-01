@@ -23,6 +23,8 @@ export interface GoalSummary {
   others: string[];
   /** dev2-55: the user stopped this goal (dropped its last open task) */
   stopped?: true;
+  /** dev-90 (qa-40 m3): dropped tasks, left out of total, done and pct */
+  dropped?: number;
 }
 
 export function taskProgress(task: Task): number {
@@ -47,11 +49,13 @@ export function goalSummary(tasks: readonly Task[], cells = GOAL_CELLS): GoalSum
     (a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0),
   );
   const first = batch[0]!;
-  const done = batch.filter((t) => t.status === 'done').length;
-  const running = batch.filter((t) => t.status === 'running').length;
+  // dev-90 (qa-40 m3): a dropped task is neither done nor left to do
+  const kept = batch.filter((t) => t.status !== 'skipped');
+  const dropped = batch.length - kept.length;
+  const done = kept.filter((t) => t.status === 'done').length;
+  const running = kept.filter((t) => t.status === 'running').length;
   const stopped = stoppedByUser(batch.filter((t) => !t.kind));
-  // a stopped goal's dropped tasks aren't progress (dev2-55)
-  const avg = batch.reduce((n, t) => n + (stopped && t.status === 'skipped' ? 0 : taskProgress(t)), 0) / batch.length;
+  const avg = kept.length ? kept.reduce((n, t) => n + taskProgress(t), 0) / kept.length : 0;
   const pct = Math.round(avg * 100);
   // 다른 목표 중 아직 하는 중인 것 (같은 묶음은 한 번만)
   const seen = new Map<string, { goal: string; at: number }>();
@@ -63,12 +67,13 @@ export function goalSummary(tasks: readonly Task[], cells = GOAL_CELLS): GoalSum
   }
   return {
     title: first.goalBatch ? (first.goalBatch.title ?? goalTitle(first.goalBatch.goal)) : first.goal ? goalTitle(first.goal) : first.title,
-    total: batch.length,
+    total: kept.length,
     done,
     running,
     pct,
     filled: Math.round((pct / 100) * cells),
     others: [...seen.values()].sort((a, b) => a.at - b.at).map((o) => o.goal),
     ...(stopped ? { stopped: true as const } : {}),
+    ...(dropped ? { dropped } : {}),
   };
 }
