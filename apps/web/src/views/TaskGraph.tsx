@@ -38,6 +38,7 @@ import { officeHasApi, pickMainAgent } from '../control.ts';
 import { agentsInOffice } from '../offices.ts';
 import { GOAL_CELLS, goalSummary } from './goalPanel.ts';
 import { droppedNote } from './blockModel.ts';
+import { taskWorkerName } from '../taskWorker.ts';
 import { termTip } from '../components/Term.tsx';
 import { breakable } from '../components/breakable.tsx';
 import { noteHarnessStatus, NotRepoCard, type NotRepoInfo } from '../components/NotRepo.tsx';
@@ -353,7 +354,7 @@ export function TaskGraph() {
       const a = task.assignee ? agents[task.assignee] : undefined;
       const data: TaskNodeData = { task, selected: task.id === selectedId };
       if (task.assignee || task.assigneeName) {
-        data.assigneeName = task.assigneeName ?? a?.name ?? task.assignee;
+        data.assigneeName = taskWorkerName(task, agents);
         // 오피스와 같은 별 (떠난 에이전트는 offline 별)
         if (task.assignee) data.assigneeStar = { id: task.assignee, source: a?.source ?? 'webhook', name: data.assigneeName ?? task.assignee, status: a?.status ?? 'offline' };
       }

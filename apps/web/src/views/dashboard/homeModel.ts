@@ -5,6 +5,7 @@ import { detailText } from '../../i18n/index.ts';
 import { goalScope, planetProgress, tokensToday } from '../../universe/model.ts';
 import { goalPanel } from '../taskGoal.ts';
 import { blockGoal } from '../blockModel.ts';
+import { taskWorkerName } from '../../taskWorker.ts';
 import { sourceName } from '../../easy.ts';
 
 /**
@@ -196,7 +197,7 @@ export function homeModel(input: {
   const finished = input.tasks.filter((x) => x.status === 'done' && x.endedAt !== undefined);
   const doneToday = finished.filter((x) => x.endedAt! >= day0);
   const doneYesterday = finished.filter((x) => x.endedAt! >= day0 - DAY && x.endedAt! < day0).length;
-  const items: DoneItem[] = doneToday.map((x) => ({ ts: x.endedAt!, title: x.title, kind: 'task', ...(x.assignee && input.agents[x.assignee] ? { who: input.agents[x.assignee]!.name } : {}) }));
+  const items: DoneItem[] = doneToday.map((x) => ({ ts: x.endedAt!, title: x.title, kind: 'task', ...(x.assignee && input.agents[x.assignee] ? { who: taskWorkerName(x, input.agents)! } : {}) }));
   // projects without a harness: the commits agents made today (per-session commits matched with the repo's recent commits)
   let commitToday = 0;
   let commitYesterday: number | undefined = 0;
