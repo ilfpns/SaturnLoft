@@ -2401,6 +2401,8 @@ export const ko: Record<keyof typeof en, string> = {
   "tour.handoff.title": "여기서 일을 맡겨요",
   "tour.handoff.body": "**Master에게 맡기기**를 누르고 한 줄로 말하면, Master가 나눠서 맡겨요. 합치기 전에는 꼭 물어봐요.",
   "tour.handoff.later": "나중에 여기에 프로젝트를 열면 위쪽에 **Master에게 맡기기** 버튼이 생겨요. 한 줄로 말하면 돼요.",
+  "tour.handoff.phone": "위쪽의 **+** 버튼(Master에게 맡기기)을 누르고 한 줄로 말하면, Master가 나눠서 맡겨요. 합치기 전에는 꼭 물어봐요.",
+  "tour.handoff.phoneLater": "나중에 프로젝트를 열면 위쪽의 **+** 버튼으로 Master에게 일을 맡겨요. 한 줄로 말하면 돼요.",
   "tour.tasks.title": "승인은 작업 화면에서",
   "tour.tasks.body": "되돌리기 어려운 단계는 여기서 기다려요. **승인**을 누르기 전까지 프로젝트는 그대로예요.",
   "tour.waiting.title": "나를 기다리는 것",

@@ -26,13 +26,26 @@ export function clampPanelWidth(w: number, viewport: number, kind: PanelKind = '
 const key = (kind: PanelKind) => `oma.panelWidth.${kind}`;
 
 export function loadPanelWidth(kind: PanelKind, viewport: number): number {
+  return panelWidthFor(storedPanelWidth(kind), kind, viewport);
+}
+
+/** the width the user chose (saved), or null (then the default for the window) */
+export function storedPanelWidth(kind: PanelKind): number | null {
   try {
     const v = Number(localStorage.getItem(key(kind)));
-    if (v > 0) return clampPanelWidth(v, viewport, kind);
+    if (v > 0) return v;
   } catch {
     // 저장소를 못 쓰면 기본값
   }
-  return defaultPanelWidth(kind, viewport);
+  return null;
+}
+
+/**
+ * dev3-58 (qa-38 A5): the width to show for this window — always from the width the user wants (or the default), never from
+ * the width a narrower window forced, so it comes back when the window grows again
+ */
+export function panelWidthFor(wanted: number | null, kind: PanelKind, viewport: number): number {
+  return wanted !== null ? clampPanelWidth(wanted, viewport, kind) : defaultPanelWidth(kind, viewport);
 }
 
 export function savePanelWidth(kind: PanelKind, w: number): void {

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useStore } from '../store.ts';
-import { clampPanelWidth, defaultPanelWidth, loadPanelWidth, PANEL_STEP, savePanelWidth, type PanelKind } from '../panel.ts';
+import { clampPanelWidth, defaultPanelWidth, panelWidthFor, PANEL_STEP, savePanelWidth, storedPanelWidth, type PanelKind } from '../panel.ts';
 import { panelMode, type PanelMode } from '../panelLayout.ts';
 import { t } from '../i18n/index.ts';
 import { useEnterPhase, useSwapMotion } from '../presence.ts';
@@ -30,7 +30,9 @@ function setInsetVar(px: number) {
  * Presence 안에 두면 열기·닫기 움직임(data-state)과 내용 바꿈을 맡는다 (brief-12).
  */
 export function ResizablePanel({ kind, className, label, children }: { kind: PanelKind; className: string; label: string; children: ReactNode }) {
-  const [width, setWidth] = useState(() => loadPanelWidth(kind, viewport()));
+  // the width the user wants (saved drag / keys), or null = the default for the window; what shows is that, fitted (qa-38 A5)
+  const wanted = useRef<number | null>(storedPanelWidth(kind));
+  const [width, setWidth] = useState(() => panelWidthFor(wanted.current, kind, viewport()));
   const [mode, setMode] = useState<PanelMode>(() => panelMode(width));
   const [dragging, setDragging] = useState(false);
   const setPanelInset = useStore((s) => s.setPanelInset);
@@ -104,7 +106,7 @@ export function ResizablePanel({ kind, className, label, children }: { kind: Pan
   }, []);
 
   useEffect(() => {
-    const onResize = () => setWidth((w) => clampPanelWidth(w, viewport(), kind));
+    const onResize = () => setWidth(panelWidthFor(wanted.current, kind, viewport()));
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
@@ -119,13 +121,16 @@ export function ResizablePanel({ kind, className, label, children }: { kind: Pan
       setInsetVar(live.current);
     });
   };
-  const commit = (w: number) => {
+  /** keep = only put the preview back (a click without a drag): the wanted width stays as it was */
+  const commit = (w: number, keep = false) => {
     if (frame.current) cancelAnimationFrame(frame.current);
     frame.current = 0;
     const c = clampPanelWidth(w, viewport(), kind);
     aside.current?.style.setProperty('--panel-w', `${c}px`);
     setInsetVar(c);
     setWidth(c);
+    if (keep) return;
+    wanted.current = c;
     savePanelWidth(kind, c);
   };
 
@@ -178,13 +183,13 @@ export function ResizablePanel({ kind, className, label, children }: { kind: Pan
           start.current = null;
           setDragging(false);
           if (Math.abs(e.clientX - s.x) >= DRAG_THRESHOLD) commit(s.w + s.x - e.clientX);
-          else if (frame.current || live.current !== width) commit(width); // 미리보기만 하고 제자리로
+          else if (frame.current || live.current !== width) commit(width, true); // 미리보기만 하고 제자리로
         }}
         onPointerCancel={() => {
           if (!start.current) return;
           start.current = null;
           setDragging(false);
-          commit(width);
+          commit(width, true);
         }}
         onDoubleClick={() => commit(defaultPanelWidth(kind, viewport()))}
         onKeyDown={(e) => {
